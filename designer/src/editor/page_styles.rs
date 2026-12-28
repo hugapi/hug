@@ -1,4 +1,4 @@
-//! An authored page edits only its own sparse Flutter appearance rules.
+//! An authored page edits only its own sparse appearance rules.
 use super::{creation::diff_with_context, reversal::nonce, Project, Target, STALE};
 use crate::{
     pages,
@@ -256,9 +256,9 @@ impl History {
             .split_once(':')
             .is_some_and(|(_, suffix)| suffix.contains('/'))
         {
-            "Only this component’s Flutter appearance changes in hug.layout.toml. The style follows the key, even if a function name later supplies the same implicit key. Python, access and website CSS stay unchanged."
+            "Only this component’s appearance changes in hug.layout.toml. The style follows the key, even if a function name later supplies the same implicit key. Python, access and website CSS stay unchanged."
         } else {
-            "Only this page’s Flutter appearance changes in hug.layout.toml. Existing site settings can override page styles. Python, access and website CSS stay unchanged."
+            "Only this page’s appearance changes in hug.layout.toml. Shared styles can affect multiple renderers. Terminal styles apply only in a compatible terminal client. Existing site settings can override page styles. Python, access and website CSS stay unchanged."
         };
         let diff = if self.reset_result {
             diff_with_context(&self.tx, 0)?

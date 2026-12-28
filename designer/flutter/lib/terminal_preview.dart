@@ -122,19 +122,26 @@ class _TerminalState extends State<_TerminalPreview> {
     final lines = _terminalLines(canvas);
     final index = cursor.clamp(0, lines.length - 1);
     final start = (index - rows + 3).clamp(0, lines.length - 1);
-    final axes = {'terminal', columns < 60 ? 'narrow' : 'wide'};
+    final axes = {'terminal', 'linux', columns < 60 ? 'narrow' : 'wide'};
     final trace = traceSources(canvas.layers, axes);
     final token = trace['accent']?.current.value;
-    final seed = token is String
+    // Match the Linux curses renderer's xterm cube, including ties.
+    final seed = token is String && token.startsWith('#')
         ? int.tryParse(token.substring(1), radix: 16)
         : null;
-    final accent = seed == null
-        ? const Color(0xff81e6cc)
-        : ColorScheme.fromSeed(
-            seedColor: Color(0xff000000 | seed),
-            brightness: Brightness.dark,
-          ).primary;
-    final bold = trace['emphasis']?.current.value == 'bold';
+    final rgb = seed ?? 0x16599b;
+    final r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+    const cube = [0, 95, 135, 175, 215, 255];
+    int nearest(int value) => cube.indexOf(
+      cube.reduce((a, b) => (a - value).abs() <= (b - value).abs() ? a : b),
+    );
+    final red = nearest(r), green = nearest(g), blue = nearest(b);
+    final palette = 16 + 36 * red + 6 * green + blue;
+    final accent = Color.fromARGB(255, cube[red], cube[green], cube[blue]);
+    final ink = 299 * r + 587 * g + 114 * b > 140000
+        ? Colors.black
+        : Colors.white;
+    final emphasis = trace['emphasis']?.current.value;
     final clipped = lines
         .where((line) => line.text.runes.length > columns - 4)
         .length;
@@ -160,7 +167,7 @@ class _TerminalState extends State<_TerminalPreview> {
           child: Container(
             height: 20,
             width: columns * 10,
-            color: selected ? accent : null,
+            color: selected || header ? accent : null,
             child: Text(
               '${selected ? " ▸ " : "   "}$display',
               maxLines: 1,
@@ -169,14 +176,13 @@ class _TerminalState extends State<_TerminalPreview> {
                 fontFamily: 'monospace',
                 fontSize: 16,
                 height: 1.2,
-                fontWeight: bold || header
+                fontWeight:
+                    (header || selected
+                        ? emphasis != 'normal'
+                        : emphasis == 'bold')
                     ? FontWeight.bold
                     : FontWeight.normal,
-                color: selected
-                    ? Colors.black
-                    : header
-                    ? accent
-                    : Colors.white,
+                color: selected || header ? ink : Colors.white,
               ),
             ),
           ),
@@ -227,6 +233,7 @@ class _TerminalState extends State<_TerminalPreview> {
                   title: const Text('Terminal style sources'),
                   content: Text(
                     [
+                      'Linux · 256 colors · Palette $palette',
                       for (final key in ['accent', 'emphasis'])
                         if (trace[key] case final t?)
                           '$key · ${t.current.value} · ${t.current.owner} · ${t.current.rule}'

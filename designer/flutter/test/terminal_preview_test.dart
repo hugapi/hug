@@ -18,6 +18,15 @@ void main() {
               onSelect: (_) => fail('unexpected'),
               onMove: (_, _) => fail('unexpected'),
               terminalFirst: true,
+              layers: const [
+                {
+                  'scope': 'home',
+                  'rules': {
+                    'linux+terminal': {'accent': '#ff8800'},
+                    'linux+narrow+terminal': {'accent': '#336699'},
+                  },
+                },
+              ],
               terminalSelect: (v) => address = v,
               pageBuilder: (_, _) => const Text('Graphical'),
               terminalRoot: const {
@@ -44,6 +53,11 @@ void main() {
       expect(find.text('Graphical'), findsOneWidget);
       await t.tap(find.text('40×16'));
       await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Terminal style sources'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Palette 60'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
       expect(find.textContaining('1 clipped'), findsOneWidget);
       await t.tap(find.textContaining('Household Clock'));
       await t.pump();
@@ -54,6 +68,11 @@ void main() {
       await t.pump();
       expect(address, '0.1');
       await t.tap(find.text('80×24'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Terminal style sources'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Palette 208'), findsOneWidget);
+      await t.tap(find.text('Close'));
       await t.pumpAndSettle();
       expect(find.textContaining('0 clipped'), findsOneWidget);
     },

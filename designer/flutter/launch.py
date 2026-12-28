@@ -212,8 +212,17 @@ class Forms:
             "adaptive_run_review",
             "project_browser_review",
             "runreview",
-        ) and payload.get("surface") not in ("flutter_web", "flutter_native"):
-            raise StudioError("Select a Flutter application surface.")
+        ):
+            surface = payload.get("surface")
+            if surface == "terminal" and op == "runreview":
+                # Rust checks the fixed route, provider and module revision.
+                if (
+                    payload.get("focus_node") is not None
+                    or payload.get("page_param") is not None
+                ):
+                    raise StudioError("Choose a fixed public page for Terminal.")
+            elif surface not in ("flutter_web", "flutter_native"):
+                raise StudioError("Select a supported application surface.")
         if op == "sketch":
             if not self.directory:
                 raise StudioError("Open a project folder to create an application.")

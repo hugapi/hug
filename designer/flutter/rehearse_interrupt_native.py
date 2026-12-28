@@ -37,6 +37,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
     ]:
         mounts.extend(["--ro-bind", path, destination])
     script = {
+        "terminal": "rehearse_terminal.py",
         "interrupt": "rehearse_interrupt_native.py",
         "connections": "rehearse_connections_native.py",
         "linked": "rehearse_linked_native.py",
@@ -93,6 +94,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "media_section": "rehearse_media_section_native.py",
     }[scenario]
     if scenario in {
+        "terminal",
         "decorative",
         "guarded_navigation",
         "repeat_moves",

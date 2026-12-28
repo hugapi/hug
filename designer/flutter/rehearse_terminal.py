@@ -1,0 +1,170 @@
+"""Use a disposable installed studio and the fictional Household Clock example."""
+
+import os
+import sys
+import tempfile
+import time
+import tomllib
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+
+def web(launcher, root):
+    from playwright.sync_api import expect, sync_playwright
+    from rehearse import button, visit
+    from rehearse_visual import click, exchange, pick
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        with visit(
+            browser, root, [launcher, "hug", "design", "--web", "--no-open", "app.py"]
+        ) as page:
+            page.set_viewport_size({"width": 1680, "height": 1450})
+
+            def label(s):
+                return button(page, s)
+
+            def text():
+                return page.locator("body").aria_snapshot()
+
+            try:
+                expect(label("Terminal preview")).to_be_enabled()
+                previous = "home"
+                for name in ["home", "journal", "history", "settings", "home"]:
+                    if previous != name:
+                        click(page, f"Open page {previous} · app.py")
+                        page.get_by_role(
+                            "menuitem", name=name + " · app.py", exact=True
+                        ).click()
+                        previous = name
+                        expect(label(f"Open page {name} · app.py")).to_be_enabled()
+                    expect(label("Terminal preview")).to_be_enabled()
+                    click(page, "Terminal preview")
+                    expect(label("80×24")).to_be_enabled()
+                    click(page, "40×16")
+                    assert "No actions run" in text()
+                    click(page, "Close page preview")
+                assert set(root.iterdir()) == {root / "app.py"}
+                click(page, "Page styles")
+                click(page, "Target filters")
+                pick(page, "Renderer Any", "Terminal")
+                pick(page, "Emphasis By role", "Emphasis Bold")
+                click(page, "Terminal preview")
+                click(page, "Terminal style sources")
+                expect(label("Close")).to_be_enabled()
+                assert "emphasis · bold" in text()
+                click(page, "Close")
+                click(page, "Close page preview")
+                layout = root / "hug.layout.toml"
+                for action in ["Review styles", "Undo", "Redo"]:
+                    op = (
+                        "page_style" if action == "Review styles" else "page_style_undo"
+                    )
+                    with exchange(page, "op", op) as r:
+                        click(page, action)
+                    info = r.value.json()["result"]
+                    assert "terminal" in info["diff"]
+                    expect(label("Save changes")).to_be_disabled()
+                    page.get_by_role(
+                        "checkbox", name="I reviewed the page styles"
+                    ).dispatch_event("click")
+                    with exchange(page, "op", op) as save:
+                        click(page, "Save changes")
+                    assert save.value.request.post_data_json["digest"] == info["digest"]
+                    expect(label("Page styles")).to_be_enabled()
+                    if action == "Undo":
+                        assert not layout.exists() or not layout.read_bytes()
+                    else:
+                        assert tomllib.loads(layout.read_text())["appearance"][
+                            "app.py:home"
+                        ]["rules"] == {"terminal": {"emphasis": "bold"}}
+                click(page, "Run app")
+                click(page, "Terminal")
+                expect(label("Trust and run")).to_be_enabled()
+                with (root / "app.py").open("a") as stream:
+                    stream.write("\n# external edit\n")
+                click(page, "Trust and run")
+                expect(label("Trust and run")).to_have_count(0)
+                assert not (root / "imported").exists()
+                print(
+                    "Chromium simulated all four routes, reviewed terminal style, undo/redo and stale refusal"
+                )
+            except Exception:
+                print(text()[:1150], text()[-950:])
+                raise
+        browser.close()
+
+
+def desktop(launcher):
+    from native_smoke import controls, isolate, running, wait
+
+    root = Path("/projects")
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        isolate(Path(tmp), stack)
+        os.chdir(root)
+        with running(launcher, "hug", "design", "app.py"):
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+
+            def tap(s):
+                ui.tap("button", s)
+                time.sleep(0.4)
+
+            def text():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            try:
+                tap("Terminal preview")
+                tap("40×16")
+                assert "No actions run" in text()
+                tap("80×24")
+                tap("Close page preview")
+                tap("Run app")
+                tap("Terminal")
+                assert not (root / "imported").exists()
+                tap("Trust and run")
+                wait((root / "imported").exists, "approved import")
+                wait(lambda: ui.find("button", "Stop app"), "terminal launched")
+
+                def ttys():
+                    return [
+                        p
+                        for p in Path("/proc").glob("[0-9]*/cmdline")
+                        if b"--project-review" in p.read_bytes()
+                        and b"/dev/pts/" in os.fsencode(os.readlink(p.parent / "fd/0"))
+                    ]
+
+                wait(ttys, "real pty")
+                tap("Stop app")
+                wait(lambda: not ttys(), "terminal closed")
+                assert (root / "imported").read_text() == "opened"
+                print(
+                    "KWin simulated 40 and 80 columns, approved one real terminal launch, then stopped it"
+                )
+            except Exception:
+                print(text()[:1250], text()[-850:])
+                raise
+
+
+if __name__ == "__main__":
+    launcher = Path(sys.argv[1]).resolve()
+    if HERE == Path("/trial"):
+        desktop(launcher)
+    else:
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as d:
+            project = Path(d)
+            (project / "app.py").write_text(
+                Path(sys.argv[2]).read_text()
+                + '\nfrom pathlib import Path as _Path\n_Path("imported").open("a").write("opened")\n'
+            )
+            if "--native" in sys.argv:
+                from rehearse_interrupt_native import sandbox
+
+                sandbox(launcher, d, scenario="terminal")
+            else:
+                web(launcher, project)

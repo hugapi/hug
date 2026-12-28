@@ -103,6 +103,61 @@ Future<Session> check(
 }
 
 void main() {
+  for (final state in ['public', 'guarded', 'stale']) {
+    testWidgets('Terminal review for a $state page', (t) async {
+      final session = Session()
+        ..review = {
+          ...review,
+          'kind': 'terminal',
+          'focus_node': null,
+          'sign_in': false,
+          'page_context': {
+            ...context,
+            'actor': null,
+            'focus': null,
+            'revision': state == 'stale' ? 'other' : 'revision',
+          },
+        };
+      await mount(
+        t,
+        session,
+        actions: LaunchActions(
+          call: session.call,
+          target: 4,
+          document: {
+            'name': 'home',
+            'file': 'tools/events.py',
+            'revision': 'revision',
+            if (state == 'guarded') 'actor': actor,
+            'page': {
+              'route': '/work',
+              'root': {'kind': 'heading'},
+            },
+          },
+        ),
+      );
+      await tap(t, 'Run app');
+      if (state == 'guarded') {
+        expect(find.text('Terminal'), findsNothing);
+        return;
+      }
+      await tap(t, 'Terminal');
+      expect(session.operations, ['runstatus', 'runreview']);
+      expect(session.calls.last['surface'], 'terminal');
+      expect(
+        find.text('Trust and run'),
+        state == 'stale' ? findsNothing : findsOneWidget,
+      );
+      if (state == 'public') {
+        await tap(t, 'Trust and run');
+        expect(session.operations.last, 'run');
+        expect(find.text('Stop app'), findsOneWidget);
+        await tap(t, 'Stop app');
+        expect(session.operations.last, 'stop');
+      }
+    });
+  }
+
   for (final route in ['/books/7', '/books/9']) {
     testWidgets('verify one numeric page review $route', (t) async {
       const template = '/books/{book_id}';
