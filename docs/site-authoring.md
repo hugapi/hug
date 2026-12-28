@@ -73,7 +73,7 @@ devices. Clear the site's worker registration when retiring it.
 
 This option applies to composed semantic HTML. Templates, custom HTTP
 adapters and Flutter apps have separate document hosts. The
-[private Flutter shortcut](../research/flutter-private-proxy.md)
+private Flutter shortcut (see `research/flutter-private-proxy.md` in the source tree)
 keeps its own launch and sign-in flow.
 
 ## Propose a change from an editor
