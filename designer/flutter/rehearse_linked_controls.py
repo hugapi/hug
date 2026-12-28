@@ -34,6 +34,13 @@ _mark("import")
             "    return posts.recent(", '    _mark("read")\n    return posts.recent('
         )
     )
+    with actions.open("a") as stream:
+        stream.write("""
+PostID = Annotated[int, hug.Reference(posts, label="text", owner="_email")]
+
+def choose(post: PostID) -> int:
+    return post
+""")
     before = actions.read_bytes()
     with visit(
         browser, root, [studio, "hug", "design", "--web", "--no-open", "."]
@@ -48,6 +55,12 @@ _mark("import")
         click(page, "Close canvas")
         click(page, "New page")
         enter(page, "Page heading", "Workshop")
+        pick(page, "Form action", "choose · posts.py")
+        with exchange(page, "op", "create") as refused:
+            click(page, "Review Python")
+        assert "record lookups" in str(refused.value.json()), refused.value.json()
+        expect(button(page, "Save changes")).to_have_count(0)
+        assert not trace.exists() and not page_file.exists()
         pick(page, "Form action", "create_post · posts.py")
         enter(page, "Button caption", "Post")
         check("Clear text")
@@ -58,6 +71,16 @@ _mark("import")
         click(page, "Add linked page")
         enter(page, "Destination title", "Messages")
         check("Move connected form and table")
+        pick(page, "Form action", "No form")
+        expect(button(page, "Keep form")).to_be_enabled()
+        warning = safe(page)
+        assert "/messages" in warning and "refresh after success" in warning
+        click(page, "Keep form")
+        # Flutter web attaches the editable value on focus. Check both
+        # the inert preview before focus and the editable value after.
+        expect(button(page, "Post")).to_be_disabled()
+        page.get_by_role("textbox", name="Button caption").click()
+        expect(page.get_by_role("textbox", name="Button caption")).to_have_value("Post")
         with exchange(page, "op", "create") as proposed:
             click(page, "Review Python")
         request = proposed.value.request.post_data_json
@@ -107,8 +130,10 @@ _mark("import")
                 page.get_by_role("group", name="Bring extra chair", exact=False).first
             ).to_be_attached()
             field = page.get_by_role("textbox", name="Text")
-            field.click()
             expect(field).to_have_value("")
+            expect(page.get_by_role("textbox", name="Email")).to_have_value(
+                "marin@example.test" if first else ""
+            )
             if not first:
                 assert "marin@example.test" not in safe(page)
     assert trace.read_text().splitlines() == [

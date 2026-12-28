@@ -547,24 +547,18 @@ class _EditorState extends State<_Editor> {
   }) => Padding(
     key: ValueKey(key ?? label),
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Semantics(
-      // A cancelled replacement must restore the browser's unfocused
-      // textbox as well as the draft. Rebuild only this role's fields.
-      key: ValueKey(key ?? label),
-      container: true,
-      child: TextFormField(
-        initialValue: value,
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: hint,
-          helperMaxLines: 5,
-        ),
-        maxLines: multiline ? null : 1,
-        onChanged: (v) {
-          d.changed = true;
-          change(v);
-        },
+    child: TextFormField(
+      initialValue: value,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: hint,
+        helperMaxLines: 5,
       ),
+      maxLines: multiline ? null : 1,
+      onChanged: (v) {
+        d.changed = true;
+        change(v);
+      },
     ),
   );
 
@@ -836,7 +830,7 @@ class _EditorState extends State<_Editor> {
             'Button caption',
             d.form.caption,
             (v) => update(() => d.form.caption = v),
-            key: (source['target'], _pickerRevision['form']),
+            key: source['target'],
           ),
           ...success(),
         ] else ...[
@@ -915,7 +909,7 @@ class _EditorState extends State<_Editor> {
             'Column names',
             t.manual,
             (v) => t.manual = v,
-            key: (t, 'names', _pickerRevision['table']),
+            key: (t, 'names'),
             hint: 'Separate public column names with commas. Verify their visibility in the reader.',
           ),
       ],
@@ -929,13 +923,13 @@ class _EditorState extends State<_Editor> {
         'Rows per page',
         t.size,
         (s) => update(() => t.size = s),
-        key: (t, 'size', _pickerRevision['table']),
+        key: (t, 'size'),
       ),
       input(
         'Refresh interval in seconds',
         t.interval,
         (s) => update(() => t.interval = s),
-        key: (t, 'interval', _pickerRevision['table']),
+        key: (t, 'interval'),
         hint:
             'Leave blank for no polling. Polling repeatedly calls the reader.',
       ),

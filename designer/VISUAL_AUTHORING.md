@@ -1384,6 +1384,28 @@ unfocused accessibility input until clicked. The independent renderer
 `rehearse_linked_controls.py` checks these separately. The tests use
 disposable SQLite files and leave the original Python byte-identical.
 
+In cf (9d6f7c41, b8457f09) the public lookup check also covers new
+attachments, repeated inserts and shared form sections. The 273 Rust
+checks include inserting alongside an unrelated lookup. Chromium
+rejected an owner-scoped public lookup without opening the database.
+It also passed the code-first and blank activity rehearsals, independent
+copies, linked forms and linked cards. The card trial created label,
+help, named icon, divider and spacer children, then detached a copy with
+fresh identities. The independent app exposed the named content twice at
+both widths, before and after detachment. This exercises decorative
+content. Interactive groups still require separate checks.
+
+The installed cf rehearsal also canceled removal of the connected writer,
+checked the disabled preview caption, focused the field to verify the
+draft, browsed to Messages and back, then reversed and restored the
+exact saved file. In Chromium the unfocused caption textbox reported
+an empty DOM value even before the confirmation dialog. A candidate
+that replaced its semantics boundary did not improve that behavior and
+was discarded. The preview, focused input and saved Python agreed.
+Keep the unfocused accessibility check open. The matched development
+wheels were studio b8457f09, core 68a87c6d and renderer 43b136fb.
+There was no beta switch.
+
 ### Unique text and local journals
 
 Start in **Blank canvas → Add collection**. Choose **Keep records in
@@ -1553,7 +1575,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals share caption role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch linked_controls copy page_edges table_events decimals share caption role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
