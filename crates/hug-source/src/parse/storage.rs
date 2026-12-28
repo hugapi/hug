@@ -71,11 +71,50 @@ pub fn describe(text: &str) -> Result<Vec<Collection>, String> {
     let Ok(exports) = exports::read(body) else {
         return Ok(vec![]);
     };
+    operations(
+        body,
+        &names,
+        &exports,
+        declarations(body, &names, &exports)?,
+    )
+}
+
+pub(super) fn linked_operations<'a>(
+    body: &'a [Stmt],
+    names: &Names<'a>,
+    exports: &exports::Exports<'a>,
+    bindings: Vec<(&'a str, &'a str)>,
+) -> Result<Vec<Collection>, String> {
+    let mut facts = Declarations {
+        budget: EVIDENCE_BUDGET,
+        ..Declarations::default()
+    };
+    for (binding, model) in bindings {
+        facts.budget = facts
+            .budget
+            .checked_sub(model.len() + 100)
+            .ok_or(TOO_LARGE)?;
+        facts.bindings.insert(binding, facts.collections.len());
+        facts.collections.push(Collection {
+            provider: "linked_replica".into(),
+            model: model.into(),
+            operations: vec![],
+        });
+    }
+    operations(body, names, exports, facts)
+}
+
+fn operations<'a>(
+    body: &'a [Stmt],
+    names: &Names<'a>,
+    exports: &exports::Exports<'a>,
+    facts: Declarations<'a>,
+) -> Result<Vec<Collection>, String> {
     let Declarations {
         mut collections,
         bindings,
         mut budget,
-    } = declarations(body, &names, &exports)?;
+    } = facts;
     if bindings.is_empty() {
         return Ok(vec![]);
     }
@@ -276,12 +315,12 @@ impl Calls<'_> {
         // Never serialize unrecognized names or values from user expressions.
         let collection = &mut self.collections[index];
         let (method, effect) = match (collection.provider.as_str(), method) {
-            ("sqlite" | "replica", "add") => ("add", "write"),
-            ("sqlite" | "replica", "update") => ("update", "write"),
-            ("sqlite" | "replica", "snapshots") => ("snapshots", "read"),
+            ("sqlite" | "replica" | "linked_replica", "add") => ("add", "write"),
+            ("sqlite" | "replica" | "linked_replica", "update") => ("update", "write"),
+            ("sqlite" | "replica" | "linked_replica", "snapshots") => ("snapshots", "read"),
             ("sqlite", "delete") => ("delete", "write"),
             ("sqlite", "get") => ("get", "read"),
-            ("sqlite", "get_many") => ("get_many", "read"),
+            ("sqlite" | "linked_replica", "get_many") => ("get_many", "read"),
             ("sqlite", "recent") => ("recent", "read"),
             ("replica", "operations") => ("operations", "read"),
             ("replica", "sync") => ("sync", "sync"),
