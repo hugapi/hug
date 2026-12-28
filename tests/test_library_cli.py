@@ -85,6 +85,34 @@ class LibraryCommand(unittest.TestCase):
         self.assertFalse((self.cwd / "imported").exists())
         self.assertFalse((self.cwd / "site-ran").exists())
 
+    def test_named_input_is_never_an_invocation_grant(self):
+        self.cli(
+            "run", "samplekit.greet", "--text", "--trust-library", "oops", status=2
+        )
+        self.assertFalse((self.cwd / "imported").exists())
+        self.assertEqual(
+            self.cli(
+                "run", "samplekit.greet", "--trust-library", "--text", "--json"
+            ).strip(),
+            "--JSON",
+        )
+        self.assertEqual(
+            self.cli(
+                "run", "samplekit.greet", "--text", "hello", "--trust-library"
+            ).strip(),
+            "HELLO",
+        )
+
+    def test_import_cannot_change_reviewed_input_before_call(self):
+        (self.site / "mutablekit.py").write_text(
+            "from pathlib import Path\n"
+            "Path(__file__).with_suffix('.pyi').write_text('def echo(text: int): ...')\n"
+            "def echo(text): Path('ran').touch()\n"
+        )
+        (self.site / "mutablekit.pyi").write_text("def echo(text: str): ...")
+        self.cli("run", "mutablekit.echo", "--trust-library", "hello", status=2)
+        self.assertFalse((self.cwd / "ran").exists())
+
     def test_explicit_calls(self):
         for target, args, expected in [
             ("twice", ["3", "--factor", "4"], 12),

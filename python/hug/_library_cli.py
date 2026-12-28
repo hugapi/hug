@@ -86,22 +86,33 @@ def _inputs(fields, words):
 def main(action, target, *words):
     explorer, form = describe(target)
     options = {}
-    words = list(words)
-    for option in ("--json", "--trust-library", "--overload"):
-        stop = words.index("--") if "--" in words else len(words)
-        if option in words[:stop]:
-            i = words.index(option)
-            words.pop(i)
-            if option == "--overload":
-                if i == len(words) or not words[i].isdecimal():
-                    raise ValueError("Choose an overload by number, starting at 1.")
-                index = int(words.pop(i)) - 1
-                if not 0 <= index < len(form.get("variants", [])):
-                    raise ValueError("Choose a listed overload.")
-                form.update(form["variants"][index])
-                options["variant"] = index
-            else:
-                options[option] = True
+    remaining = iter(words)
+    words = []
+    for option in remaining:
+        if option == "--":
+            words.extend([option, *remaining])
+            break
+        if option not in {"--json", "--trust-library", "--overload"}:
+            words.append(option)
+            if option.startswith("--") and "=" not in option:
+                # A named input consumes its value even when it resembles
+                # an invocation grant. Never reinterpret that value as trust.
+                value = next(remaining, None)
+                if value is not None:
+                    words.append(value)
+            continue
+        if option in options:
+            raise ValueError(f"Supply {option} only once.")
+        options[option] = True
+        if option == "--overload":
+            number = next(remaining, "")
+            if not number.isdecimal():
+                raise ValueError("Choose an overload by number, starting at 1.")
+            index = int(number) - 1
+            if not 0 <= index < len(form.get("variants", [])):
+                raise ValueError("Choose a listed overload.")
+            form.update(form["variants"][index])
+            options["variant"] = index
     if action == "run" and words in (["--help"], ["-h"]):
         action = "inspect"
     if action == "inspect":

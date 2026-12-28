@@ -24,6 +24,22 @@ class InstalledCatalog(unittest.TestCase):
         path.write_text(source, encoding="utf-8")
         return path
 
+    def test_call_snapshot_detects_changes_to_reexported_stub_even_with_same_mtime(
+        self,
+    ):
+        import os
+
+        self.write("catalogsample/__init__.py", "from .api import entry")
+        self.write("catalogsample/api.py", "def entry(x): return x")
+        stub = self.write("catalogsample/api.pyi", "def entry(x: int): ...")
+        snapshot = _installed._Revision()
+        _installed.describe("catalogsample", _revision=snapshot)
+        self.assertTrue(snapshot.unchanged())
+        info = stub.stat()
+        stub.write_text("def entry(x: str): ...")
+        os.utime(stub, ns=(info.st_atime_ns, info.st_mtime_ns))
+        self.assertFalse(snapshot.unchanged())
+
     def test_package_reexport_preserves_public_identity(self):
         init = self.write(
             "catalogsample/__init__.py",

@@ -130,12 +130,28 @@ def inventory(module):
     return entries
 
 
-def describe(module, *, use_stubs=True):
+class _Revision:
+    """Keep the exact read set for the short interval across a trusted import."""
+
+    def __init__(self):
+        self.digest = hashlib.sha256()
+        self.paths = []
+
+    def unchanged(self):
+        current = _Revision()
+        for path in self.paths:
+            if path.is_symlink():
+                return False
+            _record(current, path)
+        return self.digest.digest() == current.digest.digest()
+
+
+def describe(module, *, use_stubs=True, _revision=None):
     entries = _entries(module)
     item = entries[-1]
     path = Path(item["origin"])
     root = path.parents[module.count(".") + int(item["kind"] == "package")]
-    revision = hashlib.sha256()
+    revision = _revision or _Revision()
     for parent in entries[:-1]:
         if parent["kind"] == "package":
             _record(revision, Path(parent["origin"]))
@@ -158,7 +174,7 @@ def describe(module, *, use_stubs=True):
 
     _callable_values(item, scopes, load)
     _type_evidence.enrich(item, scopes, load)
-    item["revision"] = revision.hexdigest()
+    item["revision"] = revision.digest.hexdigest()
     return item
 
 
@@ -256,14 +272,15 @@ def _callable_values(item, scopes, load):
 
 def _record(revision, path):
     info = path.stat()
-    revision.update(
+    revision.paths.append(path)
+    revision.digest.update(
         repr((str(path), info.st_size, info.st_mtime_ns, info.st_ino)).encode()
     )
     if path.suffix in (".py", ".pyi"):
         if info.st_size > 4 * 1024 * 1024:
             raise ValueError("File exceeds the 4 MiB static inspection limit.")
         data = path.read_bytes()
-        revision.update(data)
+        revision.digest.update(data)
         return data
 
 

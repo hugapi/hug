@@ -125,13 +125,17 @@ def _bind(fn, fields, values, prefix=""):
 
 
 def _invoke(module, origin, call, values):
-    data = _installed.describe(module)
+    snapshot = _installed._Revision()
+    data = _installed.describe(module, _revision=snapshot)
     _check(data, origin, call["revision"])
     symbol = next((s for s in data["symbols"] if s["name"] == call["name"]), None)
     if not symbol or symbol["kind"] != call["kind"]:
         raise _ReviewError(_MISMATCH)
     obj, member = _load(module, data, symbol)
-    _check(_installed.describe(module), origin, call["revision"])
+    # Re-read every reviewed source and stub after import. Rebuilding
+    # the complete type graph twice can exhaust the call's CPU budget.
+    if _installed._entries(module)[-1]["origin"] != origin or not snapshot.unchanged():
+        raise _ReviewError(_MISMATCH)
     fields = call["parameters"]
     if member:
         if call["kind"] == "method":
