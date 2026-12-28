@@ -3077,6 +3077,436 @@
     "gap": "Widget check only."
   },
   {
+    "id": "0-consistency",
+    "hope": "0",
+    "section": "Reading the record",
+    "area": "Governance",
+    "category": "guidance",
+    "description": "Reject duplicate decisions and disagreement between the canonical proposal and index.",
+    "source": [
+      "tools/hope_index.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_index.py::ProposalIndex.test_index_status_and_duplicate_decisions_are_checked"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "1-categories",
+    "hope": "1",
+    "section": "Recording decisions",
+    "area": "Governance",
+    "category": "guidance",
+    "description": "Keep distinct draft titles separate while counting canonical files only once.",
+    "source": [
+      "tools/hope_index.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_index.py::ProposalIndex.test_drafts_are_distinct_and_links_not_counted"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-regression",
+    "hope": "executable-hope-verification",
+    "section": "Acceptance",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Detect implementation failure, skip, missing tests, stale source or proposal, absent tooling and restoration.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_failure_skip_missing_and_restoration",
+      "tests/test_hope_status.py::Evidence.test_proposal_and_environment"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-baseline",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Detect lost coverage and compare regressions without rerunning unchanged checks.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_incremental_verification_runs_only_changed_inputs",
+      "tests/test_hope_status.py::Evidence.test_removed_baseline_check_is_visible"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-attachment",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Require an explicit observation with retained artifact and stale detection.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_manual_evidence_requires_retained_observation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-result",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Require a completed test observation independent of incidental output.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_unittest_output_cannot_imply_success_or_hide_a_real_pass"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-installed",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Check installed bytes and source identities before crediting a candidate.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_exact_wheel_compares_installed_code_and_launcher",
+      "tests/test_hope_status.py::Evidence.test_release_snapshot_must_match_pinned_files"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-selected-overload",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Bind the reviewed overload revision only to the selected call shape.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_overload_revision_checks_only_the_selected_shape"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-file",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Send only the approved revision and chosen filename on workflow save.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::save uses only reviewed digest and chosen filename"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "330-stale-grant",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Never retry or silently replace a stale grant.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::a stale grant never retries or silently reapproves"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "311-table-controls",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Expose deliberate sorting and filtering of a projected table.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::sort and filter the live table projection"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "329-narrow",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep direct forms usable at a narrow width with inert examples.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/launcher.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/launcher_test.dart::narrow direct form keeps launcher and inert examples"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "329-recent",
+    "hope": "329",
+    "section": "Authority and effects",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Never replay recent arguments or silently restore prior values.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/launcher.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/launcher_test.dart::recent functions never refill or replay arguments"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "329-keyboard",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Reach the launcher by keyboard, scope search and review a save.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/launcher.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/launcher_test.dart::keyboard launcher, scoped app search and reviewed save"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "336-labels",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Edit selected parameters with named references without displaying raw handles.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_parameter_editing_and_named_references_hide_tokens"
+    ],
+    "gap": "Controller fixture."
+  },
+  {
+    "id": "336-nested",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Validate nested reference labels against live bindings.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_nested_reference_must_use_a_live_label"
+    ],
+    "gap": "Controller fixture."
+  },
+  {
+    "id": "336-switching",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Preserve the workspace across catalog switches without carrying over temporary approval.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_switch_preserves_workspace_and_clears_one_shot_authority"
+    ],
+    "gap": "Controller fixture."
+  },
+  {
+    "id": "336-tables",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Preserve a selected table query during paging and handle reset.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_table_search_survives_paging_and_reset"
+    ],
+    "gap": "Controller fixture."
+  },
+  {
+    "id": "336-variants",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Distinguish typed variant approval from raw input.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_variant_revision_only_for_typed_arguments"
+    ],
+    "gap": "Controller fixture."
+  },
+  {
+    "id": "333-visual-conflict",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Flutter",
+    "category": "guidance",
+    "description": "Edit and undo a visual adaptation without losing source on conflict.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Edit, undo, preview and preserve source after a conflict"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "313-adapt-commit",
+    "hope": "313",
+    "section": "Let people see and change inferred decisions",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Keep preview inert and save only the reviewed adaptation.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_no_run_on_preview_and_only_save_exact_review"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "313-adapt-cancel",
+    "hope": "313",
+    "section": "First session",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Cancel or change an adaptation and preserve concurrent edits.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_cancel_change_and_conflict"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-adapt-grant",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Reject conversions or targets not offered in the reviewed adaptation.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_reject_unlisted_target_or_conversion"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-reopen",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Bridge",
+    "category": "guidance",
+    "description": "Reopen an authored wrapper and example without exposing unrelated edits.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_custom_source_example_and_reopen_without_disclosing_local_edits"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-capture",
+    "hope": "327",
+    "section": "Author and review in hug studio",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Refuse to save invalid wrapper names and example inputs.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_invalid_names_and_examples_never_write"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-positional",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Preserve argument positions when an optional input is omitted during adaptation.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_omitted_input_does_not_shift_later_argument"
+    ],
+    "gap": ""
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",

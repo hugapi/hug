@@ -13,6 +13,8 @@ def inventory(repo, revisions):
         return subprocess.check_output(["git", "-C", repo, *args])
 
     result = {}
+    index = {}
+    redirects = set()
     for i, rev in enumerate(revisions):
         revision = git("rev-parse", "--verify", f"{rev}^{{commit}}").decode().strip()
         tree = git("ls-tree", "-r", revision, "all", "drafts").decode().splitlines()
@@ -25,16 +27,26 @@ def inventory(repo, revisions):
                 continue
             raw = git("show", f"{revision}:{path}")
             body = raw.decode()
-            if body.startswith("# Record Relationships\n\nAccepted as "):
+            redirect = re.fullmatch(
+                r"# [^\n]+\n\nAccepted as \[.+?\]\(\.\./all/(HOPE-\d+[-\w]+\.md)\)\.\s*",
+                body,
+            )
+            if draft and redirect:
+                redirects.add(redirect[1])
                 continue
             header = dict(re.findall(r"^\| (\w+): \| (.+?) \|", body, re.MULTILINE))
+            if not {"HOPE", "Title", "Type", "Status"} <= header.keys():
+                raise ValueError(f"Missing proposal metadata in {path}")
             key = (
                 Path(path).stem.removeprefix("HOPE-9999--").lower()
                 if draft
                 else header["HOPE"]
             )
             if key in result:
-                if result[key]["sha256"] != hashlib.sha256(raw).hexdigest():
+                if (
+                    not draft
+                    or result[key]["sha256"] != hashlib.sha256(raw).hexdigest()
+                ):
                     raise ValueError(f"Resolve competing versions of {key}")
                 continue
             if draft != (header["Status"] == "Draft") or not Path(path).name.startswith(
@@ -51,11 +63,25 @@ def inventory(repo, revisions):
                 "sections": re.findall(r"^## (.+)", body, re.MULTILINE),
             }
             if key == "0":
-                index = dict(
-                    re.findall(r"^\| (\d+) \| \[.*?\]\((.*?)\)", body, re.MULTILINE)
-                )
-    if {k: Path(v["path"]).name for k, v in result.items() if k.isdigit()} != index:
+                for number, title, file, kind, status in re.findall(
+                    r"^\| (\d+) \| \[(.*?)\]\((.*?)\) \| (.*?) \| (.*?) \|$",
+                    body,
+                    re.MULTILINE,
+                ):
+                    if number in index:
+                        raise ValueError(f"Duplicate index entry {number}")
+                    index[number] = (title, file, kind, status)
+    numbered = {
+        k: (v["title"], Path(v["path"]).name, v["type"], v["status"])
+        for k, v in result.items()
+        if k.isdigit()
+    }
+    if not index or numbered != index:
         raise ValueError("HOPE 0 and canonical numbered proposals disagree")
+    if redirects - {
+        file for _, file, _, status in numbered.values() if status == "Accepted"
+    }:
+        raise ValueError("Draft redirect has no accepted target")
     return result
 
 
