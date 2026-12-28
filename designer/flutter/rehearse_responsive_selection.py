@@ -8,9 +8,9 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from projection_fixture import LABEL, MODULE, settings
+from projection_fixture import LABEL, MODEL, MODULE, settings
 from rehearse import button, enter, visit
-from rehearse_paged_gallery import MODEL, projected, resize
+from rehearse_paged_gallery import projected, resize
 from rehearse_visual import exchange, pick
 
 SOURCE = (

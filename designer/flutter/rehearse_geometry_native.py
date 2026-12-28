@@ -64,6 +64,65 @@ def desktop(launcher):
                 x.XFree(children)
 
         folder = Path("/projects")
+        if (folder / "inventory.py").exists():
+            os.chdir(folder)
+            stack.enter_context(
+                running(launcher.with_name("app-only"), "hug", "ui", "inventory.py")
+            )
+            os.chdir(tmp)
+            ui = controls("org.hugapi.hug_flutter")
+            window = wait(find_window, "Flutter inventory window")
+
+            def visible():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            def resize(width):
+                x.XMoveResizeWindow(connection, window, 0, 0, width, 900)
+                x.XSync(connection, 0)
+
+            def chosen():
+                tree = visible()
+                return (
+                    "3 · Hinge" in tree and "2031-05-04" in tree and "Units 31" in tree
+                )
+
+            try:
+                resize(1100)
+                ui.tap("button", "Choose a record")
+                ui.tap("button", "3 · Hinge")
+                wait(chosen, "Third matching label")
+                for width in [390, 1100, 599, 600, 390]:
+                    resize(width)
+                    if width < 600:
+                        wait(
+                            lambda: (
+                                "2031-05-02" in visible() and "Units" not in visible()
+                            ),
+                            "Cards",
+                        )
+                    else:
+                        wait(chosen, "Selection restored")
+                ui.tap("button", "Refresh")
+                calls = folder / "calls"
+                wait(
+                    lambda: calls.read_text().splitlines() == ["read", "read"],
+                    "Second read",
+                )
+                resize(1100)
+                wait(
+                    lambda: ui.find("button", "Choose a record"), "New snapshot cleared"
+                )
+                assert "Clear selection" not in visible()
+                assert calls.read_text().splitlines() == ["read", "read"]
+                print(
+                    "Native responsive selection and replacement passed, two reads, no writes."
+                )
+            except Exception:
+                print(visible()[:600], flush=True)
+                raise
+            return
         (folder / "activities.py").write_bytes((HERE / "activities.py").read_bytes())
         # A divider fills its slot. Use one in each occupied row slot and
         # one inside the padded column to measure bounds without theme colors.
@@ -137,4 +196,9 @@ if __name__ == "__main__":
         from rehearse_interrupt_native import sandbox
 
         with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
+            if "--selection" in sys.argv[2:]:
+                from rehearse_responsive_selection import LAYOUT, SOURCE
+
+                (Path(projects) / "inventory.py").write_bytes(SOURCE)
+                (Path(projects) / "hug.layout.toml").write_text(LAYOUT)
             sandbox(launcher, projects, scenario="geometry")

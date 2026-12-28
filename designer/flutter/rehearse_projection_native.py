@@ -12,7 +12,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from projection_fixture import MODULE, RULES, SOURCE, settings
+from projection_fixture import (
+    CALLS,
+    HIDDEN,
+    MODULE,
+    NAMES,
+    PAGED,
+    RULES,
+    SOURCE,
+    settings,
+)
 
 
 def exercise(ui, wait, kind):
@@ -53,6 +62,60 @@ def exercise(ui, wait, kind):
     assert "hinge" not in labels().lower()
 
 
+def paginate(ui, wait, kind, calls):
+    def tree():
+        text = " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
+        assert not any(value in text for value in HIDDEN), text
+        return text.lower()
+
+    def page(step, first, total):
+        expected = CALLS[: step + 1]
+        wait(
+            lambda: calls.exists() and calls.read_text().splitlines() == expected,
+            f"Read {step}",
+        )
+        wait(
+            lambda: ui.find("button", "Newest" if first >= 2 else "Older"), "Navigation"
+        )
+        if kind == "summary":
+            wait(lambda: f"units total · {total}" in tree(), f"Summary {total}")
+            assert not any(name.lower() in tree() for name in NAMES)
+            return
+        wait(
+            lambda: (
+                ui.find("text", "Search this page")
+                and not ui.find("button", "Clear search")
+            ),
+            "Page reset",
+        )
+        name = NAMES[first]
+        if kind == "selection":
+            ui.tap("button", "Choose a record")
+            ui.tap("button", f"1 · {name}")
+        wait(lambda: name.lower() in tree(), f"First record {name}")
+        if step <= 2:
+            ui.enter("Search this page", "priv")
+            wait(lambda: "no matches on this page" in tree(), "Private field excluded")
+            ui.enter("Search this page", name[:3])
+            wait(lambda: "1 of 2 on this page" in tree(), "Local search")
+        assert calls.read_text().splitlines() == expected
+
+    page(1, 0, 126)
+    ui.tap("button", "Older")
+    page(2, 2, 47)
+    ui.tap("button", "Newest")
+    page(3, 0, 126)
+    ui.tap("button", "Station · Stock")
+    ui.tap("button", "Bench")
+    assert calls.read_text().splitlines() == CALLS[:4]
+    ui.tap("button", "Apply filters · Stock")
+    page(4, 0, 103)
+    ui.tap("button", "Older")
+    page(5, 3, 16)
+    ui.tap("button", "Newest")
+    page(6, 0, 103)
+
+
 def desktop(launcher):
     assert socket.if_nameindex() == [(1, "lo")]
     assert (
@@ -65,7 +128,10 @@ def desktop(launcher):
         isolate(Path(tmp), stack)
         root = Path("/projects")
         source = root / MODULE
-        source.write_bytes(SOURCE)
+        paged = source.exists()
+        data = PAGED if paged else SOURCE
+        source.write_bytes(data)
+        calls = root / "calls"
         layout = root / "hug.layout.toml"
         for kind in RULES:
             print("Checking", kind, flush=True)
@@ -79,7 +145,10 @@ def desktop(launcher):
                     lambda ui=ui: next(ui.nodes(), None), "Window"
                 ).get_process_id()
                 try:
-                    exercise(ui, wait, kind)
+                    if paged:
+                        paginate(ui, wait, kind, calls)
+                    else:
+                        exercise(ui, wait, kind)
                 except Exception:
                     print(
                         [
@@ -93,15 +162,20 @@ def desktop(launcher):
                 time.sleep(0.85)
                 close_window(pid)
                 assert child.wait(timeout=10) == 0
+            if paged:
+                assert calls.read_text().splitlines() == CALLS
+                calls.unlink()
             assert set(root.iterdir()) == {source, layout}
-            assert source.read_bytes() == SOURCE and layout.read_text() == design
+            assert source.read_bytes() == data and layout.read_text() == design
     print("Verified projected results in all twelve Linux views.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
-    launcher = parser.parse_args().launcher.resolve(strict=True)
+    parser.add_argument("--paged", action="store_true")
+    args = parser.parse_args()
+    launcher = args.launcher.resolve(strict=True)
     if sys.platform != "linux" or not __debug__:
         parser.error("Use Linux with Python assertions enabled.")
     if HERE == Path("/trial"):
@@ -110,4 +184,6 @@ if __name__ == "__main__":
         from rehearse_interrupt_native import sandbox
 
         with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
+            if args.paged:
+                (Path(projects) / MODULE).write_bytes(PAGED)
             sandbox(launcher, projects, scenario="projection")

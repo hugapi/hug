@@ -109,7 +109,10 @@ and metric. Clocks use the underlying timestamp text. Summaries always
 describe the loaded page and have no search box. The query lives in the
 widget and resets when the projected field names change.
 
-A selected record stays selected as long as it remains in the matches.
+For a display-only selection, try switching to phone cards and back.
+The same row returns even when several records share a label. Its details
+use the fields visible at the current width. This works within one loaded
+page and does not carry a prefill approval across views.
 Filtering it out clears the selection. Clearing the search restores the
 rows and leaves that selection empty. Refreshing the page also clears the
 selection, even if the new rows look identical. To start a draft from a
@@ -250,7 +253,10 @@ before saving.
   author values. Preserve a live browser query on resize.
 - [x] Check projected search and accessible text across the same twelve
   result views and verify page-local selection in Chromium and Linux.
-- [ ] Check tooltip text and pagination across the gallery. Check
+- [x] Verify paged navigation and local search reset across all twelve
+  views in Chromium and native Linux, including a one-row filtered last page.
+- [x] Restore a display selection after resizing and clear it on replacement.
+- [ ] Check tooltip text across the gallery. Check
   limits, number formats, badges, grouping and reuse across both hosts.
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
@@ -2207,3 +2213,27 @@ analysis, 438 Flutter tests and 14 installed web host checks passed.
   replaced the active beta.
 * Both installed page comparisons also passed on dd, including the
   protected browser draft and native keyboard selection and Run reviews.
+
+
+### Responsive record selection and paged gallery
+
+The earlier dd browser app twice lost the third of three records labelled
+Hinge after switching to cards and back. The de development renderer
+(`13e87c60`, shared change `cb9456eb`) keeps only a row position within the
+same immutable page. Callers must replace the row list on each new snapshot.
+Neither displayed labels nor database IDs serve as selection keys.
+
+* Run `rehearse_responsive_selection.py` with the app-only launcher and
+  `rehearse_geometry_native.py` with the paired launcher and `--selection`.
+  Chromium and private Linux Xwayland both restored the third record with
+  31 units and date 2031-05-04. Native also crossed 599 and 600 pixels.
+  A refresh in cards cleared the choice even with identical replacement
+  rows. Each run made two reads including the initial one and no writes.
+* `rehearse_paged_gallery.py --check-search-reset` and
+  `rehearse_projection_native.py --paged` used the same fictional parts.
+  Each host recorded six reads per view across all twelve views, with
+  All and Bench filters, Older and Newest, and no writes. Local search
+  did not fetch a page. Summary showed page totals without search.
+* Native prefill cancellation and explicit review passed separately, as
+  did native width measurements. The isolated app and studio Flutter suites
+  passed 200 and 451 tests respectively. No beta or installer change.
