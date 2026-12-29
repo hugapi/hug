@@ -744,3 +744,13 @@ save, undo, redo, and reopening a nested package binding. The latest
 also covers [trusted inspection](docs/libraries.md#inspect-a-compiled-function),
 relocated bindings and opt-in observed results. Hosted verification of
 this pair and the owner walkthrough remain open.
+
+## Installed extension panels
+
+Native Studio opens a read-only extension browser with F8. A panel references
+a documentation hook on the same wheel target. The dialog displays literal
+documentation and the associated capabilities as plain text. It does not run
+a renderer supplied by a wheel or load a project. The offscreen
+`qt_desktop.py -k extension_panel` case checks keyboard activation, Escape,
+literal markup, removal on reopen and the untouched source. Flutter Studio
+and the web editor do not yet provide this dialog.

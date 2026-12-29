@@ -630,6 +630,9 @@ class Studio(QMainWindow):
             lambda: self.page_review("reverse", {"token": self.function_token})
         )
         self.source_action = action(file, "Python source", "F4", self.source)
+        self.panels_action = action(
+            file, "Extension panels", "F8", self.extension_panels
+        )
         self.recovery_action = file.addAction("Recovery")
         self.recovery_action.triggered.connect(self.recovery)
         self.reverse_page = edit.addAction("Undo page change")
@@ -1049,6 +1052,67 @@ class Studio(QMainWindow):
 
         dialog.accepted.connect(resolved)
         dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
+    def extension_panels(self):
+        """Show wheel-declared help and related capabilities without importing tools."""
+        from hug.extensions import Kind, documentation, inventory
+
+        hooks, issues = inventory()
+        panels = sorted(
+            (h for h in hooks if h.kind == Kind.PANEL),
+            key=lambda h: (h.distribution, h.name),
+        )
+        dialog = QDialog(self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setWindowTitle("Extension panels")
+        dialog.resize(520, 380)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label("Installed extensions in this interpreter", True))
+        choices = QComboBox()
+        choices.setAccessibleName("Choose an extension panel")
+        choices.addItems([f"{h.distribution} · {h.name}" for h in panels])
+        choices.setVisible(bool(panels))
+        layout.addWidget(choices)
+        details = QPlainTextEdit()
+        details.setAccessibleName("Panel contents")
+        details.setReadOnly(True)
+        details.setTabChangesFocus(True)
+        layout.addWidget(details)
+
+        def select(index):
+            if index < 0:
+                details.setPlainText("No extension panels available.")
+                return
+            panel = panels[index]
+            related = [
+                h
+                for h in hooks
+                if h.distribution == panel.distribution and h.target == panel.target
+            ]
+            try:
+                (page,) = [h for h in related if h.kind == Kind.DOCS]
+                content = documentation(panel.distribution)[page.name]
+            except (KeyError, OSError, SyntaxError, ValueError):
+                details.setPlainText("Panel unavailable. Run hug extensions check.")
+                return
+            lines = [panel.description, content]
+            lines.extend(
+                f"{h.kind.value} · {h.name}"
+                for h in related
+                if h.kind not in (Kind.PANEL, Kind.DOCS)
+            )
+            details.setPlainText("\n\n".join(line for line in lines if line))
+
+        choices.currentIndexChanged.connect(select)
+        select(choices.currentIndex())
+        if issues:
+            layout.addWidget(
+                label("Some extensions need attention. Run hug extensions check.")
+            )
+        buttons = QDialogButtonBox(BUTTON.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
         dialog.open()
 
     def source(self):

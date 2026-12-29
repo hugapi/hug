@@ -374,6 +374,49 @@ class Desktop(unittest.TestCase):
             self.wait(lambda: not w.runner.busy)
             self.assertFalse((root / "imported").exists())
 
+    def test_extension_panel(self):
+        from unittest.mock import patch
+
+        from hug import extensions
+
+        w = self.open("shipping/file.py", "calculate_shipping")
+        target = "demo.tools:review"
+        hooks = [
+            extensions.Hook("demo", kind, "review", target)
+            for kind in (
+                extensions.Kind.PANEL,
+                extensions.Kind.DOCS,
+                extensions.Kind.MCP,
+            )
+        ]
+        with (
+            patch.object(extensions, "inventory", return_value=(hooks, [])),
+            patch.object(
+                extensions, "documentation", return_value={"review": "<b>Plain</b>"}
+            ),
+            patch.object(extensions.Hook, "load", side_effect=AssertionError),
+        ):
+            self.app.processEvents()
+            QTest.keyClick(w, Qt.Key.Key_F8)
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            text = dialog.findChild(QPlainTextEdit)
+            self.assertTrue(text.isReadOnly())
+            self.assertIn("<b>Plain</b>", text.toPlainText())
+            self.assertIn("mcp · review", text.toPlainText())
+            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+            self.wait(lambda: self.app.activeModalWidget() is None)
+            hooks.clear()
+            w.panels_action.trigger()
+            self.wait(lambda: self.app.activeModalWidget() is not None)
+            dialog = self.app.activeModalWidget()
+            self.assertIn(
+                "No extension panels", dialog.findChild(QPlainTextEdit).toPlainText()
+            )
+            dialog.reject()
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertFalse(self.path.with_name("imported").exists())
+
     def test_studio_artwork(self):
         w = self.open("shipping/file.py", "calculate_shipping")
         self.assertFalse(w.windowIcon().pixmap(32, 32).isNull())
