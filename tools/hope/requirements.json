@@ -5113,6 +5113,25 @@
     "gap": ""
   },
   {
+    "id": "304-inspect-override",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Callables",
+    "category": "example",
+    "description": "Show inline precedence when hints differ and explain explicit override aliases before a trusted run.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_stubs.py",
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_override_alias_explains_unresolved_control_before_trusted_run",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_differing_stub_annotation_keeps_inline_control"
+    ],
+    "gap": "Static controls remain unresolved for unsupported aliases."
+  },
+  {
     "id": "304-live-hints",
     "hope": "304",
     "section": "Binding rules",
@@ -6563,6 +6582,22 @@
     "tests": [],
     "gap": "Human assessment of relevance remains necessary even when a runner succeeds.",
     "state": "Draft"
+  },
+  {
+    "id": "326-first-list-item",
+    "hope": "326",
+    "section": "Shared behavior",
+    "area": "Flutter",
+    "category": "example",
+    "description": "Keep a single editable list item distinct from its group label and expose its typed value.",
+    "source": [
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/form_updates_test.dart::a single list editor exposes its own label and typed value"
+    ],
+    "gap": "Widget semantics only. Does not verify operating system speech."
   },
   {
     "id": "326-revisit-result",
