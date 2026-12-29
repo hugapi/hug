@@ -117,7 +117,7 @@ def _service(options):
     return connect
 
 
-def _operation(connect, operation):
+def _operation(connect, operation, *, dashboard=False):
     from hug.use import ServiceError
 
     try:
@@ -128,9 +128,10 @@ def _operation(connect, operation):
         ) from None
 
     def read_failure():
+        syntax = "watch ID OFFSET" if dashboard else "--after OFFSET"
         return ValueError(
-            "History read failed. Check the service and resume with --after "
-            "and the last complete event offset (0 to start over)."
+            f"History read failed. Check the service and resume with {syntax}. "
+            "Use the last complete event offset (0 to start over)."
         )
 
     def invoke(*arguments):
@@ -345,7 +346,7 @@ def _keyboard(options):
     # Never interpret a second line from a credential source as an action.
     if hasattr(os, "ctermid") and sys.stdout.isatty():
         try:
-            return open(os.ctermid(), encoding="utf-8")
+            return open(os.ctermid(), encoding="utf-8", errors="replace")
         except OSError:
             pass
     raise ValueError("Piped authorization with --ui requires a controlling terminal")
@@ -359,15 +360,30 @@ def _watch_offset(words):
     raise ValueError("Use watch followed by a job and optional event offset")
 
 
-def _watch(events):
+def _watch(events, keyboard):
     try:
-        print("Watching history. Ctrl+C returns to the dashboard.", flush=True)
+        print(
+            "Watching history. Commands are ignored. Ctrl+C returns to the dashboard.",
+            flush=True,
+        )
         for event in events:
             fraction = event["fraction"]
             progress = "" if fraction is None else " " + format_progress(fraction)
             print(f"#{event['offset']} {event['kind']}{progress}", flush=True)
     except KeyboardInterrupt:
         print("\nStopped watching.")
+    finally:
+        # A command typed while watching must never run against a later
+        # snapshot. Flush only this dashboard's input, never its output.
+        if os.name == "posix":
+            import termios
+
+            termios.tcflush(keyboard, termios.TCIFLUSH)
+        elif sys.platform == "win32":
+            import msvcrt
+
+            while msvcrt.kbhit():
+                msvcrt.getwch()
 
 
 def _service_dashboard(connect, command, keyboard, interval):
@@ -377,8 +393,11 @@ def _service_dashboard(connect, command, keyboard, interval):
             if words[:1] == ["watch"]:
                 offset = _watch_offset(words)
                 job = _remote_job(words[1])
-                read = _operation(connect, "event_lines")
-                _watch(follow_service(read, job, offset=offset, interval=interval))
+                read = _operation(connect, "event_lines", dashboard=True)
+                _watch(
+                    follow_service(read, job, offset=offset, interval=interval),
+                    keyboard,
+                )
             else:
                 action, job = dashboard_command(command)
                 if job is not None:
@@ -409,9 +428,14 @@ def _service_dashboard(connect, command, keyboard, interval):
 def _prompt(message, keyboard):
     # Flush in Python before the blocking read so an interrupt at prompt
     # display can unwind through the extension command's normal exit path.
-    print(message, end="", flush=True)
-    line = keyboard.readline()
-    return line.strip() if line else "q"
+    while True:
+        print(message, end="", flush=True)
+        try:
+            line = keyboard.readline()
+        except UnicodeDecodeError:
+            print("Could not read command. Try again.", file=sys.stderr)
+            continue
+        return line.strip() if line else "q"
 
 
 def dashboard(queue, *, interval=0.2):
@@ -455,7 +479,10 @@ def dashboard(queue, *, interval=0.2):
                 raise ValueError("Choose a listed row")
             job = jobs[int(command[1]) - 1]["id"]
             if command[0] == "watch":
-                _watch(Future(queue, job).follow(offset=offset, interval=interval))
+                _watch(
+                    Future(queue, job).follow(offset=offset, interval=interval),
+                    sys.stdin,
+                )
             elif command[0] == "logs":
                 print(json.dumps(queue.events(job)))
             elif command[0] == "dependencies":

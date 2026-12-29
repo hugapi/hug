@@ -43,6 +43,8 @@ In `hug tasks --ui`, press Enter to refresh or type `watch 1` to follow
 the first displayed job. The number selects the job ID in that snapshot.
 Events include a per-job offset, state or progress, and no private messages.
 Ctrl+C during a watch returns to the dashboard without cancelling work.
+Commands typed during a watch are discarded. Wait for the next prompt
+before issuing a control command.
 After a refresh, check the ID again before selecting a row. For example,
 `watch 2 17` follows the second row after event 17. Use
 `hug tasks --ui --interval 5` for slower idle polling. Other commands

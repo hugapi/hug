@@ -174,6 +174,7 @@ def work():
             self.assertIn(job.encode(), read())
             send("watch 1")
             read(b"#1 queued")
+            send("cancel 1")
             send(b"\x03")
             self.assertIn(b"Stopped watching", read())
             self.assertEqual(

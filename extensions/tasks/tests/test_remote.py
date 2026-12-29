@@ -80,6 +80,11 @@ def dashboard(command:str, *, _actor) -> str:
 @hug.post("/event_lines", provide={"_actor":identify})
 def event_lines(job:str, offset:int, *, _actor) -> list[str]:
     page = controls().event_lines(_actor, job, offset=offset)
+    if (root / "pause_read").exists():
+        (root / "reading").touch()
+        deadline = time.monotonic() + 10
+        while (root / "pause_read").exists() and time.monotonic() < deadline:
+            time.sleep(.05)
     if (root / "malformed").exists():
         page.append(json.dumps(dict(json.loads(page[0]), offset=2, message="private")))
     return page
@@ -238,6 +243,7 @@ class NamedService(unittest.TestCase):
             saved.rename(config)  # The separate worker needs its own connection.
             send("watch " + self.due + " 1")
             read(b"Watching history")
+            send("cancel " + self.slow)
             self.call("worker", "--job", self.due)
             page = read()
             self.assertNotIn(b"#1 queued", page)
@@ -247,6 +253,13 @@ class NamedService(unittest.TestCase):
             self.assertNotIn(b"private", page)
             send("result " + self.due)
             self.assertIn(b"42", read().splitlines())
+            self.assertEqual(self.queue.get(self.slow)["state"], "queued")
+            send("watch " + self.due + " 9999")
+            failure = read()
+            self.assertIn(b"watch ID OFFSET", failure)
+            self.assertNotIn(b"--after", failure)
+            send(b"\xff\n")
+            self.assertIn(b"Use list", read())
             send("watch " + self.slow)
             read(b"#1 queued")
             (self.server / "scope.json").write_text("[]")
@@ -254,6 +267,35 @@ class NamedService(unittest.TestCase):
             send("inspect " + self.due)
             self.assertIn(b"denied", read())
         self.assertEqual(self.queue.get(self.slow)["state"], "queued")
+
+    @unittest.skipUnless(os.name == "posix", "needs PTY")
+    def test_interrupt_outstanding_read(self):
+        from dashboard_pty import terminal
+
+        with terminal(
+            self.client,
+            "--service",
+            "jobs",
+            "--authorization-stdin",
+            env=self.env,
+            credentials=b"synthetic-reader\n",
+        ) as (send, read):
+            read()
+            pause = self.server / "pause_read"
+            pause.touch()
+            try:
+                send("watch " + self.due)
+                read(b"Watching history")
+                deadline = time.monotonic() + 5
+                while not (self.server / "reading").exists():
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                send(b"\x03")
+                self.assertIn(b"Stopped watching", read())
+            finally:
+                pause.unlink()
+            send("inspect " + self.due)
+            self.assertIn(b"queued", read())
 
     def test_failed_write_cannot_be_claimed_again(self):
         (self.server / "lost").touch()
