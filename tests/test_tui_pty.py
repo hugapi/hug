@@ -279,6 +279,31 @@ def quote(weight: int):
             self.expect("Edit a parameter")
             self.send("\x1bqq")
 
+    def test_small_launcher_discards_only_the_form_after_confirmation(self):
+        with self.launch("html.escape") as (process, slave):
+            self.expect("Run html.escape")
+            self.send("\rTea & Cake\rwr")
+            self.expect("Type yes")
+            self.send(" yes\r")
+            self.expect("Tea &amp; Cake")
+            self.send("\x1b")
+            self.expect("F5 new call")
+            termios.tcsetwinsize(slave, (12, 38))
+            process.send_signal(signal.SIGWINCH)
+            switch = "\x1b[15~\t\t\rhtml.unescape\r"
+            self.send(switch)
+            self.expect("Leave this form")
+            self.expect("live objects")
+            self.send("\x1b")
+            self.expect("Tea & Cake")
+            self.send(switch)
+            self.expect("Type yes")
+            self.send("yes\r")
+            self.expect("reuse live results")
+            self.send("wb\r")
+            self.expect("result_1 · str")
+            self.send("\x1bqq")
+
     def test_reuse_live_result_across_calls_and_review_on_a_small_screen(self):
         with self.launch("stdlib") as (process, slave):
             self.expect("Type to search")

@@ -576,12 +576,12 @@ class Library:
             if not target:
                 return
             target = target.strip()
-        if (
-            self.symbol
-            and self.values
-            and not s.confirm("Leave this form and discard its inputs?")
-        ):
-            return
+        if self.symbol and self.values:
+            prompt = "Leave this form and discard its inputs?"
+            if self.objects and self.objects.objects:
+                prompt += " Your live objects stay available."
+            if not s.confirm(prompt, review=()):
+                return
         try:
             explorer = Explorer(target, local_results=True)
             inventory = explorer.request({"action": "inventory"})
