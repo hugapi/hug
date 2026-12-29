@@ -319,9 +319,13 @@ class Project:
             if path.parent == source_root and path.name != "__init__.py"
             else None
         )
-        if short and short != key and (prior := sys.modules.get(short)):
-            if Path(vars(prior).get("__file__") or "").resolve() == path:
-                sys.modules.setdefault(key, prior)
+        if (
+            short
+            and short != key
+            and (prior := sys.modules.get(short))
+            and Path(vars(prior).get("__file__") or "").resolve() == path
+        ):
+            sys.modules.setdefault(key, prior)
         try:
             module = importlib.import_module(key)
         except ModuleNotFoundError as exc:
