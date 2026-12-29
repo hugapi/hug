@@ -491,7 +491,7 @@ def sealed():
         self.assertEqual(events, ["open", "checked", "close"])
 
     async def test_concurrent_drain(self):
-        for cancel in (False, True):
+        for cancel in (False, "shutdown", "receive"):
             with self.subTest(cancel_shutdown=cancel):
                 await self._concurrent_drain(cancel)
 
@@ -573,12 +573,15 @@ def sealed():
             running[0].cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await running[0]
-            await incoming.put({"type": "lifespan.shutdown"})
+            if cancel == "receive":
+                lifespan.cancel("shutdown timeout")
+            else:
+                await incoming.put({"type": "lifespan.shutdown"})
             done, _ = await asyncio.wait([lifespan], timeout=0.05)
             self.assertFalse(done)
             self.assertEqual(len(events), 1)
             if cancel:
-                lifespan.cancel("shutdown timeout")
+                lifespan.cancel("second" if cancel == "receive" else "shutdown timeout")
                 await asyncio.wait([lifespan], timeout=0.05)
         finally:
             release.set()

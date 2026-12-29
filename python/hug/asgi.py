@@ -2,7 +2,9 @@
 
 import asyncio
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from urllib.parse import quote, unquote
 
 from ._client import TestClient, application, check_served_validation
@@ -143,6 +145,7 @@ class Application:
             negotiation=self._negotiation,
             legacy_http=self._legacy_http,
         )
+        cancelled = None
         try:
             try:
                 await loop.run_in_executor(self._pool, self._client.__enter__)
@@ -158,27 +161,38 @@ class Application:
             await send({"type": "lifespan.startup.complete"})
             if (await receive())["type"] != "lifespan.shutdown":
                 raise RuntimeError("Expected ASGI shutdown.")
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+            raise
         finally:
             self._ready = False
 
             # asyncio.wait leaves its inputs running on cancellation. A
             # separate cleanup task could itself be cancelled by Runner.
-            cancelled = None
+            shielded = False
 
             async def drain(pending):
-                nonlocal cancelled
+                nonlocal cancelled, shielded
                 while pending:
                     try:
                         _, pending = await asyncio.wait(pending)
                     except asyncio.CancelledError as exc:
                         if cancelled is None:
                             cancelled = exc
+                        # AnyIO cancel scopes cancel again at every await.
+                        # Shield only after observing the first cancellation.
+                        if not shielded and "anyio" in sys.modules:
+                            from anyio import CancelScope
+
+                            scopes.enter_context(CancelScope(shield=True))
+                            shielded = True
                         pending = {f for f in pending if not f.done()}
 
             try:
-                await drain(set(self._pending))
-                close = loop.run_in_executor(self._pool, self._client.close)
-                await drain({close})
+                with ExitStack() as scopes:
+                    await drain(set(self._pending))
+                    close = loop.run_in_executor(self._pool, self._client.close)
+                    await drain({close})
                 try:
                     close.result()
                     closed = True
