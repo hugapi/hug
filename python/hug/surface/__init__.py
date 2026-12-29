@@ -263,6 +263,9 @@ def _check_node(item):
                 ("int", "currency"),
                 ("float", "number"),
                 ("bool", "select"),
+                ("date", "date"),
+                ("time", "time"),
+                ("datetime", "datetime-local"),
                 ("choice", "select"),
             ):
                 raise ValueError("Unsupported input control")

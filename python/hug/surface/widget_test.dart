@@ -13,6 +13,113 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  test(
+    'calendar and clock fields validate local values without normalization',
+    () {
+      for (final entry in {
+        'date': (
+          ['0001-01-01', '2000-02-29', '9999-12-31'],
+          ['0000-01-01', '1900-02-29', '2100-02-29', '2026-04-31', '2028-2-29'],
+        ),
+        'time': (
+          ['00:00', '23:59:59', '23:59:59.999', '08:30:01.5'],
+          ['24:00', '12:60', '10:01:60', '09:00Z', '10:01.4', '00:00:00.1111'],
+        ),
+        'datetime': (
+          ['2024-03-10T02:30', '2028-02-29T09:30:00.007'],
+          [
+            '2028-02-29 09:30',
+            '2024-03-10T02:30-08:00',
+            '2028-02-29T12:00Z',
+            '2027-02-29T08:30',
+          ],
+        ),
+      }.entries) {
+        final field = <String, dynamic>{'type': entry.key, 'required': true};
+        for (final value in entry.value.$1) {
+          expect(fieldValue(field, value), value);
+        }
+        for (final value in ['', ...entry.value.$2]) {
+          expect(
+            () => fieldValue(field, value),
+            throwsFormatException,
+            reason: value,
+          );
+        }
+        expect(fieldValue({...field, 'required': false}, ''), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'local picker cancellation keeps the date, focus and milliseconds',
+    (tester) async {
+      final submissions = <Node>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PreviewForm(
+                {
+                  'button': 'Schedule',
+                  'fields': [
+                    {
+                      'name': 'start',
+                      'label': 'Start',
+                      'type': 'datetime',
+                      'control': 'datetime-local',
+                      'required': true,
+                    },
+                    {
+                      'name': 'at',
+                      'label': 'At',
+                      'type': 'time',
+                      'control': 'time',
+                      'required': false,
+                    },
+                  ],
+                },
+                endpoint: Uri.parse('https://example.test/api/schedule'),
+                submit: (_, values) async {
+                  submissions.add(values);
+                  return 'Confirmed';
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      final start = find.byType(TextFormField).first;
+      Future<void> tap(Finder f) async {
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(start, '2100-02-29T15:40');
+      await tap(find.text('Schedule'));
+      expect(submissions, isEmpty);
+      expect(find.textContaining('Use a valid'), findsOneWidget);
+      const value = '2028-02-29T15:40:03.125';
+      await tester.enterText(start, value);
+      await tap(find.byIcon(Icons.calendar_today).first);
+      await tap(find.text('OK'));
+      await tap(find.text('Cancel'));
+      expect(find.text(value), findsOneWidget);
+      await tap(find.byIcon(Icons.calendar_today).first);
+      await tap(find.text('OK'));
+      await tap(find.text('OK'));
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(submissions, isEmpty);
+      await tap(find.text('Schedule'));
+      expect(submissions.single, {'start': value});
+    },
+  );
   testWidgets(
     'nullable false and zero survive denial and hidden invalid drafts',
     (tester) async {

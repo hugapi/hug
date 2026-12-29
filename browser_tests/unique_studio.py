@@ -42,6 +42,7 @@ def check(page, root, capture=None):
                 {"kind": "text", "value": "Inherited", "children": []},
                 {
                     "kind": "form",
+                    "key": "pickup",
                     "children": [],
                     "action": None,
                     "button": "Review",
@@ -53,7 +54,14 @@ def check(page, root, capture=None):
                             "control": "number",
                             "required": False,
                             "nullable": True,
-                        }
+                        },
+                        {
+                            "name": "until",
+                            "label": "Until",
+                            "type": "datetime",
+                            "control": "datetime-local",
+                            "required": False,
+                        },
                     ],
                 },
             ],
@@ -69,6 +77,10 @@ def check(page, root, capture=None):
             page.locator("#preview").get_by_text(
                 "default, value or None", exact=False
             ).wait_for()
+            page.locator("#preview").get_by_text("Until · datetime-local").wait_for()
+            page.get_by_label("label · pickup.until", exact=True).fill(
+                "Pickup deadline"
+            )
             for field in model["root"]["children"][1]["fields"]:
                 if "bounds" in field:
                     page.locator("#preview").get_by_text(
@@ -97,6 +109,9 @@ def check(page, root, capture=None):
             page.get_by_text("Saved", exact=True).wait_for()
             assert load(root / "surface.json")["root"]["kind"] == "row"
             assert load(root / "surface.json")["tokens"]["icon"] == "leaf"
+            until = load(path)["root"]["children"][-1]["children"][1]["fields"][1]
+            assert until["label"] == "Pickup deadline"
+            assert until["control"] == "datetime-local"
             saved_tokens = load(path)["tokens"]
             assert (
                 saved_tokens["gradient"] == "linear-gradient(60deg, #112222, #223333)"

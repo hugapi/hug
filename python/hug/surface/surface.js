@@ -523,7 +523,44 @@ function notebook(spec, parent) {
   title.oninput = body.oninput = edit;
   draw();
 }
+const localFormats = new Map([
+  ["date", "YYYY-MM-DD"],
+  ["time", "HH:MM or HH:MM:SS.sss"],
+  ["datetime", "YYYY-MM-DDTHH:MM or YYYY-MM-DDTHH:MM:SS.sss"],
+]);
+
+// Some browsers fall back to a text control. Check the calendar without
+// constructing an instant or normalizing a daylight-saving gap.
+function localValue(type, value) {
+  if (type === "datetime") {
+    const parts = value.split("T");
+    return (
+      parts.length === 2 &&
+      localValue("date", parts[0]) &&
+      localValue("time", parts[1])
+    );
+  }
+  if (type === "time")
+    return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?$/.test(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year > 0 && day > 0 && day <= days[month];
+}
+
 function guidance(field) {
+  if (localFormats.has(field.type)) {
+    const blank =
+      !field.required && !field.nullable
+        ? " Leave blank for the Python default."
+        : "";
+    return (
+      (field.type === "date"
+        ? "Calendar date."
+        : "Local time, without a time zone.") + blank
+    );
+  }
   if (!field.bounds) return "";
   const { ge, le } = field.bounds.limits;
   if (field.control === "currency" && ge !== undefined && le !== undefined) {
@@ -610,6 +647,13 @@ function fields(spec, parent, submit) {
           : f.choices.map((option) => [option, option]);
       for (const [name, value] of options)
         el("option", input, name).value = value;
+    } else if (localFormats.has(f.type)) {
+      input.type = f.control;
+      if (f.type !== "date") input.step = "0.001";
+      if (f.type !== "time")
+        input.max =
+          f.type === "date" ? "9999-12-31" : "9999-12-31T23:59:59.999";
+      input.placeholder = localFormats.get(f.type);
     } else if (f.type === "int" || f.type === "float") {
       input.type = "number";
       input.step = f.type === "int" ? "1" : "any";
@@ -618,7 +662,7 @@ function fields(spec, parent, submit) {
       input.step = "0.01";
       input.placeholder = "0.00";
     }
-    if (!f.required && !mode && !choice)
+    if (!f.required && !mode && !choice && !localFormats.has(f.type))
       input.placeholder =
         f.numericHint === undefined
           ? "Use Python default"
@@ -651,6 +695,13 @@ function fields(spec, parent, submit) {
       }
       const raw = input.value;
       if (!mode && !field.required && raw === "") continue;
+      if (localFormats.has(field.type) && !localValue(field.type, raw)) {
+        result.textContent =
+          field.label + " — use " + localFormats.get(field.type) + ".";
+        invalid = true;
+        input.focus();
+        return;
+      }
       let value = raw;
       if (field.control === "currency") {
         const amount = /^(-?)([0-9]+)(?:\.([0-9]{1,2}))?$/.exec(raw);

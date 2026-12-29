@@ -18,6 +18,8 @@ raise AssertionError("Never import")
 def print_run(memo: str, taxable: bool, cost: float, count: int=25, rush:bool=False, note: str="HIDDEN"):
     """Do not copy this docstring."""
     raise AssertionError("Never call")
+from datetime import date, datetime, time
+def pickup(day:date, at:time, /, *, until:datetime|None=None, next_day:date=date(2024,2,29)): pass
 def plain(message): pass
 def hidden(item:str, _private:str): pass
 def secret(password:str="HIDDEN"): pass
@@ -105,6 +107,42 @@ class FormProjection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "connected form"):
             build(self.root, "linux", self.root / "out")
         self.assertFalse((self.root / "out").exists())
+
+    def test_local_calendar_and_clock_controls(self):
+        raw = self.inspect("pickup", "--surface")
+        self.assertEqual(raw.returncode, 0, raw.stderr)
+        self.assertNotIn("2024", raw.stdout)
+        facts = json.loads(self.inspect("pickup", "--json", "--presentation").stdout)
+        model = from_inspection(facts)
+        self.assertEqual(model, json.loads(raw.stdout))
+        fields = model["root"]["children"][1]["fields"]
+        self.assertEqual(
+            [(f["type"], f["control"], f["required"]) for f in fields],
+            [
+                ("date", "date", True),
+                ("time", "time", True),
+                ("datetime", "datetime-local", False),
+                ("date", "date", False),
+            ],
+        )
+        self.assertTrue(fields[2]["nullable"])
+        edit = {"label": "Pickup deadline", "hint": "Local time"}
+        style = {
+            "tokens": {},
+            "version": model["version"],
+            "fields": {"pickup.until": edit},
+        }
+        apply_style(model, style)
+        self.assertEqual(fields[2]["label"], "Pickup deadline")
+        edit["control"] = "text"
+        with self.assertRaises(ValueError):
+            apply_style(model, style)
+        facts["fields"][2]["control"] = "date"
+        with self.assertRaises(ValueError):
+            from_inspection(facts)
+        fields[2]["control"] = "date"
+        with self.assertRaises(ValueError):
+            save(model, self.root / "surface.json")
 
     def test_public_text_choices_and_locked_binding(self):
         model = json.loads(self.inspect("paper", "--surface").stdout)

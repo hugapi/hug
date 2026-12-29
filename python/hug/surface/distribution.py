@@ -189,6 +189,7 @@ def build(
         "story.dart",
         "feed.dart",
         "register.dart",
+        "temporal.dart",
         "style.dart",
     ):
         shutil.copyfile(assets / module, runner / "lib" / module)

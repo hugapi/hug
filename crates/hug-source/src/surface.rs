@@ -143,6 +143,9 @@ pub fn project(facts: &Value) -> Result<Value, String> {
             (Some(_), Some("select")) if !choices.is_empty() => ("choice", "select"),
             (Some("str"), Some("text")) if !rows.is_null() => ("str", "textarea"),
             (Some("str"), Some(control @ ("text" | "textarea"))) => ("str", control),
+            (Some("date"), Some("date")) => ("date", "date"),
+            (Some("time"), Some("time")) => ("time", "time"),
+            (Some("datetime"), Some("datetime-local")) => ("datetime", "datetime-local"),
             (Some("int"), Some("number")) => ("int", "number"),
             (Some("float"), Some("number")) => ("float", "number"),
             (Some("bool"), Some("select" | "checkbox")) => ("bool", "select"),
@@ -157,7 +160,7 @@ pub fn project(facts: &Value) -> Result<Value, String> {
             }
             _ => {
                 return Err(concat!(
-                    "Portable forms require public text, choice, integer, float or boolean controls. ",
+                    "Portable forms require public text, choice, number, boolean or local date and time controls. ",
                     "Use an explicit interface for other inputs."
                 )
                 .into());
@@ -273,6 +276,27 @@ mod tests {
         }
         input["fields"][0]["type"] = json!("str");
         assert!(project(&input).is_err());
+    }
+
+    #[test]
+    fn local_temporal_fields_keep_their_wire_type_and_hide_defaults() {
+        for (kind, control) in [
+            ("date", "date"),
+            ("time", "time"),
+            ("datetime", "datetime-local"),
+        ] {
+            let mut input = facts();
+            input["presentation"]["fields"]["text"]["rows"] = Value::Null;
+            input["fields"][0]["type"] = json!(kind);
+            input["fields"][0]["control"] = json!(control);
+            let doc = project(&input).unwrap();
+            let field = &doc["root"]["children"][1]["fields"][0];
+            assert_eq!(field["type"], kind);
+            assert_eq!(field["control"], control);
+            assert!(field.get("default").is_none());
+            input["fields"][0]["control"] = json!("text");
+            assert!(project(&input).is_err());
+        }
     }
 
     #[test]

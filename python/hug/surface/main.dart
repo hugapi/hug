@@ -13,6 +13,7 @@ import 'widgets.dart' as plugins;
 
 part 'register.dart';
 part 'style.dart';
+part 'temporal.dart';
 
 typedef Node = Map<String, dynamic>;
 
@@ -358,6 +359,10 @@ Object? _parseField(Node field, String raw) {
     if (field['required'] == true) throw const FormatException('Required');
     return null;
   }
+  final format = _localFormats[field['type']];
+  if (format != null && !_validLocal(field['type'], raw)) {
+    throw FormatException('Use a valid $format.');
+  }
   if (field['type'] == 'choice' && !(field['choices'] as List).contains(raw)) {
     throw const FormatException('Choose a listed option');
   }
@@ -578,6 +583,18 @@ class _FormState extends State<PreviewForm> {
           ],
         ],
         onChanged: pending || widget.disabled ? null : (_) {},
+      );
+    }
+    if (_localFormats.containsKey(field['type'])) {
+      return _LocalField(
+        key: ValueKey(name),
+        type: field['type'],
+        label: label,
+        hint: hint,
+        optional: optional,
+        locked: pending || widget.disabled || mode != 'value',
+        validate: validate,
+        save: save,
       );
     }
     final rows = field['control'] == 'textarea'

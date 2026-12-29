@@ -221,6 +221,7 @@ SURFACE_ASSETS = (
     "story.dart",
     "feed.dart",
     "register.dart",
+    "temporal.dart",
     "style.dart",
     "widget_test.dart",
     "surface.js",
