@@ -160,7 +160,9 @@ def selected_signature(function, path, name, review):
     )
 
 
-def _fields(signature, overrides, converters=None, records=None, *, patch=False):
+def _fields(
+    signature, overrides, converters=None, records=None, *, patch=False, cli=False
+):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -301,6 +303,15 @@ def _fields(signature, overrides, converters=None, records=None, *, patch=False)
                     raise ValueError(f"{name}: email addresses require a single line")
                 choices = [str(controls[0].rows)]
                 kind = "nonempty_textarea" if kind else "textarea"
+        if cli and annotation is Path:
+            # Transport paths as text. Only the command decides whether to
+            # expand, resolve, authorize or open a path.
+            converters[name] = Path
+            if param.default is not empty:
+                if not isinstance(param.default, Path):
+                    raise ValueError(f"{name}: expected a Path default")
+                param = param.replace(default=str(param.default))
+            annotation = str
         if annotation == list[str]:
             if param.default is not empty:
                 raise ValueError(f"{name}: omit the default for list[str]")
@@ -1055,13 +1066,15 @@ def _inspect(selected):
                 if p.name.startswith("_"):
                     continue
                 records = []
+                converters = {}
                 try:
                     fields = list(
                         _fields(
                             inspect.Signature([p]),
                             entry.defaults,
-                            {},
+                            converters,
                             records,
+                            cli=entry.kind == "cli",
                             patch=entry.kind == "patch",
                         )
                     )
@@ -1071,6 +1084,8 @@ def _inspect(selected):
                 for name, kind, choices, default, _, nullable, required in fields:
                     kind, choices, hint = control(kind, choices)
                     label = "choices" if kind == "str" and choices else kind
+                    if converters.get(name) is Path:
+                        label = "Path"
                     if hint:
                         label += f" ({hint})"
                     if nullable:
@@ -1251,6 +1266,7 @@ def _adapter(
         converters,
         records,
         patch=bool(binding and binding.kind == "patch"),
+        cli=action == "command",
     ):
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")

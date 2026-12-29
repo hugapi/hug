@@ -38,6 +38,7 @@ class ShellCompletion(unittest.TestCase):
 
         @self.group.cli("list", aliases=("ls",))
         def select(
+            file: Path,
             speed: Annotated[
                 Literal["slow", "fast", "$(echo unsafe)"], hug.Option("-s")
             ] = "slow",
@@ -72,7 +73,9 @@ class ShellCompletion(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(
-            proc.stdout.splitlines(), ["run", "users", "fast", "data.csv"], proc
+            proc.stdout.splitlines(),
+            ["run", "users", "fast", "data.csv", "data.csv"],
+            proc,
         )
         self.assertFalse((self.root / "imported").exists())
 
@@ -93,6 +96,7 @@ check hug ru
 check inventory us
 check inventory users ls --speed = f
 check inventory users list --source data
+check inventory users list data
 """,
         )
 
@@ -107,6 +111,7 @@ complete -C "hug ru"
 complete -C "inventory us"
 complete -C "inventory users ls -s f"
 complete -C "inventory users list --source data"
+complete -C "inventory users list data"
 """,
         )
 
@@ -117,7 +122,7 @@ complete -C "inventory users list --source data"
             ["-NoProfile", "-File"],
             "ps1",
             r"""
-foreach ($line in @('hug ru','inventory us','inventory users ls -s f','inventory users list --source data')) {
+foreach ($line in @('hug ru','inventory us','inventory users ls -s f','inventory users list --source data','inventory users list data')) {
     (TabExpansion2 $line $line.Length).CompletionMatches.CompletionText
 }
 """,
@@ -142,5 +147,6 @@ check hug ru
 check inventory us
 check inventory users ls -s f
 check inventory users list --source data
+check inventory users list data
 """,
         )

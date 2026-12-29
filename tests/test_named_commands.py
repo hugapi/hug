@@ -276,6 +276,201 @@ class NamedCommands(unittest.TestCase):
         self.assertEqual(self.events, [])
 
 
+class FileCommands(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+
+        async def setup(
+            verbose: Annotated[bool, hug.Option("-v", help="Show progress")] = False,
+            region: Annotated[
+                Literal["west", "east"], hug.Option("-r", env="TEST_REGION")
+            ] = "east",
+        ) -> None:
+            self.events.append(("setup", verbose, region))
+            if verbose:
+                print("preparing")
+
+        self.app = hug.Group(version="2.4", callback=setup, docs=False)
+        files = hug.Group("files", callback=lambda: self.events.append("files"))
+
+        @files.cli("convert", aliases=("cv",))
+        def convert(
+            source: Annotated[Path, hug.Argument(help="Input file")],
+            /,
+            role: Annotated[str, hug.Option("-r")] = "writer",
+            dest: Path | None = None,
+        ):
+            self.events.append((source, role, dest))
+            return source.name
+
+        self.app.include(files)
+        self.runner = hug.CliRunner(self.app)
+
+    def test_version_help_and_completion_are_inert(self):
+        version = self.runner.invoke(["--version"], prog_name="tool")
+        self.assertEqual(version.stdout, "tool 2.4\n", version)
+        root = self.runner.invoke(["--help"])
+        for text in ("--version", "-v, --verbose / --no-verbose", "Show progress"):
+            self.assertIn(text, root.stdout, root)
+        help_text = self.runner.invoke(["--verbose", "files", "cv", "--help"])
+        self.assertIn("source PATH (required)  Input file", help_text.stdout, help_text)
+        self.assertNotIn("--source", help_text.stdout)
+        self.assertIn("--dest PATH", help_text.stdout)
+        script = self.runner.invoke(["--completion", "bash"], prog_name="tool")
+        self.assertIn('"positional": [["/"]]', script.stdout, script)
+        self.assertEqual(self.events, [])
+
+    def test_root_and_command_options_have_independent_namespaces(self):
+        result = self.runner.invoke(
+            ["-v", "-rwest", "files", "cv", "-rreader", "--dest=out", "--", "-in"],
+            env={"TEST_REGION": "east"},
+        )
+        self.assertEqual(result.stdout, "-in\n", result)
+        self.assertEqual(result.stderr, "preparing\n")
+        self.assertEqual(
+            self.events,
+            [("setup", True, "west"), "files", (Path("-in"), "reader", Path("out"))],
+        )
+        for args in (["--region", "west"], ["-r=west"], []):
+            self.events.clear()
+            result = self.runner.invoke(
+                [*args, "files", "convert", "missing/file", "-r=a=b"],
+                env={"TEST_REGION": "west"},
+            )
+            self.assertEqual(result.stdout, "file\n", result)
+            self.assertEqual(
+                self.events,
+                [
+                    ("setup", False, "west"),
+                    "files",
+                    (Path("missing/file"), "a=b", None),
+                ],
+            )
+
+    def test_invalid_root_or_leaf_never_runs_callbacks(self):
+        for args in (
+            ["-rbad", "files", "cv", "in"],
+            ["-v", "--no-verbose", "files", "cv", "in"],
+            ["--region", "--verbose", "files", "cv", "in"],
+            ["--verbose", "files", "cv"],
+            ["--verbose", "files", "cv", "in", "-rreader", "--role=writer"],
+            ["--verbose", "files", "cv", "in", "-xsecret"],
+            ["-vextra", "files", "cv", "in"],
+        ):
+            result = self.runner.invoke(args)
+            self.assertEqual(result.exit_code, 2, (args, result))
+            self.assertNotIn("secret", result.stderr)
+            self.assertEqual(result.stdout, "")
+        self.assertEqual(self.events, [])
+
+    def test_argument_preserves_validation_and_path_defaults(self):
+        @self.app.cli("repeat")
+        def repeat(
+            count: Annotated[int, hug.Argument(help="Times"), hug.Range(ge=1)],
+            target: Path = Path("local/file"),
+        ):
+            return [count, target.name]
+
+        self.assertEqual(self.runner.invoke(["repeat", "0"]).exit_code, 2)
+        self.assertEqual(self.events, [])
+        result = self.runner.invoke(["repeat", "1"])
+        self.assertEqual(result.stdout, '[1,"file"]\n', result)
+
+    def test_ambiguous_metadata_and_reserved_options_are_usage_errors(self):
+        @self.app.cli("bad")
+        def bad(value: Annotated[str, hug.Argument(), hug.Option()]):
+            self.fail("Conflicting declarations")
+
+        @self.app.cli("default")
+        def default(value: Annotated[str, hug.Argument()] = "text"):
+            self.fail("Defaulted positional")
+
+        for name in ("bad", "default"):
+            result = self.runner.invoke([name, "--help"])
+            self.assertEqual(result.exit_code, 2)
+            self.assertIn("Argument", result.stderr)
+
+        def reserved(version: bool = False):
+            self.fail("Reserved option")
+
+        app = hug.Group(callback=reserved)
+        result = hug.CliRunner(app).invoke(["--help"])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Reserved root option --version", result.stderr)
+
+    def test_root_options_leave_closure_and_private_defaults_alone(self):
+        def configure(_internal="hidden", verbose: bool = False, /, service="internal"):
+            self.events.append((_internal, verbose, service))
+
+        app = hug.Group(callback=configure)
+
+        @app.cli("read")
+        def read():
+            return "ok"
+
+        runner = hug.CliRunner(app)
+        help_text = runner.invoke(["--help"])
+        self.assertNotIn("internal", help_text.stdout)
+        self.assertNotIn("service", help_text.stdout)
+        self.assertEqual(runner.invoke(["--service=other", "read"]).exit_code, 2)
+        self.assertEqual(runner.invoke(["--verbose", "read"]).stdout, "ok\n")
+        self.assertEqual(self.events, [("hidden", True, "internal")])
+
+    def test_mounted_path_matches_the_named_entry_point(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        with self.runner.isolated_filesystem() as directory:
+            (directory / "files.py").write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+
+app = hug.Group()
+@app.cli("read")
+def read(source: Annotated[Path, hug.Argument(help="Input file")],
+         size: Annotated[int, hug.Option("-s")] = 1):
+    Path("called").touch()
+    return [source.name, size]
+hug.mount(app)
+""")
+
+            def run(*args):
+                return subprocess.run(
+                    [HUG, *args],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=True,
+                ).stdout
+
+            self.assertIn("source   Path", run("inspect", "--runtime", "files.py"))
+            help_text = run("run", "files.py", "read", "--help")
+            self.assertIn("hug run files.py read", help_text)
+            self.assertIn("Input file", help_text)
+            self.assertFalse(Path("called").exists())
+            result = run("run", "files.py", "read", "-s3", "dir/file")
+            self.assertEqual(result, '["file",3]\n')
+
+    def test_callback_denial_never_calls_command(self):
+        def gate(deny: bool = False):
+            if deny:
+                raise PermissionError("private")
+
+        app = hug.Group(callback=gate)
+
+        @app.cli("read")
+        def read():
+            self.events.append("read")
+
+        result = hug.CliRunner(app).invoke(["--deny", "read"])
+        self.assertEqual(result.exit_code, 1)
+        self.assertNotIn("private", result.stderr)
+        self.assertEqual(self.events, [])
+
+
 class TerminalPrompts(unittest.TestCase):
     program = """
 from typing import Annotated

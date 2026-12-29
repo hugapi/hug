@@ -5,6 +5,7 @@ the matching Hug wheel installed. Run these commands at the repository root.
 
 ```sh
 python -m pip install ./examples/inventory
+inventory --version
 inventory --help
 inventory users list --help
 inventory users ls -s active
@@ -49,18 +50,62 @@ inventory = "inventory:main"
 
 The package and its top-level code run when you launch the installed
 command, including for help. Keep setup and effects in callbacks or commands.
-Use `callback=prepare` on a group or command for a zero-argument function.
-After the native parser accepts the arguments, callbacks run from the outer
+Use `callback=prepare` on a group or command. After the native parser
+accepts both root options and command arguments, callbacks run from the outer
 group to the command, then Hug acquires the command's explicit providers and
 calls the function. Put access checks in those providers or the application.
 A direct Python call skips CLI callbacks, provider injection and projection.
+
+## Paths and root options
+
+Here is a standalone example for a console script named `files`.
+
+```python
+from pathlib import Path
+from typing import Annotated
+
+import hug
+
+
+def prepare(verbose: Annotated[bool, hug.Option("-v", help="Show progress")] = False):
+    if verbose:
+        print("Reading file")
+
+
+app = hug.Group(version="2.4", callback=prepare)
+
+
+@app.cli("count")
+def count(source: Annotated[Path, hug.Argument(help="Input file")]) -> int:
+    return len(source.read_bytes())
+
+
+main = app.main
+```
+
+Run `files --version`, `files count --help` or `files -v count data.csv`.
+The last command writes progress to stderr and the byte count to stdout.
+A `Path` annotation converts text into a Python path without opening it,
+expanding `~` or resolving symlinks. The application owns file access and
+error handling. Use `hug.Argument` to describe a required positional
+parameter. It preserves the parameter's position and validation rules.
+
+The root group's version also works with `docs=False`. Public annotated
+parameters of its callback function become options before the command.
+Use a leading underscore for private defaults. Pass `--no-input` first
+to suppress prompts. The root and the command can each use the same
+short option. Help, version and completion never run callbacks. Keep
+callbacks on included groups and individual commands callable without
+arguments. The module launcher (`hug run`) starts at the command name
+and uses callback defaults. A group with one command still uses its name.
 
 ## Arguments, prompts and output
 
 Required parameters are positional in declaration order. Keyword-only,
 defaulted and `hug.Option` parameters use long flags. Pass `-s active`,
-`--status active` or `--status=active`. Repeat `--tag red --tag blue` for
-`tag: list[str]`. Pass `--show` or `--no-show` for `show: bool = True`.
+`-sactive`, `-s=active`, `--status active` or `--status=active`. A short
+option takes one attached value. Write boolean switches separately.
+Repeat `--tag red --tag blue` for `tag: list[str]`. Pass `--show` or `--no-show` for `show: bool = True`.
 Use `--` before positional text that looks like a flag. Attach such option
 values with `=`. Help takes `-h` or `--help` alone after any command path.
 
@@ -129,8 +174,10 @@ executable on PATH. Regenerate the application script after changing commands.
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
 The application script embeds public command names, flags, aliases and
-simple string Literal or Enum choices. `hug.Option(path=True)` suggests
-relative file names. Use plain letters, digits, underscores, hyphens and
-dots for portable suggestions. Completion omits unsafe words, hidden files,
+simple string Literal or Enum choices. Both `Path` parameters and
+`hug.Option(path=True)` on text suggest relative file names. The completion
+script expects the command path first and omits root callback options.
+Use plain letters, digits, underscores, hyphens and dots for portable
+suggestions. Completion omits unsafe words, hidden files,
 private defaults and arbitrary values. Tokens go to the native executable
 on stdin. Completion never runs application callbacks or handlers.

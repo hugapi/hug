@@ -11,7 +11,7 @@ from contextlib import (
     redirect_stderr,
     redirect_stdout,
 )
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, get_args, get_origin
@@ -19,7 +19,7 @@ from typing import Annotated, get_args, get_origin
 from . import _native
 from ._async import AsyncBridge
 from ._lifespan import resources
-from ._signatures import _hide_default, signature
+from ._signatures import _hide_default, shape, signature
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,73 +47,107 @@ class Option:
             raise ValueError("Set prompt to enable masking or confirmation.")
 
 
+@dataclass(frozen=True, slots=True)
+class Argument:
+    """Describe a required positional parameter without changing its spelling."""
+
+    help: str = ""
+
+
 class _Usage(ValueError):
     pass
 
 
-def _plan(entry, bridge):
+def _named(kind, keyword, nullable, required):
+    return keyword or not required or nullable or kind in ("strings", "records")
+
+
+def _plan(function, bridge, entry=None):
     from ._worker import _handler
 
-    sig = signature(entry.function)
-    options = {}
+    sig = signature(function)
+    hints = {}
+    paths = set()
     params = []
     for param in sig.parameters.values():
-        if get_origin(param.annotation) is Annotated:
-            base, *metadata = get_args(param.annotation)
+        # Root callbacks previously ran without arguments. Keep unannotated
+        # closure defaults out of help and out of the user's control.
+        if entry is None and param.annotation is param.empty:
+            if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+                continue
+            if param.name.startswith("_"):
+                params.append(param)
+            elif param.kind == param.POSITIONAL_ONLY or param.default is param.empty:
+                raise _Usage(
+                    f"{param.name}: annotate root options or mark private defaults with _."
+                )
+            continue
+        base = param.annotation
+        if get_origin(base) is Annotated:
+            base, *metadata = get_args(base)
             others = []
             for item in metadata:
-                if isinstance(item, Option):
-                    if param.name in options:
-                        raise _Usage(f"{param.name}: declare only one Option.")
-                    options[param.name] = item
+                if isinstance(item, (Option, Argument)):
+                    if param.name in hints:
+                        raise _Usage(
+                            f"{param.name}: declare only one Argument or Option."
+                        )
+                    hints[param.name] = item
                 else:
                     others.append(item)
             param = param.replace(
                 annotation=Annotated[base, *others] if others else base
             )
+        if base is Path or base == (Path | None):
+            paths.add(param.name)
         params.append(param)
     handler, name, doc, fields = _handler(
-        entry.function, sig.replace(parameters=params), "command", entry, bridge
+        function, sig.replace(parameters=params), "command", entry, bridge
     )
-    # Mark explicit options as named in the wire description only. Preserve the
-    # original Python signature, including positional-only calling conventions.
-    fields = [
-        (key, kind, choices, default, keyword or key in options, nullable, required)
-        for key, kind, choices, default, keyword, nullable, required in fields
-    ]
-    if unknown := options.keys() - {f[0] for f in fields}:
-        raise _Usage(f"{min(unknown)}: use Option on a public command field.")
+    if unknown := hints.keys() - {f[0] for f in fields}:
+        raise _Usage(
+            f"{min(unknown)}: use Argument or Option on a public command field."
+        )
+    # Only change the wire description. Preserve positional-only calls.
+    options = {}
     shorts = {}
-    for key, option in options.items():
-        if option.short:
-            if option.short in shorts:
-                raise _Usage(f"Conflicting short option {option.short}.")
-            shorts[option.short] = "--" + key.replace("_", "-")
-
-    def call(*args, **kwargs):
-        with resources((), bridge):
-            for callback in entry.callbacks:
-                bridge(callback())
-            return handler(*args, **kwargs)
-
-    return (call, name, doc, fields), options, shorts
-
-
-def _help(plan, options, prog):
-    _, name, doc, fields = plan
+    for index, description in enumerate(fields):
+        key, kind, choices, default, keyword, nullable, required = description
+        hint = hints.get(key)
+        keyword = keyword or isinstance(hint, Option) or entry is None
+        if isinstance(hint, Argument):
+            if _named(kind, keyword, nullable, required):
+                raise _Usage(f"{key}: use Argument on a required positional parameter.")
+            hint = Option(help=hint.help)
+        if key in paths:
+            hint = replace(hint or Option(), path=True)
+        if hint:
+            options[key] = hint
+            if hint.short:
+                if hint.short in shorts:
+                    raise _Usage(f"Conflicting short option {hint.short}.")
+                shorts[hint.short] = "--" + key.replace("_", "-")
+        fields[index] = key, kind, choices, default, keyword, nullable, required
+    plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
+    return plan, options, shorts
+
+
+def _labels(fields, options):
     positionals = []
     flags = []
     for key, kind, choices, default, keyword, nullable, required in fields:
         option = options.get(key, Option())
         flag = key.replace("_", "-")
-        named = keyword or not required or nullable or kind in ("strings", "records")
+        named = _named(kind, keyword, nullable, required)
         label = f"--{flag}" if named else key
         if option.short:
             label = f"{option.short}, {label}"
         if kind == "bool" and not required:
             label += f" / --no-{flag}"
+        elif option.path and kind == "str" and not choices:
+            label += " PATH"
         elif kind == "str" and choices:
             label += " {" + ", ".join(repr(c) for c in choices) + "}"
         elif kind in ("range_int", "range_float", "length_str"):
@@ -143,6 +177,12 @@ def _help(plan, options, prog):
         if option.env:
             label += f" [env {option.env}]"
         (flags if named else positionals).append(f"  {label}  {option.help}".rstrip())
+    return positionals, flags
+
+
+def _help(plan, options, prog):
+    _, name, doc, fields = plan
+    positionals, flags = _labels(fields, options)
     print(f"Usage: {prog} {name} [OPTIONS]", *(line.split()[0] for line in positionals))
     if doc:
         print("\n" + doc)
@@ -172,6 +212,17 @@ def _prompt(option, simulated):
         raise _Usage("Input ended before the prompt was answered.") from None
 
 
+def _expand(arg, shorts):
+    if arg[:2] in shorts:
+        suffix = arg[2:]
+        if suffix and not suffix.startswith("="):
+            suffix = "=" + suffix
+        return shorts[arg[:2]] + suffix
+    if re.match(r"^-[a-zA-Z]", arg) and arg != "-h":
+        raise _Usage(f"Unknown short option {arg[:2]}. Use -- before positional text.")
+    return arg
+
+
 def _arguments(args, fields, options, shorts, simulated):
     # Apply fallbacks as attached values so environment or prompt text can
     # never become a second option. The native binder validates every value.
@@ -179,12 +230,9 @@ def _arguments(args, fields, options, shorts, simulated):
     tokens = []
     supplied = set()
     for arg in args[:stop]:
-        flag, equals, value = arg.partition("=")
-        flag = shorts.get(flag, flag)
-        if re.match(r"^-[a-zA-Z]", flag):
-            raise _Usage(f"Unknown short option {flag}. Use -- before positional text.")
-        supplied.add(flag)
-        tokens.append(flag + equals + value)
+        token = _expand(arg, shorts)
+        supplied.add(token.partition("=")[0])
+        tokens.append(token)
     for key, kind, _, _, _, nullable, required in fields:
         if key not in options:
             continue
@@ -229,9 +277,7 @@ def _completion(paths, prog, shell):
         for path, entry in paths.items():
             if not all(map(inert, path)):
                 continue
-            plan, options, _ = _plan(entry, bridge)
-            if error := _native.check_plan(plan, True):
-                raise _Usage(error)
+            plan, options, _ = _plan(entry.function, bridge, entry)
             flags = {}
             positional = []
             for key, kind, values, _, keyword, nullable, required in plan[3]:
@@ -242,12 +288,7 @@ def _completion(paths, prog, shell):
                         choices = [v for v in values if inert(v)]
                     elif option.path:
                         choices = ["/"]
-                if (
-                    required
-                    and not keyword
-                    and not nullable
-                    and kind not in ("strings", "records")
-                ):
+                if not _named(kind, keyword, nullable, required):
                     positional.append(choices)
                     continue
                 name = key.replace("_", "-")
@@ -273,7 +314,78 @@ def _completion(paths, prog, shell):
     return 0
 
 
+def _split_root(args, plan, shorts):
+    # Find the command boundary only. Leave all parsing and validation to Rust.
+    flags = {}
+    for key, kind, _, _, _, nullable, required in plan[3]:
+        name = key.replace("_", "-")
+        switch = kind == "bool" and not required
+        flags["--" + name] = switch
+        if switch:
+            flags["--no-" + name] = True
+        if nullable:
+            flags["--null-" + name] = True
+    if reserved := flags.keys() & {"--version", "--no-input", "--completion"}:
+        raise _Usage(f"Reserved root option {min(reserved)}.")
+    index = 0
+    while index < len(args) and args[index].startswith("-"):
+        if args[index] in ("--help", "-h"):
+            break
+        flag, equals, _ = _expand(args[index], shorts).partition("=")
+        if flag not in flags:
+            raise _Usage(f"Unknown root option {flag}.")
+        index += 1
+        if not flags[flag] and not equals:
+            if (
+                index == len(args)
+                or args[index].startswith("--")
+                or re.match(r"^-[a-zA-Z]", args[index])
+            ):
+                raise _Usage(f"Missing value for {flag}.")
+            index += 1
+    return args[:index], args[index:]
+
+
+def _select(paths, args, prog, flags):
+    prefix = ()
+    while prefix not in paths:
+        depth = len(prefix)
+        children = {}
+        for parts, entry in sorted(paths.items()):
+            if parts[:depth] == prefix:
+                doc = inspect.getdoc(entry.function) or ""
+                children[parts[depth]] = (
+                    doc.split("\n")[0] if len(parts) == depth + 1 else ""
+                )
+        if len(args) == depth or args[depth] in ("--help", "-h"):
+            print(
+                "Usage:",
+                prog,
+                *prefix,
+                "COMMAND [ARGS]..." if depth else "[OPTIONS] COMMAND [ARGS]...",
+            )
+            print("\nCommands:")
+            for key, summary in children.items():
+                print(f"  {key}  {summary}".rstrip())
+            if not depth:
+                print(
+                    "\nOptions:",
+                    *flags,
+                    "  --no-input  Disable prompts.",
+                    "  --completion SHELL  Print a completion script.",
+                    "  -h, --help  Show this help.",
+                    sep="\n",
+                )
+            return None
+        if args[depth] not in children:
+            raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
+        prefix += (args[depth],)
+    return paths[prefix], args[len(prefix) :]
+
+
 def _dispatch(group, args, overrides, simulated):
+    from ._registry import Group
+
     paths = {}
     for entry in group.__hug_bindings__:
         if entry.kind == "cli":
@@ -286,6 +398,8 @@ def _dispatch(group, args, overrides, simulated):
         if any(path[:index] in paths for index in range(1, len(path))):
             raise _Usage(f"Command hides a nested command: {' '.join(path)}.")
     prog = Path(sys.argv[0]).name
+    if inspect.ismodule(group) and getattr(group, "__file__", None):
+        prog = f"hug run {Path(group.__file__).name}"
     if args[:1] == ["--completion"]:
         if len(args) != 2:
             raise _Usage("Choose bash, zsh, fish or powershell.")
@@ -293,43 +407,69 @@ def _dispatch(group, args, overrides, simulated):
     if args[:1] == ["--no-input"]:
         simulated = None
         args = args[1:]
-    prefix = ()
-    while prefix not in paths:
-        depth = len(prefix)
-        children = {}
-        for parts, entry in sorted(paths.items()):
-            if parts[:depth] == prefix:
-                doc = inspect.getdoc(entry.function) or ""
-                children[parts[depth]] = (
-                    doc.split("\n")[0] if len(parts) == depth + 1 else ""
-                )
-        if len(args) == depth or args[depth] in ("--help", "-h"):
-            print("Usage:", prog, *prefix, "COMMAND [ARGS]...")
-            print("\nCommands:")
-            for key, summary in children.items():
-                print(f"  {key}  {summary}".rstrip())
-            if not depth:
-                print(
-                    "\nOptions:\n  --no-input  Disable prompts.\n  --completion SHELL  Print a completion script."
-                )
-            return 0
-        if args[depth] not in children:
-            raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
-        prefix += (args[depth],)
-    entry = paths[prefix]
-    args = args[len(prefix) :]
+    root = isinstance(group, Group)
+    if root and args == ["--version"]:
+        print(prog, group.version)
+        return 0
     with AsyncBridge() as bridge:
         bridge.provider_overrides = overrides
+        flags = ["  --version  Show the application version."] if root else []
+        callback = group.callbacks[0] if root and group.callbacks else None
+        root_plan = None
         try:
-            plan, options, shorts = _plan(entry, bridge)
+            if (inspect.isfunction(callback) or inspect.ismethod(callback)) and any(
+                not p.name.startswith("_") and p.annotation is not p.empty
+                for p in shape(callback).parameters.values()
+            ):
+                root_plan, settings, aliases = _plan(callback, bridge)
+                root_args, args = _split_root(args, root_plan, aliases)
+                flags.extend(_labels(root_plan[3], settings)[1])
+            selected = _select(paths, args, prog, flags)
+            if selected is None:
+                return 0
+            entry, args = selected
+            if root_plan and (
+                not entry.callbacks or entry.callbacks[0] is not callback
+            ):
+                raise _Usage("Set the root callback before registering commands.")
+            plan, options, shorts = _plan(entry.function, bridge, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
         if args in (["--help"], ["-h"]):
             _help(plan, options, prog)
             return 0
+        if root_plan:
+            # Bind root options with the native parser, but defer the callback
+            # until command validation succeeds. No application code on help.
+            bound = {}
+
+            def collect(_authorization, /, **values):
+                bound.update(values)
+
+            root_tokens = _arguments(
+                root_args, root_plan[3], settings, aliases, simulated
+            )
+            code, text = _native.run_command(
+                (collect, prog, "", root_plan[3]), root_tokens, False
+            )
+            if code:
+                raise _Usage(text)
         tokens = _arguments(args, plan[3], options, shorts, simulated)
+
+        def call(authorization, /, **kwargs):
+            with resources((), bridge):
+                callbacks = entry.callbacks
+                if root_plan:
+                    root_plan[0](**bound)
+                    callbacks = callbacks[1:]
+                for prepare in callbacks:
+                    bridge(prepare())
+                return plan[0](authorization, **kwargs)
+
         with redirect_stdout(sys.stderr):
-            code, text = _native.run_command(plan, tokens, entry.output == "json")
+            code, text = _native.run_command(
+                (call, *plan[1:]), tokens, entry.output == "json"
+            )
     print(text, file=sys.stderr if code else sys.stdout)
     return code
 

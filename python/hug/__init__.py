@@ -65,6 +65,7 @@ from ._unique import Unique
 
 __all__ = [
     "UNSET",
+    "Argument",
     "Busy",
     "CliRunner",
     "Duration",
@@ -129,6 +130,7 @@ if TYPE_CHECKING:
     from . import schedule as schedule
     from . import store as store
     from ._client import TestClient as TestClient
+    from ._commands import Argument as Argument
     from ._commands import CliRunner as CliRunner
     from ._commands import Option as Option
     from ._openapi import openapi as openapi
@@ -140,7 +142,7 @@ else:
             from ._providers import provider
 
             return provider
-        if name in ("CliRunner", "Option"):
+        if name in ("Argument", "CliRunner", "Option"):
             from . import _commands
 
             return getattr(_commands, name)
