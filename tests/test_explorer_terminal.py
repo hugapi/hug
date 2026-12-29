@@ -177,6 +177,51 @@ class TerminalExplorer(unittest.TestCase):
         self.assertTrue(view.reply["truncated"])
         self.assertIsNone(view.last)
 
+    def test_iterator_preview_opens_a_fresh_draft_without_calling(self):
+        from hug._workspace import Workspace
+
+        view = Library(Explorer("itertools.count"))
+        self.addCleanup(view.close)
+        s = Mock(rows=[])
+        s.choose.return_value = 1
+        view.variant(s)
+        view.values = {"start": "7", "step": "3"}
+        view.run(s)
+        self.assertIsNone(view.last)
+        self.assertEqual(view.reply["result"], list(range(7, 157, 3)))
+        workspace = Workspace()
+        with (
+            patch.object(view.explorer, "request") as replay,
+            patch("hug._workspace.Workspace", return_value=workspace),
+            patch.object(workspace, "request", wraps=workspace.request) as request,
+            patch("hug.tui.Screen"),
+        ):
+            view.render(s)
+            self.assertIsNone(view.objects)
+            view.open_objects(s)
+            replay.assert_not_called()
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args[0]["op"], "describe")
+            self.assertEqual(view.objects.draft, view.values)
+            self.assertIsNot(view.objects.draft, view.values)
+            self.assertFalse(view.objects.objects)
+
+    def test_iterator_guidance_requires_the_flag_and_objects_shortcut(self):
+        view = Library(Explorer("datetime.date"))
+        s = Mock(rows=[])
+        s.choose.side_effect = lambda _, items: items.index("date.isoformat")
+        view.methods(s)
+        view.show_result = True
+        view.reply = {"truncated": True, "display": "sample", "result": []}
+        view.render(s)
+        self.assertNotIn("cannot continue", str(s.paragraph.call_args_list))
+        s.reset_mock()
+        view.reply["iterator_preview"] = True
+        view.render(s)
+        lines = [call.args[0] for call in s.paragraph.call_args_list]
+        self.assertIn("cannot continue", lines[lines.index("sample") - 1])
+        self.assertNotIn("[w] Objects", " ".join(lines))
+
     def test_method_back_restores_constructor_draft_without_calling(self):
         view = Library(Explorer("datetime.date"))
         s = Mock()

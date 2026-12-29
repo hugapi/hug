@@ -734,6 +734,16 @@ class Library:
                         "Result" + (" · truncated" if self.reply["truncated"] else ""),
                         color=2,
                     )
+                    if self.reply.get("iterator_preview") is True:
+                        s.paragraph(
+                            "This iterator preview cannot continue. "
+                            "[r] Run calls Python again."
+                        )
+                        if item["kind"] in {"function", "class"}:
+                            s.paragraph(
+                                "[w] Objects · Review current inputs. "
+                                "Run there to start fresh, then [c] Take items."
+                            )
                     s.paragraph(self.reply["display"] or repr(self.reply["result"]))
                     if hint := self.reply.get("guidance"):
                         s.paragraph(hint)
