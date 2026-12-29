@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from contextlib import ExitStack, suppress
+from contextvars import ContextVar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import get_origin
@@ -26,6 +27,7 @@ from hug._registry import bindings
 ROOT = Path(__file__).resolve().parent
 LIMIT = 65536
 EXAMPLE_AUTHOR_VERSION = 1
+_json_fields = ContextVar("json_fields", default=None)
 UNKNOWN = "Could not confirm the result. Check the outcome before trying again."
 
 
@@ -640,13 +642,30 @@ class Session:
                     from hug._table_proof import capture_table
 
                     records = stack.enter_context(capture_table())
-            reply = prepared.submit(inputs)
+            # The native adapter deliberately collapses exceptions to "failed".
+            # Keep only a hint for this submission, never the exception or input.
+            token = _json_fields.set(())
+            try:
+                reply = prepared.submit(inputs)
+                json_failure = any(name in inputs for name in _json_fields.get())
+            finally:
+                _json_fields.reset(token)
         if reply["status"] == "invalid":
             return {
                 "errors": reply.get("errors", {}),
                 "error": "Check your submission.",
             }
         if reply["status"] != "ok":
+            if (
+                reply["status"] == "failed"
+                and json_failure
+                and not self.shared
+                and self.protected is None
+            ):
+                return {
+                    "error": "Check that any JSON you supplied is complete and valid. "
+                    + UNKNOWN
+                }
             return {"error": UNKNOWN}
         value = reply["value"]
         if key in self.record_columns:
@@ -1358,6 +1377,28 @@ def _app_line(path, exc):
     return line
 
 
+def _local_form(plan):
+    handler, name, doc, fields = plan
+
+    def invoke(*args, **kwargs):
+        try:
+            return handler(*args, **kwargs)
+        except json.JSONDecodeError as exc:
+            # An application may also decode unrelated data, such as a service
+            # response. Only recognize a string passed directly to the decoder.
+            if type(exc) is json.JSONDecodeError and _json_fields.get() is not None:
+                _json_fields.set(
+                    tuple(
+                        field
+                        for field, value in kwargs.items()
+                        if type(value) is str and value is exc.doc
+                    )
+                )
+            raise
+
+    return _native.desktop_form((invoke, name, doc, fields))
+
+
 def _local_plan(fn, path, aw, text_review):
     location = f"{path.name}:{fn.__name__}"
     try:
@@ -2052,7 +2093,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             )
             form = session.form(
                 name,
-                (_native.desktop_form(plan), name, doc, fields),
+                (_local_form(plan), name, doc, fields),
                 settings,
                 selected_text=tuple(
                     field
