@@ -83,7 +83,17 @@ def with_context(schema, context, *, output=False):
             return bound
         if isinstance(field, fields.Method):
             bound._bind_to_schema(field.name, parent)
-        chain = {**owners, id(field): bound}
+        # Marshmallow rebinds containers when an inactive parent resolves.
+        # The detached nested field already owns the selection in that case.
+        if not active and (
+            isinstance(field, fields.List)
+            and isinstance(field.inner, fields.Nested)
+            or isinstance(field, fields.Mapping)
+            and isinstance(field.value_field, fields.Nested)
+        ):
+            bound.only = None
+            bound.exclude = ()
+        chain = {**owners, id(field): (field, bound)}
 
         def child_field(item):
             return bind(item, bound, root, depth + 1, chain, active)
@@ -96,7 +106,7 @@ def with_context(schema, context, *, output=False):
             if name in ("parent", "root", "load_default", "dump_default"):
                 continue
             if id(child) in chain:
-                setattr(bound, name, chain[id(child)])
+                setattr(bound, name, chain[id(child)][1])
             elif child is field.parent and child is not None:
                 setattr(bound, name, parent)
             elif child is field.root and child is not None:
@@ -110,7 +120,9 @@ def with_context(schema, context, *, output=False):
     def clone(model, depth, owners):
         result = private(model)
         result.context = {}
-        owners = {**owners, id(model): result}
+        # Lazy descendants can outlive an intermediate source schema.
+        # Hold it alongside its binding so Python cannot reuse its id.
+        owners = {**owners, id(model): (model, result)}
         # Keep each Marshmallow map intact, even when application code
         # edits fields independently of load_fields and dump_fields.
         active = model.dump_fields if output else model.load_fields

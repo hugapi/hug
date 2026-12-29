@@ -1797,7 +1797,12 @@ class Child(Schema):
 shared=Child()
 class Parent(Schema):
     child=fields.Nested(Child)
+class Middle(Schema):
+    selected=fields.List(fields.Nested(Parent,only=("child.n",)),dump_only=True)
+    omitted=fields.List(fields.Nested(Parent,exclude=("child.extra",)),dump_only=True)
+    mapped=fields.Dict(values=fields.Nested(Parent,only=("child.n",)),dump_only=True)
 class Dynamic(Schema):
+    middle=fields.Nested(Middle,dump_only=True)
     n=fields.Integer(required=True)
     m=fields.Integer()
     selected=fields.Nested(Parent,only=("child.n",),dump_only=True)
@@ -1813,6 +1818,9 @@ class Dynamic(Schema):
         for key in ("selected","omitted"):
             child=self.fields[key].schema.fields["child"].schema
             assert set(child.fields)=={"n"}
+        middle=self.fields["middle"].schema.fields
+        for nested in (middle["selected"].inner,middle["omitted"].inner,middle["mapped"].value_field):
+            assert set(nested.schema.fields["child"].schema.fields)=={"n"}
         assert set(self.fields["plucked"].schema.fields)=={"n"}
         inner=self.fields["values"].inner
         assert inner.root is self and inner.schema.context==self.context
@@ -1870,6 +1878,42 @@ def dumped()->Sample():return {"n":2,"internal":1}
                         self.assertEqual(
                             client.post("/" + name, json={"x": value}).json(), 2
                         )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_deferred_schema_ancestors(self):
+        from marshmallow import Schema, fields, post_load
+
+        check = self.assertIsInstance
+        columns = Schema.from_dict(
+            {f"row{i}": fields.List(fields.List(fields.Integer())) for i in range(20)}
+        )
+
+        class Entry(Schema):
+            n = fields.Integer()
+            metadata = fields.Nested(columns, dump_only=True)
+
+        class Envelope(Schema):
+            entry = fields.Nested(Entry)
+
+        class Document(Schema):
+            envelope = fields.Nested(Envelope)
+
+            @post_load
+            def inspect_columns(self, data, **kwargs):
+                entry = self.fields["envelope"].schema.fields["entry"].schema
+                schema = entry.fields["metadata"].schema
+                for field in schema.fields.values():
+                    check(field.inner.inner, fields.Integer)
+                return data
+
+        @hug.local(raise_on_invalid=True)
+        def read(x: Document()):
+            return x["envelope"]["entry"]["n"]
+
+        for i in range(100):
+            self.assertEqual(read({"envelope": {"entry": {"n": i}}}), i)
 
     def test_local_policy(self):
         app = hug.Group()
