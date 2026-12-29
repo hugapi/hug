@@ -34,6 +34,26 @@ _active = ContextVar("current_job", default=None)
 _missing = object()
 
 
+def _validate_follow(offset, interval):
+    if type(offset) is not int or not 0 <= offset < 2**63:
+        raise ValueError("Use a nonnegative event offset")
+    if type(interval) not in (float, int) or not 0 < interval <= threading.TIMEOUT_MAX:
+        raise ValueError(
+            f"Use a positive poll interval up to {threading.TIMEOUT_MAX} seconds"
+        )
+
+
+def _pause_follow(interval):
+    # A slow polling policy should not delay releasing a cancelled observer.
+    end = time.monotonic() + interval
+    while True:
+        check_cancelled()
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 0.1))
+
+
 @dataclass(frozen=True)
 class Policy:
     name: str
@@ -483,16 +503,7 @@ class Queue:
             ]
 
     def _follow(self, job, offset, interval, check=None, *, once=False):
-        if (
-            type(offset) is not int
-            or not 0 <= offset < 2**63
-            or type(interval) not in (float, int)
-            or not 0 < interval
-            or not math.isfinite(interval)
-        ):
-            raise ValueError(
-                "Use a nonnegative event offset and a positive finite poll interval"
-            )
+        _validate_follow(offset, interval)
         cursor = None
         while True:
             check_cancelled()
@@ -549,7 +560,7 @@ class Queue:
                 }
             if once:
                 return
-            time.sleep(interval)
+            _pause_follow(interval)
 
     def cancel(self, job):
         with self.transaction() as db:

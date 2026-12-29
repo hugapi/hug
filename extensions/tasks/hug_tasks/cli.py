@@ -117,14 +117,24 @@ def _operation(options, operation):
             "Check the named Hug service and its reviewed interface"
         ) from None
 
+    def read_failure():
+        return ValueError(
+            "History read failed. Check the service and resume with --after "
+            "and the last complete event offset (0 to start over)."
+        )
+
     def invoke(*arguments):
         try:
             return call(*arguments)
         except ServiceError as exc:
             if exc.response.status_code in (401, 403):
                 raise ValueError("Task service denied access") from None
+            if operation == "event_lines":
+                raise read_failure() from None
             raise ValueError("Service error. Check the job before retrying.") from None
         except Exception:  # noqa: BLE001 - withhold destination data and never retry
+            if operation == "event_lines":
+                raise read_failure() from None
             raise ValueError(
                 "Unknown remote outcome. Inspect the job before retrying."
             ) from None
@@ -231,11 +241,17 @@ def tasks(args):
     parser.add_argument(
         "--after", type=int, help="Skip this many events when following a job"
     )
+    parser.add_argument(
+        "--interval", type=float, help="Seconds between idle reads (default 0.2)"
+    )
     options = _options(parser, args)
-    if (options.follow or options.after is not None) and (
+    interval = 0.2 if options.interval is None else options.interval
+    if (
+        options.follow or options.after is not None or options.interval is not None
+    ) and (
         not options.follow or options.action != "logs" or options.ui or not options.id
     ):
-        parser.error("Use logs ID --follow [--after COUNT]")
+        parser.error("Use logs ID --follow [--after COUNT] [--interval SECONDS]")
     if options.service is not None:
         if (
             options.project is not None
@@ -246,7 +262,9 @@ def tasks(args):
         if options.follow:
             job = _remote_job(options.id)
             read = _operation(options, "event_lines")
-            for event in follow_service(read, job, offset=options.after or 0):
+            for event in follow_service(
+                read, job, offset=options.after or 0, interval=interval
+            ):
                 print(json.dumps(event), flush=True)
             return
         if options.ui and (options.action != "list" or options.authorization_stdin):
@@ -301,7 +319,7 @@ def tasks(args):
     elif options.action == "logs":
         future = Future(queue, job)
         if options.follow:
-            for event in future.follow(offset=options.after or 0):
+            for event in future.follow(offset=options.after or 0, interval=interval):
                 print(json.dumps(event), flush=True)
         else:
             print(json.dumps(future.progress()))

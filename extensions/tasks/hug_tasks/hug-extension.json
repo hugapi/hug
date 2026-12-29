@@ -75,6 +75,7 @@
           "--project": [],
           "--receipt": [],
           "--follow": null,
+          "--interval": [],
           "--after": []
         },
         "positional": [

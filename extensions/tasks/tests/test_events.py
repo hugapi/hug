@@ -13,6 +13,7 @@ from concurrent.futures import CancelledError
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 
 from hug_tasks import Controls, Queue, follow_service
 
@@ -65,6 +66,53 @@ class Events(unittest.TestCase):
             next(stream)
         with self.assertRaises(PermissionError):
             next(view.follow("owner", "missing"))
+
+    def test_page_boundaries_revocation_and_interruption(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def count():
+            return 1
+
+        job = queue.submit(count)
+        with queue.transaction() as db:
+            for _ in range(253):
+                queue.event(db, job.id, "progress", 0.5)
+        queue.drain()
+        events = list(job.follow())
+        self.assertEqual(len(events), 256)
+        view = Controls(queue, authorize=lambda *args: True)
+        requests = []
+
+        def read(key, offset):
+            requests.append(offset)
+            return view.event_lines("owner", key, offset=offset)
+
+        for offset in (0, 128):
+            requests.clear()
+            self.assertEqual(
+                list(follow_service(read, job.id, offset=offset)), events[offset:]
+            )
+            self.assertEqual(requests, list(range(offset, 257, 128)))
+
+        grants = iter([True] * 64 + [False])
+        revoked = Controls(queue, authorize=lambda *args: next(grants))
+        with self.assertRaises(PermissionError):
+            revoked.event_lines("owner", job.id)
+
+        def interrupt(key, offset):
+            if offset:
+                requests.append(offset)
+                raise ConnectionError()
+            return read(key, offset)
+
+        requests.clear()
+        stream = follow_service(interrupt, job.id)
+        self.assertEqual([next(stream) for _ in range(128)], events[:128])
+        with self.assertRaises(ConnectionError):
+            next(stream)
+        self.assertEqual(requests, [0, 128])
 
     def test_malformed_remote_batch_releases_nothing(self):
         first = {"stamp": 1, "offset": 1, "kind": "queued", "fraction": None}
@@ -132,6 +180,23 @@ class Events(unittest.TestCase):
         job = queue.submit(count)
         allowed = True
         view = Controls(queue, authorize=lambda *args: allowed)
+
+        def read(key, offset):
+            return view.event_lines("owner", key, offset=offset)
+
+        for follower in (job.follow, lambda **kw: follow_service(read, job.id, **kw)):
+            with self.assertRaisesRegex(ValueError, "interval"):
+                next(follower(interval=1e300))
+            stopped = Event()
+            with (
+                hug.extensions.execution(lambda item: None, stopped.is_set),
+                patch(
+                    "time.sleep", side_effect=lambda seconds, flag=stopped: flag.set()
+                ) as sleep,
+                self.assertRaises(CancelledError),
+            ):
+                next(follower(offset=1, interval=30))
+            sleep.assert_called_once_with(0.1)
         stream = view.follow("owner", job.id, offset=1, interval=0.01)
         heartbeat = next(stream)
         self.assertEqual((heartbeat["kind"], heartbeat["offset"]), ("heartbeat", 1))

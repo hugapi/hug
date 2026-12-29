@@ -1,13 +1,11 @@
 """Explicit application-owned access to one queue via ordinary Hug functions."""
 
 import json
-import math
-import time
 from datetime import UTC, datetime
 
 from hug.extensions import check_cancelled
 
-from .queue import Future
+from .queue import Future, _pause_follow, _validate_follow
 
 
 def format_progress(fraction: float | None) -> str:
@@ -251,14 +249,7 @@ def _decode_batch(lines, offset):
 
 def follow_service(event_lines, job: str, *, offset: int = 0, interval: float = 0.2):
     """Follow a reviewed service operation. Never retry a failed request."""
-    if type(offset) is not int or not 0 <= offset < 2**63:
-        raise ValueError("Use a nonnegative event offset")
-    if (
-        type(interval) not in (int, float)
-        or not 0 < interval
-        or not math.isfinite(interval)
-    ):
-        raise ValueError("Use a positive finite poll interval")
+    _validate_follow(offset, interval)
     while True:
         check_cancelled()
         lines = event_lines(job, offset)
@@ -271,4 +262,4 @@ def follow_service(event_lines, job: str, *, offset: int = 0, interval: float = 
             offset = event["offset"]
             yield event
         if not batch:
-            time.sleep(interval)
+            _pause_follow(interval)

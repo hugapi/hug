@@ -375,6 +375,10 @@ a reviewed Hug client in Python. Like the CLI, it checks the whole page
 before emitting any event, skips heartbeats and stops on a failed request.
 Cancellation stops observation between requests and events. Configure
 a service timeout to bound the wait for an outstanding request.
+The default idle interval is 0.2 seconds. Each HTTP poll also checks
+OpenAPI, so one idle reader can generate about ten requests per second.
+Use `--interval 5` or `interval=5` for slower idle polling. Available
+pages are read without a delay. Cancellation interrupts the idle wait.
 
 ## Completion
 

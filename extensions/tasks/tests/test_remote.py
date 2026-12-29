@@ -287,11 +287,31 @@ class NamedService(unittest.TestCase):
                 "--follow",
                 "--after",
                 str(offset),
+                "--interval",
+                "1",
                 actor="synthetic-reader",
             )
             self.assertEqual(
                 [json.loads(line) for line in result.splitlines()], expected[offset:]
             )
+        self.call(
+            "tasks",
+            "logs",
+            self.due,
+            "--follow",
+            "--after",
+            "999",
+            error="resume with --after",
+        )
+        self.call(
+            "tasks",
+            "logs",
+            self.due,
+            "--follow",
+            "--interval",
+            "0",
+            error="poll interval",
+        )
         self.call("tasks", "logs", self.hidden, "--follow", error="denied")
         self.call(
             "tasks", "logs", self.due, "--follow", "--after", "-1", error="offset"
