@@ -299,10 +299,28 @@ async def cleanup(*, _value) -> AsyncIterator[int]:
                 )
                 self.assertEqual(status, 500)
                 self.assertNotIn(b"sensitive", body)
-        with self.stream(host, "/events?mode=late") as response:
-            self.assertEqual(json.loads(response.readline()), {"owner": "Ada"})
-            with self.assertRaises(IncompleteRead):
-                response.read()
+
+    def test_immediate_failure_after_first_record_preserves_the_frame(self):
+        host = self.start()
+        # No handshake between yield and failure. The producer may already
+        # have exited by the time the transport first polls the body.
+        for route, media, prefix in (
+            ("/events", "application/x-ndjson", b""),
+            ("/feed", "text/event-stream", b"data: "),
+        ):
+            for attempt in range(12):
+                with (
+                    self.subTest(route=route, attempt=attempt),
+                    self.stream(host, route + "?mode=late", media=media) as response,
+                ):
+                    line = response.readline()
+                    self.assertTrue(line.startswith(prefix))
+                    self.assertEqual(json.loads(line[len(prefix) :]), {"owner": "Ada"})
+                    if prefix:
+                        self.assertEqual(response.readline(), b"\n")
+                    with self.assertRaises(IncompleteRead) as raised:
+                        response.read()
+                    self.assertEqual(raised.exception.partial, b"")
 
     def test_provider_cleanup_can_override_a_correction_without_disclosure(self):
         host = self.start()

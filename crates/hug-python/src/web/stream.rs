@@ -114,6 +114,7 @@ struct Records {
     rx: mpsc::Receiver<Bytes>,
     task: JoinHandle<Result<(), Response>>,
     first: Option<Bytes>,
+    interrupted: bool,
     end: Option<Result<(), Response>>,
 }
 
@@ -152,11 +153,21 @@ impl Records {
 impl Stream for Records {
     type Item = io::Result<Bytes>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.next_record(cx).map(|result| {
-            result
-                .transpose()
-                .map(|line| line.map_err(|_| io::Error::other("Incomplete stream")))
-        })
+        if std::mem::take(&mut self.interrupted) {
+            return Poll::Ready(Some(Err(io::Error::other("Incomplete stream"))));
+        }
+        match self.next_record(cx) {
+            Poll::Ready(Ok(record)) => Poll::Ready(record.map(Ok)),
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(_)) => {
+                // Hyper can poll again before flushing a buffered record. Give
+                // it a write opportunity before aborting the body. Pre-header
+                // failures are handled separately by serve.
+                self.interrupted = true;
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+        }
     }
 }
 
@@ -221,6 +232,7 @@ pub(super) async fn serve<const SSE: bool>(
         rx,
         task,
         first: None,
+        interrupted: false,
         end: None,
     };
     // Resolve authorization and the first projection before committing status.
