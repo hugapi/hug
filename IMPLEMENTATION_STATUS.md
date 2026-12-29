@@ -7,7 +7,9 @@ HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static
 negative calls, drift refusal before submission, no write replay and
 documented transport costs. Local, HTTP and named MCP also exercise closed
-TypedDict records against public dataclass projections. Legacy requirements
+TypedDict records against public dataclass projections. Explicit Path
+contracts round-trip native paths on these three transports. A description
+alone keeps plain text. Legacy requirements
 now gate native field errors, including the archived TinyDB challenge.
 Independent wire converters report all declared field corrections together.
 The archived test for these messages passes on a fresh router. Raw exception

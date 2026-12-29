@@ -637,6 +637,59 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.booking(day, invalid, entered=entered)
 
+    def check_paths(self, client):
+        value = Path("draft folder/é.txt")
+        with patch.object(client, "_invoke") as invoke:
+            for invalid in (str(value), Path("bad\0name"), 3):
+                with self.assertRaises(TypeError):
+                    client.rename_copy(invalid)
+            invoke.assert_not_called()
+            invoke.return_value.status_code = 200
+            for bad in ("", "a//b", "a\0b", 1):
+                invoke.return_value.data = bad
+                with self.assertRaisesRegex(TypeError, "Unexpected result"):
+                    client.rename_copy(value)
+        self.assertEqual(client.rename_copy(value), value.with_suffix(".bak"))
+
+    def test_paths(self):
+        app = hug.Group()
+
+        @app.post("/rename_copy")
+        def rename_copy(location: Path) -> Path:
+            return location.with_suffix(".bak")
+
+        client = Local(app)
+        self.check_paths(client)
+        raw = client.operation(hug.openapi(app), "post_rename_copy")
+        self.assertEqual(raw(location="draft.txt").data, "draft.bak")
+        with self.assertRaises(TypeError):
+            raw(location=Path("draft.txt"))
+        self.stub.write_text(
+            "from pathlib import Path\ndef rename_copy(location: Path) -> Path: ..."
+        )
+        self.check_paths(Local(app, interface=self.stub))
+        document = hug.openapi(app)
+        schema = document["paths"]["/rename_copy"]["post"]["responses"]["200"][
+            "content"
+        ]["application/json"]["schema"]
+        schema["format"] = "uuid"
+        client = use.HTTP("http://localhost", interface=self.stub, description=document)
+        with patch.object(client, "_send") as send:
+            with self.assertRaisesRegex(ValueError, "destination contract changed"):
+                client.rename_copy(Path("draft"))
+            send.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_paths_mcp(self):
+        self.stub.write_text(
+            "from pathlib import Path\ndef rename_copy(location: Path) -> Path: ..."
+        )
+        (self.root / "copies.py").write_text("""from pathlib import Path
+def rename_copy(location: Path) -> Path:
+    return location.with_suffix(".bak")
+""")
+        self.check_paths(self.select("mcp", 'script="copies.py"'))
+
     def test_calendar(self):
         from datetime import date, datetime, time
 
@@ -1542,6 +1595,10 @@ def order(items: list[Input]) -> list[Output]: ...
         self.stub.write_text(inventory_stub)
         api.routes.include(calendar)
 
+        @api.routes.post("/rename_copy")
+        def rename_copy(location: Path) -> Path:
+            return location.with_suffix(".bak")
+
         @api.routes.post("/reverse")
         def reverse(values: tuple[int, ...]) -> tuple[int, ...]:
             return values[::-1]
@@ -1620,6 +1677,7 @@ def order(items: list[Input]) -> list[Output]: ...
                 self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))
                 self.check_calendar(use.HTTP(url, interface=calendar_stub))
+                self.check_paths(use.HTTP(url, interface=api.routes))
                 self.assertEqual(
                     use.HTTP(url, interface=api.routes).amounts([1.5, 2.0]), [1.5, 2.0]
                 )

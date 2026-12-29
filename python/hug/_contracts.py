@@ -36,6 +36,7 @@ _JSON = {
     bool: "boolean",
     str: "string",
     float: "number",
+    Path: "string",
     UUID: "string",
     Decimal: "string",
     date: "string",
@@ -174,7 +175,8 @@ def _shape(kind, depth=0, budget=None):
     if kind in _ARRAYS:
         return list[_ARRAYS[kind]]
     if kind in _JSON:
-        return kind
+        # A Path has no distinct wire format. Only explicit clients restore it.
+        return str if kind is Path else kind
     raise TypeError("Unsupported client record field.")
 
 
@@ -380,6 +382,13 @@ def _value(kind, value, name, *, result=False, budget=None):
         return _wire(kind, value, name)
     if isinstance(kind, EnumType):
         return Choices(kind, name).decode(value)
+    if kind is Path:
+        if type(value) is not str:
+            raise TypeError("Expected a textual path.")
+        path = Path(value)
+        if str(path) != value:
+            raise TypeError("Expected a canonical path spelling.")
+        value = path
     if kind in _FORMATS or kind in _CALENDAR:
         from .types import convert
 
@@ -434,7 +443,7 @@ def _wire(kind, value, name, *, query=False):
     _check(kind, value, name)
     if kind in _CALENDAR:
         return local_iso(value, name)
-    return str(value) if kind in _FORMATS else value
+    return str(value) if kind in _FORMATS or kind is Path else value
 
 
 def _matches(kind, spec, *, result=False, query=False):
@@ -445,6 +454,10 @@ def _matches(kind, spec, *, result=False, query=False):
             and _shape(_model_contract(kind))
             == _shape(described_type(spec, model_input=True))
         )
+    if kind is Path:
+        return (
+            described_type(spec, result=True) if result else described_input(spec)
+        ) is str
     if _choice(kind) or _record(kind) or _nullable(kind) is not None:
         return (not query or _choice(kind)) and _shape(kind) == _shape(
             described_type(spec, result=True) if result else described_input(spec)
@@ -642,6 +655,10 @@ def _check(kind, value, name):
         for item in value:
             _check(_ARRAYS[kind], item, name)
         return
+    if kind is Path:
+        if type(value) is not type(Path()) or "\x00" in str(value):
+            raise TypeError(f"{name}: expected a native Path without NUL characters")
+        return
     if (
         type(value) is not kind
         or kind is Decimal
@@ -723,6 +740,7 @@ def _stub(path):
                 ("typing", "Required"): Required,
                 ("typing", "Optional"): Optional,
                 ("typing", "NotRequired"): NotRequired,
+                ("pathlib", "Path"): Path,
                 ("uuid", "UUID"): UUID,
                 ("decimal", "Decimal"): Decimal,
                 **{("datetime", t.__name__): t for t in _CALENDAR},
@@ -731,7 +749,7 @@ def _stub(path):
                 kind = permitted.get((node.module, imported.name))
                 if kind is None or imported.asname is not None:
                     raise ValueError(
-                        "Use unaliased Literal, TypedDict, Required, NotRequired, Optional, UUID, Decimal, date, time or datetime imports in client stubs."
+                        "Use unaliased Literal, TypedDict, Required, NotRequired, Optional, Path, UUID, Decimal, date, time or datetime imports in client stubs."
                     )
                 types[imported.name] = kind
             continue

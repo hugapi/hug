@@ -4373,6 +4373,7 @@
       "tests/test_use_contracts.py::Inventory.test_socket",
       "tests/test_use_contracts.py::Inventory.test_local",
       "tests/test_use_contracts.py::Inventory.test_calendar",
+      "tests/test_use_contracts.py::Inventory.test_paths",
       "tests/test_use_contracts.py::Inventory.test_mounted_version_contract",
       "tests/test_use_contracts.py::Inventory.test_scalar_lists",
       "tests/test_use_contracts.py::Inventory.test_scalar_tuples",

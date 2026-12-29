@@ -254,6 +254,25 @@ and model result reconstruction need a separate contract. Use a public
 `TypedDict` for projected records. Execution sockets and AWS require their
 scalar contracts.
 
+## Pass paths as values
+
+Local, HTTP and named MCP accept an explicit path contract. For example,
+use this stub for a POST operation that changes a filename extension.
+
+```python
+from pathlib import Path
+
+def rename_copy(location: Path) -> Path: ...
+```
+
+Calling `client.rename_copy(Path("draft.txt"))` sends the spelling
+`"draft.txt"`. A result of `"draft.bak"` becomes `Path("draft.bak")`.
+Both sides must agree on platform path syntax. The client rejects NUL
+characters and results whose spelling would change during construction.
+Omit path defaults. OpenAPI describes a path as ordinary text, so clients
+built from the description alone keep strings. No file is uploaded or
+opened by this conversion. The application decides which paths it may use.
+
 ## Contracts and failures
 
 * Select clients directly with `hug.use.Local(api.routes)`,
