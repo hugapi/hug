@@ -185,7 +185,13 @@ serialization. Never include private fields in the text.
 
 * The exact local Host and optional matching HTTP Origin are checked
   before the connector. Duplicate Authorization headers are rejected.
-  Returning `None` from the connector refuses the upgrade with HTTP 403.
+  Returning `None` or raising `PermissionError` in the connector refuses
+  the upgrade with HTTP 403. Other connector exceptions return 500.
+  After upgrade, handler exceptions including `PermissionError` close
+  with 1011. For exceptions, Hug writes the fixed path, callback stage
+  and a generic exception category to stderr. It omits query strings,
+  headers, message content, custom exception names and exception text.
+  Return `None` for a quiet denial before upgrade.
 * At most 16 socket sessions across all paths, including pending
   connectors. Excess connections receive 503. Each session gets 60
   seconds from admission, 64 incoming messages including ping and pong,

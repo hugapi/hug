@@ -9,7 +9,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use pyo3::prelude::*;
+use pyo3::{
+    exceptions::{PyPermissionError, PyRuntimeError, PyTypeError, PyValueError},
+    prelude::*,
+};
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
     time::{timeout, timeout_at, Instant},
@@ -51,13 +54,37 @@ pub(super) fn mount(
 // Keep the slot until a cancelled callback actually finishes Python cleanup.
 struct Session {
     _slot: OwnedSemaphorePermit,
+    path: String,
     shutdown: cancel::Flag,
     end: Instant,
 }
 
 impl Session {
+    fn callback_error(&self, py: Python<'_>, stage: &str, error: PyErr) -> StatusCode {
+        // Custom exception names and messages can contain application data.
+        let denied = error.is_instance_of::<PyPermissionError>(py);
+        let kind = if denied {
+            "PermissionError"
+        } else if error.is_instance_of::<PyValueError>(py) {
+            "ValueError"
+        } else if error.is_instance_of::<PyTypeError>(py) {
+            "TypeError"
+        } else if error.is_instance_of::<PyRuntimeError>(py) {
+            "RuntimeError"
+        } else {
+            "Exception"
+        };
+        eprintln!("WS {} {stage} failed ({kind})", self.path);
+        if denied {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+
     async fn call<T: Send + 'static>(
         self: &Arc<Self>,
+        stage: &'static str,
         work: impl FnOnce(Python<'_>) -> PyResult<T> + Send + 'static,
     ) -> Result<T, StatusCode> {
         let session = self.clone();
@@ -66,7 +93,12 @@ impl Session {
                 if cancel::cancelled() || Instant::now() >= session.end {
                     return Err(StatusCode::GATEWAY_TIMEOUT);
                 }
-                work(py).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+                work(py).map_err(|error| {
+                    if cancel::cancelled() || Instant::now() >= session.end {
+                        return StatusCode::GATEWAY_TIMEOUT;
+                    }
+                    session.callback_error(py, stage, error)
+                })
             })
         });
         timeout_at(self.end, job)
@@ -115,6 +147,7 @@ async fn upgrade(
         Err(rejection) => return Ok(rejection.into_response()),
     };
     let session = Arc::new(Session {
+        path: parts.uri.path().to_owned(),
         _slot: route
             .slots
             .clone()
@@ -132,7 +165,7 @@ async fn upgrade(
         })
         .collect::<Result<Vec<_>, StatusCode>>()?;
     let handler = session
-        .call(move |py| {
+        .call("connector", move |py| {
             Ok(route
                 .connect
                 .bind(py)
@@ -191,7 +224,7 @@ async fn messages(
         };
         let handle = handler.clone();
         match session
-            .call(move |py| {
+            .call("handler", move |py| {
                 handle
                     .bind(py)
                     .call1((text.as_str(),))?

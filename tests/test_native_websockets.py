@@ -87,7 +87,13 @@ async def authorize(scope):
         return None
     if scope["query_string"] == b"fail":
         raise ValueError("private")
+    if scope["query_string"] == b"private-denial":
+        raise PermissionError("private")
     async def reply(text):
+        if text == "private-message":
+            raise PermissionError("private")
+        if text == "custom":
+            raise type("private", (Exception,), {})("private")
         if text == "stop":
             return None
         if text == "invalid":
@@ -152,6 +158,7 @@ class WebSockets(unittest.TestCase):
         with self.assertRaises(InvalidStatus) as caught:
             self.open(**options)
         self.assertEqual(caught.exception.response.status_code, code)
+        self.assertNotIn(b"private", caught.exception.response.body)
 
     def test_guards_before_connect_and_denial_before_accept(self):
         self.refused(403, origin="http://other")
@@ -167,6 +174,28 @@ class WebSockets(unittest.TestCase):
         self.refused(403, token=False)
         self.refused(500, path="/echo?fail")
         self.assertEqual(self.events.read_text(), "start\nconnect\nconnect\n")
+
+    def test_callback_diagnostics_and_permission_denial(self):
+        errors = self.events.with_name("err")
+        before = errors.read_text()
+        self.refused(403, token=False)
+        self.refused(403, path="/second?private-denial")
+        self.refused(500, path="/echo?fail")
+        for message in ("error", "private-message", "custom"):
+            with self.open("/echo?private-query") as client:
+                client.send(message)
+                self.closed(client, 1011)
+                self.assertEqual(client.close_reason, "")
+        self.assertEqual(
+            errors.read_text()[len(before) :].splitlines(),
+            [
+                "WS /second connector failed (PermissionError)",
+                "WS /echo connector failed (ValueError)",
+                "WS /echo handler failed (ValueError)",
+                "WS /echo handler failed (PermissionError)",
+                "WS /echo handler failed (Exception)",
+            ],
+        )
 
     def test_text_and_projected_http_share_a_listener(self):
         with self.open(origin="http://" + self.host) as client:
