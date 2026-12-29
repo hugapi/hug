@@ -44,6 +44,54 @@ Data document({String? ticket, bool saved = false}) => {
   'undo': saved,
 };
 void main() {
+  testWidgets('Keyboard movement updates the proposed order and keeps focus', (
+    tester,
+  ) async {
+    Data? reviewed;
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          final doc = document()
+            ..['childOrders'] = {
+              '@root': ['entry', 'stats'],
+            };
+          if (request['op'] == 'project')
+            return {
+              'ok': true,
+              'result': {'surface': doc},
+            };
+          reviewed = request['style'];
+          return {
+            'ok': true,
+            'result': {...doc, 'ticket': 'edit', 'style': reviewed},
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('Move stats earlier'));
+    await tester.ensureVisible(button);
+    tester.widget<IconButton>(button).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('1 · stats'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('Move stats later')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(reviewed?['orders'], {
+      '@root': ['stats', 'entry'],
+    });
+  });
+
   for (final id in ['layout:', 'layout:stats']) {
     testWidgets('Retain $id focus across selection and async review', (
       tester,

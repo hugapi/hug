@@ -71,6 +71,8 @@ def main():
             wait(lambda: visible("Popup menu"), "Missing layout menu")
             tap("Column")
             wait(lambda: visible("proof_footer\nColumn"), "Nested selection failed")
+            tap("Move estimate earlier")
+            wait(lambda: visible("1 · estimate"), "Move estimate")
             ui.enter("label · record.label", "Line item")
             review("#123456")
             wait(lambda: visible("column · proof_footer"), "Missing nested preview")
@@ -84,6 +86,7 @@ def main():
             wait(sidecar.exists, "No sidecar")
             saved = json.loads(sidecar.read_bytes())
             assert saved["tokens"]["paper"] == "#123456"
+            assert saved["orders"] == {"@root": ["estimate", "record", "proof_footer"]}
             assert saved["fields"]["record.label"] == {"label": "Line item"}
             assert saved["layouts"]["proof_footer"] == "column"
             wait(lambda: visible("Saved"), "Missing save confirmation")
@@ -93,6 +96,7 @@ def main():
             wait(lambda: not sidecar.exists(), "Undo failed")
             wait(lambda: visible("Saved"), "Missing undo confirmation")
             wait(lambda: visible("row · proof_footer"), "Undo lost inheritance")
+            wait(lambda: visible("1 · record"), "Restore order")
             review("#234567")
             tap("Save")
             wait(sidecar.exists, "No second save")

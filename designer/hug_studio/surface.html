@@ -60,6 +60,22 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    #orders li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 6px 0;
+    }
+    #orders ol {
+      padding: 0;
+    }
+    #orders span {
+      flex: 1;
+      min-width: 0;
+    }
+    #orders button {
+      max-width: 100%;
+    }
     #preview {
       display: flex;
       flex-wrap: wrap;
@@ -86,6 +102,7 @@
         </select></label
       >
       <div id="layouts"></div>
+      <div id="orders"></div>
       <div id="fields"></div>
       <div id="tokens"></div>
       <button id="review">Review</button>
@@ -133,6 +150,81 @@
         else if (active) (save.disabled ? review : save).focus();
       }
     }
+    function orderEditors(result) {
+      const host = q("#orders");
+      host.replaceChildren();
+      const groups = new Map(Object.entries(result.childOrders || {}));
+      const orders = new Map(Object.entries(style.orders || {}));
+      const stale = new Set(result.staleOrders || []);
+      for (const parent of new Set([...groups.keys(), ...orders.keys()])) {
+        const source = groups.get(parent) || [];
+        const group = document.createElement("fieldset");
+        const title = document.createElement("legend");
+        title.textContent = "Order · " + (parent === "@root" ? "Root" : parent);
+        const list = document.createElement("ol");
+        const reset = document.createElement("button");
+        reset.type = "button";
+        reset.textContent = "Reset order";
+        group.append(title, list, reset);
+        host.append(group);
+        function update(keys) {
+          stale.delete(parent);
+          if (keys.every((key, i) => source[i] === key)) orders.delete(parent);
+          else orders.set(parent, keys);
+          if (orders.size) style.orders = Object.fromEntries(orders);
+          else delete style.orders;
+          form.dispatchEvent(new Event("input"));
+          draw();
+        }
+        reset.onclick = () => {
+          update(source);
+          (list.querySelector("button:enabled") || review).focus();
+        };
+        function draw() {
+          list.replaceChildren();
+          reset.disabled = !orders.has(parent);
+          if (stale.has(parent)) {
+            list.textContent = "Children changed. Reset to use source order.";
+            return;
+          }
+          group.hidden = !source.length;
+          const keys = orders.get(parent) || source;
+          keys.forEach((key, index) => {
+            const row = document.createElement("li");
+            const label = document.createElement("span");
+            label.textContent = index + 1 + " · " + key;
+            row.append(label);
+            for (const offset of [-1, 1]) {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = offset < 0 ? "↑" : "↓";
+              const name = "Move " + key + (offset < 0 ? " earlier" : " later");
+              button.setAttribute("aria-label", name);
+              button.title = name;
+              const next = index + offset;
+              button.disabled = next < 0 || next >= keys.length;
+              button.onclick = () => {
+                const moved = [...keys];
+                moved.splice(index, 1);
+                moved.splice(next, 0, key);
+                update(moved);
+                const target = list.children[next];
+                const same = target.querySelector('[title="' + name + '"]');
+                (same.disabled
+                  ? target.querySelector("button:enabled")
+                  : same
+                ).focus();
+                q("output").textContent =
+                  key + " moved to position " + (next + 1);
+              };
+              row.append(button);
+            }
+            list.append(row);
+          });
+        }
+        draw();
+      }
+    }
     async function exchange(command) {
       const result = await (
         await fetch(location.href, {
@@ -178,6 +270,7 @@
         label.append(input);
         layouts.append(label);
       }
+      orderEditors(result);
       const fieldList = q("#fields");
       fieldList.replaceChildren();
       for (const id of new Set([
@@ -246,7 +339,8 @@
       });
       function render(item, parent) {
         const box = document.createElement("div");
-        box.textContent = item.value || item.kind;
+        box.textContent =
+          item.value || [item.kind, item.key].filter(Boolean).join(" · ");
         parent.append(box);
         for (const field of item.fields || []) {
           const row = document.createElement("p");

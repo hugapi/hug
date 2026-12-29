@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 from unique_workflows import serve
 
 
-def main():
+def main(*, ordered=False):
     key = ("ledger-stamp", "cli")
     props = {"currency": "USD"}
     assert (
@@ -52,6 +52,10 @@ def main():
         page.set_default_timeout(5000)
         page.goto(url)
         page.get_by_text("JOURNAL / USD").wait_for()
+        if ordered:
+            assert page.locator(".calculation, .register").evaluate_all(
+                "nodes => nodes.map(n => n.className)"
+            ) == ["calculation", "register"]
         page.goto(url + "/client.html")
         page.get_by_label("Memo").fill("Book")
         page.get_by_label("Signed cents").fill("42")

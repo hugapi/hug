@@ -27,6 +27,7 @@ def journal(header, entry, *, variant="register"):
         {**entry, "kind": variant, "items": rows, "persist": True, "currency": "USD"},
         calculation(
             "Plan a print run",
+            key="estimate",
             inputs={
                 "copies": {"label": "Copies", "min": 1, "max": 200, "initial": 40},
                 "price": {

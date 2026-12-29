@@ -22,6 +22,40 @@ class SurfaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({**model, "version": "future"})
 
+    def test_order_changes_only_named_sibling_slots(self):
+        from hug.surface import VERSION, apply_style, child_orders
+
+        left = node("text", key="left", value="L")
+        right = node("text", key="right", value="R")
+        pinned = node("text", value="Fixed")
+        group = node("row", left, pinned, right, key="group")
+        other = node("column", key="other")
+        model = document("demo", "Sketch", node("column", group, other))
+        self.assertEqual(
+            child_orders(model),
+            {"@root": ["group", "other"], "group": ["left", "right"]},
+        )
+
+        def change(orders):
+            apply_style(model, {"version": VERSION, "tokens": {}, "orders": orders})
+
+        for invalid in [
+            None,
+            [],
+            {"group": "left"},
+            {"group": ["right", "right"]},
+            {"group": ["left", "other"]},
+            {"ghost": ["left", "right"]},
+            {"@root": ["group"]},
+            {"@root": [[], None]},
+        ]:
+            with self.subTest(order=invalid), self.assertRaises((ValueError, TypeError)):
+                change(invalid)
+        change({"@root": ["other", "group"], "group": ["right", "left"]})
+        self.assertIs(model["root"]["children"][1], group)
+        self.assertEqual(group["children"], [right, pinned, left])
+        self.assertIs(group["children"][0], right)
+
     def test_no_implicit_authority(self):
         with self.assertRaises(ValueError):
             document("app", "Title", node("form", action="https://example.com"))

@@ -93,9 +93,11 @@ def _public(obj, required, optional=()):
         )
 
 
-def calculation(title, *, inputs, outputs):
+def calculation(title, *, inputs, outputs, key=None):
     """Declare local integer sliders and derived labels without a handler."""
     item = node("calculation", title=title, inputs=inputs, outputs=outputs)
+    if key is not None:
+        item["key"] = key
     _check_node(item)
     return item
 
@@ -436,7 +438,19 @@ def load(path):
             and settings["base"] != hashlib.sha256(source).hexdigest()
         )
         ignored = []
-        apply_style(model, settings, stale_controls=ignored if changed else None)
+        orders = []
+        apply_style(
+            model,
+            settings,
+            stale_controls=ignored if changed else None,
+            stale_orders=orders if changed else None,
+        )
+        if orders:
+            warnings.warn(
+                "Changed child groups use source order. Reset order in Studio for "
+                + ", ".join(orders),
+                stacklevel=2,
+            )
         if ignored:
             warnings.warn(
                 "Incompatible controls ignored. Choose Inherit in Studio for "
@@ -510,12 +524,53 @@ def _style_fields(model, changes, stale_controls):
         field.update(options)
 
 
-def apply_style(model, style, *, stale_controls=None):
+def child_orders(model):
+    """Return movable sibling keys in source order. Unkeyed slots stay fixed."""
+    groups = {}
+    for parent, layout in {"@root": model["root"], **named_layouts(model)}.items():
+        keys = [child["key"] for child in layout["children"] if child.get("key")]
+        if len(keys) >= 2:
+            groups[parent] = keys
+    return groups
+
+
+def _order_children(model, orders, stale):
+    if not isinstance(orders, dict):
+        raise TypeError("Expected an order per layout")
+    layouts = {"@root": model["root"], **named_layouts(model)}
+    for parent, keys in orders.items():
+        if (
+            not isinstance(parent, str)
+            or not re.fullmatch(r"@root|[a-zA-Z0-9_-]+", parent)
+            or not isinstance(keys, list)
+            or len(keys) < 2
+            or not all(
+                isinstance(k, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", k) for k in keys
+            )
+            or len(set(keys)) != len(keys)
+        ):
+            raise ValueError("Expected an ordered list of unique child keys")
+        children = layouts[parent]["children"] if parent in layouts else []
+        movable = {child["key"]: child for child in children if child.get("key")}
+        if movable.keys() != set(keys):
+            if stale is None:
+                raise ValueError(
+                    f"Reset order for {parent}. Include every named child of this layout exactly once."
+                )
+            stale.append(parent)
+            continue
+        ordered = iter(keys)
+        children[:] = [
+            movable[next(ordered)] if child.get("key") else child for child in children
+        ]
+
+
+def apply_style(model, style, *, stale_controls=None, stale_orders=None):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}
         <= set(style)
-        <= {"tokens", "layout", "version", "base", "layouts", "fields"}
+        <= {"tokens", "layout", "version", "base", "layouts", "fields", "orders"}
         or style["version"] != VERSION
     ):
         raise ValueError("Expected versioned layout and tokens")
@@ -536,6 +591,9 @@ def apply_style(model, style, *, stale_controls=None):
     for key, item in named_layouts(model).items():
         if key in overrides:
             item["kind"] = overrides[key]
+    if "orders" in style:
+        validate(model)
+        _order_children(model, style["orders"], stale_orders)
     _style_fields(model, style.get("fields", {}), stale_controls)
     model["root"]["kind"] = layout
     if not isinstance(style["tokens"], dict):

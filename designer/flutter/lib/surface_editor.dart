@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -125,6 +126,90 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       value != null && RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(value)
       ? Color(0xff000000 | int.parse(value.substring(1), radix: 16))
       : null;
+
+  Iterable<Widget> orderEditors() sync* {
+    final groups = result['childOrders'] as Data? ?? {};
+    final orders = draft['orders'] as Data? ?? {};
+    for (final parent in <String>{...groups.keys, ...orders.keys}) {
+      final source = groups[parent] as List? ?? [];
+      final keys = orders[parent] as List? ?? source;
+      final stale = !setEquals(keys.toSet(), source.toSet());
+
+      void update(List next) => edit(() {
+        if (listEquals(next, source)) {
+          orders.remove(parent);
+        } else {
+          orders[parent] = next;
+        }
+        if (orders.isEmpty) {
+          draft.remove('orders');
+        } else {
+          draft['orders'] = orders;
+        }
+      });
+
+      Widget move(int index, int offset) {
+        final key = keys[index];
+        final target = index + offset;
+        final label = 'Move $key ${offset < 0 ? "earlier" : "later"}';
+        return IconButton(
+          key: ValueKey(label),
+          tooltip: label,
+          focusNode: fields.putIfAbsent(
+            label,
+            () => FocusNode(debugLabel: label),
+          ),
+          icon: Icon(offset < 0 ? Icons.arrow_upward : Icons.arrow_downward),
+          onPressed: busy || target < 0 || target >= keys.length
+              ? null
+              : () {
+                  final next = List.of(keys)..removeAt(index);
+                  next.insert(target, key);
+                  update(next);
+                  final step = target == 0
+                      ? 1
+                      : target == keys.length - 1
+                      ? -1
+                      : offset;
+                  final focus =
+                      fields['Move $key ${step < 0 ? "earlier" : "later"}'];
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && focus?.context != null)
+                      focus?.requestFocus();
+                  });
+                },
+        );
+      }
+
+      yield Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Order · ${parent == "@root" ? "Root" : parent}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (stale)
+            const Text("Children changed. Reset to use source order.")
+          else
+            for (var i = 0; i < keys.length; i++)
+              Row(
+                key: ValueKey(keys[i]),
+                children: [
+                  Expanded(child: Text('${i + 1} · ${keys[i]}')),
+                  move(i, -1),
+                  move(i, 1),
+                ],
+              ),
+          TextButton(
+            onPressed: busy || !orders.containsKey(parent)
+                ? null
+                : () => update(source),
+            child: const Text('Reset order'),
+          ),
+        ],
+      );
+    }
+  }
 
   Widget token(String name) {
     final tokens = draft['tokens'] as Data;
@@ -264,6 +349,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         children: [
           layout(),
           for (final name in names) layout(name),
+          ...orderEditors(),
           ...fieldEditors(),
           const Text('Clear a token to inherit its value from surface.json.'),
           for (final name in result['tokenNames']) token(name),

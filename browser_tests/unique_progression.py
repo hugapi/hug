@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 from hug.surface import from_inspection, load, save
 from unique_plugin import main as plugin_and_client
-from unique_studio import check
+from unique_studio import check, launch
 
 
 def generated(page, root, button, label):
@@ -30,6 +30,52 @@ def generated(page, root, button, label):
             page.get_by_text('"label": "Clay"', exact=False).wait_for()
         finally:
             proc.terminate()
+
+
+def arrange(page, root):
+    """Move one component by keyboard after switching to Python composition."""
+    files = {
+        p: p.read_bytes()
+        for p in [root / "app.py", root / "design.py", root / "surface.json"]
+    }
+    sidecar = root / "surface.style.json"
+    previous = sidecar.read_bytes()
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.get_by_role("button", name="Move estimate earlier").press("Enter")
+            assert page.get_by_role("button", name="Move estimate later").evaluate(
+                "el=>el===document.activeElement"
+            )
+            page.locator("#review").press("Enter")
+            page.locator("pre").filter(has_text='"orders"').wait_for()
+            assert sidecar.read_bytes() == previous
+            assert (
+                page.locator("#preview > div").all_text_contents()[1]
+                == "calculation · estimate"
+            )
+            page.locator("#save").press("Enter")
+            page.locator("output").filter(has_text="Saved").wait_for()
+        finally:
+            process.terminate()
+    saved = sidecar.read_bytes()
+    assert saved != previous
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.get_by_role("button", name="Move estimate later").wait_for()
+            for operation, expected in [("undo", previous), ("redo", saved)]:
+                page.locator("#" + operation).press("Enter")
+                page.wait_for_selector("#save:enabled")
+                page.locator("#save").press("Enter")
+                page.locator("output").filter(has_text="Saved").wait_for()
+                assert sidecar.read_bytes() == expected
+        finally:
+            process.terminate()
+    assert all(path.read_bytes() == data for path, data in files.items())
+    assert [
+        item.get("key") for item in load(root / "surface.json")["root"]["children"]
+    ] == [None, "estimate", "record"]
 
 
 def run(source):
@@ -74,7 +120,11 @@ def run(source):
     model = load(root / "surface.json")
     assert model["tokens"]["gap"] == "24px" and model["tokens"]["accent"] == "#87e4b3"
     assert model["root"]["children"][1]["kind"] == "register"
-    plugin_and_client()
+    with sync_playwright() as pw:
+        page = pw.chromium.launch().new_page()
+        page.set_default_timeout(6000)
+        arrange(page, root)
+    plugin_and_client(ordered=True)
     assert function in app.read_text()
     print("Same record implementation passed all stages")
 

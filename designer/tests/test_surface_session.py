@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from hug import surface
 from hug.surface import VERSION, document, load, node, save
 
 from hug_studio.session import StudioError
@@ -35,6 +36,44 @@ class SurfaceSession(unittest.TestCase):
         style = {"version": VERSION, "tokens": {"gap": f"{size}px"}}
         proposal = self.call("surface_review", style=style)
         return self.call("surface_save", ticket=proposal["ticket"])
+
+    @unittest.skipUnless(
+        hasattr(surface, "child_orders"), "requires ordered surface core"
+    )
+    def test_child_order_history_and_changed_membership(self):
+        path = self.session.source
+        model = load(path)
+        children = model["root"]["children"]
+        children.extend([node("text", value="Pinned"), node("column", key="notes")])
+        save(model, path)
+        original = path.read_bytes()
+        session = Session(path.parent)
+        view = session.review()
+        self.assertEqual(view["childOrders"], {"@root": ["stats", "notes"]})
+        style = dict(view["style"], orders={"@root": ["notes", "stats"]})
+        review = session.review(style)
+        self.assertIn('"orders"', review["diff"])
+        self.assertFalse(session.path.exists())
+        session.save(review["ticket"])
+        self.assertEqual(load(path)["root"]["children"][0]["key"], "notes")
+        second = Session(path.parent)
+        second.save(second.review(undo=True)["ticket"])
+        self.assertFalse(second.path.exists())
+        second.save(second.review(redo=True)["ticket"])
+        self.assertEqual(path.read_bytes(), original)
+        children.append(node("row", key="extra"))
+        save(model, path)
+        with self.assertWarnsRegex(UserWarning, "source order"):
+            self.assertEqual(load(path), model)
+        third = Session(path.parent)
+        view = third.review()
+        self.assertEqual(view["staleOrders"], ["@root"])
+        self.assertEqual(view["model"], model)
+        with self.assertRaisesRegex(ValueError, "Reset order"):
+            third.review(view["style"])
+        view["style"].pop("orders")
+        third.save(third.review(view["style"])["ticket"])
+        self.assertEqual(load(path), model)
 
     def test_restart_redo_exact_bytes_and_branch(self):
         path = self.session.path

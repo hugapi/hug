@@ -11,6 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from hug import surface
 from hug.surface import VERSION, apply_style, named_fields, named_layouts, validate
 
 from .surface_history import History
@@ -99,15 +100,28 @@ class Session:
             for key, field in named_fields(model).items()
         }
         inherited_tokens = model["tokens"].copy()
+        # Older 3.0 alpha cores have no ordering support.
+        groups = surface.child_orders(model) if hasattr(surface, "child_orders") else {}
+        stale_orders = []
         ignored = []
         changed = isinstance(settings, dict) and settings.get("base", base) != base
+        recovery = changed and style is None
+        options = {}
+        if recovery and hasattr(surface, "child_orders"):
+            options["stale_orders"] = stale_orders
         apply_style(
             model,
             settings,
-            stale_controls=ignored if changed and style is None else None,
+            stale_controls=ignored if recovery else None,
+            **options,
         )
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = [self.history.warning] if self.history.warning else []
+        if stale_orders:
+            warnings.append(
+                "Changed child groups use source order. Reset order before saving: "
+                + ", ".join(stale_orders)
+            )
         if ignored:
             warnings.append(
                 "Incompatible controls ignored. Choose inherit before saving: "
@@ -138,6 +152,8 @@ class Session:
             ticket = secrets.token_hex(16)
             self.accepted = (ticket, next_bytes, step)
         return {
+            "childOrders": groups,
+            "staleOrders": stale_orders,
             "fieldDefaults": field_defaults,
             "tokenNames": [
                 "paper",
