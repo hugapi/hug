@@ -86,6 +86,25 @@ def _resolve(target):
 
 
 def _build(args):
+    if args.platform:
+        from .surface.distribution import build
+
+        if (
+            args.include
+            or args.capability
+            or args.standalone
+            or args.runtime
+            or args.wheel
+        ):
+            raise ValueError("Keep source bundle options separate from --platform")
+        return build(
+            Path(args.target),
+            args.platform,
+            args.output,
+            args.build_number,
+            args.android_arch,
+        )
+
     from ._stubs import find_stub, provenance
 
     if args.runtime and not args.standalone:
@@ -345,6 +364,17 @@ def _build_options(commands):
         default=[],
         help="trusted Hug wheel or dependency, repeat for each",
     )
+    build.add_argument(
+        "--platform",
+        choices=("web", "linux", "windows", "macos", "android", "ios"),
+        help="build a public surface.json project directory",
+    )
+    build.add_argument("--build-number", type=int, default=1)
+    build.add_argument(
+        "--android-arch",
+        choices=("android-x64", "android-arm64"),
+        default="android-arm64",
+    )
     build.set_defaults(action=_build)
 
 
@@ -377,7 +407,7 @@ def main(*, installer=False):
     args = parser.parse_args()
     if getattr(args, "inspect", False) and args.accept_wheels:
         parser.error("Inspect before accepting wheels")
-    if sys.platform != "linux":
+    if sys.platform != "linux" and not getattr(args, "platform", None):
         parser.error("Source bundles currently require Linux")
     try:
         args.action(args)

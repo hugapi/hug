@@ -46,3 +46,24 @@ undo, redo and keyboard movement. Pocket exercised search, bold selection and
 retained editor focus. No interaction issued a request. Navigation to the
 assertion took 205 / 184 ms for Canvas and 176 / 600 ms for Pocket in this
 single run. These observations are browser simulations only.
+
+## Native experiment
+
+The generated Flutter runner uses the same surface.json asset as the web
+build. From a copied example with the development wheel installed, use
+`hug build . --platform linux --output NEW_DIRECTORY` or
+`hug build . --platform android --android-arch android-x64 --output NEW_DIRECTORY`.
+Use a disposable home and Android debug key. The build host needs a cached
+Flutter SDK, pub packages and native build tools. Launch the path in
+build.json. The tested mobile runner has no network handler or Python service.
+Only package local collections and text with this runner.
+
+On an isolated AOSP 35 x86-64 emulator, a swipe moved the yellow card from
+x=40 to x=207 and it reopened at x=207 after force-stop. Pocket reopened
+a new Alpine note with **Heather** rendered in bold. Both cold launches
+used an isolated ADB server and a network namespace with only loopback.
+Canvas was built from the runner template during development. Pocket used
+the installed command. Both used fresh development signing. An isolated
+KWin virtual display received a Linux Canvas frame and the client created
+its own data directory. Physical device, store signatures and clean OS
+installation remain open.

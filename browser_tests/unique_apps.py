@@ -1,21 +1,25 @@
 """Run with an installed wheel and Playwright. Use a fresh evidence directory."""
 
 import argparse
+import tempfile
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-import tempfile
 
 from playwright.sync_api import sync_playwright
+
 from hug.surface.web import build
 
 
 def exercise(browser, base, profile, output, name, phone):
-    size = dict(width=390, height=844) if phone else dict(width=1320, height=930)
-    options = dict(
-        viewport=size, has_touch=phone, is_mobile=phone, reduced_motion="reduce"
-    )
+    size = {"width": 390, "height": 844} if phone else {"width": 1320, "height": 930}
+    options = {
+        "viewport": size,
+        "has_touch": phone,
+        "is_mobile": phone,
+        "reduced_motion": "reduce",
+    }
     url = f"{base}/{name}/"
     context = browser.launch_persistent_context(profile, **options)
     page = context.pages[0]
@@ -33,12 +37,12 @@ def exercise(browser, base, profile, output, name, phone):
         if phone:
             client = context.new_cdp_session(page)
             for kind, points in (
-                ("touchStart", [dict(x=x, y=y)]),
-                ("touchMove", [dict(x=x + 60, y=y + 30)]),
+                ("touchStart", [{"x": x, "y": y}]),
+                ("touchMove", [{"x": x + 60, "y": y + 30}]),
                 ("touchEnd", []),
             ):
                 client.send(
-                    "Input.dispatchTouchEvent", dict(type=kind, touchPoints=points)
+                    "Input.dispatchTouchEvent", {"type": kind, "touchPoints": points}
                 )
         else:
             page.mouse.move(x, y)

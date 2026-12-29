@@ -29,14 +29,14 @@ def _describe(value):
 
 def document(name, title, root, *, tokens=None, description=""):
     return validate(
-        dict(
-            version=VERSION,
-            name=name,
-            title=title,
-            description=description,
-            tokens=tokens or {},
-            root=_describe(root),
-        )
+        {
+            "version": VERSION,
+            "name": name,
+            "title": title,
+            "description": description,
+            "tokens": tokens or {},
+            "root": _describe(root),
+        }
     )
 
 

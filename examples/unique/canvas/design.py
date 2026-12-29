@@ -10,19 +10,24 @@ def project(title, workspace):
 
 
 cards = [
-    dict(
-        title="Walk the shoreline",
-        detail="Scout the north cove at low tide.",
-        x=6,
-        y=10,
-    ),
-    dict(
-        title="Collect field recordings",
-        detail="Waves, wind and the ferry bell.",
-        x=55,
-        y=36,
-    ),
-    dict(title="Edit the first cut", detail="Keep it under three minutes.", x=14, y=68),
+    {
+        "title": "Walk the shoreline",
+        "detail": "Scout the north cove at low tide.",
+        "x": 6,
+        "y": 10,
+    },
+    {
+        "title": "Collect field recordings",
+        "detail": "Waves, wind and the ferry bell.",
+        "x": 55,
+        "y": 36,
+    },
+    {
+        "title": "Edit the first cut",
+        "detail": "Keep it under three minutes.",
+        "x": 14,
+        "y": 68,
+    },
 ]
 save(
     document(
