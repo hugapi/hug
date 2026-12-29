@@ -16,7 +16,7 @@ import tokenize
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from hug._site_plan import entry, local, matches, plan
+from hug.website import entry, local, matches, plan
 
 
 def project_revision(path, source):
@@ -157,7 +157,7 @@ def action(file, data):
                 "-I",
                 "-B",
                 "-m",
-                "hug._website",
+                "hug.website",
                 "build",
                 str(file),
                 "--" + data["mode"],

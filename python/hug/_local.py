@@ -280,9 +280,12 @@ def _invocation(
             converters = {}
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
-                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and name not in bound.arguments:
+                if (
+                    p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+                    and name not in bound.arguments
+                ):
                     continue
-                        continue
+                hint = directive_hint(p) if directives else p.annotation
                 if getattr(hint, "directive", False):
                     if directives and name not in bound.arguments:
                         value = _supply(

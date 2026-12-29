@@ -41,7 +41,6 @@ from ._components import (
     text,
 )
 from ._composition import bind, inject
-
 from ._content import Post, collection, markdown
 from ._effects import (
     EffectError,
@@ -96,7 +95,6 @@ from ._table_proof import preview_table
 from ._unique import Unique
 from .directives import directive
 from .extensions import progress as progress
-
 from .surface import component
 from .types import create as type
 
