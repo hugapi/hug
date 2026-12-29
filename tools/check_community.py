@@ -53,7 +53,14 @@ parser.add_argument(
     help="Exercise CLI, HTTP and terminal in core-only CI.",
 )
 adapters = ["cli", "http", "tui"]
-if not parser.parse_args().base_only:
+parser.add_argument(
+    "--studio",
+    action="store_true",
+    help="Check the installed browser editor before and after wheel removal.",
+)
+options = parser.parse_args()
+studio = Path(__file__).resolve().parents[1] / "designer/tests/test_extension_panels.py"
+if not options.base_only:
     adapters.extend(["native", "browser", "mcp"])
 if sys.prefix == sys.base_prefix or any(
     d.name == "meter-demo" for d in importlib.metadata.distributions()
@@ -104,6 +111,7 @@ def decorate():
             {
                 "kind": "studio",
                 "name": "meter_panel",
+                "description": "<b>Plain</b>",
                 "target": "meter_demo.tools:double",
             },
             {"kind": "flutter", "name": "meter_count", "target": "meter_demo:display"},
@@ -168,6 +176,9 @@ def unlisted() -> int:
     pip = [sys.executable, "-m", "pip"]
     run(*pip, "install", "--no-deps", str(next((project / "dist").glob("*.whl"))))
     try:
+        if options.studio:
+            run(sys.executable, "-IB", str(studio), "--meter")
+            assert not marker.exists()
         run("hug", "extensions", "check")
         run("hug", "extensions", "inspect", "meter-demo")
         completion = ["hug", "extensions", "completion", "bash"]
@@ -291,6 +302,9 @@ factor=3
     (root / "pyproject.toml").write_text(
         '[tool.hug.extensions]\nenabled=["meter-demo"]'
     )
+    if options.studio:
+        run(sys.executable, "-IB", str(studio), "--removed")
+        assert not marker.exists()
     run("hug", "meter_report", "summary", error="pip install meter-demo")
     run(
         sys.executable,

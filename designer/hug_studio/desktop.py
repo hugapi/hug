@@ -1056,13 +1056,9 @@ class Studio(QMainWindow):
 
     def extension_panels(self):
         """Show wheel-declared help and related capabilities without importing tools."""
-        from hug.extensions import Kind, documentation, inventory
+        from .panels import catalog
 
-        hooks, issues = inventory()
-        panels = sorted(
-            (h for h in hooks if h.kind == Kind.PANEL),
-            key=lambda h: (h.distribution, h.name),
-        )
+        panels, issues = catalog()
         dialog = QDialog(self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle("Extension panels")
@@ -1071,7 +1067,7 @@ class Studio(QMainWindow):
         layout.addWidget(label("Installed extensions in this interpreter", True))
         choices = QComboBox()
         choices.setAccessibleName("Choose an extension panel")
-        choices.addItems([f"{h.distribution} · {h.name}" for h in panels])
+        choices.addItems([title for title, _ in panels])
         choices.setVisible(bool(panels))
         layout.addWidget(choices)
         details = QPlainTextEdit()
@@ -1084,25 +1080,7 @@ class Studio(QMainWindow):
             if index < 0:
                 details.setPlainText("No extension panels available.")
                 return
-            panel = panels[index]
-            related = [
-                h
-                for h in hooks
-                if h.distribution == panel.distribution and h.target == panel.target
-            ]
-            try:
-                (page,) = [h for h in related if h.kind == Kind.DOCS]
-                content = documentation(panel.distribution)[page.name]
-            except (KeyError, OSError, SyntaxError, ValueError):
-                details.setPlainText("Panel unavailable. Run hug extensions check.")
-                return
-            lines = [panel.description, content]
-            lines.extend(
-                f"{h.kind.value} · {h.name}"
-                for h in related
-                if h.kind not in (Kind.PANEL, Kind.DOCS)
-            )
-            details.setPlainText("\n\n".join(line for line in lines if line))
+            details.setPlainText(panels[index][1])
 
         choices.currentIndexChanged.connect(select)
         select(choices.currentIndex())

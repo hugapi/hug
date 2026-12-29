@@ -271,6 +271,7 @@ pub enum Action {
         approval: String,
         trust: bool,
     },
+    ExtensionPanels {},
     RunStatus,
     Stop {
         id: String,
@@ -573,6 +574,9 @@ impl Project {
                 // A refresh can retire a target without changing its bytes.
                 self.target(target)?;
                 return runner.start(target, &revision, &approval, trust);
+            }
+            Action::ExtensionPanels {} => {
+                return Err("Use the Studio host to view extension panels.".into())
             }
             Action::RunStatus => return control()?.status(),
             Action::Stop { id } => return control()?.stop(&id),

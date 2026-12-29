@@ -2715,6 +2715,42 @@ $("module-running").onclick = () => checkRun();
 $("module-native").onclick = () => checkRun("native");
 $("module-web").onclick = () => checkRun("web");
 
+async function extensionPanels() {
+  const loading = el("p", "note", "Reading extension panels…");
+  dialog("Extension panels", loading);
+  try {
+    const { panels, warning } = await api("extensionpanels");
+    if (!modal.open || !loading.isConnected) return;
+    loading.textContent = panels.length
+      ? "Installed extensions when this session opened. Reopen Studio after changing packages."
+      : "No extension panels available.";
+    if (panels.length) {
+      const choices = el("select");
+      choices.setAttribute("aria-label", "Choose an extension panel");
+      const contents = el("pre");
+      contents.tabIndex = 0;
+      contents.setAttribute("role", "region");
+      contents.setAttribute("aria-label", "Panel contents");
+      contents.setAttribute("aria-live", "polite");
+      for (const [title] of panels) choices.append(el("option", "", title));
+      const show = () => {
+        contents.textContent = panels[choices.selectedIndex][1];
+        contents.scrollTop = 0;
+      };
+      choices.onchange = show;
+      body.append(choices, contents);
+      show();
+      choices.focus();
+    }
+    if (warning)
+      failure("Some extensions need attention. Run hug extensions check.");
+  } catch (error) {
+    if (!modal.open || !loading.isConnected) return;
+    loading.remove();
+    failure(error.message);
+  }
+}
+$("extension-panels").onclick = extensionPanels;
 $("guide").onclick = () => {
   const topics = [
     [
@@ -2774,6 +2810,7 @@ function keys() {
       ["Undo", "Ctrl + Z"],
       ["Redo", "Ctrl + Shift + Z"],
       ["Review changes", "Ctrl + S"],
+      ["Extension panels", "F8"],
       ["Leave preview or close dialog", "Esc"],
     ].map(([name, key]) => row(name, el("kbd", "", key))),
     el("p", "note", "Use Command instead of Ctrl on macOS."),
@@ -2781,6 +2818,19 @@ function keys() {
 }
 $("keys").onclick = keys;
 function shortcuts(e) {
+  if (
+    e.key === "F8" &&
+    !modal.open &&
+    !e.isComposing &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey
+  ) {
+    e.preventDefault();
+    extensionPanels();
+    return;
+  }
   if (e.target.closest?.("#project-browser")) return;
   if (modal.open || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey))
     return;

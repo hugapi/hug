@@ -71,6 +71,7 @@ class SourcePackage(unittest.TestCase):
                     "__main__",
                     "__init__",
                     "desktop",
+                    "panels",
                     "canvas",
                     "overview",
                     "overview_settings",

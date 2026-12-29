@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import sysconfig
+import tempfile
 from pathlib import Path
 
 from . import PROTOCOL_TAG
@@ -72,12 +73,21 @@ def main():
                 "No desktop display found. Start hug design in a desktop session or use hug design --web."
             )
         sys.exit(run(binary, args))
-    command = [str(binary), *args]
+    from .panels import snapshot
+
+    # Pass a bounded snapshot through stdin, keeping project data and wheel
+    # text out of argv, the environment and the static editor assets.
+    command = [str(binary), "--studio-panels", *args]
+    data = snapshot()
     if os.name == "nt":
         # The Windows CRT execv can split a project path at spaces. Let
         # subprocess quote the argv sequence and wait for the editor.
-        sys.exit(subprocess.run(command, check=False).returncode)
-    os.execv(binary, command)
+        sys.exit(subprocess.run(command, input=data, check=False).returncode)
+    with tempfile.TemporaryFile() as stream:
+        stream.write(data)
+        stream.seek(0)
+        os.dup2(stream.fileno(), 0, inheritable=True)
+        os.execv(binary, command)
 
 
 if __name__ == "__main__":

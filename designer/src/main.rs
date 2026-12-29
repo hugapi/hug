@@ -104,7 +104,15 @@ impl Workspace {
     }
 }
 
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct PanelCatalog {
+    panels: Vec<(String, String)>,
+    warning: bool,
+}
+
 struct Session {
+    catalog: PanelCatalog,
     host: String,
     token: String,
     project: Workspace,
@@ -168,6 +176,9 @@ async fn api(State(session): State<Arc<Session>>, body: axum::body::Bytes) -> Re
         )
             .into_response();
     };
+    if matches!(action, Action::ExtensionPanels {}) {
+        return Json(&session.catalog).into_response();
+    }
     let Ok(permit) = session.slots.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
@@ -310,6 +321,24 @@ async fn run() -> Result<(), String> {
     if flag != "--hug-protocol" || tag != hug_core::PROTOCOL_TAG {
         return Err("Incompatible or missing hug protocol. Reinstall hug and hug-studio together from matching builds, then use hug design.".into());
     }
+    let (catalog, args) = match args {
+        [first, rest @ ..] if first == "--studio-panels" => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            io::stdin()
+                .take(BODY_LIMIT as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "Unable to read Studio panels.")?;
+            if bytes.len() > BODY_LIMIT {
+                return Err("Studio panel catalog too large.".into());
+            }
+            (
+                serde_json::from_slice(&bytes).map_err(|_| "Invalid Studio panel catalog.")?,
+                rest,
+            )
+        }
+        _ => (PanelCatalog::default(), args),
+    };
     let (pipe, native, args) = match args {
         [first, rest @ ..] if first == "--studio-native-pipe" => (true, true, rest),
         [first, rest @ ..] if first == "--studio-pipe" => (true, false, rest),
@@ -371,6 +400,7 @@ async fn run() -> Result<(), String> {
     let token: String = bytes.iter().map(|x| format!("{x:02x}")).collect();
     let url = format!("http://{host}/#{token}");
     let service = router(Arc::new(Session {
+        catalog,
         host,
         token,
         project,
