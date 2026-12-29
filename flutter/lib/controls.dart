@@ -1713,6 +1713,7 @@ class _HugFormState extends State<HugForm> {
     final failed = _error != null;
     final label = widget.form['result_label'] as String?;
     final hint = widget.form['result_hint'] as String?;
+    final discloseText = _images.isNotEmpty && _records == null;
     final unwrapped = widget.form['wrap_result'] == false;
     final body = text.bodyLarge!.copyWith(color: colors.onSecondaryContainer);
     return Semantics(
@@ -1733,10 +1734,16 @@ class _HugFormState extends State<HugForm> {
             if (failed)
               Text(_error!, style: TextStyle(color: colors.onErrorContainer))
             else ...[
-              if (_images.isNotEmpty)
-                _ImageProof(_images)
-              else if (label != null)
-                Text(label, style: body.copyWith(fontWeight: FontWeight.w700)),
+              if (label != null && !discloseText)
+                Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(
+                    label,
+                    style: body.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              if (_images.isNotEmpty) _ImageProof(_images),
               if (hint != null) Text(hint, style: body),
               if (_records case final Map<String, dynamic> records) ...[
                 Text(_result!, style: body),
@@ -1748,7 +1755,7 @@ class _HugFormState extends State<HugForm> {
                   searchTitle: widget.form['title'],
                 ),
               ] else ...[
-                if (_images.isNotEmpty)
+                if (discloseText)
                   Semantics(
                     container: true,
                     expanded: _showText,
@@ -1760,7 +1767,7 @@ class _HugFormState extends State<HugForm> {
                       onPressed: () => setState(() => _showText = !_showText),
                     ),
                   ),
-                if (_images.isEmpty || _showText) _resultText(body, unwrapped),
+                if (!discloseText || _showText) _resultText(body, unwrapped),
               ],
             ],
           ],
