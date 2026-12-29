@@ -22,7 +22,15 @@ def plain(message): pass
 def hidden(item:str, _private:str): pass
 def secret(password:str="HIDDEN"): pass
 def unsafe(value:bytes): pass
-from typing import Annotated
+from typing import Annotated, Literal
+from enum import Enum
+class Finish(Enum):
+    matte="Matte"
+    satin="Satin"
+def paper(stock:Literal["Recycled","Gloss"], finish:Finish=Finish.matte): pass
+def nullable(stock:Literal["yes","no"]|None=None): pass
+def empty(stock:Literal["","plain"]): pass
+def restricted(api_key:Literal["HIDDEN"]="HIDDEN"): pass
 import hug
 @hug.requires_positive("minutes", field="alarm", message="Set minutes first.")
 def timer(minutes:int,alarm:bool=False): pass
@@ -94,6 +102,38 @@ class FormProjection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "connected form"):
             build(self.root, "linux", self.root / "out")
         self.assertFalse((self.root / "out").exists())
+
+    def test_public_text_choices_and_locked_binding(self):
+        model = json.loads(self.inspect("paper", "--surface").stdout)
+        raw = json.loads(self.inspect("paper", "--json", "--presentation").stdout)
+        self.assertEqual(model, from_inspection(raw))
+        fields = model["root"]["children"][1]["fields"]
+        self.assertEqual(fields[0]["choices"], ["Recycled", "Gloss"])
+        self.assertEqual(fields[1]["choices"], ["Matte", "Satin"])
+        self.assertFalse(fields[1]["required"])
+        self.assertNotIn("default", fields[1])
+        style = {
+            "tokens": {},
+            "version": model["version"],
+            "fields": {"paper.finish": {"label": "Texture"}},
+        }
+        apply_style(model, style)
+        self.assertEqual(fields[1]["label"], "Texture")
+        style["fields"]["paper.finish"]["control"] = "textarea"
+        with self.assertRaises(ValueError):
+            apply_style(model, style)
+        for options in [None, [], ["", "a"], ["a", "a"], [1], ["a\n"]]:
+            fields[0]["choices"] = options
+            raw["fields"][0]["choices"] = options
+            with self.assertRaises(ValueError):
+                save(model, self.root / "bad.json")
+            with self.assertRaises(ValueError):
+                from_inspection(raw)
+        for name in ("nullable", "empty", "restricted"):
+            with self.subTest(name=name):
+                result = self.inspect(name, "--surface")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("HIDDEN", result.stdout + result.stderr)
 
     def test_denials_without_source_values(self):
         for name, flags in (

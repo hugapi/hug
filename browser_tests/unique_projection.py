@@ -17,12 +17,13 @@ import hug
 from hug.surface import from_inspection, save
 from hug.surface.web import application, build
 
-SOURCE = """def estimate(memo: str, taxable: bool, price: float, rush: bool=True, count: int=8):
+SOURCE = """from typing import Literal
+def estimate(memo: str, taxable: bool, price: float, rush: bool=True, count: int=8, paper:Literal["Matte","Satin"]="Matte"):
     if price == 0:
         return hug.Response(None, status=204)
     if price < 0:
         return hug.Response({"error":"Invalid price"}, status=400)
-    return {"total": price * count, "rush": rush, "taxable":taxable,"memo":memo}
+    return {"total": price * count, "rush": rush, "taxable":taxable,"memo":memo,"paper":paper}
 """
 PRESENTATION = """[estimate]
 title = "Print estimate"
@@ -139,6 +140,11 @@ def exercise(root, output):
             page.get_by_text('"total":10', exact=False).wait_for()
             assert posts == [{"memo": "Etching", "taxable": False, "price": 1.25}]
             assert '"rush":true' in page.locator('div[role="status"]').inner_text()
+            assert '"paper":"Matte"' in page.locator('div[role="status"]').inner_text()
+            page.get_by_label("Paper").select_option("Satin")
+            button.click()
+            page.get_by_text('"paper":"Satin"', exact=False).wait_for()
+            assert posts[-1]["paper"] == "Satin"
             page.get_by_label("Rush").select_option("false")
             page.get_by_label("Price").fill("-1")
             button.click()

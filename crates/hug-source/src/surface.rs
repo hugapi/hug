@@ -1,7 +1,7 @@
 //! A public, inert projection of named source inspection. Never pass through
 //! source objects: even apparently harmless metadata can contain private values.
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const INVALID: &str = "Select a public source function with presentation evidence.";
 
@@ -60,17 +60,37 @@ pub fn project(facts: &Value) -> Result<Value, String> {
             || field["validation"]
                 .as_str()
                 .is_some_and(|rule| rule != "plain")
-            || field["choices"]
-                .as_array()
-                .is_some_and(|items| !items.is_empty())
         {
             return Err(
-                "Use an explicit interface for dependencies, references, bounds, units, validation rules or choices.".into(),
+                "Use an explicit interface for dependencies, references, bounds, units or validation rules.".into(),
             );
         }
         let required = field["required"].as_bool().ok_or(INVALID)?;
         let rows = &style["rows"]["value"];
+        let choices = match &field["choices"] {
+            Value::Null => &[][..],
+            Value::Array(a) => a.as_slice(),
+            _ => return Err(INVALID.into()),
+        };
+        if !choices.is_empty() {
+            let mut seen = BTreeSet::new();
+            if crate::hide_default(name)
+                || field["control"] != "select"
+                || !field["type"].is_string()
+                || field["type"] == "bool"
+                || choices.iter().any(|v| {
+                    !v.as_str().is_some_and(|s| {
+                        !s.trim().is_empty() && !s.chars().any(char::is_control) && seen.insert(s)
+                    })
+                })
+            {
+                return Err(
+                    "Choose distinct nonblank public text options on a select field.".into(),
+                );
+            }
+        }
         let (kind, control) = match (field["type"].as_str(), field["control"].as_str()) {
+            (Some(_), Some("select")) if !choices.is_empty() => ("choice", "select"),
             (Some("str"), Some("text")) if !rows.is_null() => ("str", "textarea"),
             (Some("str"), Some(control @ ("text" | "textarea"))) => ("str", control),
             (Some("int"), Some("number")) => ("int", "number"),
@@ -87,7 +107,7 @@ pub fn project(facts: &Value) -> Result<Value, String> {
             }
             _ => {
                 return Err(concat!(
-                    "Portable forms require public text, integer, float or boolean controls. ",
+                    "Portable forms require public text, choice, integer, float or boolean controls. ",
                     "Use an explicit interface for other inputs."
                 )
                 .into());
@@ -95,6 +115,9 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         };
         let mut item = json!({"name":name, "type":kind, "control":control,
             "label":caption(&style["label"])?, "required":required});
+        if kind == "choice" {
+            item["choices"] = field["choices"].clone();
+        }
         if !rows.is_null() {
             if control != "textarea" || !rows.as_u64().is_some_and(|n| (2..=40).contains(&n)) {
                 return Err("Use two to forty rows on a text area.".into());

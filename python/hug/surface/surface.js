@@ -524,7 +524,7 @@ function fields(spec, parent, submit) {
   if (!submit) form.classList.add("entry-form");
   const entries = spec.fields.map((f) => {
     const label = el("label", form, f.label);
-    const choice = f.type === "bool";
+    const choice = f.control === "select";
     const input = el(
       choice ? "select" : f.control === "textarea" ? "textarea" : "input",
       label,
@@ -539,11 +539,18 @@ function fields(spec, parent, submit) {
     input.name = f.name;
     input.required = f.required;
     if (choice) {
-      for (const [name, value] of [
-        [f.required ? "Choose yes or no" : "Use Python default", ""],
-        ["Yes", "true"],
-        ["No", "false"],
-      ])
+      const prompt =
+        f.type === "bool" ? "Choose yes or no" : "Choose an option";
+      el("option", input, f.required ? prompt : "Use Python default").value =
+        "";
+      const options =
+        f.type === "bool"
+          ? [
+              ["Yes", "true"],
+              ["No", "false"],
+            ]
+          : f.choices.map((option) => [option, option]);
+      for (const [name, value] of options)
         el("option", input, name).value = value;
     } else if (f.type === "int" || f.type === "float") {
       input.type = "number";

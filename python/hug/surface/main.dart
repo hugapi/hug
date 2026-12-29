@@ -295,6 +295,9 @@ Object? fieldValue(Node field, String raw) {
     if (field['required'] == true) throw const FormatException('Required');
     return null;
   }
+  if (field['type'] == 'choice' && !(field['choices'] as List).contains(raw)) {
+    throw const FormatException('Choose a listed option');
+  }
   if (field['type'] == 'bool') return raw == 'yes';
   if (field['type'] == 'float') {
     final number = double.tryParse(raw);
@@ -407,8 +410,10 @@ class _FormState extends State<PreviewForm> {
       if (value != null) values[name] = value;
     }
 
-    if (field['type'] == 'bool') {
+    if (field['control'] == 'select' || field['type'] == 'bool') {
+      final List? choices = field['choices'];
       return DropdownButtonFormField<String>(
+        isExpanded: true,
         key: ValueKey(name),
         initialValue: '',
         validator: validate,
@@ -417,10 +422,24 @@ class _FormState extends State<PreviewForm> {
         items: [
           DropdownMenuItem(
             value: '',
-            child: Text(optional ? 'Use Python default' : 'Choose yes or no'),
+            child: Text(
+              optional
+                  ? 'Use Python default'
+                  : choices == null
+                  ? 'Choose yes or no'
+                  : 'Choose an option',
+            ),
           ),
-          DropdownMenuItem(value: 'yes', child: Text('Yes')),
-          DropdownMenuItem(value: 'no', child: Text('No')),
+          if (choices != null)
+            for (final String option in choices)
+              DropdownMenuItem(
+                value: option,
+                child: Text(option, overflow: TextOverflow.ellipsis),
+              )
+          else ...[
+            DropdownMenuItem(value: 'yes', child: Text('Yes')),
+            DropdownMenuItem(value: 'no', child: Text('No')),
+          ],
         ],
         onChanged: pending || widget.disabled ? null : (_) {},
       );

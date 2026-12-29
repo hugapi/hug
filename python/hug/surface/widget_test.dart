@@ -12,6 +12,57 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  testWidgets('public choices preserve strings, required fields and omission', (
+    tester,
+  ) async {
+    final field = <String, dynamic>{
+      'type': 'choice',
+      'control': 'select',
+      'name': 'paper',
+      'label': 'Paper',
+      'required': true,
+      'choices': ['true', 'Satin'],
+    };
+    expect(() => fieldValue(field, 'unknown'), throwsFormatException);
+    final submitted = <Node>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PreviewForm(
+            {
+              'fields': [
+                field,
+                {
+                  ...field,
+                  'name': 'other',
+                  'label': 'Other',
+                  'required': false,
+                },
+              ],
+              'button': 'Print',
+            },
+            endpoint: Uri.parse('https://example.test/api/print'),
+            submit: (_, values) async {
+              submitted.add(values);
+              return 'Confirmed';
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Print'));
+    await tester.pumpAndSettle();
+    expect(submitted, isEmpty);
+    await tester.tap(find.text('Choose an option'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('true').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Print'));
+    await tester.pumpAndSettle();
+    expect(submitted, [
+      {'paper': 'true'},
+    ]);
+  });
   for (final mode in ['before', 'after', 'retry']) {
     testWidgets('persistent journal protects confirmed entries ($mode)', (
       tester,

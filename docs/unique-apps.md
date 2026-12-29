@@ -136,9 +136,9 @@ hug build . --platform web --output ../preview
 
 Inspection needs no Python interpreter. It projects the named public
 function, title, button, field order, labels, hints and text rows. It
-supports text, integers, floats and booleans. Both paths refuse required
+supports text, integers, floats, booleans and public text choices. Both paths refuse required
 private inputs with current inspection evidence. Regenerate older inspection
-JSON before use. Bounds, duration units, choices and non-plain validation
+JSON before use. Bounds, duration units and non-plain validation
 need an explicit interface. A TextArea annotation supplies the row count
 unless presentation settings override it. No route is inferred. Use
 `hug.surface.from_inspection(facts)` on the parsed output of
@@ -811,3 +811,26 @@ loopback server test inspected both requests. The generated Ledger and
 Pulse Linux projects each passed analysis and 33 Flutter tests. Pulse
 build 3 passed the installed Linux checks including rate limiting. The
 manual CI matrix now also builds Pulse. Hosted execution remains untested.
+
+### Public choice fields
+
+A non-nullable string Literal or supported string-valued enum projects
+to a select field with type `choice`. A component can declare the same
+binding with a list of distinct nonblank text values in `choices`. No
+default value is added to the document. Leaving an optional select
+unchanged omits that argument. A required select starts without a value.
+The wire value is a string, including an option such as "true". Studio
+can edit labels and hints. A text area override cannot remove the choices.
+Unsupported nullable selects and options with control characters require
+an explicit interface. The action remains responsible for checking inputs.
+
+```python
+from typing import Literal
+
+def estimate(paper: Literal["Matte", "Satin"] = "Matte"):
+    return paper
+```
+
+Use `hug inspect quote.py:estimate --surface` for an inert review. Run
+`python -I browser_tests/unique_projection.py "$RUN/projection"` for the
+installed preview and a separately bound ASGI action.

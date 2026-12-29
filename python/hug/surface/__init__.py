@@ -217,7 +217,7 @@ def _check_node(item):
             _public(
                 field,
                 {"name", "type", "required", "label", "control"},
-                {"numericHint", "hint", "rows"},
+                {"numericHint", "hint", "rows", "choices"},
             )
             name = field["name"]
             if (
@@ -235,8 +235,25 @@ def _check_node(item):
                 ("int", "currency"),
                 ("float", "number"),
                 ("bool", "select"),
+                ("choice", "select"),
             ):
                 raise ValueError("Unsupported input control")
+            if field["type"] == "choice":
+                options = field.get("choices")
+                if (
+                    not isinstance(options, list)
+                    or not options
+                    or any(
+                        not isinstance(token, str)
+                        or not token.strip()
+                        or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in token)
+                        for token in options
+                    )
+                    or len(set(options)) != len(options)
+                ):
+                    raise ValueError("Choose distinct nonblank public text options")
+            elif "choices" in field:
+                raise ValueError("Only choice fields take options")
             if "rows" in field and (
                 field["control"] != "textarea"
                 or type(field["rows"]) is not int

@@ -65,6 +65,39 @@ class SurfaceSession(unittest.TestCase):
             self.call("surface_save", ticket=ticket)
         self.assertEqual(self.session.path.read_text(), other)
 
+    def test_choice_labels_round_trip_without_replacing_the_binding(self):
+        root = self.session.path.parent
+        source = root / "surface.json"
+        stock = {
+            "name": "stock",
+            "type": "choice",
+            "control": "select",
+            "choices": ["Matte", "Satin"],
+            "label": "Stock",
+            "required": False,
+        }
+        form = node("form", key="print", fields=[stock], action=None, button="Estimate")
+        save(document("test", "Paper", node("column", form)), source)
+        before = source.read_bytes()
+        editor = Session(root)
+        style = editor.review()["style"]
+        style["fields"] = {
+            "print.stock": {"label": "Paper finish", "hint": "Choose one"}
+        }
+        review = editor.review(style)
+        self.assertIn("Paper finish", review["diff"])
+        editor.save(review["ticket"])
+        model = Session(root).review()["model"]
+        self.assertEqual(
+            model["root"]["children"][0]["fields"],
+            [{**stock, "label": "Paper finish", "hint": "Choose one"}],
+        )
+        with self.assertRaisesRegex(ValueError, "Only text"):
+            editor.review({**style, "fields": {"print.stock": {"control": "text"}}})
+        editor.save(editor.review(undo=True)["ticket"])
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(load(source)["root"]["children"][0]["fields"], [stock])
+
     def test_type_change_can_be_repaired_without_losing_labels(self):
         root = self.session.path.parent
         source = root / "surface.json"
