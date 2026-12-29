@@ -11492,5 +11492,31 @@
       "tests/test_managed_effects.py::Checkout.test_crash"
     ],
     "gap": "Process-local grants and fictional settlement only."
+  },
+  {
+    "id": "composition-article",
+    "hope": "function-signature-composition",
+    "section": "Executable acceptance criteria",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Substitute typed leaves across adapters, retain ordinary calls and reject private overrides before lookup.",
+    "source": [
+      "python/hug/_composition.py",
+      "python/hug/_worker.py",
+      "python/hug/_surfaces.py",
+      "crates/hug-source/src/parse/composition.rs",
+      "examples/composition/articles.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_composition.py::Composition.test_article",
+      "tests/test_composition.py::Composition.test_two_nested",
+      "tests/test_composition.py::Composition.test_provider_and_spoofing",
+      "tests/test_composition_interfaces.py::Interfaces.test_discovery_and_wire",
+      "tests/test_composition_interfaces.py::Interfaces.test_mcp",
+      "tests/test_composition_interfaces.py::Interfaces.test_remote_inventory",
+      "tests/test_tui_pty.py::Terminal.test_composed_article"
+    ],
+    "gap": "Literal same-module loader trees and eager results. Desktop and browser require separate renderer checks."
   }
 ]

@@ -4,6 +4,8 @@
 
 **Write useful Python. Decide how to use it later.**
 
+Try [function signature composition](docs/signature-composition.md) to take an article in Python and its number on the command line.
+
 Try [managed effects](docs/managed-effects.md) with a fictional checkout, scoped handlers and replay.
 
 Try [recursive discovery](docs/project-discovery.md) with the zero-Hug shop. Start with `hug inspect . --discovery`.

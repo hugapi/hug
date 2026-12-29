@@ -355,6 +355,9 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/managed_effects/gateway.pyi",
             "examples/managed_effects/services.toml",
             "flutter/check_managed_effects.py",
+            "examples/composition/catalog.pyi",
+            "examples/composition/services.toml",
+            "flutter/check_composition.py",
             "examples/data_explorer/sales.csv",
             "examples/workshop_schedule/hug.layout.toml",
         )

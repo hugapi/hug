@@ -1,5 +1,7 @@
 # Implementation status
 
+**Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
+
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and
 draft HOPE are candidates for review. Approval remains in trusted Python.

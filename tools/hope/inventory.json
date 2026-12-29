@@ -992,5 +992,22 @@
       "Review and rehearsal",
       "Alternatives and acceptance work"
     ]
+  },
+  "function-signature-composition": {
+    "title": "Function Signature Composition",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "c61afe7d25fa8dcdccbc58d77221ecf87a9a2078",
+    "path": "drafts/HOPE-9999--Function-Signature-Composition.md",
+    "sha256": "2d0465f20b21e0c05096d6c810243fd5ac13b3d141954b45e431d924826a2abe",
+    "sections": [
+      "An article already in memory",
+      "Two signatures",
+      "Composition and ordering",
+      "Discovery and tooling",
+      "Alternatives, compatibility and migration",
+      "Executable acceptance criteria",
+      "Prototype boundaries and evidence"
+    ]
   }
 }
