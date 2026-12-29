@@ -37,6 +37,57 @@ class SurfaceSession(unittest.TestCase):
         proposal = self.call("surface_review", style=style)
         return self.call("surface_save", ticket=proposal["ticket"])
 
+    @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
+    def test_group_history_preserves_both_fallbacks(self):
+        path = self.session.source
+        model = load(path)
+        model["root"]["children"].append(node("text", key="notes", value="Keep"))
+        save(model, path)
+        source = path.read_bytes()
+        editor = Session(path.parent)
+        editor.save(
+            editor.review({"version": VERSION, "tokens": {"gap": "5px"}})["ticket"]
+        )
+        legacy = editor.path.read_bytes()
+        ordered = dict(editor.review()["style"], orders={"@root": ["notes", "stats"]})
+        editor.save(editor.review(ordered)["ticket"])
+        previous = editor.ordered.read_bytes()
+        grouped = path.with_suffix(".style.3.json")
+        draft = editor.request(
+            "surface_move", style=ordered, move=["notes", "aside", "row"]
+        )
+        self.assertIn("+++ surface.style.3.json", draft["diff"])
+        self.assertFalse(grouped.exists())
+        editor.save(draft["ticket"])
+        saved = grouped.read_bytes()
+        self.assertEqual(json.loads(saved)["layer"], 3)
+        self.assertEqual(
+            load(path)["root"]["children"][-1]["children"][0]["value"], "Keep"
+        )
+        for undo in [True, False]:
+            for layer in [grouped, editor.ordered, editor.path][:: 1 if undo else -1]:
+                reopened = Session(path.parent)
+                reopened.save(reopened.review(undo=undo, redo=not undo)["ticket"])
+                self.assertEqual(layer.exists(), not undo)
+        self.assertEqual(grouped.read_bytes(), saved)
+        self.assertEqual(editor.path.read_bytes(), legacy)
+        self.assertEqual(path.read_bytes(), source)
+        editor.ordered.write_bytes(previous + b" ")
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            load(path)
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            Session(path.parent).review()
+        editor.ordered.write_bytes(previous)
+        children = model["root"]["children"]
+        children[0]["children"].append(children.pop())
+        save(model, path)
+        with self.assertWarnsRegex(UserWarning, "Group changes ignored"):
+            self.assertEqual(load(path)["root"], model["root"])
+        reopened = Session(path.parent)
+        view = reopened.review()
+        with self.assertRaisesRegex(ValueError, "Reset placements"):
+            reopened.review(view["style"])
+
     @unittest.skipUnless(
         hasattr(surface, "child_orders"), "requires ordered surface core"
     )

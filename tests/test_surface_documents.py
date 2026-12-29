@@ -13,6 +13,72 @@ from hug.surface.extensions import Extension
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_group_transfers_preserve_siblings_and_origin(self):
+        from hug.surface import VERSION, apply_style, child_orders, place
+
+        model = document(
+            "demo",
+            "Groups",
+            node(
+                "column",
+                *[node("text", key=k, value=k) for k in ("a", "b", "c")],
+                node("row", key="panel"),
+            ),
+        )
+        original = json.dumps(model)
+        style = {
+            "version": VERSION,
+            "tokens": {},
+            "orders": {"@root": ["c", "b", "panel", "a"]},
+        }
+        first = place(model, style, "b", "tools", create="column")
+        second = place(model, first, "a", "tools")
+        self.assertEqual(first["placements"], {"b": ["@root", "tools"]})
+        self.assertEqual(second["orders"]["tools"], ["b", "a"])
+        third = place(model, second, "b", "panel")
+        self.assertEqual(third["placements"]["b"], ["@root", "panel"])
+        back = place(model, third, "b", "@root")
+        self.assertNotIn("b", back["placements"])
+        self.assertEqual(json.dumps(model), original)
+        result = apply_style(model, back)
+        self.assertEqual(child_orders(result), {"@root": ["c", "panel", "tools", "b"]})
+        self.assertEqual(result["root"]["children"][2]["children"][0]["value"], "a")
+
+    def test_group_moves_are_atomic_across_unnamed_ancestors(self):
+        from hug.surface import VERSION, apply_style, place
+
+        model = document(
+            "demo",
+            "Groups",
+            node(
+                "column",
+                node("row", node("column", node("row", key="deep")), key="section"),
+                node("row", key="other"),
+            ),
+        )
+        original = json.dumps(model)
+        style = {"version": VERSION, "tokens": {}}
+        for edges in [
+            {"section": ["@root", "deep"]},
+            {"section": ["@root", "other"], "other": ["@root", "section"]},
+            {"other": ["section", "deep"]},
+            {"other": ["@root", "missing"]},
+            {"other": ["@root"]},
+        ]:
+            with self.assertRaises(ValueError):
+                apply_style(model, dict(style, groups={"new": "row"}, placements=edges))
+            self.assertEqual(json.dumps(model), original)
+        with self.assertRaises(ValueError):
+            place(model, style, "other", "deep", create="column")
+        ignored = []
+        apply_style(
+            model,
+            dict(style, groups={"deep": "row"}, layouts={"deep": "column"}),
+            stale_placements=ignored,
+        )
+        self.assertTrue(ignored)
+        self.assertEqual(json.dumps(model), original)
+
     def test_identity_slots_and_version(self):
         def layout(body):
             return hug.column(hug.heading("Title"), body)

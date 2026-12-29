@@ -60,6 +60,18 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    #transfer {
+      margin-bottom: 16px;
+    }
+    #transfer summary {
+      cursor: pointer;
+      font-weight: bold;
+      margin-bottom: 12px;
+    }
+    #transfer button {
+      max-width: 100%;
+      margin-bottom: 6px;
+    }
     #orders li {
       display: flex;
       align-items: center;
@@ -103,6 +115,16 @@
       >
       <div id="layouts"></div>
       <div id="orders"></div>
+      <details hidden id="transfer">
+        <summary>Move between groups</summary>
+        <label>Component to move<select id="component"></select></label>
+        <label>Destination group<select id="destination"></select></label>
+        <div id="groupKey" hidden>
+          <label>New group key<input id="newGroup" /></label>
+        </div>
+        <button id="move" type="button">Review move</button>
+        <button id="resetGroups" type="button">Reset groups and order</button>
+      </details>
       <div id="fields"></div>
       <div id="tokens"></div>
       <button id="review">Review</button>
@@ -225,6 +247,72 @@
         draw();
       }
     }
+    function placementEditor(choices) {
+      const host = q("#transfer"),
+        component = q("#component"),
+        destination = q("#destination"),
+        key = q("#newGroup"),
+        move = q("#move"),
+        reset = q("#resetGroups");
+      const parents = new Map(Object.entries(choices?.parents || {}));
+      const title = (name) => (name === "@root" ? "Root" : name);
+      reset.hidden = !style.groups && !style.placements;
+      host.hidden = !choices || (!parents.size && reset.hidden);
+      if (host.hidden) return;
+      host.oninput = (event) => event.stopPropagation();
+      component.replaceChildren(new Option("Choose component", ""));
+      for (const [child, parent] of parents)
+        component.add(new Option(child + " · " + title(parent), child));
+      const creating = () => ["@row", "@column"].includes(destination.value);
+      function update() {
+        q("#groupKey").hidden = !creating();
+        move.disabled = !destination.value || (creating() && !key.value.trim());
+      }
+      function destinations() {
+        destination.disabled = !component.value;
+        destination.replaceChildren(new Option("Choose group", ""));
+        for (const target of choices.groups) {
+          if (
+            target !== component.value &&
+            target !== parents.get(component.value)
+          )
+            destination.add(new Option(title(target), target));
+        }
+        destination.add(new Option("New row", "@row"));
+        destination.add(new Option("New column", "@column"));
+        key.value = "";
+        update();
+      }
+      component.onchange = destinations;
+      destination.onchange = () => {
+        key.value = "";
+        update();
+      };
+      key.oninput = update;
+      key.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          move.click();
+        }
+      };
+      move.onclick = () =>
+        send({
+          style: draft(),
+          move: creating()
+            ? [component.value, key.value.trim(), destination.value.slice(1)]
+            : [component.value, destination.value],
+        });
+      reset.onclick = () => {
+        const next = draft();
+        for (const name of Object.keys(next.groups || {}))
+          delete next.layouts[name];
+        delete next.orders;
+        delete next.placements;
+        delete next.groups;
+        send({ style: next });
+      };
+      destinations();
+    }
     async function exchange(command) {
       const result = await (
         await fetch(location.href, {
@@ -271,6 +359,7 @@
         layouts.append(label);
       }
       orderEditors(result);
+      placementEditor(result.placementChoices);
       const fieldList = q("#fields");
       fieldList.replaceChildren();
       for (const id of new Set([
@@ -387,6 +476,9 @@
     form.onsubmit = (e) => {
       e.preventDefault();
       if (review.disabled) return;
+      send({ style: draft() });
+    };
+    function draft() {
       const fields = {};
       for (const group of q("#fields").children) {
         const overrides = Object.fromEntries(
@@ -397,22 +489,20 @@
         if (Object.keys(overrides).length)
           fields[group.dataset.field] = overrides;
       }
-      send({
-        style: {
-          ...style,
-          fields,
-          layout: q("#layout").value,
-          layouts: Object.fromEntries(
-            [...q("#layouts").querySelectorAll("select")]
-              .filter((e) => e.value)
-              .map((e) => [e.dataset.key, e.value]),
-          ),
-          tokens: Object.fromEntries(
-            [...new FormData(form)].filter(([, v]) => v),
-          ),
-        },
-      });
-    };
+      return {
+        ...style,
+        fields,
+        layout: q("#layout").value,
+        layouts: Object.fromEntries(
+          [...q("#layouts").querySelectorAll("select")]
+            .filter((e) => e.value)
+            .map((e) => [e.dataset.key, e.value]),
+        ),
+        tokens: Object.fromEntries(
+          [...new FormData(form)].filter(([, v]) => v),
+        ),
+      };
+    }
     save.onclick = () => send({ save: ticket });
     undo.onclick = () => send({ undo: true });
     redo.onclick = () => send({ redo: true });

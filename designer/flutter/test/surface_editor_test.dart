@@ -44,6 +44,55 @@ Data document({String? ticket, bool saved = false}) => {
   'undo': saved,
 };
 void main() {
+  testWidgets('Review a group move without a write or per-key request', (
+    tester,
+  ) async {
+    final calls = <Data>[];
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          final doc = document()
+            ..['placementChoices'] = {
+              'groups': ['@root', 'stats'],
+              'parents': {'stats': '@root', 'entry': '@root'},
+            };
+          if (request['op'] == 'project')
+            return {
+              'ok': true,
+              'result': {'surface': doc},
+            };
+          calls.add(request);
+          return {
+            'ok': true,
+            'result': {...doc, 'ticket': 'edit', 'diff': '+placements'},
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> choose(String text) async {
+      final widget = find.text(text).last;
+      await tester.ensureVisible(widget);
+      await tester.pumpAndSettle();
+      await tester.tap(widget);
+      await tester.pumpAndSettle();
+    }
+
+    await choose("Move between groups");
+    await choose("Component to move");
+    await choose("entry · Root");
+    await choose("Destination group");
+    await choose("New row");
+    final input = find.widgetWithText(TextFormField, "New group key");
+    await tester.ensureVisible(input);
+    await tester.enterText(input, "journal");
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    await choose("Review move");
+    expect(calls.single['op'], 'surface_move');
+    expect(calls.single['move'], ['entry', 'journal', 'row']);
+    expect(find.text('+placements'), findsOneWidget);
+  });
   testWidgets('Keyboard movement updates the proposed order and keeps focus', (
     tester,
   ) async {

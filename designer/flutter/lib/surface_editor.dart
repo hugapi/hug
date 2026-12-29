@@ -61,7 +61,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     message = 'Review to update the preview.';
   });
 
-  Future<void> send(String op) async {
+  String? selected, destination;
+  String groupName = '';
+
+  Future<void> send(String op, {List<String>? move}) async {
     if (busy) return;
     if (op == "surface_save" && (dirty || result["ticket"] == null)) return;
     if (op == 'surface_review' && !dirty && result['ticket'] != null) return;
@@ -73,12 +76,16 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     try {
       final next = await widget.request({
         'op': op,
-        if (op == 'surface_review') 'style': draft,
+        if (op == 'surface_review' || op == 'surface_move') 'style': draft,
+        if (move != null) 'move': move,
         if (op == 'surface_save') 'ticket': result['ticket'],
       });
       if (!mounted) return;
       if (op == 'surface_reset') resetCount++;
       result = next;
+      selected = null;
+      destination = null;
+      groupName = '';
       draft = jsonDecode(jsonEncode(next['style']));
       dirty = false;
 
@@ -145,6 +152,101 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       value != null && RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(value)
       ? Color(0xff000000 | int.parse(value.substring(1), radix: 16))
       : null;
+
+  Widget placementEditor(Data choices) {
+    final parents = choices['parents'] as Data;
+    final source = parents[selected];
+    final adding = destination == '@row' || destination == '@column';
+    final movable =
+        selected != null &&
+        destination != null &&
+        (!adding || groupName.trim().isNotEmpty);
+    final canReset =
+        draft.containsKey('placements') || draft.containsKey('groups');
+    String title(String name) => name == '@root' ? 'Root' : name;
+    return ExpansionTile(
+      title: const Text('Move between groups'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 12),
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey(('component', selected)),
+          initialValue: selected,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Component to move'),
+          items: [
+            for (final entry in parents.entries)
+              DropdownMenuItem(
+                value: entry.key,
+                child: Text('${entry.key} · ${title(entry.value)}'),
+              ),
+          ],
+          onChanged: busy
+              ? null
+              : (key) => setState(() {
+                  selected = key;
+                  destination = null;
+                  groupName = '';
+                }),
+        ),
+        DropdownButtonFormField<String>(
+          key: ValueKey(('destination', selected, destination)),
+          initialValue: destination,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Destination group'),
+          items: [
+            for (final key in choices['groups'])
+              if (key != source && key != selected)
+                DropdownMenuItem(value: key as String, child: Text(title(key))),
+            const DropdownMenuItem(value: '@row', child: Text('New row')),
+            const DropdownMenuItem(value: '@column', child: Text('New column')),
+          ],
+          onChanged: busy || selected == null
+              ? null
+              : (key) => setState(() {
+                  destination = key;
+                  groupName = '';
+                }),
+        ),
+        if (adding)
+          TextFormField(
+            key: ValueKey(('group', selected, destination)),
+            decoration: const InputDecoration(labelText: 'New group key'),
+            onChanged: (value) => setState(() => groupName = value),
+          ),
+        FilledButton(
+          onPressed: busy || !movable
+              ? null
+              : () => send(
+                  'surface_move',
+                  move: [
+                    selected!,
+                    adding ? groupName.trim() : destination!,
+                    if (adding) destination!.substring(1),
+                  ],
+                ),
+          child: const Text('Review move'),
+        ),
+        if (canReset)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () {
+                    edit(() {
+                      for (final key in draft['groups']?.keys ?? []) {
+                        draft['layouts']?.remove(key);
+                      }
+                      draft.remove('groups');
+                      draft.remove('placements');
+                      draft.remove('orders');
+                    });
+                    send('surface_review');
+                  },
+            child: const Text('Reset groups and order'),
+          ),
+      ],
+    );
+  }
 
   Iterable<Widget> orderEditors() sync* {
     final groups = result['childOrders'] as Data? ?? {};
@@ -369,6 +471,11 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
           layout(),
           for (final name in names) layout(name),
           ...orderEditors(),
+          if (result['placementChoices'] case final Data choices)
+            if ((choices['parents'] as Data).isNotEmpty ||
+                draft.containsKey('placements') ||
+                draft.containsKey('groups'))
+              placementEditor(choices),
           ...fieldEditors(),
           const Text('Clear a token to inherit its value from surface.json.'),
           for (final name in result['tokenNames']) token(name),

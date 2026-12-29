@@ -10,6 +10,9 @@ from copy import deepcopy
 from pathlib import Path
 
 from .._components import _Layout, _Text
+from .composition import _apply_placements
+from .composition import place as place
+from .composition import placement_choices as placement_choices
 
 VERSION = "hug.surface/1"
 
@@ -423,43 +426,53 @@ def validate(model):
     return model
 
 
-def style_snapshot(path):
-    """Return the active style and the exact fallback readable by earlier cores."""
-    source = Path(path)
-    previous, current = (
-        source.with_suffix(s) for s in (".style.json", ".style.2.json")
-    )
+def style_digest(data):
+    return hashlib.sha256(data).hexdigest() if data is not None else None
 
-    def read(file):
+
+def style_layers(path, *, ordered_only=False):
+    """Read each complete style with its exact predecessor as fallback."""
+    source = Path(path)
+    layers = []
+    previous = None
+    for index, suffix in enumerate((".style.json", ".style.2.json", ".style.3.json")):
+        if ordered_only and index == 2:
+            break
+        file = source.with_suffix(suffix)
         try:
             if not stat.S_ISREG(file.lstat().st_mode):
                 raise ValueError("Choose a regular style file")
-            return file.read_bytes()
+            raw = file.read_bytes()
         except FileNotFoundError:
-            # Undo may remove the style between the file check and open.
-            return None
-
-    legacy = read(previous)
-    if legacy is not None:
-        original = json.loads(legacy)
-        if isinstance(original, dict) and (
-            "previousStyle" in original or "orders" in original
-        ):
+            layers.append(None)
+            continue
+        settings = json.loads(raw)
+        if not isinstance(settings, dict):
+            raise TypeError("Choose a versioned style document")
+        if index == 0 and ("previousStyle" in settings or "orders" in settings):
             raise ValueError("Store ordered layouts in the version 2 style file")
-    active = read(current)
-    if active is None:
-        return legacy, legacy
-    settings = json.loads(active)
-    digest = hashlib.sha256(legacy).hexdigest() if legacy is not None else None
-    if (
-        not isinstance(settings, dict)
-        or "previousStyle" not in settings
-        or settings["previousStyle"] != digest
-    ):
-        raise ValueError(
-            f"Check {current.name} against {previous.name}. Restore the original fallback or move the newer style aside before reopening."
-        )
-    return active, legacy
+        if index < 2 and (
+            "placements" in settings or "groups" in settings or "layer" in settings
+        ):
+            raise ValueError("Store group transfers in the version 3 style file")
+        if index == 2 and settings.get("layer") != 3:
+            raise ValueError("Expected style layer 3")
+        if index and (
+            "previousStyle" not in settings
+            or settings["previousStyle"] != style_digest(previous)
+        ):
+            raise ValueError(
+                f"Check {file.name}. Restore the original fallback or move the newer style aside before reopening."
+            )
+        layers.append(raw)
+        previous = raw
+    return tuple(layers)
+
+
+def style_snapshot(path):
+    """Read the two styles used by earlier ordering clients."""
+    legacy, ordered = style_layers(path, ordered_only=True)
+    return ordered or legacy, legacy
 
 
 def load(path):
@@ -468,11 +481,14 @@ def load(path):
         raise ValueError("Choose a regular document")
     source = path.read_bytes()
     model = validate(json.loads(source))
-    active, _ = style_snapshot(path)
+    active = next(
+        (raw for raw in reversed(style_layers(path)) if raw is not None), None
+    )
     if active is not None:
         settings = json.loads(active)
         if isinstance(settings, dict):
             settings.pop("previousStyle", None)
+            settings.pop("layer", None)
         changed = (
             isinstance(settings, dict)
             and "base" in settings
@@ -480,12 +496,16 @@ def load(path):
         )
         ignored = []
         orders = []
+        placements = []
         apply_style(
             model,
             settings,
             stale_controls=ignored if changed else None,
             stale_orders=orders if changed else None,
+            stale_placements=placements if changed else None,
         )
+        if placements:
+            warnings.warn("Group changes ignored. " + placements[0], stacklevel=2)
         if orders:
             warnings.warn(
                 "Changed child groups use source order. Reset order in Studio for "
@@ -565,8 +585,11 @@ def _style_fields(model, changes, stale_controls):
         field.update(options)
 
 
-def child_orders(model):
+def child_orders(model, *, placements=None, groups=None):
     """Return movable sibling keys in source order. Unkeyed slots stay fixed."""
+    if placements or groups:
+        model = deepcopy(model)
+        _apply_placements(model, placements or {}, additions=groups or {})
     groups = {}
     for parent, layout in {"@root": model["root"], **named_layouts(model)}.items():
         keys = [child["key"] for child in layout["children"] if child.get("key")]
@@ -606,23 +629,36 @@ def _order_children(model, orders, stale):
         ]
 
 
-def apply_style(model, style, *, stale_controls=None, stale_orders=None):
+def apply_style(
+    model, style, *, stale_controls=None, stale_orders=None, stale_placements=None
+):
     """Check the whole proposal before editing any caller-owned node."""
     _apply_style(
         deepcopy(model),
         style,
         [] if stale_controls is not None else None,
         [] if stale_orders is not None else None,
+        [] if stale_placements is not None else None,
     )
-    return _apply_style(model, style, stale_controls, stale_orders)
+    return _apply_style(model, style, stale_controls, stale_orders, stale_placements)
 
 
-def _apply_style(model, style, stale_controls, stale_orders):
+def _apply_style(model, style, stale_controls, stale_orders, stale_placements):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}
         <= set(style)
-        <= {"tokens", "layout", "version", "base", "layouts", "fields", "orders"}
+        <= {
+            "tokens",
+            "layout",
+            "version",
+            "base",
+            "layouts",
+            "fields",
+            "orders",
+            "placements",
+            "groups",
+        }
         or style["version"] != VERSION
     ):
         raise ValueError("Expected versioned layout and tokens")
@@ -640,12 +676,32 @@ def _apply_style(model, style, stale_controls, stale_orders):
         for key, kind in overrides.items()
     ):
         raise ValueError("Choose row or column for each named layout")
+    rejected = [] if stale_placements is not None else None
+    if "placements" in style or "groups" in style:
+        validate(model)
+        _apply_placements(
+            model,
+            style.get("placements", {}),
+            rejected,
+            additions=style.get("groups", {}),
+        )
+    if rejected:
+        stale_placements.extend(rejected)
+        # A regenerated source may have taken the same key as a Studio group.
+        overrides = {
+            k: v for k, v in overrides.items() if k not in style.get("groups", {})
+        }
     for key, item in named_layouts(model).items():
         if key in overrides:
             item["kind"] = overrides[key]
     if "orders" in style:
         validate(model)
-        _order_children(model, style["orders"], stale_orders)
+        orders = style["orders"]
+        if rejected and isinstance(orders, dict):
+            orders = {
+                k: v for k, v in orders.items() if k not in style.get("groups", {})
+            }
+        _order_children(model, orders, stale_orders)
     _style_fields(model, style.get("fields", {}), stale_controls)
     model["root"]["kind"] = layout
     if not isinstance(style["tokens"], dict):

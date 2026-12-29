@@ -18,11 +18,51 @@ from hug.surface import VERSION, apply_style, named_fields, named_layouts, valid
 from .surface_history import History
 
 
+def _active(layers):
+    return next((data for data in reversed(layers) if data is not None), None)
+
+
+def _level(data):
+    if data is None:
+        return 0
+    settings = json.loads(data)
+    if not isinstance(settings, dict):
+        raise TypeError("Expected a style document")
+    if "layer" in settings:
+        if settings["layer"] != 3:
+            raise ValueError("Expected style layer 3")
+        return 2
+    return int("previousStyle" in settings)
+
+
+def _transition(layers, data):
+    """Compute the single file operation for review, save and history."""
+    current = _level(_active(layers))
+    target = _level(data)
+    index = max(current, target)
+    after = data
+    if target < current:
+        if data != _active(layers[:current]):
+            raise ValueError("Restore the fallback style before changing it.")
+        after = None
+    elif target:
+        fallback = _active(layers[:target])
+        expected = (
+            hashlib.sha256(fallback).hexdigest() if fallback is not None else None
+        )
+        candidate = json.loads(data)
+        if "previousStyle" not in candidate or candidate["previousStyle"] != expected:
+            raise ValueError("The fallback style changed. Reopen Studio.")
+    return index, layers[index], after
+
+
 class Session:
     def __init__(self, root):
         self.source = root / "surface.json"
         self.path = root / "surface.style.json"
         self.ordered = root / "surface.style.2.json"
+        self.placed = root / "surface.style.3.json"
+        self.files = (self.path, self.ordered, self.placed)
         self.before = self.snapshot()
         self.accepted = None
         self.history = History(self.source, self.before)
@@ -36,6 +76,8 @@ class Session:
                 return {"surface": self.review()}
             if op == "surface_review" and set(args) == {"style"}:
                 return self.review(args["style"])
+            if op == "surface_move" and set(args) == {"style", "move"}:
+                return self.review(args["style"], move=args["move"])
             if op == "surface_reset" and not args:
                 return self.review()
             if op == "surface_redo" and not args:
@@ -53,7 +95,7 @@ class Session:
         raise StudioError("Unknown surface operation.")
 
     def snapshot(self):
-        for p in (self.source, self.path, self.ordered):
+        for p in (self.source, *self.files):
             try:
                 info = p.lstat()
             except FileNotFoundError:
@@ -62,22 +104,31 @@ class Session:
                 continue
             if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
                 raise ValueError("Choose regular documents up to one MiB")
-        if hasattr(surface, "style_snapshot"):
-            active, legacy = surface.style_snapshot(self.source)
+        if hasattr(surface, "style_layers"):
+            layers = surface.style_layers(self.source)
         else:
-            if self.ordered.exists():
-                raise ValueError("Install the matching Hug core for ordered layouts")
-            try:
-                active = legacy = self.path.read_bytes()
-            except FileNotFoundError:
-                active = legacy = None
-        return self.source.read_bytes(), active, legacy
+            if self.placed.exists():
+                raise ValueError("Install the matching Hug core for group changes")
+            if hasattr(surface, "style_snapshot"):
+                active, legacy = surface.style_snapshot(self.source)
+                layers = (legacy, active if active != legacy else None, None)
+            else:
+                if self.ordered.exists():
+                    raise ValueError(
+                        "Install the matching Hug core for ordered layouts"
+                    )
+                try:
+                    legacy = self.path.read_bytes()
+                except FileNotFoundError:
+                    legacy = None
+                layers = (legacy, None, None)
+        return self.source.read_bytes(), _active(layers), layers
 
-    def review(self, style=None, undo=False, redo=False):
+    def review(self, style=None, undo=False, redo=False, *, move=None):
         self.accepted = None
         if self.snapshot() != self.before:
             raise ValueError("Files changed on disk. Reopen Studio.")
-        source, old, legacy = self.before
+        source, old, layers = self.before
         model = validate(json.loads(source))
         base = hashlib.sha256(source).hexdigest()
         if (
@@ -87,19 +138,41 @@ class Session:
             or ((undo or redo) and style is not None)
         ):
             raise ValueError("Choose one history operation")
+        if move is not None:
+            if not (
+                hasattr(surface, "place")
+                and isinstance(move, list)
+                and len(move) in (2, 3)
+                and isinstance(style, dict)
+            ):
+                raise ValueError("Select a component and destination")
+            style = surface.place(
+                model, style, *move[:2], create=move[2] if len(move) == 3 else None
+            )
         step = int(redo) - int(undo)
         if step:
             next_bytes = self.history.target(step)
         elif style is not None:
             style = dict(style, base=base)
             style.pop("previousStyle", None)
-            if style.get("orders") == {}:
-                style.pop("orders")
+            style.pop("layer", None)
+            for name in ("orders", "placements", "groups"):
+                if style.get(name) == {}:
+                    style.pop(name)
             if "orders" in style and not hasattr(surface, "style_snapshot"):
                 raise ValueError("Install the matching Hug core for ordered layouts")
-            if old != legacy or "orders" in style:
+            transfers = "placements" in style or "groups" in style
+            if transfers and not hasattr(surface, "style_layers"):
+                raise ValueError("Install the matching Hug core for group changes")
+            level = max(_level(old), 2 if transfers else int("orders" in style))
+            if level == 2:
+                style["layer"] = 3
+            if level:
+                previous = _active(layers[:level])
                 style["previousStyle"] = (
-                    hashlib.sha256(legacy).hexdigest() if legacy is not None else None
+                    hashlib.sha256(previous).hexdigest()
+                    if previous is not None
+                    else None
                 )
             if style.get("layout") == model["root"]["kind"]:
                 style.pop("layout")
@@ -115,13 +188,9 @@ class Session:
             if next_bytes is not None
             else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
         )
-        ordered = isinstance(settings, dict) and "previousStyle" in settings
-        if ordered:
-            digest = hashlib.sha256(legacy).hexdigest() if legacy is not None else None
-            if settings.pop("previousStyle") != digest:
-                raise ValueError("The fallback style changed. Reopen Studio.")
-        elif old != legacy and next_bytes != legacy:
-            raise ValueError("Restore the fallback style before changing it.")
+        index, before, after = _transition(layers, next_bytes)
+        settings.pop("previousStyle", None)
+        settings.pop("layer", None)
         inherited = {key: item["kind"] for key, item in named_layouts(model).items()}
         field_defaults = {
             key: {name: field.get(name) for name in ("label", "hint", "control")}
@@ -132,6 +201,7 @@ class Session:
         groups = (
             surface.child_orders(model) if hasattr(surface, "style_snapshot") else {}
         )
+        stale_placements = []
         stale_orders = []
         ignored = []
         changed = isinstance(settings, dict) and settings.get("base", base) != base
@@ -139,14 +209,30 @@ class Session:
         options = {}
         if recovery and hasattr(surface, "child_orders"):
             options["stale_orders"] = stale_orders
+        if recovery and hasattr(surface, "place"):
+            options["stale_placements"] = stale_placements
         apply_style(
             model,
             settings,
             stale_controls=ignored if recovery else None,
             **options,
         )
+        if (
+            settings.get("placements") or settings.get("groups")
+        ) and not stale_placements:
+            inherited.update(settings.get("groups", {}))
+            groups = surface.child_orders(
+                json.loads(source),
+                placements=settings.get("placements"),
+                groups=settings.get("groups"),
+            )
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = [self.history.warning] if self.history.warning else []
+        if stale_placements:
+            warnings.append(
+                "Group changes ignored. Reset groups and order before saving. "
+                + stale_placements[0]
+            )
         if stale_orders:
             warnings.append(
                 "Changed child groups use source order. Reset order before saving: "
@@ -169,12 +255,7 @@ class Session:
             warnings.append(
                 "Missing layouts ignored. Choose inherit to remove: " + ", ".join(stale)
             )
-        # Diff the file being written. The fallback does not change when
-        # switching to the ordered file or undoing its creation.
-        overlay = old != legacy or ordered
-        target = self.ordered.name if overlay else self.path.name
-        before = None if overlay and old == legacy else old
-        after = None if overlay and not ordered else next_bytes
+        target = self.files[index].name
         diff = "".join(
             difflib.unified_diff(
                 (before or b"").decode().splitlines(True),
@@ -188,6 +269,9 @@ class Session:
             ticket = secrets.token_hex(16)
             self.accepted = (ticket, next_bytes, step)
         return {
+            "placementChoices": surface.placement_choices(model)
+            if hasattr(surface, "place")
+            else None,
             "childOrders": groups,
             "staleOrders": stale_orders,
             "styleFile": target,
@@ -230,21 +314,16 @@ class Session:
         _, data, step = self.accepted
         self.accepted = None
         self.history.commit(data, step, lambda: self.write(data))
-        extended = data is not None and "previousStyle" in json.loads(data)
-        self.before = self.before[0], data, self.before[2] if extended else data
+        layers = list(self.before[2])
+        index, _, after = _transition(layers, data)
+        layers[index] = after
+        self.before = self.before[0], data, tuple(layers)
         return self.review()
 
     def write(self, data):
-        _, old, legacy = self.before
-        extended = data is not None and "previousStyle" in json.loads(data)
-        path = self.ordered if extended or old != legacy else self.path
-        replacing = old != legacy if path == self.ordered else legacy is not None
-        # The first ordering edit creates a complete overlay. Undo back to
-        # its exact fallback removes only the overlay, in one filesystem step.
-        if old != legacy and not extended:
-            if data != legacy:
-                raise ValueError("Fallback style changed. Reopen Studio.")
-            data = None
+        index, old, data = _transition(self.before[2], data)
+        path = self.files[index]
+        replacing = old is not None
         temp = None
         try:
             if data is not None:
@@ -321,6 +400,7 @@ def launch(no_open):
                             command.get("style"),
                             command.get("undo", False),
                             command.get("redo", False),
+                            move=command.get("move"),
                         )
             except (ValueError, TypeError, OSError, KeyError) as error:
                 result = {"error": str(error)}
