@@ -74,9 +74,21 @@ class ProtocolHooks(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((await outgoing.get())["type"], "lifespan.startup.complete")
         try:
-            for host, status in ((b"other", 403), (b"example", 202)):
+            for host, origin, status in (
+                (b"other", None, 403),
+                (b"example", b"http://elsewhere", 403),
+                (b"example", None, 202),
+            ):
+                headers = [(b"host", host)]
+                if origin:
+                    headers.append((b"origin", origin))
                 await app(
-                    {"type": "http", "path": "/echo", "headers": [(b"host", host)]},
+                    {
+                        "type": "http",
+                        "path": "/echo",
+                        "headers": headers,
+                        "method": "POST",
+                    },
                     incoming.get,
                     outgoing.put,
                 )
