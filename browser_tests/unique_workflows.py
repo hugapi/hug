@@ -136,9 +136,10 @@ def workflows(page, output):
             status, body = [
                 (403, '{"message":"not public"}'),
                 (307, "{}"),
+                (429, "{}"),
                 (200, '{"value":2,"other":"' + "x" * 16384 + '"}'),
                 (200, '{"value":250,"cpus":4,"other":"not public"}'),
-            ][min(3, len(sample_calls) - 1)]
+            ][min(4, len(sample_calls) - 1)]
             route.fulfill(
                 status=status,
                 body=body,
@@ -149,7 +150,7 @@ def workflows(page, output):
         page.route("**/api/*", respond)
         page.get_by_role("button", name="Resume").click()
         for i, text in enumerate(
-            ("Access denied", "Check endpoint", "Invalid sample"), 1
+            ("Access denied", "Check endpoint", "Rate limited", "Invalid sample"), 1
         ):
             page.get_by_text(text, exact=True).wait_for()
             assert "not public" not in page.locator("body").inner_text()

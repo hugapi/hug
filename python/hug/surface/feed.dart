@@ -25,11 +25,21 @@ Reading decodeReading(String raw) {
   return (value: value.toDouble(), cpus: cpus as int?);
 }
 
+// Keep local test traffic on loopback even on hosts with a system proxy.
+void configureClient(HttpClient client, Uri endpoint) {
+  client.autoUncompress = false;
+  if (endpoint.host == 'localhost' ||
+      InternetAddress.tryParse(endpoint.host)?.isLoopback == true) {
+    client.findProxy = (_) => 'DIRECT';
+  }
+}
+
 /// One GET with no redirects, cookie jar reuse or persistent connection.
 Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
-  client.autoUncompress = false;
+  configureClient(client, endpoint);
   final request = await client.getUrl(endpoint);
   request.followRedirects = false;
+  request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
   request.persistentConnection = false;
   request.headers.set(HttpHeaders.acceptHeader, 'application/json');
   request.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
@@ -37,6 +47,7 @@ Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
   final code = response.statusCode;
   if (code >= 500) throw const HttpException('Service unavailable');
   if (code == 401 || code == 403) throw const FeedStopped('Access denied');
+  if (code == 429) throw const FeedStopped('Rate limited');
   if (code != 200) throw const FeedStopped('Check endpoint');
   if (response.headers.contentType?.mimeType != 'application/json') {
     throw const FormatException();
@@ -154,6 +165,8 @@ class _LiveFeedState extends State<LiveFeed> with WidgetsBindingObserver {
       stopped = switch (error) {
         FeedStopped() => error.reason,
         FormatException() => 'Invalid sample',
+        HandshakeException(message: 'Connection terminated during handshake') =>
+          null,
         HandshakeException() => 'Check connection security',
         _ => null,
       };

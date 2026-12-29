@@ -9,7 +9,59 @@ import 'package:APP_NAME/collection_store.dart';
 import 'package:APP_NAME/main.dart';
 import 'package:APP_NAME/feed.dart';
 
+class _LocalTransport extends HttpOverrides {}
+
 void main() {
+  test('local feed and form ask for plain JSON and bypass proxies', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final endpoint = Uri.parse('http://127.0.0.1:${server.port}/api/sample');
+    final requests = <String>[];
+    server.listen((req) async {
+      requests.add(
+        '${req.method} ${req.headers.value(HttpHeaders.acceptEncodingHeader)}',
+      );
+      await req.drain<void>();
+      req.response.headers.contentType = ContentType.json;
+      req.response.write('{"value":2.5}');
+      await req.response.close();
+    });
+    await HttpOverrides.runWithHttpOverrides(() async {
+      final client = HttpClient()..findProxy = (_) => 'PROXY 127.0.0.1:1';
+      try {
+        expect((await fetchReading(endpoint, client)).value, 2.5);
+        expect(await postForm(endpoint, {}), 'Result: {"value":2.5}');
+      } finally {
+        client.close(force: true);
+      }
+    }, _LocalTransport());
+    expect(requests, ['GET identity', 'POST identity']);
+  });
+
+  testWidgets('feed palette changes with platform brightness', (tester) async {
+    final display = tester.binding.platformDispatcher;
+    addTearDown(display.clearPlatformBrightnessTestValue);
+    Color? accent;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            accent = surfaceAccent(context, {
+              'accent': '#101040',
+              'darkAccent': '#ffee00',
+            });
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    display.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(accent, color('#ffee00'));
+    display.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(accent, color('#101040'));
+  });
   testWidgets('empty board opens with an add action', (tester) async {
     final directory = Directory.systemTemp.createTempSync();
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -866,7 +918,12 @@ void main() {
     var count = 0;
     await tester.pumpWidget(
       monitor((_, _) async {
-        if (++count < 5) throw const SocketException('not public');
+        if (++count == 1) {
+          throw const HandshakeException(
+            'Connection terminated during handshake',
+          );
+        }
+        if (count < 5) throw const SocketException('not public');
         if (count == 5) throw const FeedStopped('Access denied');
         return (value: count.toDouble(), cpus: null);
       }),

@@ -326,7 +326,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 .feed span {
-  color: var(--accent);
+  color: var(--activeAccent);
 }
 .feed div {
   display: flex;

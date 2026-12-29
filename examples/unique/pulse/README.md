@@ -27,8 +27,11 @@ contain a finite number named `value` and may include a positive integer
 `cpus`. Other fields are ignored. The client keeps the last 60 readings
 in memory. Only bar heights are clipped. Pause cancels polling. Resume
 requests the next value immediately. The application stops and offers
-manual retry on denied access or invalid data. After transient failures
-it waits two, four and then eight seconds between attempts.
+manual retry on denied access, rate limits (HTTP 429) or invalid data.
+Wait for the service limit to clear before retrying. Transient failures
+use two, four and then eight seconds between attempts. Native clients
+request uncompressed JSON and bypass proxies for loopback. Interrupted
+handshakes can reconnect. Certificate errors stop automatic polling.
 
 For Android, use `--platform android --android-arch android-x64` for an
 x86-64 emulator. A loopback URL there refers to the guest. In an isolated

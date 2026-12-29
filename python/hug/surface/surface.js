@@ -794,6 +794,7 @@ async function readSample(response) {
   if (response.status >= 500) throw Error("Service unavailable");
   if (response.status === 401 || response.status === 403)
     return "Access denied";
+  if (response.status === 429) return "Rate limited";
   if (response.status !== 200) return "Check endpoint";
   if (
     response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==

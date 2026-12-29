@@ -108,6 +108,15 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           python -I tools/check_surface_android.py trial "$ANDROID_HOME/build-tools/36.0.0"
+      - name: Build a monitor with an explicit read grant
+        if: matrix.target != 'web'
+        shell: bash
+        run: |
+          options=()
+          if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
+          hug build examples/unique/pulse --platform ${{ matrix.target }} --output monitor \
+            --trusted-feed http://127.0.0.1:8732/api/sample "${options[@]}"
+          python -c "import json,pathlib; b=json.loads(pathlib.Path('monitor/build.json').read_text()); assert b['feedEndpoints']=={'/api/sample':'http://127.0.0.1:8732/api/sample'} and not b['formEndpoints']"
       - name: Check generated native runner
         if: matrix.target != 'web'
         working-directory: trial/runner

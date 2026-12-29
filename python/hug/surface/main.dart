@@ -128,11 +128,13 @@ class Surface extends StatelessWidget {
       case 'feed':
         final url = plugins.feeds[spec['action']];
         if (url == null) throw const FormatException('Unbound native feed');
-        return LiveFeed(
-          Uri.parse(url),
-          spec['unit'],
-          adaptive: spec['scale'] == 'adaptive',
-          accent: color(model['tokens']['accent'] ?? '#4242cc'),
+        return Builder(
+          builder: (context) => LiveFeed(
+            Uri.parse(url),
+            spec['unit'],
+            adaptive: spec['scale'] == 'adaptive',
+            accent: surfaceAccent(context, model['tokens']),
+          ),
         );
       case 'story':
         return StoryReader(
@@ -203,14 +205,21 @@ class Surface extends StatelessWidget {
   }
 }
 
+Color surfaceAccent(BuildContext context, Node tokens) {
+  final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+  return color(
+    (dark ? tokens['darkAccent'] : null) ?? tokens['accent'] ?? '#4242cc',
+  );
+}
+
 /// One explicit submission. Never follow redirects or retry a write.
 Future<String> postForm(Uri endpoint, Node values) async {
-  final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 8)
-    ..autoUncompress = false;
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  configureClient(client, endpoint);
   Future<String> send() async {
     final request = await client.postUrl(endpoint);
     request.followRedirects = false;
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     request.add(utf8.encode(jsonEncode(values)));

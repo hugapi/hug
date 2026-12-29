@@ -101,9 +101,10 @@ def main():
                 code, body = [
                     (403, b'{"secret":"private detail"}'),
                     (307, b"{}"),
+                    (429, b"{}"),
                     (200, b'{"value":123,"cpus":' + b"1" * 17000 + b"}"),
                     (200, b'{"value":8.25,"cpus":6,"secret":"private detail"}'),
-                ][min(len(requests) - 1, 3)]
+                ][min(len(requests) - 1, 4)]
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 if code == 307:
@@ -116,7 +117,13 @@ def main():
             thread.start()
             try:
                 for number, label in enumerate(
-                    ["Access denied", "Check endpoint", "Invalid sample"], 1
+                    [
+                        "Access denied",
+                        "Check endpoint",
+                        "Rate limited",
+                        "Invalid sample",
+                    ],
+                    1,
                 ):
                     state(label)
                     assert not visible("private detail")
