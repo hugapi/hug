@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `085b12da3cc722d4b54279168c0088788d154f0f`. Both remain drafts.
+at HOPE revision `d49c908472c91c2215b5724213d712383c8d1b6e`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -12,8 +12,12 @@ The [interruption](extensions/tasks/examples/kill_write.py) and
 after process death. Regression tests cover denied stacked calls, lease loss
 and scheduled dependencies with uncertain writes. An operator still needs
 external evidence before reconciliation. The [report](extensions/tasks/examples/report.py)
-checks projected output on seven interfaces. Interactive controls across
-clients, hosts for all hook kinds and distributed scheduling remain open.
+checks projected output on seven interfaces. The [management example](extensions/tasks/examples/manage.py)
+exercises cancellation, history and resume there with a new private queue
+per call. Use `hug test manage --interfaces` from the examples directory.
+Installed CLI tests cover project plans and job-specific Unix claims.
+Loopback HTTP tests use synthetic identities. A persistent shared dashboard,
+hosts for all hook kinds and distributed scheduling remain open.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 
