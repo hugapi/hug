@@ -373,3 +373,34 @@ surface suite passed 28 with one skip, bundle tests passed nine, and the
 updated plugin passed Ledger progression, browser, CLI, ASGI and stdio MCP
 checks. The mobile bridge and signing checks postdate the independent
 review of a4e038de.
+
+## Launcher artwork and repeated widgets
+
+Choose `panels`, `note`, `leaf`, `angle`, `tide` or `wave` for the
+`icon` token in Python or Studio. Panels is the default. Existing trial
+documents without an icon still load. To retain the previous example
+artwork after rebuilding, regenerate from the example design script or
+set the token explicitly. A custom mark uses eight rows of eight pixels,
+separated by single spaces. Hashes draw in paper and dots in accent.
+
+```python
+tokens = {
+    "accent": "#29314c",
+    "paper": "#fcf6ec",
+    "icon": "........ ...##... ..####.. .##..##. .######. .##..##. .##..##. ........",
+}
+```
+
+The web manifest, native launcher assets and mobile launch artwork use
+the same mark. Rebuild to see asset changes. The six example scripts
+regenerated their documents and produced byte-identical web icons to the
+previous trial. A unit test checks a custom mark and renaming the project.
+Repeated widgets must agree on schema, targets and trust for the same tag
+because the host binds code once per tag.
+
+Independent review through 68aa990a found a remaining keyboard focus loss
+on the native layout dropdown and a possible missing Android SDK command
+on CI. Revision 9a33b142 uses stable focus nodes for named and root layouts
+and an explicit SDK path. All 482 Studio Flutter tests passed, including
+Tab, Enter, Down, Enter and Ctrl+S on each layout. The subsequent icon and
+repeated-widget changes were outside that review.

@@ -35,7 +35,7 @@ save(
         "Field trip",
         project("Field trip", node("board", key="trip", items=cards)),
         app_id="org.hugtrial.canvas",
-        tokens={"paper": "#f2f3eb", "accent": "#4140c9"},
+        tokens={"icon": "panels", "paper": "#f2f3eb", "accent": "#4140c9"},
     ),
     "surface.json",
 )

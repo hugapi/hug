@@ -4,6 +4,7 @@
   "title": "Pulse",
   "description": "",
   "tokens": {
+    "icon": "wave",
     "paper": "#101215",
     "ink": "#effff1",
     "accent": "#8aff8c",

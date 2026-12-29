@@ -247,3 +247,38 @@ class SurfaceTests(unittest.TestCase):
             bind_ios(delegate, {tag: b"result(nil)"})
             self.assertIn('name: "hug.surface/sample-stamp"', delegate.read_text())
             self.assertEqual(delegate.read_text().count("result(nil)"), 1)
+
+    def test_launcher_mark_is_explicit_and_portable(self):
+        from hug.surface.branding import icon
+
+        model = document("demo", "Demo", hug.column())
+        marks = set()
+        for symbol in (
+            "leaf",
+            "note",
+            "angle",
+            "panels",
+            "wave",
+            "tide",
+            " ".join(["#......#"] * 8),
+        ):
+            model["tokens"]["icon"] = symbol
+            artwork = icon(validate(model), 48)
+            self.assertEqual(artwork, icon({**model, "name": "renamed"}, 48))
+            self.assertNotIn(artwork, marks)
+            marks.add(artwork)
+        for value in ("empty", "../image.png", " ".join(["........"] * 8), "#......."):
+            model["tokens"]["icon"] = value
+            with self.assertRaises(ValueError):
+                validate(model)
+
+    def test_extension_binding_is_consistent_across_instances(self):
+        widget = Extension(
+            "status-badge", ("android", "flutter"), {"score": "int"}, "Badge"
+        )
+        first = widget.widget(score=1)
+        second = widget.widget(score=2)
+        document("demo", "Demo", hug.column(first, second))
+        other = Extension("status-badge", ("web",), {"score": "int"}, "Browser")
+        with self.assertRaisesRegex(ValueError, "consistent targets"):
+            document("demo", "Demo", hug.column(first, other.widget(score=2)))

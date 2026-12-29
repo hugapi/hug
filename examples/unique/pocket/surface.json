@@ -5,6 +5,7 @@
   "title": "Pocket",
   "description": "",
   "tokens": {
+    "icon": "note",
     "paper": "#fcf6ec",
     "accent": "#8c3823",
     "font": "Georgia, serif"

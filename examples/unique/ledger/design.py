@@ -55,7 +55,12 @@ save(
         "ledger",
         "Ledger",
         journal(hug.heading("Studio ledger"), form),
-        tokens={"paper": "#102d36", "ink": "#f5faf3", "accent": "#87e4b3"},
+        tokens={
+            "icon": "angle",
+            "paper": "#102d36",
+            "ink": "#f5faf3",
+            "accent": "#87e4b3",
+        },
     ),
     "surface.json",
 )

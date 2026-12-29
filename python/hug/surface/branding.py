@@ -5,6 +5,8 @@ import zlib
 
 
 def icon(model, size):
+    symbol = model["tokens"].get("icon", "panels")
+    grid = symbol.split() if " " in symbol else None
     ink = bytes.fromhex(model["tokens"].get("accent", "#4140c9")[1:])
     paper = bytes.fromhex(model["tokens"].get("paper", "#f2f3eb")[1:])
 
@@ -24,28 +26,31 @@ def icon(model, size):
             left = 0.20 < u < 0.47 and 0.22 < v < 0.57
             right = 0.53 < u < 0.80 and 0.43 < v < 0.78
             mark = left or right
-            if model["name"] == "pocket":
+            if grid:
+                col, row = x * 10 // size - 1, y * 10 // size - 1
+                mark = 0 <= col < 8 and 0 <= row < 8 and grid[row][col] == "#"
+            elif symbol == "note":
                 mark = (
                     0.25 < u < 0.75
                     and 0.17 < v < 0.83
                     and not (0.35 < u < 0.65 and (0.32 < v < 0.38 or 0.47 < v < 0.53))
                 )
-            elif model["name"] == "bloom":
+            elif symbol == "leaf":
                 mark = (u + v - 1) ** 2 / 0.05 + (u - v) ** 2 / 0.35 < 1 and abs(
                     u - v
                 ) > 0.036
-            elif model["name"] == "ledger":
+            elif symbol == "angle":
                 mark = (
                     0.2 < v < 0.8
                     and 0.24 < u < 0.36
                     or 0.68 < v < 0.8
                     and 0.24 < u < 0.78
                 )
-            elif model["name"] == "ink":
+            elif symbol == "tide":
                 mark = (u - 0.5) ** 2 + (v - 0.5) ** 2 < 0.1 and (
                     v < 0.5 or int(v * 22) % 2 == 1
                 )
-            elif model["name"] == "pulse":
+            elif symbol == "wave":
                 mark = (
                     abs(v - (0.5 if abs(u - 0.5) > 0.16 else 0.2 + abs(u - 0.5) * 2))
                     < 0.05

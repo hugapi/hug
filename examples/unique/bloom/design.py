@@ -22,6 +22,7 @@ save(
         ),
         app_id="org.hugtrial.bloom",
         tokens={
+            "icon": "leaf",
             "paper": "#e5eadb",
             "ink": "#233925",
             "accent": "#39592d",

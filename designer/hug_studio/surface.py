@@ -124,6 +124,7 @@ class Session:
                 "hover",
                 "focus",
                 "duration",
+                "icon",
             ],
             "diff": diff,
             "ticket": ticket,

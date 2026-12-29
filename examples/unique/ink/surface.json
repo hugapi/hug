@@ -4,6 +4,7 @@
   "title": "Ink · Coastal dispatches",
   "description": "Two illustrated essays about tides, weather and drawing on the coast.",
   "tokens": {
+    "icon": "tide",
     "paper": "#f7eddb",
     "ink": "#202a2d",
     "accent": "#9a321d",

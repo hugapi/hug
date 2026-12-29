@@ -4,6 +4,7 @@
   "title": "Ledger",
   "description": "",
   "tokens": {
+    "icon": "angle",
     "paper": "#102d36",
     "ink": "#f5faf3",
     "accent": "#87e4b3"

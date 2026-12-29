@@ -281,6 +281,18 @@ def validate(model):
         elif name in ("gap", "radius", "breakpoint", "border"):
             if not re.fullmatch(r"[0-9]{1,4}px", value):
                 raise ValueError(f"Use whole pixels for {name}")
+        elif name == "icon":
+            if value not in (
+                "panels",
+                "note",
+                "leaf",
+                "angle",
+                "tide",
+                "wave",
+            ) and not (re.fullmatch(r"[.#]{8}( [.#]{8}){7}", value) and "#" in value):
+                raise ValueError(
+                    "Choose a launcher symbol or eight rows of eight dots and hashes"
+                )
         elif name in ("fontFile", "backgroundImage"):
             ext = "ttf" if name == "fontFile" else "(?:png|jpg)"
             if not re.fullmatch(r"[A-Za-z0-9_-]+\." + ext, value):
@@ -288,6 +300,7 @@ def validate(model):
         elif name not in ("font", "shadow", "gradient", "duration"):
             raise ValueError(f"Unknown token {name}")
     keys = set()
+    extensions = {}
 
     def visit(item):
         _check_node(item)
@@ -306,6 +319,12 @@ def validate(model):
                 item["trust"],
             )
             ext.widget(**item["props"])
+            # A renderer binds once per tag. A second instance cannot change its grants.
+            contract = (frozenset(ext.targets), ext.schema, ext.trust)
+            if extensions.setdefault(ext.name, contract) != contract:
+                raise ValueError(
+                    "Use consistent targets, trust and schema for each widget tag"
+                )
         if (
             kind in ("feed", "form", "register")
             and item.get("action") is not None

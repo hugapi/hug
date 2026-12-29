@@ -41,6 +41,7 @@ def check(page, root):
                 page.goto(url, timeout=3000)
                 page.get_by_label("gap", exact=True).wait_for(timeout=3000)
             page.get_by_role("combobox", name="Layout", exact=True).select_option("row")
+            page.get_by_label("icon", exact=True).fill("leaf")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_label("gap", exact=True).press("Enter")
             page.locator("pre").filter(has_text="28px").wait_for()
@@ -50,6 +51,7 @@ def check(page, root):
             page.get_by_text("Save", exact=True).click()
             page.get_by_text("Saved", exact=True).wait_for()
             assert load(root / "surface.json")["root"]["kind"] == "row"
+            assert load(root / "surface.json")["tokens"]["icon"] == "leaf"
             page.get_by_text("Review undo").click()
             page.get_by_text("Save", exact=True).click()
             page.get_by_text("Saved", exact=True).wait_for()

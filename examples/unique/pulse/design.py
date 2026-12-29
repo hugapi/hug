@@ -11,6 +11,7 @@ save(
             node("feed", action="/api/sample", unit="· 1 min average"),
         ),
         tokens={
+            "icon": "wave",
             "paper": "#101215",
             "ink": "#effff1",
             "accent": "#8aff8c",

@@ -5,6 +5,7 @@
   "title": "Field trip",
   "description": "",
   "tokens": {
+    "icon": "panels",
     "paper": "#f2f3eb",
     "accent": "#4140c9"
   },

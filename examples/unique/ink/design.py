@@ -25,6 +25,7 @@ save(
         "Ink · Coastal dispatches",
         hug.column(hug.heading("INK / 04"), node("story", items=stories)),
         tokens={
+            "icon": "tide",
             "paper": "#f7eddb",
             "ink": "#202a2d",
             "accent": "#9a321d",
