@@ -52,7 +52,7 @@ def with_context(schema, context, *, output=False):
         bound = private(field)
         bound.parent = parent
         bound.root = root
-        if isinstance(field, fields.Inferred):
+        if isinstance(field, getattr(fields, "Inferred", ())):
             # Cached fields retain their original parent and its context.
             bound._field_cache = {}
         if isinstance(field, fields.Nested):

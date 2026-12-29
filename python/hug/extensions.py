@@ -619,15 +619,27 @@ def bind_inputs(
     return call.args, call.kwargs
 
 
+def _policy_target(function):
+    """Check the operation that hug.call will actually dispatch."""
+    from functools import partial
+
+    from ._local import raw
+    from ._surfaces import check_policy
+
+    while isinstance(function, partial):
+        function = function.func
+    fn = raw(function)
+    check_policy(sys.modules[fn.__module__], fn, None)
+    return fn
+
+
 def invoke(function, /, *args, **kwargs):
     """Run a trusted local binding, refusing unsatisfied adapter policy."""
     import inspect
 
-    from ._local import call, raw, strict_invocation
-    from ._surfaces import check_policy
+    from ._local import call, strict_invocation
 
-    fn = raw(function)
-    check_policy(sys.modules[fn.__module__], fn, None)
+    _policy_target(function)
     with strict_invocation():
         result = call(function, *args, **kwargs)
     if not inspect.isawaitable(result):
@@ -1017,12 +1029,10 @@ async def invocation(
     from types import SimpleNamespace
 
     from ._effects import reading
-    from ._local import protocol_projection, raw
+    from ._local import protocol_projection
     from ._providers import Request, plan
-    from ._surfaces import check_policy
 
-    fn = raw(function)
-    check_policy(sys.modules[fn.__module__], fn, None)
+    fn = _policy_target(function)
     providers = provide or {}
     if any(not key.startswith("_") for key in providers) or any(
         k.startswith("_") for k in values

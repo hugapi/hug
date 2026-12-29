@@ -238,8 +238,8 @@ impl Review {
                 .ok_or(STALE)?,
             self.kind == "native",
         )?;
-        if matches!(self.kind, "flutter_native" | "flutter_web") {
-            let desktop = self.kind == "flutter_native";
+        if matches!(self.kind, "native" | "flutter_native" | "flutter_web") {
+            let desktop = self.kind != "flutter_web";
             if self.page {
                 flutter::prefix(&mut cmd, desktop)?;
                 let context = self.page_context.as_ref().ok_or(STALE)?;
@@ -255,20 +255,6 @@ impl Review {
             }
         } else if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
-        } else if self.kind == "native" {
-            cmd.args(["ui", "--qt"]);
-            if self.page {
-                let route = self.route.as_deref().ok_or(STALE)?;
-                if route != "/" {
-                    cmd.args(["--page", route]);
-                }
-                cmd.arg(format!("./{file}"));
-                if self.sign_in() {
-                    cmd.arg("--sign-in");
-                }
-            } else {
-                cmd.arg(format!("./{file}:{}", self.name));
-            }
         } else if self.kind == "dev" {
             cmd.args(["dev", &format!("./{file}")]);
         } else {
@@ -549,7 +535,7 @@ impl Surface {
     fn form_args(self, cmd: &mut Command) -> Result<(), String> {
         match self {
             Self::Native => {
-                cmd.args(["ui", "--qt"]);
+                cmd.arg("ui");
             }
             Self::Web => {
                 cmd.args(["web", "--html", "--no-open"]);
@@ -753,7 +739,7 @@ impl Runner {
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
-        let flutter_page = if page && (flutter || terminal) {
+        let flutter_page = if page && (native || flutter || terminal) {
             Some(flutter::Page::review(
                 root.or_else(|| source.parent()).ok_or(STALE)?,
                 source,
@@ -936,7 +922,7 @@ mod tests {
         for (surface, expected) in [
             (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
             (Surface::Web, vec!["web", "--html", "--no-open"]),
-            (Surface::Native, vec!["ui", "--qt"]),
+            (Surface::Native, vec!["ui"]),
         ] {
             let mut cmd = Command::new("hug");
             surface.form_args(&mut cmd).unwrap();

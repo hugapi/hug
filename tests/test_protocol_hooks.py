@@ -21,6 +21,34 @@ class Message:
 
 
 class ProtocolHooks(unittest.IsolatedAsyncioTestCase):
+    async def test_partial_preserves_adapter_policy(self):
+        import sys
+        from functools import partial
+
+        module = ModuleType("redacting_command")
+        with patch.dict(sys.modules, {module.__name__: module}):
+            exec(  # noqa: S102 - isolated literal registration fixture
+                "import hug\n"
+                "calls = []\n"
+                "@hug.cli(output=lambda value: 'redacted')\n"
+                "def report(value: str):\n"
+                "    calls.append(value)\n"
+                "    return value\n",
+                vars(module),
+            )
+            operation = partial(module.report, "private")
+            with self.assertRaisesRegex(ValueError, "binding policy"):
+                ext.invoke(operation)
+            with self.assertRaisesRegex(ValueError, "binding policy"):
+                async with ext.invocation(operation, {}):
+                    self.fail("Policy must be checked before dispatch")
+            self.assertEqual(module.calls, [])
+
+            def square(value: int):
+                return value * value
+
+            self.assertEqual(ext.invoke(partial(square, 3)), 9)
+
     async def test_private_lifetime(self):
         events = []
 

@@ -1083,9 +1083,9 @@
     "title": "Hug Extensions",
     "status": "Draft",
     "type": "Standards Track",
-    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
+    "revision": "2ae7dcdc3ec5dca382e55a27a27082f69788fae1",
     "path": "drafts/HOPE-9999--Hug-Extensions.md",
-    "sha256": "cacdcdf1c91bb207eb390153bbef8ab09cdd2c22a4626882ca2c0fa51b6eebe1",
+    "sha256": "26abb42e095e1ac503947b4b6224520a3caff462f293ea3ea62a3c7c7fdaf9e1",
     "sections": [
       "Try a community wheel",
       "Extension API versions",

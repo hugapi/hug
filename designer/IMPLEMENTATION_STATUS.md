@@ -19,8 +19,7 @@ between file replacement and history commit may detach old revisions.
 The file is authoritative. Wait for the Saved confirmation before closing.
 See [the history settings](../docs/unique-apps.md) for retention and opt-out.
 See the [native rehearsal](../docs/unique-apps.md#native-studio-rehearsal)
-for scope and commands. The Qt package offers the browser path only for
-these documents.
+for scope and commands. Use the base Studio wheel for browser editing.
 
 Desktop editing requires the [Flutter Studio bundle](flutter/README.md). The base editor wheel supports explicit browser editing. Earlier Qt checkpoints are historical.
 

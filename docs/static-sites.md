@@ -207,3 +207,9 @@ WebSockets and root PWA installation on the standard Hug host. Site assets
 share the eight MiB limit for images, fonts, styles and client scripts.
 Use fresh output directories on Windows. The macOS exchange path needs
 platform testing.
+
+## Versioned API routes
+
+Use the explicit version path, for example `/v2/quote`, on the hybrid host.
+It matches the exported route manifest before dispatch. A query selector
+such as `/quote?api_version=2` cannot add a missing `/quote` route.
