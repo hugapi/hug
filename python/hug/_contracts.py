@@ -3,6 +3,7 @@
 import ast
 import inspect
 import math
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -77,26 +78,37 @@ class Operation:
         try:
             op = description["paths"][self.path][self.method]
             result = op["responses"]["200"]["content"]["application/json"]["schema"]
-            params = op.get("parameters", [])
-            if self.method == "post":
-                if params:
-                    raise ValueError("Mixed body and path fields need a custom client.")
-                schema = op["requestBody"]["content"]["application/json"]["schema"]
-            else:
-                if (
-                    any(p["in"] not in ("query", "path") for p in params)
-                    or "requestBody" in op
-                ):
-                    raise ValueError("Unsupported HTTP parameters.")
-                schema = {
-                    "properties": {p["name"]: p["schema"] for p in params},
-                    "required": [p["name"] for p in params if p.get("required")],
-                }
+            schema = http_fields(self.method, self.path, op)
             self.verify(schema, result)
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
                 f"{self.name}: expected a described {self.method.upper()} {self.path} with a JSON result"
             ) from exc
+
+
+def http_fields(method, path, op):
+    params = op.get("parameters", [])
+    if method == "post":
+        if params or "{" in path:
+            raise ValueError("Mixed body and path fields need a custom client.")
+        return op["requestBody"]["content"]["application/json"]["schema"]
+    if (
+        method != "get"
+        or "requestBody" in op
+        or any(p["in"] not in ("query", "path") for p in params)
+    ):
+        raise ValueError("Unsupported HTTP parameters.")
+    locations = {p["name"] for p in params if p["in"] == "path"}
+    if (
+        len({p["name"] for p in params}) != len(params)
+        or locations != set(re.findall(r"\{([^{}]+)\}", path))
+        or any(p["name"] in locations and not p.get("required") for p in params)
+    ):
+        raise ValueError("Ambiguous or changed HTTP parameter locations.")
+    return {
+        "properties": {p["name"]: p["schema"] for p in params},
+        "required": [p["name"] for p in params if p.get("required")],
+    }
 
 
 def _check(kind, value, name):

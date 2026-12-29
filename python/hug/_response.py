@@ -380,7 +380,15 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
-    project = None if binary else compile_result(hint, include=include)
+    project = (
+        None
+        if binary
+        else compile_result(
+            hint,
+            include=include,
+            local_datetime=dynamic and getattr(bridge, "legacy_http", False),
+        )
+    )
 
     formatter = getattr(binding, "output", None) if not command else None
 

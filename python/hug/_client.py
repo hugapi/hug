@@ -56,6 +56,39 @@ def application(app):
     return (app.module or app.group) if isinstance(app, API) else app
 
 
+def _legacy_http(status, fields, body):
+    """Format the public wire representation after projection and validation."""
+    if fields.get("content-type") != "application/json":
+        return body
+    fields.replace_header("content-type", "application/json; charset=utf-8")
+    if status != 400 or not body or fields.get("content-encoding"):
+        return body
+    try:
+        result = _json.loads(body)
+    except (ValueError, RecursionError):
+        return body
+    if type(result) is not dict or result.keys() != {"errors"}:
+        return body
+    errors = result["errors"]
+    if not isinstance(errors, list) or not errors:
+        return body
+    messages = {}
+    for issue in errors:
+        if not isinstance(issue, dict) or issue.keys() != {"code", "field", "message"}:
+            return body
+        key = issue["field"]
+        if (
+            not isinstance(key, str)
+            or not key
+            or key in messages
+            or not isinstance(issue["message"], str)
+        ):
+            return body
+        messages[key] = issue["message"]
+    del fields["content-length"]
+    return _json.dumps({"errors": messages}, ensure_ascii=False).encode()
+
+
 class TestClient:
     """Use as a context manager to start and close application resources."""
 
@@ -69,7 +102,9 @@ class TestClient:
         headers=None,
         default_version=None,
         negotiation=None,
+        legacy_http=False,
     ):
+        self.legacy_http = legacy_http
         self.negotiation = negotiation
         self.app = application(app)
         self.default_version = default_version
@@ -88,6 +123,7 @@ class TestClient:
         with ExitStack() as stack:
             bridge = stack.enter_context(AsyncBridge())
             bridge.in_process = True
+            bridge.legacy_http = self.legacy_http
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
@@ -238,6 +274,8 @@ class TestClient:
         fields = Message()
         for key, value in raw:
             fields[key] = value
+        if self.legacy_http:
+            body = _legacy_http(status, fields, body)
         response = TestResponse(status, fields, body)
         if (
             formatter

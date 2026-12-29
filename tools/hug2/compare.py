@@ -84,6 +84,61 @@ def probe(key, old):
                 if not n.startswith("_") and inspect.isfunction(f)
             ),
         }
+    if key == "local_lifecycle":
+        events = []
+
+        @hug.context_factory()
+        def setup(**kwargs):
+            events.append("start")
+            return {}
+
+        @hug.delete_context()
+        def close(context, exception=None, errors=None, **kwargs):
+            events.append(["end", type(exception).__name__, errors])
+
+        class Resource:
+            def cleanup(self, exception=None):
+                events.append(["cleanup", type(exception).__name__])
+
+        @hug.directive()
+        def resource(api_version, **kwargs):
+            events.append(["open", api_version])
+            return Resource()
+
+        def format_value(value):
+            events.append("output")
+            return str(value)
+
+        @hug.local(
+            version=2,
+            output=format_value,
+            transform=lambda value: value * 2,
+            on_invalid=False,
+            map_params={"n": "number"},
+        )
+        def render(number: int, db: resource):
+            events.append(["run", number])
+            if number < 0:
+                raise RuntimeError
+            return number
+
+        result = render(n="2")
+        try:
+            render(n="-1")
+        except RuntimeError:
+            events.append("caught")
+        return [result, events]
+    if key == "local_invalid":
+
+        @hug.local(
+            map_params={"n": "number"},
+            on_invalid=lambda result: sorted(result["errors"]),
+            output_invalid=lambda keys: ",".join(keys),
+        )
+        def parse(number: int):
+            return number
+
+        return [parse(n="x"), parse(), parse(n="1")]
     if key == "local_options":
         events = []
 
@@ -310,7 +365,14 @@ def main():
         )
         report = inventory(root)
         report["cases"] = {}
-        for key in ["exports", "local", "local_options", *CASES]:
+        for key in [
+            "exports",
+            "local",
+            "local_options",
+            "local_lifecycle",
+            "local_invalid",
+            *CASES,
+        ]:
             pair = []
             for exe, mode in [(sys.argv[1], "old"), (sys.executable, "new")]:
                 p = subprocess.run(

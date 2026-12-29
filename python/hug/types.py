@@ -39,6 +39,7 @@ def create(
 
         cast.__doc__ = doc or fn.__doc__
         cast.__hug_codec__ = True
+        cast.__hug_error_text__ = error_text
         return cast
 
     return decorate

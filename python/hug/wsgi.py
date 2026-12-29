@@ -45,7 +45,7 @@ class Application:
                 ]
             if media := environ.get("CONTENT_TYPE"):
                 headers.append(("content-type", media))
-            with TestClient(self.app) as client:
+            with TestClient(self.app, legacy_http=True) as client:
                 response = client.request(
                     environ["REQUEST_METHOD"], path, headers=headers, content=body
                 )

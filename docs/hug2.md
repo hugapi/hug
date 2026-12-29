@@ -112,6 +112,15 @@ WS. Each worker owns its lifespan, thread, provider state and limits. Multiple
 workers require externally coordinated writes and sessions. See [ASGI](asgi.md)
 for admission, cancellation and cleanup.
 
+For legacy clients set `legacy_http=True` on `hug.asgi.Application` or
+`hug.TestClient`. The old `hug.test` helpers and local WSGI adapter select
+this mode. It adds a UTF-8 charset to JSON, converts a 400 JSON object
+containing only a list of distinct public field errors into a field map,
+and preserves timezone-naive datetimes as ISO text in dynamic responses.
+This also applies to application errors matching that shape. Duplicate or
+unaddressed errors stay in list form. Use an explicit offset for new APIs.
+Keep `hug.type(error_text=...)` messages suitable for public display.
+
 ## Reference and migration matrix
 
 | Area | Available | Remaining differences |
@@ -209,15 +218,15 @@ modules and examples without an independent probe.
 
 | Observation | Result and migration |
 | --- | --- |
-| Local binding, options, CLI object, PNG, static file, movie bytes | Six exact observations. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
-| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Same selected body and status. The JSON Content-Type omits the legacy charset. Write once makes two fixture calls. |
-| Happy birthday | The native error list replaces a per-field error map. Adapt clients reading errors. |
+| Local binding, options, CLI object, PNG, static file, movie bytes | These probes match, including local lifecycle and mapped validation errors. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
+| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. |
+| Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | The archived module also declares untyped login inputs. The native planner refuses them. Use explicit typed fields and credential verifiers. Denial is 403 without a Basic challenge. |
 | Per-route wildcard CORS | Use exact origins with CORSMiddleware. |
 | SQLAlchemy | The untyped data parameter blocks the archived app. Move transaction lifetime to a request provider and project public fields. |
-| Marshmallow | A timezone-naive result fails public projection. Return an aware datetime or explicit ISO text. |
+| Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 
-The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+Seventeen of twenty observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
 and uses the compatibility test helper. The selected dependency pins are
 fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
 They are optional to the installed Hug 3 framework. The managed tutorial

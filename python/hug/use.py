@@ -114,61 +114,54 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        fields = {}
-        paths = set()
-        for p in op.get("parameters", ()):
-            if p["in"] not in ("path", "query"):
-                raise ValueError(
-                    "Supply credentials separately. Only path and query fields are supported."
-                )
-            if p["in"] == "path":
-                paths.add(p["name"])
-            fields[p["name"]] = (p["schema"], p.get("required", False))
-        if "requestBody" in op:
-            schema = op["requestBody"]["content"]["application/json"]["schema"]
-            if set(fields) != paths:
-                raise ValueError("Mixed query and body inputs need an explicit client.")
-            for key, spec in schema["properties"].items():
-                fields[key] = (spec, key in schema.get("required", ()))
-        parameters = []
-        for key, (spec, required) in fields.items():
+        from ._contracts import Operation, http_fields
+        from ._signatures import _hide_default
+
+        if self.version is not None and not path.startswith(f"/v{self.version}/"):
+            raise ValueError("Description does not match the selected version.")
+        schema = http_fields(method, path, op)
+        result = op["responses"]["200"]["content"]["application/json"]["schema"]
+
+        def scalar(spec):
             kind = {
                 "integer": int,
                 "string": str,
                 "boolean": bool,
                 "number": float,
             }.get(spec.get("type"))
-            if kind is None or key in (
-                "headers",
-                "url_params",
-                "url",
-                "method",
-                "self",
+            if kind is None:
+                raise ValueError("Use a scalar client description.")
+            return kind
+
+        parameters = []
+        for key, spec in schema["properties"].items():
+            if (
+                key.startswith("_")
+                or _hide_default(key)
+                or key in ("headers", "url_params", "url", "method", "self")
             ):
                 raise ValueError("Use an explicit client for this field.")
+            if key not in schema.get("required", ()) and "default" not in spec:
+                raise ValueError("Optional fields need an explicit default.")
             parameters.append(
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
-                    annotation=kind,
-                    default=inspect.Parameter.empty
-                    if required
-                    else spec.get("default", None),
+                    annotation=scalar(spec),
+                    default=spec.get("default", inspect.Parameter.empty),
                 )
             )
-        sig = inspect.Signature(parameters)
+        sig = inspect.Signature(parameters, return_annotation=scalar(result))
+        contract = Operation(name, sig, op.get("description", ""), method, path)
+        contract.verify_http(description)
 
         def invoke(**kwargs):
-            sig.bind(**kwargs)
-            for key, value in kwargs.items():
-                if type(value) is not sig.parameters[key].annotation:
-                    raise TypeError(f"Invalid type for {key}")
-            return self.request(
-                method, path, url_params={k: kwargs.pop(k) for k in paths}, **kwargs
-            )
+            values = contract.bind((), kwargs)
+            return self._invoke(contract, values)
 
-        invoke.__signature__ = sig
+        invoke.__signature__ = sig.replace(return_annotation=Response)
         invoke.__name__ = name
+        invoke.__doc__ = contract.doc
         return invoke
 
 

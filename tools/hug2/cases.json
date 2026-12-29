@@ -61,6 +61,108 @@
     ],
     "match": true
   },
+  "local_lifecycle": {
+    "oracle": [
+      "4",
+      [
+        "start",
+        [
+          "open",
+          2
+        ],
+        [
+          "run",
+          2
+        ],
+        [
+          "cleanup",
+          "NoneType"
+        ],
+        [
+          "end",
+          "NoneType",
+          null
+        ],
+        "output",
+        "start",
+        [
+          "open",
+          2
+        ],
+        [
+          "run",
+          -1
+        ],
+        [
+          "cleanup",
+          "RuntimeError"
+        ],
+        [
+          "end",
+          "RuntimeError",
+          null
+        ],
+        "caught"
+      ]
+    ],
+    "candidate": [
+      "4",
+      [
+        "start",
+        [
+          "open",
+          2
+        ],
+        [
+          "run",
+          2
+        ],
+        [
+          "cleanup",
+          "NoneType"
+        ],
+        [
+          "end",
+          "NoneType",
+          null
+        ],
+        "output",
+        "start",
+        [
+          "open",
+          2
+        ],
+        [
+          "run",
+          -1
+        ],
+        [
+          "cleanup",
+          "RuntimeError"
+        ],
+        [
+          "end",
+          "RuntimeError",
+          null
+        ],
+        "caught"
+      ]
+    ],
+    "match": true
+  },
+  "local_invalid": {
+    "oracle": [
+      "n",
+      "n",
+      1
+    ],
+    "candidate": [
+      "n",
+      "n",
+      1
+    ],
+    "match": true
+  },
   "happy_birthday": {
     "oracle": [
       [
@@ -87,26 +189,22 @@
         200,
         "Happy 1 Birthday HUG!",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ],
       [
         400,
         {
-          "errors": [
-            {
-              "code": "input_error",
-              "field": "age",
-              "message": "Invalid value."
-            }
-          ]
+          "errors": {
+            "age": "Invalid whole number provided"
+          }
         },
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "write_once": {
     "oracle": [
@@ -126,12 +224,12 @@
         200,
         "fixture",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ],
       2
     ],
-    "match": false
+    "match": true
   },
   "authentication": {
     "oracle": [
@@ -183,18 +281,18 @@
         200,
         "hello",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ],
       [
         200,
         "Echo: hello",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "file_upload_example": {
     "oracle": [
@@ -217,11 +315,11 @@
           "filesize": 3
         },
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "image_serve": {
     "oracle": [
@@ -270,12 +368,12 @@
           "result": "Hello World"
         },
         {
-          "content-type": "application/json",
+          "content-type": "application/json; charset=utf-8",
           "access-control-allow-origin": "https://app.example"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "cors_per_route": {
     "oracle": [
@@ -312,11 +410,11 @@
           "Nothing": "to see"
         },
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "sink_example": {
     "oracle": [
@@ -333,11 +431,11 @@
         200,
         "/hello",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "cli_object": {
     "oracle": "Pushing master",
@@ -359,11 +457,11 @@
         200,
         "part1",
         {
-          "content-type": "application/json"
+          "content-type": "application/json; charset=utf-8"
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "sqlalchemy_example/demo/app": {
     "oracle": [
@@ -394,15 +492,16 @@
     ],
     "candidate": [
       [
-        500,
+        200,
         {
-          "bytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "result": "2020-01-02T10:00:00"
         },
-        {}
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
       ]
     ],
-    "match": false
+    "match": true
   },
   "static_serve": {
     "oracle": [

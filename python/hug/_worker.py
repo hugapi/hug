@@ -317,7 +317,8 @@ def _fields(
                 except Exception:  # noqa: BLE001 - never expose converter failures
                     from ._errors import InputError
 
-                    raise InputError(key, "Invalid value.") from None
+                    message = getattr(hint, "__hug_error_text__", None)
+                    raise InputError(key, message or "Invalid value.") from None
 
             converters[name] = parse
             if isinstance(annotation, OneOf) and not isinstance(annotation, Mapping):

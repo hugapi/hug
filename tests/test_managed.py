@@ -92,7 +92,9 @@ class Managed(unittest.TestCase):
             return value
 
         self.assertEqual(result(n="3"), "6")
-        self.assertEqual(result("bad"), ["value"])
+        self.assertEqual(result("bad"), ["n"])
+        with self.assertRaisesRegex(ValueError, "alias"):
+            hug.local(map_params={"db": "value"})(result.raw)
         with self.assertRaises(RuntimeError):
             result("-1")
         self.assertEqual(events, [4, "NoneType", 4, "NoneType", 4, "RuntimeError"])
@@ -244,6 +246,36 @@ class Managed(unittest.TestCase):
                 "content"
             ]["application/json"]["schema"]
             self.assertEqual(schema["properties"]["values"]["items"]["type"], "integer")
+
+    def test_legacy_http(self):
+        from datetime import datetime
+
+        app = hug.Group()
+
+        @hug.type()
+        def private(value):
+            raise ValueError(value)
+
+        @app.get("/date")
+        def date_value(n: hug.types.number):
+            return {"date": datetime(2000, 1, n)}
+
+        @app.get("/private")
+        def reject(value: private):
+            raise AssertionError
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/date?n=1").status_code, 500)
+            response = client.get("/date?n=x")
+            self.assertIsInstance(response.json()["errors"], list)
+            self.assertEqual(response.headers["Content-Type"], "application/json")
+        self.assertEqual(
+            hug.test.get(app, "/date", n=1).data, {"date": "2000-01-01T00:00:00"}
+        )
+        self.assertEqual(
+            hug.test.get(app, "/private", value="internal").data,
+            {"errors": {"value": "Invalid value."}},
+        )
 
     def test_version_and_description(self):
         app = hug.Group()
@@ -557,7 +589,7 @@ def other(request):return request.path
             endpoint = f"{host}:{port}"
             server = uvicorn.Server(
                 uvicorn.Config(
-                    Application(api, host=endpoint, prefix="/api"),
+                    Application(api, host=endpoint, prefix="/api", legacy_http=True),
                     root_path="/api",
                     lifespan="on",
                     ws="none",
@@ -582,6 +614,15 @@ def other(request):return request.path
                     self.assertEqual(client.get("echo", n="bad").status_code, 400)
                 connection = HTTPConnection(host, port, timeout=3)
                 self.addCleanup(connection.close)
+                connection.request("GET", "/echo?n=bad")
+                failure = connection.getresponse()
+                self.assertEqual(failure.status, 400)
+                self.assertEqual(
+                    failure.getheader("content-type"), "application/json; charset=utf-8"
+                )
+                import json
+
+                self.assertIn("n", json.loads(failure.read())["errors"])
                 connection.request("GET", "/feed")
                 r = connection.getresponse()
                 self.assertEqual(r.status, 200)

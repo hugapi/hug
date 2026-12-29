@@ -79,6 +79,34 @@ class Inventory(unittest.TestCase):
             hug.use("inventory").reserve(42)
         self.assertEqual(client.get_product(42), 8)
 
+    def test_description_drift_before_dispatch(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get("/items/{item}", versions=2)
+        def item_info(item: int, quantity: int = 1) -> int:
+            calls.append(item)
+            return item * quantity
+
+        description = hug.openapi(app)
+        route = description["paths"]["/v2/items/{item}"]["get"]
+        name = route["operationId"]
+        with self.assertRaisesRegex(ValueError, "version"):
+            Local(app, version=1).operation(description, name)
+        service = Local(app, version=2)
+        request = service.operation(description, name)
+        self.assertEqual(request(item=3).data, 3)
+        self.assertEqual(service.item_info(4, 2), 8)
+        route["parameters"][0]["in"] = "query"
+        with self.assertRaisesRegex(ValueError, "locations"):
+            service.operation(description, name)
+        with patch.object(service, "_describe", return_value=description):
+            with self.assertRaisesRegex(ValueError, "locations"):
+                request(item=2)
+            with self.assertRaisesRegex(ValueError, "locations"):
+                service.item_info(2)
+        self.assertEqual(calls, [3, 4])
+
     def test_concurrent_local_lifespans(self):
         from concurrent.futures import ThreadPoolExecutor
 

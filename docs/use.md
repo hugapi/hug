@@ -139,7 +139,10 @@ functions = {get_product = "get_product", reserve = "reserve"}
   selector requires matching versioned module registrations. Other transports
   use their own generation or tool contract. For a trusted OpenAPI description
   `service.operation(document, operation_id)` creates a keyword-only scalar
-  request returning the same response envelope.
+  request returning the same response envelope. It checks the destination
+  description before each call and refuses a mismatched version or path
+  parameter location. Use GET with path and query fields or POST with a JSON
+  object. Optional parameters need explicit defaults.
 * Typed calls return a checked value for 200. Catch `hug.use.ServiceError`
   and inspect `exc.response` for service errors. MCP does not supply HTTP
   headers or exact failure codes. Tool errors map to 400. Transport failure

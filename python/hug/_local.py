@@ -105,6 +105,7 @@ def _invocation(
             )
         ):
             transform = result_hint
+    aliases = {internal: public for public, internal in map_params.items()}
     named = {}
     for k, v in kwargs.items():
         name = map_params.get(k, k)
@@ -141,6 +142,7 @@ def _invocation(
                     return
             errors = {}
             for name, p in sig.parameters.items():
+                public = aliases.get(name, name)
                 hint = p.annotation
                 if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                     continue
@@ -164,11 +166,22 @@ def _invocation(
                     except Exception as error:
                         if raise_on_invalid:
                             raise
-                        errors[name] = error.args[0] if error.args else str(error)
+                        errors[public] = error.args[0] if error.args else str(error)
                 if validate and name not in bound.arguments and p.default is p.empty:
-                    errors[name] = f"Required parameter '{name}' not supplied"
+                    errors[public] = f"Required parameter '{public}' not supplied"
             if not errors and callable(validate):
-                errors = validate(bound.arguments)
+                if aliases:
+                    public_values = {
+                        aliases.get(k, k): v for k, v in bound.arguments.items()
+                    }
+                    errors = validate(public_values)
+                    if not errors:
+                        bound.arguments = {
+                            map_params.get(k, k): v for k, v in public_values.items()
+                        }
+                        sig.bind(*bound.args, **bound.kwargs)
+                else:
+                    errors = validate(bound.arguments)
             if errors:
                 invalid = {"errors": errors}
                 if on_invalid:
@@ -232,6 +245,20 @@ def local(
     def decorate(fn):
         if raw(fn) is not fn:
             raise TypeError("Use one @hug.local() per function.")
+        mapping = options["map_params"]
+        if mapping:
+            parameters = signature(fn).parameters
+            if len(set(mapping.values())) != len(mapping) or any(
+                not isinstance(alias, str)
+                or not alias.isidentifier()
+                or target not in parameters
+                or alias in parameters
+                and alias != target
+                for alias, target in mapping.items()
+            ):
+                raise ValueError(
+                    "Use one distinct public alias per declared parameter."
+                )
         if transform is not None and on_invalid is None:
             options["on_invalid"] = transform
 

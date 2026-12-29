@@ -53,7 +53,9 @@ class Application:
         prefix="",
         default_version=None,
         negotiation=None,
+        legacy_http=False,
     ):
+        self._legacy_http = legacy_http
         self._negotiation = negotiation
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
@@ -119,6 +121,7 @@ class Application:
             self._app,
             default_version=self._default_version,
             negotiation=self._negotiation,
+            legacy_http=self._legacy_http,
         )
         try:
             try:

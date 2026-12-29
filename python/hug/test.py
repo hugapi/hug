@@ -10,7 +10,7 @@ def call(method, api_or_module, url, body=None, headers=None, params=None, **kwa
     options = {}
     if body is not None:
         options["content" if isinstance(body, (bytes, str)) else "json"] = body
-    with TestClient(api_or_module) as client:
+    with TestClient(api_or_module, legacy_http=True) as client:
         response = client.request(
             method, url, headers=headers, params={**(params or {}), **kwargs}, **options
         )
