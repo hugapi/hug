@@ -5,7 +5,6 @@ import unittest
 
 from hug import _native
 
-
 JSON = [("Content-Type", "application/json")]
 ITEM = "/items/{item}"
 NUMBER = ("item", "int", [], None, False, False, True)
@@ -101,3 +100,115 @@ class HttpRoutes(unittest.TestCase):
     def test_duplicate_registration(self):
         with self.assertRaisesRegex(OSError, "Duplicate PUT"):
             _native.fixture_routes([self.route("put"), self.route("put")])
+
+    def test_ambiguous_path_fails_without_invocation(self):
+        with self.assertRaisesRegex(OSError, "Overlapping routes"):
+            _native.fixture_routes(
+                [
+                    self.route("get"),
+                    self.route("put", "/items/{other}", [("other", *NUMBER[1:])]),
+                ]
+            )
+        self.assertEqual(self.calls, [])
+
+    def mixed(self, kind):
+        fields = (
+            NUMBER,
+            LABEL,
+            ("version", "int", [], None, False, False, True),
+            ("locale", "str", [], None, False, False, True),
+            ("preview", "bool", [], False, False, False, False),
+        )
+        return self.route(
+            kind,
+            fields=fields,
+            inputs={
+                "version": ("header", "X-Version"),
+                "locale": ("cookie", "Locale"),
+                "preview": ("query", "dry-run"),
+            },
+        )
+
+    def test_explicit_text_locations_use_the_same_typed_plan(self):
+        client = _native.fixture_routes([self.mixed("patch"), self.mixed("delete")])
+        headers = [("x-VERSION", "42"), ("Cookie", 'other=secret; Locale="a+=%2F"')]
+        for method, target, extra, body in (
+            ("PATCH", "/items/7?dry-run=true", JSON, b'{"label":"red"}'),
+            ("DELETE", "/items/7?dry-run=true&label=red", [], b""),
+        ):
+            status, _, content = client.request(method, target, headers + extra, body)
+            self.assertEqual(status, 200, content)
+            self.assertEqual(
+                json.loads(content),
+                [
+                    method.lower(),
+                    {
+                        "version": 42,
+                        "locale": "a+=%2F",
+                        "preview": True,
+                        "item": 7,
+                        "label": "red",
+                    },
+                ],
+            )
+        status, _, content = client.request("PATCH", "/items/7", headers + JSON, b"{}")
+        self.assertEqual(status, 200)
+        self.assertNotIn("preview", json.loads(content)[1])
+
+    def test_mapped_inputs_reject_duplicates_missing_or_wrong_source(self):
+        client = _native.fixture_routes([self.mixed("patch"), self.mixed("delete")])
+        version = ("X-Version", "12")
+        cookie = ("Cookie", "Locale=private")
+        valid = [version, cookie]
+        for suffix, headers, body in (
+            ("", [version], b"{}"),
+            ("", [cookie], b"{}"),
+            ("", [version, ("Cookie", "locale=private")], b"{}"),
+            ("", [version, ("Cookie", "Locale=private; Locale=2")], b"{}"),
+            ("", [version, ("Cookie", 'Locale="private')], b"{}"),
+            ("", valid + [cookie], b"{}"),
+            ("", valid + [("x-version", "12")], b"{}"),
+            ("", [("X-Version", "private"), cookie], b"{}"),
+            ("", valid, b'{"version":12}'),
+            ("", [cookie], b'{"version":12}'),
+            ("", valid, b'{"preview":false}'),
+            ("?dry-run=true&dry-run=true", valid, b"{}"),
+            ("?dry-run=invalid", valid, b"{}"),
+            ("?preview=true", valid, b"{}"),
+            ("?locale=private", valid, b"{}"),
+        ):
+            with self.subTest(suffix=suffix, headers=headers, body=body):
+                status, _, result = client.request(
+                    "PATCH", "/items/1" + suffix, JSON + headers, body
+                )
+                self.assertEqual(status, 400)
+                self.assertNotIn(b"private", result)
+                self.assertTrue(json.loads(result)["errors"])
+        for suffix, headers, body in (
+            ("?locale=private", [version], b""),
+            ("?version=12", valid, b""),
+            ("?preview=true", valid, b""),
+            ("", valid, b'{"version":12}'),
+        ):
+            status, _, result = client.request(
+                "DELETE", "/items/1" + suffix, headers, body
+            )
+            self.assertEqual(status, 400)
+            self.assertNotIn(b"private", result)
+        self.assertEqual(self.calls, [])
+
+    def test_conflicting_or_invalid_sources_fail_during_planning(self):
+        fields = (NUMBER, LABEL, ("locale", "str", [], None, False, False, True))
+        for inputs in (
+            {"item": ("cookie", "id")},
+            {"locale": ("header", "X-Name"), "label": ("header", "x-name")},
+            {"locale": ("query", "label")},
+            {"unknown": ("query", "title")},
+            {"label": ("cookie", "invalid;key")},
+            {"label": ("header", "bad name")},
+        ):
+            with self.subTest(inputs=inputs), self.assertRaises(_native.PlanError):
+                _native.fixture_routes(
+                    [self.route("get", fields=fields, inputs=inputs)]
+                )
+        self.assertEqual(self.calls, [])

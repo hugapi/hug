@@ -35,10 +35,7 @@ fn check_route(py: Python<'_>, path: &str, kind: &str, handler: Option<Handler>)
                 "Use a fixed form address or put the form on a page.",
             ));
         }
-        return compile(py, handler)?
-            .plan
-            .validate_route(path)
-            .map_err(PlanError::new_err);
+        return compile(py, handler)?.configure_route(py, kind, path);
     }
     hug_core::route::parameters(path).map_err(PlanError::new_err)?;
     Ok(())
@@ -134,6 +131,7 @@ impl ScalarRule {
 }
 
 struct App {
+    http_inputs: web::inputs::Locations,
     install: Option<std::sync::Arc<web::pwa::Install>>,
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
@@ -285,6 +283,7 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
     }
     let fields = compile_fields(py, fields, false)?;
     Ok(App {
+        http_inputs: Default::default(),
         operands,
         install: None,
         timeout: None,
@@ -506,7 +505,7 @@ fn compile_routes(
         .map(
             |(kind, path, handler, timeout_ms, title, button, form_identity)| {
                 let mut app = compile_for(py, &kind, handler)?;
-                app.plan.validate_route(&path).map_err(PlanError::new_err)?;
+                app.configure_route(py, &kind, &path)?;
                 app.form_identity = form_identity;
                 app.presentation = hug_render::Presentation::registered(title, button);
                 if kind == "page" {

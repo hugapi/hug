@@ -8,6 +8,7 @@ mod drain;
 pub(super) mod fields;
 pub(crate) use cancel::cancelled;
 pub(crate) use control::prepare_dev;
+pub(crate) mod inputs;
 mod origin;
 use origin::Origin;
 #[cfg(unix)]
@@ -76,6 +77,7 @@ impl Site {
         // File decoders can put samples of the uploaded bytes in an
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
+            || !self.app.http_inputs.is_empty()
             || self.app.form_identity.is_some()
             || self.path.contains('{')
             || self.profile.is_some()
@@ -742,31 +744,35 @@ async fn operation(
         )
             .into_response());
     };
-    let captures = paths::values(&site.path, uri.path())?;
-    if let Some(raw) = raw {
-        if let Some((key, _)) = form_urlencoded::parse(raw.as_bytes()).next() {
-            let code = if input.contains_key(key.as_ref()) || captures.contains_key(key.as_ref()) {
-                "duplicate_source"
+    let mut captures = paths::values(&site.path, uri.path())?;
+    let mut query = fields::decode(raw.as_deref().unwrap_or_default())?;
+    if let Err(issue) =
+        site.app
+            .http_inputs
+            .collect(&headers, &mut query, Some(&input), &mut captures)
+    {
+        return Ok(input_error(issue));
+    }
+    if let Some(key) = query.keys().next() {
+        let code = if input.contains_key(key) || captures.contains_key(key) {
+            "duplicate_source"
+        } else {
+            "unexpected_source"
+        };
+        let message = if captures.contains_key(key) {
+            "Supply this value only in the path."
+        } else {
+            "Send inputs only in the JSON body."
+        };
+        return Ok(input_error(hug_core::FieldError {
+            field: if key.starts_with('_') {
+                String::new()
             } else {
-                "unexpected_source"
-            };
-            let field = if key.starts_with('_') {
-                ""
-            } else {
-                key.as_ref()
-            };
-            let message = if captures.contains_key(key.as_ref()) {
-                "Supply this value only in the path."
-            } else {
-                "Send inputs only in the JSON body."
-            };
-            let issue = serde_json::json!({"field":field,"code":code,"message":message});
-            return Ok((
-                StatusCode::BAD_REQUEST,
-                axum::Json(serde_json::json!({"errors":[issue]})),
-            )
-                .into_response());
-        }
+                key.clone()
+            },
+            code,
+            message: message.into(),
+        }));
     }
     json_response(
         profile::method_key(method.as_str()),
@@ -779,20 +785,41 @@ async fn operation(
     .await
 }
 
+fn input_error(issue: hug_core::FieldError) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        axum::Json(serde_json::json!({"errors":[issue]})),
+    )
+        .into_response()
+}
+
 async fn query(
     method: axum::http::Method,
     State(site): State<Shared>,
     uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
+    body: axum::body::Bytes,
 ) -> Result<Response, StatusCode> {
+    if !body.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut input = query_values(&site, raw)?;
+    let mut captures = paths::values(&site.path, uri.path())?;
+    if let Err(issue) = site
+        .app
+        .http_inputs
+        .collect(&headers, &mut input, None, &mut captures)
+    {
+        return Ok(input_error(issue));
+    }
     json_response(
         profile::method_key(method.as_str()),
-        site.clone(),
-        query_values(&site, raw)?,
+        site,
+        input,
         Source::Query,
         authorization(&headers)?,
-        paths::values(&site.path, uri.path())?,
+        captures,
     )
     .await
 }
@@ -925,6 +952,17 @@ fn build_router(
     let mut endpoints = Vec::with_capacity(routes.len());
     for (kind, path, app) in routes {
         let (methods, endpoint) = endpoint(&kind)?;
+        // Different capture names still occupy the same Axum path. Reject
+        // ambiguous patterns even for clients constructed without a registry.
+        if let Some(previous) = allowed.keys().find(|previous| {
+            *previous != &path
+                && (previous.contains('{') || path.contains('{'))
+                && hug_core::route::overlaps(previous, &path)
+        }) {
+            return Err(io::Error::other(format!(
+                "Overlapping routes: {previous} and {path}"
+            )));
+        }
         let registered = allowed.entry(path.clone()).or_default();
         for &method in methods {
             if !registered.insert(method) {

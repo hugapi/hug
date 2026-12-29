@@ -158,8 +158,15 @@ pub(super) async fn serve(
     RawQuery(raw): RawQuery,
 ) -> Result<Response, StatusCode> {
     let auth = authorization(&headers)?;
-    let input = query_values(&site, raw)?;
-    let captures = super::paths::values(&site.path, uri.path())?;
+    let mut input = query_values(&site, raw)?;
+    let mut captures = super::paths::values(&site.path, uri.path())?;
+    if let Err(issue) = site
+        .app
+        .http_inputs
+        .collect(&headers, &mut input, None, &mut captures)
+    {
+        return Ok(super::input_error(issue));
+    }
     let args = match site.measure("GET", "binding", || {
         site.app.plan.bind_http(input, Source::Query, captures)
     }) {
