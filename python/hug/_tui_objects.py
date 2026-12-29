@@ -739,6 +739,7 @@ class Objects:
             if not field:
                 return
         parameters = {}
+        require_inputs = False
         inputs = options["inputs"]
         while inputs:
             choices = [
@@ -746,12 +747,16 @@ class Objects:
                 f"{item['label']} = {item['default']} ({item['type']})"
                 for item in inputs
             ]
-            choice = s.choose(
-                "Name inputs or keep values fixed", ["Preview function", *choices]
-            )
+            actions = ["Preview function", *choices]
+            if parameters:
+                actions.append("Preview without defaults · require named inputs")
+            choice = s.choose("Name inputs or keep values fixed", actions)
             if choice is None:
                 return
             if choice == 0:
+                break
+            if choice > len(inputs):
+                require_inputs = True
                 break
             key = inputs[choice - 1]["id"]
             new = s.ask(
@@ -770,13 +775,17 @@ class Objects:
             "parameters": parameters,
             "field": field,
         }
+        if require_inputs:
+            plan["require_inputs"] = True
         if not (preview := self.request(s, "function_preview", **plan)):
             return
         if not s.dialog(
             "Review function",
             [
                 "Each run repeats all steps.",
-                "The file includes fixed values and input defaults.",
+                "Named values omitted. Check fixed values for private data."
+                if require_inputs
+                else "The file includes fixed values and input defaults.",
                 *preview["source"].splitlines(),
             ],
             "Choose file",

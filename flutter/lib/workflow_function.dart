@@ -28,6 +28,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
   String filename = 'app.py';
   String field = '';
   bool example = false;
+  bool requireInputs = false;
   String expected = '';
   late String result = widget.options['results'].last;
   String format = 'raw';
@@ -50,6 +51,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
         'result': result,
         'projection': format,
         'parameters': parameters,
+        if (requireInputs) 'require_inputs': true,
         if (example) 'expected_json': expected,
         if (format == 'field') 'field': field,
         if (preview != null) ...{
@@ -197,7 +199,19 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               if (inputs.isNotEmpty) ...[
                 Text('Inputs', style: Theme.of(context).textTheme.titleMedium),
                 const Text(
-                  'Name a value to make it an input with the recorded default. Leave it blank to keep it fixed. Up to 32 inputs from the first 100 short values.',
+                  'Name a value to make it an input. Blank names keep the value in the file. Choose up to 32 of the first 100 short values.',
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Require named inputs'),
+                  subtitle: const Text(
+                    'Omit their recorded defaults. Check fixed values and repeated inputs before sharing.',
+                  ),
+                  value: requireInputs,
+                  onChanged: busy || example
+                      ? null
+                      : (value) =>
+                            setState(() => requireInputs = value == true),
                 ),
                 for (final (i, item) in inputs.indexed) ...[
                   if (item['operation'] != null &&
@@ -225,11 +239,13 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Add a public example'),
-                subtitle: const Text(
-                  'Check the defaults against your own expected result. Adds an import of hug.',
+                subtitle: Text(
+                  requireInputs
+                      ? 'Add an example with new inputs after saving.'
+                      : 'Check the defaults against your own expected result. Adds an import of hug.',
                 ),
                 value: example,
-                onChanged: busy
+                onChanged: busy || requireInputs
                     ? null
                     : (value) => setState(() => example = value == true),
               ),

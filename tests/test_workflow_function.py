@@ -92,6 +92,40 @@ class FunctionExport(unittest.TestCase):
             timeout=10,
         )
 
+    def test_required_parameters_leave_the_recorded_values_out_of_the_file(self):
+        plan = self.plan() | {
+            "parameters": {"1": "first", "2": "second", "4": "limit"},
+            "require_inputs": True,
+        }
+        for extra in (
+            {"expected_json": "null"},
+            {"parameters": {}},
+            {"require_inputs": "false"},
+        ):
+            self.request("function_preview", False, **(plan | extra))
+        preview = self.request("function_preview", **plan)
+        self.assertNotIn("café", preview["source"])
+        self.assertIn("[first, second, 'tea']", preview["source"])
+        plan.update(filename="app.py", digest=preview["digest"])
+        self.request("save_function", False, **(plan | {"require_inputs": False}))
+        self.assertFalse(Path("app.py").exists())
+        self.request("save_function", **plan)
+        self.assertEqual(Path("app.py").read_text(), preview["source"])
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                """import inspect, runpy
+popular = runpy.run_path("app.py")["popular"]
+assert all(p.default is p.empty for p in inspect.signature(popular).parameters.values())
+assert popular("mint", "mint", 1) == [("mint", 2)]
+""",
+            ],
+            check=True,
+            timeout=10,
+        )
+
     def test_save_and_replay(self):
         plan = self.plan()
         preview = self.request("function_preview", **plan)

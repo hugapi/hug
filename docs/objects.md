@@ -152,6 +152,18 @@ code or expose fields, and a format intended for a different type can fail.
 The editor offers the first 100 short strings, numbers and booleans, including
 values inside a list or dictionary. Name up to 32 to make them optional
 parameters. Identical values at different positions are separate choices.
+
+To omit the recorded defaults, choose **Require named inputs**. In the
+terminal, name at least one value and choose **Preview without defaults**
+at the end of the list. For example, with only `width` named, the function
+now requires `width: int`. Call it as `resize_sample(17)`. Add an example
+after saving, using new values you can share.
+
+This choice removes just the named occurrences from the saved function.
+A second copy of the same text in a fixed argument remains visible. Check
+the whole preview before saving. The live history and **Export Python**
+still contain the original inputs. Keep secrets out of the session.
+
 Every call repeats all recorded steps in order, even when returning an earlier
 object. A later mutation can affect that object. Histories with replay stops
 or uncertain failures require script review. **Effects unknown** marks calls

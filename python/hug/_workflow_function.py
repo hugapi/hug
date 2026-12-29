@@ -124,6 +124,11 @@ def draft(source, message):
     parameters = message.get("parameters", {})
     if type(parameters) is not dict or len(parameters) > 32:
         raise ValueError("Choose up to 32 function inputs.")
+    require_inputs = message.get("require_inputs", False)
+    if type(require_inputs) is not bool or (require_inputs and not parameters):
+        raise ValueError("Name at least one input to omit its recorded default.")
+    if require_inputs and "expected_json" in message:
+        raise ValueError("Add a public example with new inputs after saving.")
     result = message.get("result")
     projection = message.get("projection")
     if result not in labels or projection not in _PROJECTIONS:
@@ -148,8 +153,11 @@ def draft(source, message):
             )
         names.add(param)
         node, _, value, _ = inputs[key]
-        defaults[param] = value
-        params.append(f"{param}: {type(value).__name__} = {value!r}")
+        declaration = f"{param}: {type(value).__name__}"
+        if not require_inputs:
+            defaults[param] = value
+            declaration += f" = {value!r}"
+        params.append(declaration)
         edits.append((node.lineno - 1, node.col_offset, node.end_col_offset, param))
     if len(params) != len(parameters):
         raise ValueError("Choose literals from this history.")

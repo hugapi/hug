@@ -501,6 +501,22 @@ void main() {
     });
   }
 
+  testWidgets('Omit named defaults from both review and save', (tester) async {
+    await start(tester);
+    await tap(tester, 'Run once');
+    await tap(tester, 'Save as function');
+    await tester.enterText(find.byType(TextField).last, 'mode');
+    await tap(tester, 'Require named inputs');
+    await tap(tester, 'Preview function');
+    expect(requests.last['require_inputs'], isTrue);
+    await tap(tester, 'Edit');
+    await tap(tester, 'Preview function');
+    await tap(tester, 'Save function');
+    expect(requests.last['parameters'], {'1': 'mode'});
+    expect(requests.last['require_inputs'], isTrue);
+    expect(requests.last.containsKey('expected_json'), isFalse);
+  });
+
   testWidgets('Example expectations retain the authored JSON through review', (
     tester,
   ) async {
