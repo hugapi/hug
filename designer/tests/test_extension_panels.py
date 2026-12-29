@@ -100,6 +100,29 @@ class Panels(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exercise(Path(directory))
 
+    def test_invalid_wheel_text(self):
+        from unittest.mock import patch
+
+        from hug import extensions
+
+        from hug_studio.panels import snapshot
+
+        hooks = [
+            extensions.Hook("demo", kind, "page", "demo:page")
+            for kind in (extensions.Kind.DOCS, extensions.Kind.PANEL)
+        ]
+        with patch.object(extensions, "inventory", return_value=(hooks, [])):
+            for source in ({"page": "bad \ud800"}, RecursionError()):
+                with patch.object(extensions, "documentation", side_effect=[source]):
+                    data = json.loads(snapshot())
+                    self.assertIn("Panel unavailable", data["panels"][0][1])
+            with patch.object(
+                extensions, "documentation", return_value={"page": "x" * 262144}
+            ):
+                self.assertEqual(
+                    json.loads(snapshot()), {"panels": [], "warning": True}
+                )
+
     def test_disabled(self):
         from importlib.metadata import entry_points
 

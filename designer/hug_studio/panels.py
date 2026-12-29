@@ -8,7 +8,10 @@ def catalog():
         from hug.extensions import Kind, documentation, inventory
     except ImportError:
         return [], True
-    hooks, issues = inventory()
+    try:
+        hooks, issues = inventory()
+    except (RecursionError, ValueError, OSError):
+        return [], True
     panels = sorted(
         (h for h in hooks if h.kind == Kind.PANEL),
         key=lambda h: (h.distribution, h.name),
@@ -16,6 +19,14 @@ def catalog():
     result = []
     pages = {}
     for panel in panels:
+        title = f"{panel.distribution} · {panel.name}"
+        try:
+            title.encode("utf-8")
+        except UnicodeError:
+            result.append(
+                ("Unavailable panel", "Panel unavailable. Run hug extensions check.")
+            )
+            continue
         related = [
             h
             for h in hooks
@@ -32,9 +43,10 @@ def catalog():
                 if h.kind not in (Kind.PANEL, Kind.DOCS)
             )
             text = "\n\n".join(line for line in lines if line)
-        except (KeyError, OSError, SyntaxError, ValueError):
+            text.encode("utf-8")
+        except (KeyError, OSError, SyntaxError, ValueError, RecursionError):
             text = "Panel unavailable. Run hug extensions check."
-        result.append((f"{panel.distribution} · {panel.name}", text))
+        result.append((title, text))
     return result, bool(issues)
 
 

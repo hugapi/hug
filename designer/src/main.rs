@@ -111,6 +111,36 @@ struct PanelCatalog {
     warning: bool,
 }
 
+fn read_panels(input: impl std::io::Read) -> PanelCatalog {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    if input
+        .take(BODY_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .is_ok()
+        && bytes.len() <= BODY_LIMIT
+    {
+        if let Ok(catalog) = serde_json::from_slice(&bytes) {
+            return catalog;
+        }
+    }
+    PanelCatalog {
+        panels: Vec::new(),
+        warning: true,
+    }
+}
+
+#[test]
+fn optional_catalog_failure_preserves_the_editor() {
+    for bytes in [
+        br#"{"panels":[["title","bad \ud800"]],"warning":false}"#.as_slice(),
+        &vec![b'a'; BODY_LIMIT + 1],
+    ] {
+        let catalog = read_panels(bytes);
+        assert!(catalog.warning && catalog.panels.is_empty());
+    }
+}
+
 struct Session {
     catalog: PanelCatalog,
     host: String,
@@ -322,21 +352,7 @@ async fn run() -> Result<(), String> {
         return Err("Incompatible or missing hug protocol. Reinstall hug and hug-studio together from matching builds, then use hug design.".into());
     }
     let (catalog, args) = match args {
-        [first, rest @ ..] if first == "--studio-panels" => {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            io::stdin()
-                .take(BODY_LIMIT as u64 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| "Unable to read Studio panels.")?;
-            if bytes.len() > BODY_LIMIT {
-                return Err("Studio panel catalog too large.".into());
-            }
-            (
-                serde_json::from_slice(&bytes).map_err(|_| "Invalid Studio panel catalog.")?,
-                rest,
-            )
-        }
+        [first, rest @ ..] if first == "--studio-panels" => (read_panels(io::stdin()), rest),
         _ => (PanelCatalog::default(), args),
     };
     let (pipe, native, args) = match args {
