@@ -54,6 +54,11 @@ def web(cli, folder):
             with page.expect_response(lambda r: r.request.method == "POST"):
                 click(page, "Checkout")
             assert denied(folder)
+            expect(
+                page.locator("flt-semantics").get_by_text(
+                    "Permission denied.", exact=False
+                )
+            ).to_be_visible()
             type_in(page, "Cents", "125")
             assert not (folder / "demo.sqlite3").exists()
             click(page, "Checkout")

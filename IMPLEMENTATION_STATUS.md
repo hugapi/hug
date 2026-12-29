@@ -1,5 +1,11 @@
 # Implementation status
 
+**Managed effects · experimental, local review.** Start with the
+[checkout tutorial](docs/managed-effects.md). The implementation and
+draft HOPE are candidates for review. Approval remains in trusted Python.
+An effect rehearsal runs imports and ordinary I/O. It cannot roll back a
+successful charge. See the [interface evidence](#managed-effects-evidence).
+
 **Hug 2 ergonomics · partial, local review.** The [migration matrix](docs/hug2.md)
 tracks archived observations, supported spellings and gaps. The [service
 guide](docs/use.md) exercises an external scalar contract across local,
@@ -1767,3 +1773,34 @@ exit 130 and clean up. The runner's signal disposition is restored.
 Keep the established Qt and HTML paths available. Full studio editing,
 guarded pages, complex controls, navigation, offline mobile packaging,
 physical devices, broader accessibility and release packaging remain open.
+
+### Managed effects evidence
+
+Local Linux rehearsal, 29 December 2026. See the draft
+`HOPE-9999--Managed-Effects.md` in the HOPE repository at `9cf5db6`.
+This adds a draft mapping and retains the human review requirement under
+HOPE 301. The automated expense check is a separate fixture.
+
+Use a disposable Python 3.12 environment and home-backed temporary directory.
+Build a fresh core wheel with `uv build --python python3.12` and run
+`python -IB tools/check_wheel.py DIST --receipt RECEIPT.json`. Use the
+[Flutter build instructions](flutter/BUILD.md) for the paired renderer wheel.
+Install both wheels with the scripts and MCP extras, uvicorn, playwright,
+asgi-lifespan, Pillow, mypy, SQLAlchemy, Marshmallow, botocore and Jinja2.
+Use the installed CLI beside that interpreter. Keep the isolated display
+driver on the system Python with GI and AT-SPI.
+
+| Interface | Reproduction and observation |
+| --- | --- |
+| Python | In `tests`, run `python -m unittest test_managed_effects`. The same checkout uses SQLite, fakes and real Local, ephemeral HTTP and stdio MCP clients. Cancellation, amount changes, stale grants, transport failures and abrupt process exit have separate assertions. |
+| CLI | The same suite launches the installed executable. A dry run wrote audit events only. Recording then replaying used the fixture after removing the journal. Drift failed. A child process could not use a live default. |
+| HTTP | The suite runs a native provider-protected POST and reads OpenAPI. The demo's inferred POST returned 403 for 501 cents and 200 for 125. Only checkout appeared in the schema. |
+| MCP | The SDK listed checkout alone, verified approval metadata, received an error for 501 and a typed receipt for 70 over stdio. |
+| Desktop | `/usr/bin/python3 flutter/check_managed_effects.py desktop PATH_TO_HUG` uses a private virtual KWin session, D-Bus and AT-SPI. An over-limit submission left the journal absent. Correction to 125 produced demo-1. |
+| Web | `python flutter/check_managed_effects.py web PATH_TO_HUG` drove the installed Flutter web client in headless Chromium. Use the Playwright browser or set CHROMIUM to its executable. The same denial and correction produced one receipt. |
+| Terminal | In `tests`, run `python -m unittest test_tui_pty.Terminal.test_managed_checkout`. Keyboard submission over a real PTY returned demo-1 and the terminal settings were restored. |
+
+Verify mappings with `python tools/hope_status.py --hope 301 --hope managed-effects --verify --wheel WHEEL`.
+The remaining human walkthrough, real financial settlement, multi-process
+authorization and durable recovery are outside this evidence. No remote
+service, real message delivery or beta activation is required.

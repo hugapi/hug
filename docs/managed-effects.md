@@ -1,7 +1,7 @@
 # Managed effects · experimental
 
-Start with [checkout](../examples/managed_effects/app.py). Its only arguments
-are integer cents. A [fictional gateway](../examples/managed_effects/gateway.py)
+Start with `examples/managed_effects/app.py`. Its only arguments
+are integer cents. A fictional gateway in `gateway.py`
 writes a charge and an outbox entry to local SQLite. Nothing sends mail
 or contacts a payment processor. Use a disposable copy of the directory.
 
@@ -64,7 +64,7 @@ child tasks before leaving a resource scope. For a private executor, submit
 fresh context can lose overrides, policy and bounds and reach live defaults.
 Do not dispatch from an unwrapped thread. Detached HTTP background callbacks
 refuse managed calls after request cleanup. A fresh interpreter needs its
-own bindings. Dry run and replay block child processes that inherit the
+own bindings. Dry run, record and replay block child processes that inherit the
 worker guard. A process with a replacement environment is outside that guard. Never send authorization objects as
 business arguments.
 
@@ -77,7 +77,7 @@ client = hug.use.MCP("demo", config="services.toml")
 print(_via(client, 125))
 ```
 
-The [installed tests](../tests/test_managed_effects.py) show the identical
+The installed tests in `tests/test_managed_effects.py` show the identical
 call with Local and an ephemeral loopback HTTP server. Keep destination
 methods in a separate module. Export only intended business functions with
 `__all__` or explicit registrations. Avoid putting other public helpers in
@@ -92,7 +92,8 @@ a directory exposed through project discovery.
    dry runs. Only mark `public=True` for inputs **and** results safe to save.
 2. Annotate inputs and return with exact str, bool, int, finite float or
    None. Defaults are bound before dispatch. Use eager signatures without
-   variadics. An async operation accepts an async or synchronous handler.
+   variadics. Complete all work inside the call. Deferred closures and
+   arbitrary user objects can perform later work outside the scope. An async operation accepts an async or synchronous handler.
    Use the same argument names and calling convention in both. A bad result
    can follow a completed write. Check the destination before retrying.
 3. Add `@hug.effects(charge_card, send_email)` immediately above the business
@@ -135,7 +136,8 @@ with hug.handle({charge_card: fake, send_email: queue}):
 `approval=True` on an operation requires a policy for live execution even
 when a default exists. A policy checks every live operation in scope. Declare a no-argument
 `policy=` context manager factory on `@hug.effects` for a default policy.
-Explicitly nesting two `effect_policy` scopes fails. A callable `revision=`
+Explicitly nesting two `effect_policy` scopes fails, as does composing
+different declared default policies without an explicit trusted choice. A callable `revision=`
 is sampled before and after authorization. A fixed string is a snapshot.
 Return a matching grant or deny. For an HTTP permission response raise
 `PermissionError` at the trusted policy boundary. The dispatcher compares

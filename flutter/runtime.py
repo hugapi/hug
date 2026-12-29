@@ -757,6 +757,10 @@ class Session:
                 "error": "Check your submission.",
             }
         if reply["status"] != "ok":
+            if reply["status"] == "denied":
+                return {
+                    "error": "Permission denied. Check earlier operations before trying again."
+                }
             if (
                 reply["status"] == "failed"
                 and any(name in inputs for name in json_fields)

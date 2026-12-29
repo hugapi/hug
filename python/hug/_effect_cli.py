@@ -122,15 +122,27 @@ def run(action, path, name, args, application):
             raise EffectError("Select one effect mode.")
         flag = flags[0]
         pos = args.index(flag)
-        args.pop(pos)
         from ._effect_source import analyze
         from ._surfaces import scan
 
         source = scan(path)
-        if name not in source.managed and not analyze(path, name)["inferred"]:
+        fn = source.functions.get(name)
+        managed = name in source.managed or bool(analyze(path, name)["inferred"])
+        if fn and any(
+            "--" + arg.arg.replace("_", "-") == flag
+            for arg in (*fn.args.args, *fn.args.kwonlyargs)
+        ):
+            if managed:
+                raise EffectError(
+                    "Effect option conflicts with an application parameter. Use hug run --local for application flags."
+                )
+            if action == "effects-run":
+                return application(str(path), name, "run", args, None, None)
+        if not managed:
             raise EffectError(
                 "No recognizable managed calls. Declare @hug.effects before rehearsal."
             )
+        args.pop(pos)
         target = f"{path.stem}.{name}"
         if flag != "--dry-run":
             if pos >= len(args) or args[pos].startswith("-"):
@@ -147,8 +159,7 @@ def run(action, path, name, args, application):
             "Executing trusted Python, including imports and raw I/O. Only managed operations are controlled.",
             file=sys.stderr,
         )
-        if flag != "--record":
-            os.environ["HUG_INTERNAL_EFFECT_GUARD"] = "1"
+        os.environ["HUG_INTERNAL_EFFECT_GUARD"] = "1"
         _effects._session = session
         try:
             code = application(str(path), name, "run", args, None, None)

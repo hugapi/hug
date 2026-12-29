@@ -1629,6 +1629,11 @@ def _handler(
     )
     if respond:
         bound = respond(bound)
+    if binding and binding.kind in ("get", "head", "stream", "page"):
+        from ._effects import reading
+
+        # Include requirements, request providers, cleanup and stream consumption.
+        bound = reading()(bound)
     if binding and binding.version is not None:
         bound.__hug_version__ = str(binding.version)
     if binding and binding.inputs:
@@ -1837,14 +1842,7 @@ def _adapter(
                     "Rename the record. Pages reserve cursor.* and filter.* for tables."
                 )
             render = describe(call, await_result, _handler, destinations=destinations)
-        from ._effects import reading
-
-        return (
-            reading()(render),
-            function.__name__,
-            inspect.getdoc(function) or "",
-            fields,
-        )
+        return render, function.__name__, inspect.getdoc(function) or "", fields
 
     if binding and binding.kind == "stream":
         from ._streams import streaming
@@ -1898,12 +1896,7 @@ def _adapter(
             raise _native._BusyRefusal() from None
         raise error
 
-    from contextlib import nullcontext
-
-    from ._effects import reading
     from ._response import Redirect
-
-    read_scope = reading if binding and binding.kind in ("get", "head") else nullcontext
 
     def moved(error):
         if not binding or not binding.http:
@@ -1917,8 +1910,7 @@ def _adapter(
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                with read_scope():
-                    value = await function(*args, **named)
+                value = await function(*args, **named)
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:
@@ -1931,8 +1923,7 @@ def _adapter(
         def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                with read_scope():
-                    value = await_result(function(*args, **named))
+                value = await_result(function(*args, **named))
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:

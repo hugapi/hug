@@ -5,6 +5,7 @@ import json
 import math
 import os
 import time
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar, copy_context
 from functools import wraps
@@ -17,6 +18,7 @@ _KINDS = ("read", "write", "delete", "financial", "communication")
 _handlers = ContextVar("hug handlers", default=())
 _reading = ContextVar("hug reader", default=False)
 _bounds = ContextVar("hug effects", default=None)
+_default_policy = ContextVar("hug default policy", default=None)
 _scope = ContextVar("hug policy", default=None)
 _operations = WeakSet()
 _audits = ContextVar("hug audit", default=())
@@ -77,6 +79,14 @@ def effect_worker(function):
     return invoke
 
 
+def _eager(value):
+    if inspect.isawaitable(value) or isinstance(value, (Iterator, AsyncIterator)):
+        if inspect.iscoroutine(value) or inspect.isgenerator(value):
+            value.close()
+        raise EffectError("Return an eager value inside the managed scope.")
+    return value
+
+
 def effects(*operations, audit=None, policy=None):
     """Limit calls, including nested helpers, to the declared operations."""
     if audit is not None and (
@@ -103,14 +113,16 @@ def effects(*operations, audit=None, policy=None):
         @contextmanager
         def enter():
             outer = _bounds.get()
-            authority = (
-                policy()
-                if policy is not None and _scope.get() is None
-                else nullcontext()
-            )
+            active = _default_policy.get()
+            if policy is not None and active is not None and policy is not active:
+                raise EffectError(
+                    "Conflicting default policies. Select a trusted policy explicitly."
+                )
+            install = policy is not None and _scope.get() is None
             with (
                 _bind(_bounds, allowed if outer is None else allowed & outer),
-                authority,
+                _bind(_default_policy, policy) if install else nullcontext(),
+                policy() if install else nullcontext(),
             ):
                 if audit is None:
                     yield
@@ -149,24 +161,13 @@ def effects(*operations, audit=None, policy=None):
             @wraps(fn)
             async def call(*args, **kwargs):
                 with enter():
-                    return await fn(*args, **kwargs)
+                    return _eager(await fn(*args, **kwargs))
         else:
 
             @wraps(fn)
             def call(*args, **kwargs):
                 with enter():
-                    result = fn(*args, **kwargs)
-                    if (
-                        inspect.isawaitable(result)
-                        or inspect.isgenerator(result)
-                        or inspect.isasyncgen(result)
-                    ):
-                        if inspect.iscoroutine(result) or inspect.isgenerator(result):
-                            result.close()
-                        raise EffectError(
-                            "Use an eager result or declare an async function for managed effects."
-                        )
-                    return result
+                    return _eager(fn(*args, **kwargs))
 
         call.__hug_effects__ = operations
         if operations:
@@ -285,7 +286,7 @@ def _dispatch(op, args, kwargs):
     if os.environ.get("HUG_INTERNAL_EFFECT_GUARD") and (
         _session is None or _session.pid != os.getpid()
     ):
-        raise EffectError("Managed simulation and replay cannot cross processes.")
+        raise EffectError("Managed fixture sessions cannot cross processes.")
     bound = op.bind(*args, **kwargs)
     values = bound.arguments
     policy = _scope.get()

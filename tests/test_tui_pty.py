@@ -72,6 +72,12 @@ class Terminal(unittest.TestCase):
         files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}
         with self.launch("checkout", files=files):
             self.expect("Cents")
+            self.send("\t\r501\r\r")
+            self.expect("Permission denied.")
+            self.assertFalse((self.project / "demo.sqlite3").exists())
+            self.send("q")
+        with self.launch("checkout", files=files):
+            self.expect("Cents")
             self.assertFalse((self.project / "demo.sqlite3").exists())
             self.send("\t\r125\r\r")
             self.expect("Receipt demo-1")

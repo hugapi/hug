@@ -474,7 +474,7 @@ def child()->bool:
                 timeout=10,
             )
 
-        self.assertNotEqual(dry("deploy").returncode, 0)
+        self.assertEqual(dry("deploy").returncode, 0)
         passed = subprocess.run(
             [HUG, "run", "--local", "deploy", "--dry-run"],
             cwd=self.root,
@@ -572,4 +572,66 @@ def child()->bool:
             self.assertEqual(client.get("/unsafe").status_code, 500)
             self.assertEqual(client.post("/background", json={}).status_code, 200)
             self.assertTrue(closed.wait(3))
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_read_boundaries(self):
+        from collections.abc import Iterator
+
+        routes = hug.Group()
+        seen = []
+
+        def probe(source):
+            seen.append(source)
+            try:
+                self.app.send_email(source)
+            except hug.EffectError:
+                return True
+            return False
+
+        def provide(request):
+            return probe("provider")
+
+        def check(**kwargs):
+            if not probe("requires"):
+                return "refused"
+            return None
+
+        @routes.get("/provided", provide={"_safe": provide})
+        def provided(*, _safe) -> bool:
+            return _safe
+
+        @routes.get("/checked", requires=check)
+        def checked() -> bool:
+            return True
+
+        @routes.stream("/stream")
+        def stream() -> Iterator[bool]:
+            yield probe("stream")
+
+        with hug.TestClient(routes) as client:
+            for url in ("/provided", "/checked", "/stream"):
+                self.assertEqual(client.get(url).status_code, 200)
+        self.assertEqual(seen, ["provider", "requires", "stream"])
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_nested_defaults_and_lazy_results(self):
+        @hug.effects(
+            self.app.charge_card,
+            self.app.send_email,
+            policy=lambda: hug.effect_policy(**WHO, authorize=lambda i: i.approve()),
+        )
+        def outer():
+            return self.app.checkout(900)
+
+        with self.assertRaisesRegex(hug.EffectError, "Conflicting"):
+            outer()
+        with self.assertRaisesRegex(hug.EffectError, "eager"):
+            hug.effects()(lambda: map(self.app.send_email, ["no"]))()
+
+        @hug.effects()
+        async def escape():
+            return (self.app.send_email(v) for v in ["no"])
+
+        with self.assertRaisesRegex(hug.EffectError, "eager"):
+            asyncio.run(escape())
         self.assertFalse((self.root / "demo.sqlite3").exists())

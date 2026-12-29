@@ -352,6 +352,9 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "benchmarks/first_class/*.md",
             "benchmarks/first_class/*.txt",
             "examples/postcards/file.pyi",
+            "examples/managed_effects/gateway.pyi",
+            "examples/managed_effects/services.toml",
+            "flutter/check_managed_effects.py",
             "examples/data_explorer/sales.csv",
             "examples/workshop_schedule/hug.layout.toml",
         )
