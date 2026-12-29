@@ -70,6 +70,7 @@ jobs:
         shell: bash
         run: |
           python -I -m unittest discover -s tests -p test_surface_linux_release.py
+          python -I -m unittest discover -s tests -p test_surface_terminal.py
           scratch=$(mktemp -d)
           trap 'rm -rf -- "$scratch"' EXIT
           openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/demo.key"
