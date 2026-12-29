@@ -325,7 +325,7 @@ class Objects:
                 return None
             reply = self.workspace.request({"op": "source", "prefix": True})
         if not reply["ok"]:
-            if "objects and approvals expired" in reply["error"]:
+            if reply.get("expired"):
                 self.discard()
             elif reply["error"].startswith("Source changed."):
                 self.stale = True

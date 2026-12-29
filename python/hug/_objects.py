@@ -520,60 +520,68 @@ class ObjectSession:
                 recoverable = any(s.expression for s in self._steps[:stop])
                 if not prefix or not recoverable:
                     raise IncompleteSource(recoverable)
-            modules = [
-                module
-                for module, first in self._imports.items()
-                if stop is None or first < stop
-            ]
-            steps = self._steps[:stop]
-            runner = _module_binding("asyncio", self._names)
-            if any(step.asynchronous for step in steps) and "asyncio" not in modules:
-                modules.append("asyncio")
-            imports = []
-            for module in modules:
-                binding = _module_binding(module, self._names)
-                alias = f" as {binding}" if binding != module else ""
-                imports.append(f"import {module}{alias}")
-            lines = []
-            for step in steps:
-                if step.expression is None:
-                    continue
-                if step.replay == "consequential":
-                    lines.extend(
-                        [
-                            "# Review the destination and effects. Remove this stop to repeat the next call.",
-                            "import builtins as _builtins",
-                            f"raise _builtins.SystemExit('Stopped before {step.callable}')",
-                        ]
-                    )
-                warning = "  # Effects unknown" if step.replay == "unknown" else ""
-                expr = step.expression
-                if step.asynchronous:
-                    expr = f"{runner}.run({expr})"
-                lines.append(f"{step.label} = {expr}{warning}")
-            if stop is not None:
-                failed = self._steps[stop]
-                lines.append(
-                    f"# Omitted step {stop + 1} ({failed.callable} raised {failed.exception}) "
-                    f"and all later steps ({len(self._steps) - stop - 1})."
+            return self._script(stop)
+
+    def _checkpoint(self):
+        # The private worker calls this between operations. Format only recorded
+        # expressions, without inspecting live objects or scanning distributions.
+        return self._script(self._uncertain, checkpoint=True)
+
+    def _script(self, stop, *, checkpoint=False):
+        modules = [
+            module
+            for module, first in self._imports.items()
+            if stop is None or first < stop
+        ]
+        steps = self._steps[:stop]
+        runner = _module_binding("asyncio", self._names)
+        if any(step.asynchronous for step in steps) and "asyncio" not in modules:
+            modules.append("asyncio")
+        imports = []
+        for module in modules:
+            binding = _module_binding(module, self._names)
+            alias = f" as {binding}" if binding != module else ""
+            imports.append(f"import {module}{alias}")
+        lines = []
+        for step in steps:
+            if step.expression is None:
+                continue
+            if step.replay == "consequential":
+                lines.extend(
+                    [
+                        "# Review the destination and effects. Remove this stop to repeat the next call.",
+                        "import builtins as _builtins",
+                        f"raise _builtins.SystemExit('Stopped before {step.callable}')",
+                    ]
                 )
-            if not lines:
-                return ""
-            # Capture metadata once per set of imports. Saving a reviewed
-            # program rechecks live source origins, without scanning every
-            # distribution again or replacing the observed environment.
-            if self._environment_notes is None:
-                self._environment_notes = tuple(_environment(modules))
-            return "\n".join(
-                [
-                    "# Review inputs and effects before running. Calls may change external state.",
-                    *self._environment_notes,
-                    *imports,
-                    "",
-                    *lines,
-                    "",
-                ]
+            warning = "  # Effects unknown" if step.replay == "unknown" else ""
+            expr = step.expression
+            if step.asynchronous:
+                expr = f"{runner}.run({expr})"
+            lines.append(f"{step.label} = {expr}{warning}")
+        if stop is not None:
+            failed = self._steps[stop]
+            lines.append(
+                f"# Omitted step {stop + 1} ({failed.callable} raised {failed.exception}) "
+                f"and all later steps ({len(self._steps) - stop - 1})."
             )
+        if not lines:
+            return ""
+        # Capture metadata once per set of imports. Saving a reviewed
+        # program rechecks live source origins, without scanning every
+        # distribution again or replacing the observed environment.
+        if not checkpoint and self._environment_notes is None:
+            self._environment_notes = tuple(_environment(modules))
+        return "\n".join(
+            [
+                "# Review inputs and effects before running. Calls may change external state.",
+                *(self._environment_notes or ()),
+                *imports,
+                "",
+                *lines,
+                "",
+            ]
+        )
 
     def _argument(self, item, depth=0):
         if depth > 32:

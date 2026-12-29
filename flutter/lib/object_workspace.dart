@@ -313,10 +313,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     if (!mounted) return;
     setState(() {
       busy = false;
-      objects = [];
-      completed = null;
-      result = null;
-      _draft('');
+      _discard();
       error = reply['ok'] == true
           ? 'Stopped. Session objects and approvals were discarded.'
           : 'Stop could not be confirmed. Check the session before continuing.';
@@ -394,6 +391,29 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         : '{}';
   }
 
+  void _discard() {
+    usedNames.clear();
+    objects = [];
+    completed = null;
+    result = null;
+    tableOptions = {};
+    filter.clear();
+    expanded = false;
+    failedCall = false;
+    _draft('');
+  }
+
+  Future<ExplorerData> _functionRequest(ExplorerData message) async {
+    final reply = await widget.request(message);
+    if (mounted && reply['expired'] == true) {
+      setState(() {
+        _discard();
+        error = reply['error'];
+      });
+    }
+    return reply;
+  }
+
   Future<void> _send(
     ExplorerData request, {
     bool initial = false,
@@ -417,7 +437,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     setState(() {
       busy = false;
       if (reply['ok'] != true) {
-        if (request['op'] == 'call' || request['op'] == 'invoke') {
+        if (reply['expired'] == true) {
+          _discard();
+        } else if (request['op'] == 'call' || request['op'] == 'invoke') {
           failedCall = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && recoveryFocus.context != null) {
@@ -509,7 +531,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       await showDialog<void>(
         context: context,
         builder: (_) =>
-            _WorkflowFunction(options: options, request: widget.request),
+            _WorkflowFunction(options: options, request: _functionRequest),
       );
       return;
     }
@@ -887,9 +909,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     final revision = reply['description']?['revision'];
     setState(() => busy = false);
     if (reply['ok'] != true || revision is! String || revision.isEmpty) {
-      setState(
-        () => error = reply['error'] ?? 'Could not prepare the field read.',
-      );
+      setState(() {
+        if (reply['expired'] == true) _discard();
+        error = reply['error'] ?? 'Could not prepare the field read.';
+      });
       return;
     }
     // Suggestions are local strings, never the result of probing a property.

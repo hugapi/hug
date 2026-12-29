@@ -10,6 +10,7 @@ void main() {
   late List<Data> requests;
   late List<Data> objects;
   Data? preview;
+  bool expired = false;
   bool failed = false;
   Future<Data> request(Data message) async {
     if (message['action'] == 'open') {
@@ -20,6 +21,14 @@ void main() {
     expect(message['action'], 'workspace');
     final command = message['request'] as Data;
     requests.add(command);
+    if (expired) {
+      return {
+        'ok': false,
+        'error': 'Export completed Python.',
+        'expired': true,
+        'objects': [],
+      };
+    }
     if (failed && command['op'] == 'source' && command['prefix'] != true) {
       return {'ok': false, 'error': 'A call failed.', 'recoverable': true};
     }
@@ -190,6 +199,7 @@ void main() {
   Future<void> start(WidgetTester tester) async {
     requests = [];
     preview = null;
+    expired = false;
     failed = false;
     objects = [];
     await tester.pumpWidget(Application(request: request));
@@ -624,6 +634,23 @@ void main() {
       expect(find.text('[[0, 4]]'), findsOneWidget);
       expect(requests.where((r) => r['op'] == 'invoke'), hasLength(1));
       expect(requests.any((r) => r['prefix'] == true), isFalse);
+    },
+  );
+
+  testWidgets(
+    'worker loss clears the image and pending receiver without replay',
+    (tester) async {
+      await start(tester);
+      await tap(tester, 'Run once');
+      await tap(tester, 'resize');
+      await tap(tester, 'Review and run');
+      expired = true;
+      await tap(tester, 'Run once');
+      expect(find.text('Export completed Python.'), findsOneWidget);
+      expect(find.textContaining('image0'), findsNothing);
+      expect(find.text('Release'), findsNothing);
+      expect(find.text('Review and run'), findsNothing);
+      expect(requests.where((r) => r['op'] == 'invoke'), hasLength(1));
     },
   );
 

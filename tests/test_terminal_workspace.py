@@ -19,6 +19,22 @@ class TerminalWorkspace(unittest.TestCase):
         self.view.result = {"token": "opaque", "label": "selected", "type": "Sample"}
         self.view.objects = [self.view.result]
 
+    def test_expiry_is_structured_and_drops_the_method_and_approval(self):
+        self.view.grants.add(("opaque", "resize"))
+        self.view.prepare("resize")
+        self.worker.request.return_value = {
+            "ok": False,
+            "expired": True,
+            "objects": [],
+            "error": "Export earlier Python before resetting.",
+        }
+        self.assertIsNone(self.view.request(self.s, "history"))
+        self.assertFalse(self.view.objects)
+        self.assertFalse(self.view.grants)
+        self.assertIsNone(self.view.result)
+        self.assertIsNone(self.view.method)
+        self.worker.request.assert_called_once_with({"op": "history"})
+
     def test_stop_discards_all_approvals_and_objects_without_replay(self):
         stopped = threading.Event()
 

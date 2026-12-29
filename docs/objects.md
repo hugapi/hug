@@ -228,6 +228,14 @@ The script names the omitted operation and counts later steps. You can
 keep exploring the live objects. Reset and repeat the corrected sequence
 if you need the entire program.
 
+If the worker times out or exits unexpectedly, all live references and
+approvals expire. When a completed draft fits in memory, choose **Export
+Python** and **Export before failure** before resetting. Hug keeps only
+the earlier script in the open workspace. It never retries the interrupted
+action. Check for side effects and changed dependencies before running
+the script yourself. **Stop**, **Reset** and closing the session deliberately
+discard this recovery copy.
+
 The exported file lists the observed interpreter and external distributions
 when available. Check dependencies, paths and values before sharing it.
 External resources, time and randomness can change a result. Some calls

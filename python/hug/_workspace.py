@@ -65,6 +65,8 @@ class Workspace:
         self._busy = threading.Lock()
         self._guard = threading.Lock()
         self._worker = None
+        self._completed = ""
+        self._interrupted = False
 
     def _start(self):
         with self._guard:
@@ -97,13 +99,43 @@ class Workspace:
             return self._worker
 
     def close(self):
+        self._end(discard=True)
+
+    def _end(self, *, discard):
         with self._guard:
+            if discard:
+                self._completed = ""
+            self._interrupted = bool(self._completed)
             if self._worker:
                 process, connection = self._worker
                 self._worker = None
                 connection.close()
                 process.kill()
                 process.wait()
+
+    def _recover(self, message):
+        # Never restart Python or repeat an interrupted operation to export.
+        op = message.get("op")
+        if op == "list":
+            return {"ok": True, "objects": []}
+        if op not in ("source", "save"):
+            return _error(
+                "Export completed Python if needed, then reset the workspace."
+            )
+        if message.get("prefix") is not True:
+            return dict(_error("Only completed Python is available."), recoverable=True)
+        source = (
+            "# Worker interrupted. The last action may have had effects.\n"
+            "# Check imports and versions again before running these earlier steps.\n"
+            + self._completed
+        )
+        response = {
+            "ok": True,
+            "objects": [],
+            "source": source,
+            "digest": hashlib.sha256(source.encode()).hexdigest(),
+        }
+        return _save(message, response) if op == "save" else response
 
     def request(self, message):
         if type(message) is not dict:
@@ -116,6 +148,9 @@ class Workspace:
                 "An operation is running. Wait or stop and discard all objects."
             )
         try:
+            with self._guard:
+                if self._interrupted and message.get("op") != "describe":
+                    return self._recover(message)
             try:
                 saving = message.get("op") in ("save", "save_function")
                 data = _encode(
@@ -139,14 +174,21 @@ class Workspace:
                 if not reply.endswith(b"\n"):
                     raise EOFError
                 response = json.loads(reply)
+                checkpoint = response.pop("_completed", None)
+                with self._guard:
+                    if self._worker is None:
+                        raise EOFError
+                    if checkpoint is not None and not self._interrupted:
+                        self._completed = checkpoint
                 return _save(message, response) if saving else response
             finally:
                 timer.cancel()
         except (EOFError, OSError, ValueError, RecursionError):
-            self.close()
-            return _error(
-                "The object process stopped. Its objects and approvals expired. Nothing was retried."
-            )
+            self._end(discard=False)
+            notice = "The object process stopped. Its objects and approvals expired. Nothing was retried."
+            if self._interrupted:
+                notice += " Export completed Python before resetting the workspace."
+            return dict(_error(notice), expired=True, objects=[])
         finally:
             self._busy.release()
 
@@ -299,8 +341,20 @@ def _serve(fd):
     with socket.socket(fileno=fd) as channel, channel.makefile("rb") as reader:
         for line in reader:
             try:
-                response = _dispatch(session, objects, json.loads(line))
+                message = json.loads(line)
+                response = _dispatch(session, objects, message)
+                if response.get("ok") and message.get("op") in (
+                    "call",
+                    "invoke",
+                    "take",
+                    "decode",
+                ):
+                    response["_completed"] = session._checkpoint()
                 data = _encode(response)
+                if len(data) > _MAX_REPLY and "_completed" in response:
+                    # Never displace a usable result or describe an older draft as current.
+                    response["_completed"] = ""
+                    data = _encode(response)
                 if len(data) > _MAX_REPLY:
                     data = _encode(
                         _error("Response too large. Inspect a smaller selection.")
@@ -334,7 +388,10 @@ def _serve(fd):
                     message = "Unknown or expired reference. Select a live object."
                 else:
                     message = f"{type_name(exc)}. Check the method, arguments and result name. Inputs may have changed."
-                data = _encode(_error(message))
+                response = _error(message)
+                if type(exc) is StaleSource:
+                    response["_completed"] = ""
+                data = _encode(response)
             channel.sendall(data)
 
 
