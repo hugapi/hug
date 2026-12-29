@@ -3,9 +3,11 @@
 import argparse
 import ctypes
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -60,6 +62,13 @@ def swap(stage, out, old):
         raise ValueError("Website changed during build")
     if not out.exists() or not old:
         os.replace(stage, out)
+        return
+    if sys.platform == "darwin":
+        swap_dirs = ctypes.CDLL(None, use_errno=True).renamex_np
+        if swap_dirs(os.fsencode(stage), os.fsencode(out), 2):
+            raise OSError(
+                ctypes.get_errno(), "Cannot atomically exchange site directories"
+            )
         return
     exchange = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
     if exchange is None:
@@ -123,6 +132,9 @@ def routes(app, path, rows, hybrid):
             or b.security
             or b.callbacks
             or getattr(fn, "__hug_effects__", None)
+            or getattr(fn, "__hug_checks__", None)
+            or getattr(b.generate, "__hug_effects__", None)
+            or getattr(b.generate, "__hug_checks__", None)
         ):
             why = "guarded or runtime dependency"
         if b.static is False:
@@ -157,19 +169,17 @@ def mounted(app, config):
                 ".jpeg",
                 ".gif",
                 ".webp",
-                ".avif",
                 ".ico",
                 ".css",
                 ".js",
                 ".mjs",
                 ".woff",
                 ".woff2",
-                ".mp4",
-                ".webm",
-                ".mp3",
                 ".svg",
             ]:
                 raise ValueError(f"Unsupported or duplicate public asset: {url}")
+            if path.stat().st_size > 8 * 1024 * 1024:
+                raise ValueError(f"Public asset exceeds 8 MiB: {url}")
             data = path.read_bytes()
             if config.get("optimize") and path.suffix.lower() in (
                 ".png",
@@ -182,6 +192,9 @@ def mounted(app, config):
                 from PIL import Image, ImageOps
 
                 with Image.open(path) as image:
+                    if getattr(image, "is_animated", False):
+                        files[url] = data
+                        continue
                     buffer = BytesIO()
                     ImageOps.exif_transpose(image).save(
                         buffer, format=image.format, optimize=True
@@ -191,10 +204,10 @@ def mounted(app, config):
     return files
 
 
-def inputs(path, config):
+def inputs(path, config, extra=()):
     root = path.parent
     files = {p.name: p for p in [*root.glob("*.py"), *root.glob("*.toml")]}
-    for name in ["templates", "content", *config.get("include", [])]:
+    for name in ["templates", "content", *config.get("include", []), *extra]:
         local("/" + name)
         folder = root / name
         if folder.resolve() != folder:
@@ -220,8 +233,20 @@ def dependency_keys(sources, table, assets, base, origin):
     templates = {
         k[10:]: digest(v) for k, v in sources.items() if k.startswith("templates/")
     }
+    versions = {
+        p: importlib.metadata.version(p)
+        for p in (
+            "hug",
+            "Markdown",
+            "Pygments",
+            "Jinja2",
+            "beautifulsoup4",
+            "Pillow",
+            "PyYAML",
+        )
+    }
     common = json.dumps(
-        [shared, table, sorted(assets), base, origin, 1], sort_keys=True
+        [shared, table, sorted(assets), base, origin, versions, 3], sort_keys=True
     )
     keys = {}
     for row in table:
@@ -296,6 +321,15 @@ def build(args):
     }
     if unknown:
         raise ValueError(f"Unknown site.toml keys: {sorted(unknown)}")
+    for key in ("optimize", "manual"):
+        if type(config.get(key, False)) is not bool:
+            raise TypeError(f"{key} must be a boolean")
+    for key in ("lang", "description", "theme", "title", "base_url", "base_path"):
+        if not isinstance(config.get(key, ""), str):
+            raise TypeError(f"{key} must be text")
+    for key in ("locales", "alternates"):
+        if not isinstance(config.get(key, {}), dict):
+            raise TypeError(f"{key} must be a table")
     if not isinstance(config.get("include", []), list):
         raise TypeError("include must be a list of local inputs")
     location = urlsplit(
@@ -327,10 +361,44 @@ def build(args):
     ):
         raise ValueError("Output overlaps website inputs")
     old = verify(out)
-    sources = inputs(path, config)
-    app = _load(path)
-    with reading():
-        table = routes(app, path, rows, args.hybrid)
+    if old and sys.platform == "win32":
+        raise ValueError(
+            "Atomic replacement is unavailable on Windows. Choose a new --output directory."
+        )
+    from ._content import _collections
+
+    existing_modules = set(sys.modules)
+    initial = inputs(path, config)
+    observed = set()
+    token = _collections.set(observed)
+    try:
+        app = _load(path)
+        if vars(app).get("__hug_pwa__"):
+            raise ValueError("Root PWA installation requires the original runtime host")
+        with reading():
+            table = routes(app, path, rows, args.hybrid)
+    finally:
+        _collections.reset(token)
+    extra = set()
+    for directory in observed:
+        if directory == root or not directory.is_relative_to(root):
+            raise ValueError("Keep public Markdown in a project subdirectory")
+        extra.add(directory.relative_to(root).as_posix())
+    for module_name in set(sys.modules) - existing_modules:
+        filename = getattr(sys.modules[module_name], "__file__", None)
+        if (
+            isinstance(filename, str)
+            and filename.endswith(".py")
+            and Path(filename).is_relative_to(root)
+        ):
+            extra.add(Path(filename).relative_to(root).as_posix())
+    if any(not (root / item).exists() for item in config.get("include", [])):
+        raise ValueError("Missing site.toml include dependency")
+    sources = inputs(path, config, sorted(extra))
+    if any(sources.get(k) != v for k, v in initial.items()):
+        raise ValueError("Website inputs changed during import")
+    if any(out.is_relative_to(root / name) for name in extra):
+        raise ValueError("Output overlaps a website dependency")
     if any(
         out.is_relative_to(folder) for _, folder in vars(app).get("__hug_assets__", ())
     ):
@@ -373,7 +441,8 @@ def build(args):
     prefix = "public/" if args.hybrid else ""
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".hug-site-") as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp) / "site"
+        stage.mkdir(mode=0o700 if args.hybrid else 0o755)
 
         def put(name, data):
             file = stage / name
@@ -385,6 +454,8 @@ def build(args):
             for key, data in sources.items():
                 if (
                     key == path.name
+                    or key in extra
+                    or any(key.startswith(d + "/") for d in extra)
                     or key.startswith(("templates/", "content/"))
                     or key in ("site.toml", path.stem + ".hug.toml")
                     or any(
@@ -397,6 +468,22 @@ def build(args):
                 rel = Path(folder).relative_to(root)
                 for key, file in tree(Path(folder)):
                     put("backend/" + rel.as_posix() + "/" + key, file.read_bytes())
+            # Check imports in a separate process without the original project on sys.path.
+            with tempfile.TemporaryDirectory() as validation:
+                backend = Path(validation) / "backend"
+                shutil.copytree(stage / "backend", backend)
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        "import sys; from pathlib import Path; from hug._worker import _load; _load(Path(sys.argv[1]))",
+                        str(backend / path.name),
+                    ],
+                    cwd=backend,
+                    check=True,
+                )
         reused = set()
         for url, key in keys.items():
             name = prefix + url.strip("/") + ("/" if url != "/" else "") + "index.html"
@@ -412,7 +499,16 @@ def build(args):
                 for url in pages:
                     if url in reused:
                         continue
-                    response = client.get(url)
+                    late = set()
+                    token = _collections.set(late)
+                    try:
+                        response = client.get(url)
+                    finally:
+                        _collections.reset(token)
+                    if late - observed:
+                        raise ValueError(
+                            "Load hug.collection at module scope before generating pages"
+                        )
                     if (
                         response.status_code != 200
                         or response.headers.get_content_type() != "text/html"
@@ -425,7 +521,10 @@ def build(args):
         files = publish(pages, assets, dynamic, base, origin, config, reused, manual)
         for name, data in files.items():
             put(prefix + name[1:], data)
-        if inputs(path, config) != sources or mounted(app, config) != assets:
+        if (
+            inputs(path, config, sorted(extra)) != sources
+            or mounted(app, config) != assets
+        ):
             raise ValueError("Website inputs changed during build")
         manifest["files"] = inventory(stage)
         put("routes.json", json.dumps(manifest, sort_keys=True, indent=2).encode())

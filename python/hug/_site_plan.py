@@ -33,6 +33,16 @@ def local(path):
     return path
 
 
+def matches(pattern, path):
+    """Match path segments only. The HTTP router still validates typed fields."""
+    parts = pattern.split("/")
+    values = path.split("/")
+    return len(parts) == len(values) and all(
+        bool(value) if part.startswith("{") and part.endswith("}") else part == value
+        for part, value in zip(parts, values, strict=True)
+    )
+
+
 def reason(fn, dec, path, globals_):
     opts = {k.arg: k.value for k in dec.keywords}
     if ast.unparse(dec.func) not in ("hug.page", "page"):
@@ -80,7 +90,6 @@ def inspect_body(fn, explicit, globals_, seen):
         bound.update(a.arg for a in fn.args.args + fn.args.kwonlyargs)
     pure = {
         "hug.heading",
-        "hug.collection",
         "Path",
         "range",
         "tuple",
@@ -102,7 +111,17 @@ def inspect_body(fn, explicit, globals_, seen):
         "str",
         "date.fromisoformat",
     }
+    destinations = {
+        n.args[1]
+        for n in nodes
+        if isinstance(n, ast.Call)
+        and ast.unparse(n.func) == "hug.link"
+        and len(n.args) == 2
+    }
+    builtins = {"str", "tuple", "list", "dict", "len", "range", "min", "max", "sorted"}
     for node in nodes:
+        if node in destinations and isinstance(node, ast.Name):
+            continue
         if isinstance(
             node,
             (
@@ -124,13 +143,32 @@ def inspect_body(fn, explicit, globals_, seen):
             return "mutation"
         if isinstance(node, (ast.Name, ast.Attribute)):
             name = node.id if isinstance(node, ast.Name) else node.attr
+            if (
+                isinstance(node, ast.Name)
+                and name in bound
+                and not name.startswith("_")
+            ):
+                continue
             if re.search(
-                r"(^|_)(actor|request|context|session|cookies?|user|private|secret|password|token|environ|getenv|headers?|auth|current|credentials|store|random|time|now|today|form|table|button|action|effect|write|read|open|save|append|update|remove|delete|execute|fetch|send|print|eval|exec|system|unlink|mkdir|touch|rename|replace_file|pop|clear)(_|$)",
+                r"(^|_)(api_key|actor|request|context|session|cookies?|user|private|secret|password|token|environ|getenv|headers?|auth|current|credentials|store|random|time|now|today|form|table|button|action|effect|write|read|open|save|append|update|remove|delete|execute|fetch|send|print|eval|exec|system|unlink|mkdir|touch|rename|replace_file|pop|clear)(_|$)",
                 name.lower(),
             ) or (name.startswith("_") and name != "__file__"):
-                return "private, interactive or effectful dependency"
+                return f"private, interactive or effectful dependency {name} at line {node.lineno}"
+            if (
+                isinstance(node, ast.Name)
+                and not explicit
+                and name not in globals_
+                and name not in builtins
+            ):
+                return f"unverified value {name} at line {node.lineno}. Review and declare static=True only for public data"
         if isinstance(node, ast.Name) and node.id not in bound and node.id in globals_:
             value = globals_[node.id]
+            if value is None:
+                continue
+            if isinstance(value, ast.alias):
+                if not explicit:
+                    return f"unverified import {node.id} at line {node.lineno}"
+                continue
             if isinstance(value, ast.ClassDef):
                 if any(
                     not isinstance(n, (ast.AnnAssign, ast.Pass)) for n in value.body
@@ -161,12 +199,33 @@ def plan(path):
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
     }
     for item in body:
+        if isinstance(item, (ast.Import, ast.ImportFrom)):
+            for alias in item.names:
+                name = alias.asname or alias.name.split(".")[0]
+                trusted = (
+                    isinstance(item, ast.Import)
+                    and alias.name == "hug"
+                    and name == "hug"
+                ) or (
+                    isinstance(item, ast.ImportFrom)
+                    and item.module == "datetime"
+                    and item.level == 0
+                    and alias.name == name == "date"
+                )
+                globals_[name] = None if trusted else alias
         if isinstance(item, (ast.Assign, ast.AnnAssign)):
             for target in (
                 item.targets if isinstance(item, ast.Assign) else [item.target]
             ):
                 if isinstance(target, ast.Name) and item.value:
                     globals_[target.id] = item.value
+    # A conditional assignment may replace a literal read earlier in the
+    # module. Do not use the first assignment to infer a public value.
+    for item in body:
+        if isinstance(item, (ast.If, ast.For, ast.With, ast.Try, ast.While, ast.Match)):
+            for node in ast.walk(item):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                    globals_.pop(node.id, None)
     for fn in body:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue

@@ -2,6 +2,7 @@
 
 import mimetypes
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,13 +11,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from ._client import TestClient
-from ._site_plan import entry, local
+from ._site_plan import entry, matches
 from ._website import digest, verify
 from ._worker import _load
 
 
 class Site:
     def __init__(self, args, folder):
+        self.folder = folder
         self.args = args
         self.source = None
         self.version = 0
@@ -71,13 +73,53 @@ class Site:
                 or "backend/" + path.name not in info["files"]
             ):
                 raise ValueError("Invalid backend entry")
-            new = TestClient(_load(path))
+            runtime = self.folder / f"runtime-{self.version}"
+            shutil.copytree(path.parent, runtime)
+            # A dev rebuild owns a fresh copy of every local module. Do
+            # not reuse Python helpers cached by the previous generation.
+            for name, module in tuple(sys.modules.items()):
+                source = getattr(module, "__file__", None)
+                if isinstance(source, str) and Path(source).is_relative_to(self.folder):
+                    del sys.modules[name]
+            sys.path[:] = [
+                p for p in sys.path if not Path(p).is_relative_to(self.folder)
+            ]
+            new = TestClient(_load(runtime / path.name))
             new.__enter__()
         if self.client:
             self.client.close()
         self.info, self.client = info, new
         self.base = info["base"]
         self.version += 1
+
+
+def rebase(value, base):
+    if value.startswith("/") and not value.startswith("//"):
+        return base + value
+    return value
+
+
+def dynamic_response(response, base):
+    data = response.content
+    headers = []
+    for name, value in response.headers.items():
+        if name.lower() == "location":
+            value = rebase(value, base)
+        elif name.lower() == "set-cookie" and base:
+            value = re.sub(
+                r"(?i)(;\s*path=)/", lambda match: match[1] + base + "/", value
+            )
+        headers.append((name, value))
+    if base and data and response.headers.get_content_type() == "text/html":
+        from bs4 import BeautifulSoup
+
+        doc = BeautifulSoup(data.decode("utf8"), "html.parser")
+        for tag in doc.find_all(True):
+            for attr in ("href", "action", "formaction", "src", "poster"):
+                if attr in tag.attrs:
+                    tag[attr] = rebase(tag[attr], base)
+        data = str(doc).encode()
+    return data, headers
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -129,9 +171,13 @@ class Handler(BaseHTTPRequestHandler):
                 except (subprocess.CalledProcessError, ValueError, OSError):
                     return self.send_error(503)
             return self.reply(200, str(site.version).encode(), "text/plain")
-        try:
-            url = local(path.removesuffix("/") or "/")
-        except ValueError:
+        url = path.removesuffix("/") or "/"
+        if (
+            any(p in (".", "..") for p in path.split("/"))
+            or "\\" in path
+            or "%2f" in parsed.path.lower()
+            or any(ord(c) < 32 for c in path)
+        ):
             return self.send_error(404)
         prefix = "public/" if site.info["entry"] else ""
         name = prefix + path[1:]
@@ -153,14 +199,7 @@ class Handler(BaseHTTPRequestHandler):
                 200, data, mimetypes.guess_type(name)[0] or "application/octet-stream"
             )
         if not site.client or not any(
-            r["mode"] == "dynamic"
-            and re.fullmatch(
-                "/".join(
-                    "[^/]+" if part.startswith("{") else re.escape(part)
-                    for part in r["pattern"].split("/")
-                ),
-                url,
-            )
+            r["mode"] == "dynamic" and matches(r["pattern"], url)
             for r in site.info["routes"]
         ):
             return self.send_error(404)
@@ -174,7 +213,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(413)
         response = site.client.request(
             self.command,
-            url + ("?" + parsed.query if parsed.query else ""),
+            (parsed.path[len(site.base) :].removesuffix("/") or "/")
+            + ("?" + parsed.query if parsed.query else ""),
             headers=[
                 (k, v)
                 for k, v in self.headers.items()
@@ -182,11 +222,12 @@ class Handler(BaseHTTPRequestHandler):
             ],
             content=self.rfile.read(int(length)),
         )
+        data, headers = dynamic_response(response, site.base)
         self.reply(
             response.status_code,
-            response.content,
+            data,
             response.headers.get("Content-Type", "application/octet-stream"),
-            response.headers.items(),
+            headers,
         )
 
     do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_GET

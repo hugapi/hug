@@ -1,5 +1,20 @@
 # Implementation status
 
+## Website publication · local development
+
+[Static and hybrid websites](docs/static-sites.md) extend HOPE 308 with
+a [draft publication contract](https://github.com/hugapi/HOPE/blob/1e9621d01b78f756ce75d52ea30ae79bcde0ec93/drafts/HOPE-9999--Static-and-Hybrid-Websites.md).
+Use the installed sites extra and the matching Studio wheel. The three
+static-sites requirements in tools/hope/requirements.json map to
+tests/test_static_sites.py and browser_tests/test_static_sites.py.
+On Linux, the wheel exported Low Tide, finite Markdown posts and website/
+with the offline manual. Chromium exercised narrow and desktop layouts,
+keyboard navigation, search without networking, mixed HTTP and local
+Studio export. Guarded account access and POST dispatch are exercised
+separately from static rendering. Inert analysis cannot establish the
+purity of arbitrary Python. Keep the local server off public networks.
+Native Studio export and Windows atomic replacement remain open.
+
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and
 draft HOPE are candidates for review. Approval remains in trusted Python.

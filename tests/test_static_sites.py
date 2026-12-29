@@ -1,10 +1,12 @@
 """Installed-wheel website acceptance. All commands run in disposable projects."""
 
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from http.client import HTTPConnection
@@ -40,6 +42,14 @@ def files(folder):
     }
 
 
+@unittest.skipUnless(
+    sys.platform in ("linux", "darwin")
+    and all(
+        importlib.util.find_spec(p)
+        for p in ("bs4", "markdown", "yaml", "PIL", "jinja2", "pygments")
+    ),
+    "requires hug[sites] and atomic directory exchange",
+)
 class Sites(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -86,6 +96,125 @@ def account(*,_actor): return "private-canary"
             )
             self.build(".", "--static", ok=False)
         self.assertFalse((self.root / "leak").exists())
+
+    def test_composed_navigation_and_image(self):
+        from PIL import Image
+
+        self.app.write_text("""import hug
+hug.assets("/public", directory="assets")
+hug.site(navigation=[("Home", "/"), ("About", "/about")])
+@hug.page("/")
+def home(): return hug.column(hug.heading("Welcome"),hug.image("/public/wave.png", alt="A wave"))
+@hug.page("/about")
+def about(): return "About"
+""")
+        assets = self.root / "assets"
+        assets.mkdir()
+        Image.new("RGB", (16, 16), "blue").save(assets / "wave.png")
+        (assets / "screen.css").write_text("body{background:url(wave.png)}")
+        self.build(".", "--static", "--base-path", "/repo/")
+        home = (self.out / "index.html").read_text()
+        self.assertIn('href="/repo/about/"', home)
+        self.assertIn('src="/repo/public/wave.png"', home)
+        self.assertIn(
+            "/repo/public/wave.png", (self.out / "public/screen.css").read_text()
+        )
+        (assets / "screen.css").write_text("body{background:url(missing.png)}")
+        self.build(".", "--static", ok=False)
+
+    def test_reviewed_helpers_do_not_override_effects(self):
+        self.app.write_text("""import hug
+from pathlib import Path
+def write_note(): Path("unexpected").touch()
+@hug.page("/", static=True)
+def home(): return write_note()
+""")
+        self.build(".", "--hybrid", ok=False)
+        self.assertFalse((self.root / "unexpected").exists())
+        self.app.write_text("""import hug
+@hug.page("/", static=False)
+def home():return "only at runtime"
+""")
+        self.build(".", "--static", ok=False)
+        self.build(".", "--hybrid")
+        self.assertNotIn(
+            b"only at runtime", b"".join(files(self.out / "public").values())
+        )
+
+    def test_unresolved_values_stay_private(self):
+        (self.root / "settings.py").write_text('API_KEY="canary"\ncustomers=["canary"]')
+        (self.root / "priv.csv").write_text("canary")
+        for prelude, expr in [
+            ("import settings", "settings.API_KEY"),
+            ("from settings import customers", "customers[0]"),
+            ('with open("priv.csv") as f: rows=list(f)', "rows[0]"),
+            ('if True: X=os.getenv("HOME")', "X"),
+        ]:
+            self.app.write_text(
+                f'import hug,os\n{prelude}\n@hug.page("/")\ndef home(): return hug.text({expr})'
+            )
+            self.assertEqual(
+                json.loads(self.build(".", "--static", "--plan"))[0]["mode"], "dynamic"
+            )
+            self.build(".", "--static", ok=False)
+            self.assertFalse(self.out.exists())
+
+    def test_local_modules_and_collections(self):
+        for name in ("lib", "posts"):
+            (self.root / name).mkdir()
+        (self.root / "lib/__init__.py").touch()
+        helper = self.root / "lib/data.py"
+        helper.write_text('label="old"')
+        post = self.root / "posts/test.md"
+        post.write_text("first")
+        self.app.write_text("""from pathlib import Path
+from lib.data import label
+import hug
+notes=hug.collection(Path(__file__).parent/"posts")
+@hug.page("/", static=True)
+def home():return hug.text(label+notes[0].body)
+""")
+        for label, text in (("old", "first"), ("new", "first"), ("new", "last")):
+            helper.write_text(f'label="{label}"')
+            post.write_text(text)
+            self.build(".", "--hybrid")
+            self.assertIn(label + text, (self.out / "public/index.html").read_text())
+            self.assertTrue((self.out / "backend/lib/data.py").is_file())
+        self.build(".", "--hybrid", "--clean", "--output", "fresh")
+        self.assertEqual(files(self.out), files(self.root / "fresh"))
+
+    def test_dynamic_links_and_state(self):
+        self.app.write_text("""import hug
+from pathlib import Path
+@hug.page("/")
+def home():return hug.html('<a href="/hello/bob">Open</a>')
+@hug.page("/hello/{name}",static=False)
+def greet(name:str):return hug.html('<a href="/">Home</a><form method="post" action="/send"></form>')
+@hug.post("/send")
+def submit(message:str):
+    Path(__file__).with_name("saved.txt").write_text(message)
+    return True
+""")
+        self.build(".", "--hybrid", "--base-path", "/repo/")
+        for _ in range(2):
+            with (
+                host(self.root, "serve", "dist") as url,
+                contextlib.closing(
+                    HTTPConnection(urlsplit(url).netloc, timeout=5)
+                ) as conn,
+            ):
+                conn.request("GET", "/repo/hello/two%20words")
+                response = conn.getresponse().read()
+                self.assertIn(b'href="/repo/"', response)
+                self.assertIn(b'action="/repo/send"', response)
+                conn.request(
+                    "POST",
+                    "/repo/send",
+                    "message=hello",
+                    {"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.assertEqual(conn.getresponse().status, 200)
+        self.assertFalse((self.out / "backend/saved.txt").exists())
 
     def test_generated_and_clean(self):
         shutil.copytree(ROOT / "examples/field_notes", self.root, dirs_exist_ok=True)

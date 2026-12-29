@@ -2,10 +2,11 @@
 
 import json
 import re
+from datetime import UTC
 from html import escape
 from urllib.parse import unquote, urljoin, urlsplit
 
-from ._site_plan import local
+from ._site_plan import local, matches
 
 
 def publish(pages, assets, dynamic, base, origin, config, reused, manual):
@@ -29,6 +30,10 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
             raise ValueError(f"Unsafe URL on {source}")
         initial = source if source in assets else source.rstrip("/") + "/"
         target = unquote(urljoin(initial, url.path)).rstrip("/") or "/"
+        if any(matches(pattern, target) for pattern in dynamic):
+            if any(part in (".", "..") for part in target.split("/")):
+                raise ValueError(f"Unsafe URL on {source}")
+            return url._replace(path=base + target).geturl()
         local(target)
         if target in docs:
             if url.fragment and not docs[target].find(id=unquote(url.fragment)):
@@ -36,8 +41,12 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
             if not url.path:
                 return value
             target = target.rstrip("/") + "/"
-        elif target == "/manual" and manual:
-            target += "/"
+        elif manual and (target == "/manual" or target.startswith("/manual/")):
+            key = target.removeprefix("/manual").lstrip("/")
+            if (key + "/" if key else "") + "index.html" in manual:
+                target += "/"
+            elif key not in manual:
+                raise ValueError(f"Broken manual link {value} on {source}")
         elif (
             target not in assets
             and target not in dynamic
@@ -47,6 +56,11 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
         return url._replace(path=base + target).geturl()
 
     def css(text, path):
+        text = re.sub(
+            r"""@import\s+(['"])(.*?)\1""",
+            lambda m: '@import "' + link(m[2], path) + '"',
+            text,
+        )
         return re.sub(
             r"""url\(\s*(['"]?)([^'"()]+)\1\s*\)""",
             lambda m: (
@@ -118,6 +132,15 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
                         href=origin + link(href, path),
                     )
                 )
+        if not doc.find("link", type="application/atom+xml"):
+            doc.head.append(
+                doc.new_tag(
+                    "link",
+                    rel="alternate",
+                    type="application/atom+xml",
+                    href=base + "/atom.xml",
+                )
+            )
         if not doc.find("link", rel="canonical"):
             doc.head.append(doc.new_tag("link", rel="canonical", href=url))
         for key, val in {
@@ -135,6 +158,7 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
             )
         index.append({"title": title, "url": url, "text": body})
         files[path.rstrip("/") + "/index.html"] = str(doc).encode()
+    feed_count = len(index)
     if manual:
         for key, data in manual.items():
             name = "/manual/" + key
@@ -152,14 +176,25 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
                 )
     title = escape(config.get("title", "Hug"))
     home = escape(origin + base + "/")
+    from datetime import date, datetime
+
     stamp = config.get("updated", "1970-01-01T00:00:00Z")
+    if isinstance(stamp, datetime):
+        stamp = stamp.isoformat()
+    if isinstance(stamp, date):
+        stamp = stamp.isoformat() + "T00:00:00Z"
+    parsed = datetime.fromisoformat(stamp)
+    if not parsed.tzinfo:
+        raise ValueError("Use a date or an ISO publication time with timezone")
+    stamp = parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
     rss = f'<rss version="2.0"><channel><title>{title}</title><link>{home}</link><description>{title}</description>'
     atom = f'<feed xmlns="http://www.w3.org/2005/Atom"><title>{title}</title><id>{home}</id><author><name>{title}</name></author><link rel="self" href="{home}atom.xml"/><updated>{escape(stamp)}</updated>'
     sitemap = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-    for row in index:
+    for position, row in enumerate(index):
         u, t = escape(row["url"]), escape(row["title"])
-        rss += f"<item><title>{t}</title><link>{u}</link></item>"
-        atom += f'<entry><title>{t}</title><id>{u}</id><link href="{u}"/><summary>{t}</summary><updated>{escape(stamp)}</updated></entry>'
+        if position < feed_count:
+            rss += f"<item><title>{t}</title><link>{u}</link></item>"
+            atom += f'<entry><title>{t}</title><id>{u}</id><link href="{u}"/><summary>{t}</summary><updated>{escape(stamp)}</updated></entry>'
         sitemap += f"<url><loc>{u}</loc></url>"
         row["url"] = row["url"][len(origin) :]
     files.update(

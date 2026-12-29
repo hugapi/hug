@@ -49,6 +49,14 @@ class NativeDistribution(unittest.TestCase):
             "studio": "hug-studio==0.1.0a1",
             "scripts": "packaging>=24.2",
             "templates": "Jinja2>=3.1.6",
+            "sites": (
+                "Jinja2>=3.1.6",
+                "Markdown>=3.6",
+                "Pygments>=2.17",
+                "beautifulsoup4>=4.12",
+                "Pillow>=11",
+                "PyYAML>=6",
+            ),
             "browser": "playwright>=1.49",
         }
         self.assertCountEqual(metadata.get_all("Provides-Extra", []), expected.keys())
@@ -58,7 +66,12 @@ class NativeDistribution(unittest.TestCase):
             for value in metadata.get_all("Requires-Dist", [])
         ]
         self.assertCountEqual(
-            actual, [f'{dep};extra=="{extra}"' for extra, dep in expected.items()]
+            actual,
+            [
+                f'{dep};extra=="{extra}"'
+                for extra, group in expected.items()
+                for dep in ((group,) if isinstance(group, str) else group)
+            ],
         )
 
     def setUp(self):

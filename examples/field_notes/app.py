@@ -16,10 +16,10 @@ def posts():
 @hug.page("/", static=True)
 def home():
     """Field notes."""
-    links = "\n".join(
-        f"- [{post.title}](/posts/{post.slug})" for post in notes.values()
+    return hug.column(
+        hug.heading("Field notes"),
+        *(hug.link(post.title, detail, slug=post.slug) for post in notes.values()),
     )
-    return hug.markdown(f"# Field notes\n\n{links}")
 
 
 @hug.page("/posts/{slug}", generate=posts)

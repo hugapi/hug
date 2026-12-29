@@ -184,11 +184,14 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
-    pub(crate) fn new(routes: Vec<(String, String, App)>) -> io::Result<Self> {
+    pub(crate) fn new(
+        routes: Vec<(String, String, App)>,
+        assets: Vec<(String, std::path::PathBuf)>,
+    ) -> io::Result<Self> {
         let router = build_router(
             routes,
             false,
-            vec![],
+            assets,
             super::Origin::local(HOST.into()),
             0,
             None,

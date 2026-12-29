@@ -120,7 +120,7 @@ jobs:
       - name: Require template and PNG example dependencies for CLI and browser tests
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
-          python -m pip install --only-binary=":all:" Jinja2==3.1.6 Pillow==13.0.0 packaging==26.4
+          python -m pip install --only-binary=":all:" Jinja2==3.1.6 Pillow==13.0.0 packaging==26.4 Markdown Pygments beautifulsoup4 PyYAML
           python -IB -c "import jinja2, packaging; from PIL import Image"
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - id: installed
@@ -189,6 +189,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
           python -m pip install --only-binary=":all:" playwright==1.66.1
+          python -m pip install --no-deps ./designer
           python -m playwright install --with-deps --only-shell chromium
           python -IB -m unittest discover -s tests -p test_browser_availability.py -v
           HUG_BROWSER=chromium python -IB -m unittest discover -s tests -p test_fixture_case_ui.py -v

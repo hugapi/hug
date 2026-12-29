@@ -1,5 +1,7 @@
 # Choose navigation and styling for composed pages
 
+See [static and hybrid publishing](static-sites.md) for a portable HTML build.
+
 Save the following as `app.py` and run `hug dev app.py`. Open the printed
 address and follow the Archive link.
 

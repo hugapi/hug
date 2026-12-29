@@ -11511,7 +11511,9 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_static_sites.py::Sites.test_inert_plan_and_denials"
+      "tests/test_static_sites.py::Sites.test_inert_plan_and_denials",
+      "tests/test_static_sites.py::Sites.test_unresolved_values_stay_private",
+      "tests/test_static_sites.py::Sites.test_reviewed_helpers_do_not_override_effects"
     ],
     "gap": "Trusted Python and imported helpers require human review."
   },
@@ -11532,7 +11534,10 @@
       "tests/test_static_sites.py::Sites.test_generated_and_clean",
       "tests/test_static_sites.py::Sites.test_invalidation_and_rollback",
       "tests/test_static_sites.py::Sites.test_typed_and_conflicting_paths",
-      "tests/test_static_sites.py::Sites.test_hybrid_http"
+      "tests/test_static_sites.py::Sites.test_hybrid_http",
+      "tests/test_static_sites.py::Sites.test_composed_navigation_and_image",
+      "tests/test_static_sites.py::Sites.test_local_modules_and_collections",
+      "tests/test_static_sites.py::Sites.test_dynamic_links_and_state"
     ],
     "gap": "Atomic replacement tested on Linux."
   },
@@ -11551,7 +11556,9 @@
     "tests": [
       "browser_tests/test_static_sites.py::Websites.test_static",
       "browser_tests/test_static_sites.py::Websites.test_reload",
-      "browser_tests/test_static_sites.py::Websites.test_studio"
+      "browser_tests/test_static_sites.py::Websites.test_studio",
+      "browser_tests/test_static_sites.py::Websites.test_template_round_trip",
+      "browser_tests/test_static_sites.py::Websites.test_hybrid_submission"
     ],
     "gap": "Chromium with installed Studio. No native export parity claim."
   }

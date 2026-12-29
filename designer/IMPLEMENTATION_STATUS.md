@@ -1,5 +1,14 @@
 # hug studio evidence
 
+## Website workspace
+
+Use `hug design . --site` with the matching installed core and Studio
+wheels. The browser tests in ../browser_tests/test_static_sites.py cover
+literal components, a handwritten template, preserved source, stale
+saves, reopen, inert preview and deliberate export. This command opens
+a separate local browser workspace. The native Flutter editor retains
+its existing scoped CSS preview. Native export is still open.
+
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 

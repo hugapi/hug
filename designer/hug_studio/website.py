@@ -3,23 +3,32 @@
 import argparse
 import ast
 import hashlib
+import html
+import io
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import tempfile
+import tokenize
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from hug._site_plan import entry, local, plan
+from hug._site_plan import entry, local, matches, plan
 
 
 def model(path):
     if path.is_symlink():
         raise ValueError("Reopen a real file")
     source = path.read_bytes()
+    encoding = tokenize.detect_encoding(io.BytesIO(source).readline)[0]
     rows = plan(path)
+    originals = {path: source}
+    revision = hashlib.sha256(source)
+    decoded = source.decode(encoding)
+    codec = "utf8" if encoding == "utf-8-sig" else encoding
     literals = {}
     lines = source.splitlines(keepends=True)
     for fn in ast.parse(source).body:
@@ -28,6 +37,38 @@ def model(path):
         for row in rows:
             if row["function"] != fn.name or row["reason"]:
                 continue
+            for dec in fn.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                for kw in dec.keywords:
+                    if (
+                        kw.arg != "template"
+                        or not isinstance(kw.value, ast.Constant)
+                        or type(kw.value.value) is not str
+                    ):
+                        continue
+                    name = kw.value.value
+                    local("/" + name)
+                    template = path.parent / "templates" / name
+                    if template.resolve() != template or not template.is_file():
+                        raise ValueError(f"Check template {name} before editing")
+                    raw = template.read_bytes()
+                    if template in originals:
+                        continue
+                    originals[template] = raw
+                    revision.update(hashlib.sha256(raw).digest())
+                    # Literal text only. Never evaluate a Jinja expression.
+                    for match in re.finditer(rb"<(h[1-3]|p)>([^<>{}]+)</\1>", raw):
+                        start, end = match.span(2)
+                        key = f"{len(originals)}:{start}"
+                        literals[key] = (template, start, end, "html")
+                        row.setdefault("fields", []).append(
+                            {
+                                "key": key,
+                                "kind": name + " " + match[1].decode(),
+                                "text": html.unescape(match[2].decode()),
+                            }
+                        )
             for call in ast.walk(fn):
                 if (
                     not isinstance(call, ast.Call)
@@ -43,20 +84,26 @@ def model(path):
                 ):
                     continue
                 start = sum(map(len, lines[: arg.lineno - 1]))
-                key = str(start + arg.col_offset)
-                literals[key] = start + arg.end_col_offset
+                line = decoded.splitlines(keepends=True)[arg.lineno - 1].encode("utf8")
+
+                def offset(column, line=line, start=start, first=arg.lineno == 1):
+                    bom = 3 if first and encoding == "utf-8-sig" else 0
+                    return start + bom + len(line[:column].decode().encode(codec))
+
+                key = str(offset(arg.col_offset))
+                literals[key] = (path, int(key), offset(arg.end_col_offset), codec)
                 row.setdefault("fields", []).append(
                     {"key": key, "kind": call.func.attr, "text": arg.value}
                 )
     return (
-        {"rows": rows, "revision": hashlib.sha256(source).hexdigest()},
-        source,
+        {"rows": rows, "revision": revision.hexdigest()},
+        originals,
         literals,
     )
 
 
 def action(file, data):
-    state, raw, slots = model(file)
+    state, originals, slots = model(file)
     op = data["op"]
     if op == "open":
         return state
@@ -86,18 +133,34 @@ def action(file, data):
         return {**state, "message": result.stdout[-500:]}
     if op != "save":
         raise ValueError("Unknown edit")
+    edits = data["changes"]
+    if any(k not in slots or type(v) is not str for k, v in edits.items()):
+        raise ValueError("Choose an editable text block")
+    targets = {slots[key][0] for key in edits}
+    if data.get("path"):
+        targets.add(file)
+    if len(targets) != 1:
+        raise ValueError("Edit and save one file at a time")
+    target = targets.pop()
+    raw = originals[target]
     candidate = raw
     for key, value in sorted(
-        data["changes"].items(), key=lambda item: int(item[0]), reverse=True
+        edits.items(), key=lambda item: slots[item[0]][1], reverse=True
     ):
-        if key not in slots or type(value) is not str:
-            raise ValueError("Choose an editable text block")
-        candidate = (
-            candidate[: int(key)] + repr(value).encode() + candidate[slots[key] :]
-        )
+        _, start, end, codec = slots[key]
+        if codec == "html":
+            replacement = (
+                html.escape(value)
+                .replace("{", "&#123;")
+                .replace("}", "&#125;")
+                .encode()
+            )
+        else:
+            replacement = repr(value).encode(codec, errors="backslashreplace")
+        candidate = candidate[:start] + replacement + candidate[end:]
     if data.get("path"):
         path = local(data["path"])
-        if any(row["path"] == path for row in state["rows"]):
+        if any(matches(row["path"], path) for row in state["rows"]):
             raise ValueError("Choose an unused page URL")
         if not any(
             isinstance(node, ast.Import)
@@ -108,15 +171,25 @@ def action(file, data):
         name = "page_" + hashlib.sha256(path.encode()).hexdigest()[:10]
         if name.encode() in raw:
             raise ValueError("Page function already exists")
-        candidate += f"\n\n@hug.page({path!r})\ndef {name}():\n    return hug.heading({data['heading']!r})\n".encode()
-    ast.parse(candidate)
-    with tempfile.TemporaryDirectory(dir=file.parent) as tmp:
-        new = Path(tmp) / file.name
+        if type(data["heading"]) is not str:
+            raise ValueError("Enter a heading")
+        newline = "\r\n" if b"\r\n" in raw else "\n"
+        candidate += f"\n\n@hug.page({path!r})\ndef {name}():\n    return hug.heading({data['heading']!r})\n".replace(
+            "\n", newline
+        ).encode("ascii", errors="backslashreplace")
+    if target == file:
+        ast.parse(candidate)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        new = Path(tmp) / target.name
         new.write_bytes(candidate)
-        new.chmod(file.stat().st_mode & 0o777)
-        if file.is_symlink() or file.read_bytes() != raw:
+        new.chmod(target.stat().st_mode & 0o777)
+        if (
+            target.resolve() != target
+            or target.read_bytes() != raw
+            or model(file)[0]["revision"] != state["revision"]
+        ):
             raise ValueError("Source changed during save")
-        os.replace(new, file)
+        os.replace(new, target)
     return {**model(file)[0], "message": "Saved. Preview reflects the source on disk."}
 
 

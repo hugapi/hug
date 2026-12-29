@@ -129,6 +129,32 @@ class Websites(unittest.TestCase):
         expect(page.locator("output")).to_contain_text("Source changed")
         self.assertEqual(file.read_bytes(), source)
 
+    def test_template_round_trip(self):
+        shutil.copytree(ROOT / "website", self.root, dirs_exist_ok=True)
+        source = self.root / "templates/start.html"
+        before = source.read_bytes()
+        page = self.browser.new_page()
+        page.goto(self.launch("design", ".", "--site"))
+        field = page.get_by_label("start.html h1")
+        field.fill("First & second")
+        page.locator("#save").click()
+        expect(page.locator("output")).to_contain_text("Saved")
+        self.assertEqual(
+            source.read_bytes(),
+            before.replace(b"Your first page", b"First &amp; second"),
+        )
+        page.reload()
+        expect(page.get_by_label("start.html h1")).to_have_value("First & second")
+
+    def test_hybrid_submission(self):
+        shutil.copytree(ROOT / "examples/hybrid", self.root, dirs_exist_ok=True)
+        page = self.browser.new_page()
+        page.goto(self.launch("serve", ".", "--base-path", "/repo/"))
+        page.get_by_label("Message").fill("hello")
+        with page.expect_response("**/repo/contact") as response:
+            page.get_by_role("button", name="Send").click()
+        self.assertEqual(response.value.json(), {"received": 5})
+
     def test_reload(self):
         (self.root / "site.toml").touch()
         file = self.root / "app.py"
