@@ -392,9 +392,9 @@ class UpdateTests(LinuxBundle):
         self.active(9)
         self.interrupt_activation("switch", "10")
         cache = self.prefix / ".updates"
-        # Older launchers infer a hold only without a published identity.
-        self.assertFalse((cache / "identity").exists())
-        self.assertTrue((cache / "switch-identity").is_file())
+        # Earlier launchers must reject this transitional identity.
+        identity = b"org.example.demo\n1\n"
+        self.assertEqual((cache / "identity").read_bytes(), identity + b"switching\n")
         self.assertIn("held=yes", self.update("check"))
         self.update(error="held")
         self.active(9)
@@ -402,8 +402,7 @@ class UpdateTests(LinuxBundle):
         self.update(error="held")
         self.active(10)
         self.assertEqual((cache / "hold").read_bytes(), b"10\n")
-        self.assertTrue((cache / "identity").is_file())
-        self.assertFalse((cache / "switch-identity").exists())
+        self.assertEqual((cache / "identity").read_bytes(), identity)
         self.interrupt_activation("switch", "9", active=10)
         shutil.rmtree(self.prefix / "10")
         self.update("switch", 10)

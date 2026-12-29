@@ -41,14 +41,18 @@ trap 'rm -rf -- "$stage"' EXIT
 cp -- "$key" "$stage/publisher"
 printf '%s\n1\n' "$app" > "$stage/identity"
 cache="$root/.updates"
-identity="$cache/identity"
-if [ ! -e "$identity" ] && [ -f "$cache/switch-identity" ]; then
-  identity="$cache/switch-identity"
-fi
+# Transitional cache format. Only an updater that understands a pending
+# switch can recover it. Older versions must stop before changing the hold.
+printf '%s\n1\nswitching\n' "$app" > "$stage/switching"
+switching=no
 if [ -e "$cache" ]; then
   cmp -s "$cache/publisher" "$stage/publisher" || fail "Publisher key changed"
-  if [ -e "$identity" ]; then
-    cmp -s "$identity" "$stage/identity" || fail "Incompatible application or data version"
+  if [ -e "$cache/identity" ]; then
+    if cmp -s "$cache/identity" "$stage/switching"; then
+      switching=yes
+    else
+      cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
+    fi
   else
     cmp -s "$root/current/.surface" "$stage/identity" ||
       fail "Cannot identify legacy cache. Use a fresh private prefix."
@@ -60,7 +64,7 @@ if [ -L "$root/current" ]; then
   number "$current" || fail "Invalid installed build link"
   # A missing active directory does not prevent restoring a signed cached
   # copy. An existing conflicting marker always blocks switching.
-  if [ -e "$root/current/.surface" ] || [ ! -f "$identity" ]; then
+  if [ -e "$root/current/.surface" ] || [ ! -f "$cache/identity" ]; then
     cmp -s "$stage/identity" "$root/current/.surface" ||
       fail "Incompatible application or data version"
   fi
@@ -129,7 +133,7 @@ prepare() {
 }
 
 prepare "$version" "$archive" "$signature"
-held=no
+held=$switching
 if [ -f "$cache/hold" ] && [ "$current" -gt 0 ] &&
    printf '%s\n' "$current" | cmp -s - "$cache/hold"; then
   held=yes
@@ -157,7 +161,7 @@ fi
 # available for recovery even if the process stops before the final rename.
 # Preserve an inferred rollback before the identity makes it indistinguishable
 # from an interrupted upgrade, even during an explicit switch.
-if [ "$held" = yes ] && [ ! -f "$cache/identity" ]; then
+if [ "$held" = yes ]; then
   printf '%s\n' "$current" > "$stage/hold"
   sync "$stage/hold"
 fi
@@ -168,12 +172,12 @@ if [ ! -d "$cache" ]; then
   sync "$stage/cache/publisher" "$stage/cache/identity" "$stage/cache"
   mv -T -- "$stage/cache" "$cache"
   sync "$root"
-elif [ ! -f "$cache/identity" ]; then
+elif [ "$switching" = yes ] || [ ! -f "$cache/identity" ]; then
   if [ -f "$stage/hold" ]; then mv -T -- "$stage/hold" "$cache/hold"; fi
   sync "$stage/identity" "$cache"
   mv -T -- "$stage/identity" "$cache/identity"
   sync "$cache"
-  rm -f -- "$cache/switch-identity"
+  switching=no
 fi
 remember() {
   if verified "$1" "$cache/$1" 2>/dev/null; then return; fi
@@ -196,12 +200,13 @@ fi
 if [ "$action" = switch ] && [ "$version" -lt "$highest" ]; then
   printf '%s\n' "$version" > "$stage/hold"
   sync "$stage/hold"
-  # Older updaters require exactly one number in hold. Until both renames
-  # commit, let both generations infer the hold from the active link as
-  # for a legacy cache. Retain the identity for missing-bundle recovery.
+  # No single hold number can cover both sides of a held-to-held switch.
+  # Publish the transitional identity before replacing either number.
   if [ "$held" = yes ] && [ "$current" != "$version" ]; then
-    mv -Tf -- "$cache/identity" "$cache/switch-identity"
+    sync "$stage/switching"
+    mv -Tf -- "$stage/switching" "$cache/identity"
     sync "$cache"
+    switching=yes
   fi
   mv -Tf -- "$stage/hold" "$cache/hold"
   sync "$cache"
@@ -209,8 +214,10 @@ fi
 ln -s "$version" "$stage/next"
 mv -Tf -- "$stage/next" "$root/current"
 sync "$root"
-if [ ! -f "$cache/identity" ]; then
-  mv -T -- "$cache/switch-identity" "$cache/identity"
+if [ "$switching" = yes ]; then
+  printf '%s\n1\n' "$app" > "$stage/identity"
+  sync "$stage/identity"
+  mv -Tf -- "$stage/identity" "$cache/identity"
   sync "$cache"
 fi
 if [ "$version" -eq "$highest" ]; then rm -f -- "$cache/hold"; fi
