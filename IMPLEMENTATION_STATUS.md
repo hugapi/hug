@@ -1,5 +1,14 @@
 # Implementation status
 
+**29 December 2026 · [APIs and commands](docs/first-class.md).**
+The task branch adds explicit HTTP methods, grouped registrations, response
+contracts, native client tests, console entry points and interactive local
+OpenAPI documentation. Inventory exercises loopback and in-process dispatch.
+The CLI runner and installed script share command execution. HTTP and CLI
+remain separate choices. Optional model integration and the local ASGI
+bridge have additional dependency and transport limits. Qualification is
+revision-specific. No change to the active beta.
+
 **28 December 2026 · [Float example guidance](docs/fixtures.md#when-a-whole-number-should-be-a-float).**
 Saved example checks and interface plans flag explicit integers passed
 to float parameters. Direct Python still receives the original literal.

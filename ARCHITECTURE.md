@@ -1,5 +1,13 @@
 # Hug 3 architecture
 
+[Application composition](docs/first-class.md) adds a snapshot of selected
+registrations to an entry module. The worker compiles each registration
+with the same typed plan as a standalone operation. Both the listener and
+the Python test client consume one route table. Public projection precedes
+HTTP encoding, even for explicit envelopes. The named command dispatcher
+also serves mounted commands. Static inspection stays separate from trusted
+runtime reflection.
+
 Read [ADR 001](docs/decisions/001-native-worker.md) for the execution boundary.
 [Progress](IMPLEMENTATION_STATUS.md) distinguishes design from implemented behavior.
 

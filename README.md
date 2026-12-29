@@ -4,6 +4,8 @@
 
 **Write useful Python. Decide how to use it later.**
 
+Building an API or installing a command? [Try the five-minute inventory walkthrough](docs/first-class.md) for typed HTTP routes, interactive documentation and a nested console command.
+
 Start with the Python already on your computer. After [installing Hug 3](docs/installation.md),
 choose a window, a terminal or a browser.
 

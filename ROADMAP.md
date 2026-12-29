@@ -1,5 +1,14 @@
 # Hug 3 delivery plan
 
+## Priority · first-class APIs and commands
+
+Exercise the [inventory migration](docs/first-class.md) with an installed
+command, generated clients and native HTTP. Preserve the simple function
+path. Verify grouped static review, scoped dependencies, independent
+application selection and wire compatibility before widening the HTTP host.
+Track native background work and duplex connections separately from the
+optional ASGI bridge.
+
 ## Priority · first-class terminal applications
 
 [HOPE 336](https://github.com/hugapi/HOPE/blob/3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1/all/HOPE-336--First-Class-Terminal-Applications.md)

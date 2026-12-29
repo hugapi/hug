@@ -1,0 +1,137 @@
+# Move an API and a command to Hug
+
+Start with one operation. Keep its Python function callable, choose which
+interfaces may expose it, then test the public result on each. A single
+function still works with `hug run file.py function` without importing Hug.
+
+## Five minutes with inventory
+
+Use a fresh environment with the matching Hug 3 wheel installed. From the
+source tree, install the fictional shop and try its command.
+
+```sh
+python -m pip install ./examples/inventory
+inventory users list --help
+inventory users ls -s active
+cd examples/inventory
+hug run app.py users list -s active
+hug inspect --runtime app.py --openapi > inventory.json
+hug dev app.py
+```
+
+Both commands print `["Ada"]`. In a browser, append `/docs` to the printed
+loopback address. Select GET, enter SKU 7 and send without credentials.
+Expect 403. For PUT, enter SKU 7, authorization `Bearer demo` and JSON
+`{"stock":5}`. Send once. Look for 201, Location `/items/7` and only
+`sku` and `stock` in the response. Repeating the write returns 200.
+Try negative stock for 400. With the same demo authorization, GET still
+shows 5. DELETE returns 204 and GET now returns the typed 404 problem.
+
+The token and stockroom are fictional. Each worker starts empty.
+Stop the server with Ctrl+C. See [API exploration](application-openapi.md)
+for generated Python and TypeScript clients and a read-only reference.
+
+## Compose explicitly
+
+If you used [FastAPI routers](https://fastapi.tiangolo.com/tutorial/bigger-applications/)
+or [Typer subcommands](https://typer.tiangolo.com/tutorial/subcommands/add-typer/),
+start with one group per resource. This example uses the installed package.
+
+```python
+import hug
+from inventory import users
+from inventory.items import items
+
+shop = hug.Group(title="Stock")
+shop.include(items, cli=False)
+shop.include(users, http=False)
+
+internal = hug.Group(docs=False)
+internal.include(items, prefix="/v2", cli=False)
+
+hug.mount(shop)
+```
+
+Only the shop is mounted in this module. The second app has separate
+registrations under `/v2/items` and no docs. Both still call the same
+functions and share their module globals. Use scoped providers for
+independent state. Review application-created URLs when changing a prefix.
+The example's Location header is relative to the original root.
+
+Declare operations before inclusion. Inclusion seals the child and copies
+selected registrations in declaration order. Group tags accumulate and
+child HTTP providers win by name. CLI defaults belong on `@group.cli`.
+Use `@group.lifespan` on a zero-argument generator to acquire HTTP resources
+before yielding once and release them in a finally block. Including the
+same group twice runs the hook once per session. Module `@hug.lifespan`
+belongs to that module. Pass the module to the test client for those hooks.
+Mounting HTTP and CLI does not opt anything into MCP, AI or forms.
+
+## Port the wire contract
+
+| Existing convention | Hug choice |
+| --- | --- |
+| HTTP method decorators | Use `@app.put("/items/{sku}")` or `@app.route("PUT", "/items/{sku}")`. Register HEAD and OPTIONS explicitly. An unavailable verb returns 405 with Allow. |
+| Query, header and cookie annotations | Use `inputs={"version": ("header", "X-Version"), "lang": ("cookie", "Locale"), "dry": ("query", "dry-run")}`. The Python annotations still control conversion. |
+| Body fields | POST, PUT and PATCH take a JSON object of named values. Use the path for required identifiers. Other methods take remaining values in the query. Duplicate scalar sources and invalid fields fail with 400. |
+| [Response model](https://fastapi.tiangolo.com/tutorial/response-model/) | Annotate a public record. Private fields stay out of results and docs. Use `include` for narrower selection. Check the public representation in tests. |
+| Response status and headers | Declare `status=201`, `response_headers={"Location": "New item URL"}` and return `hug.Response(item, headers={"Location": url})`. Declare alternatives with `responses={404: Problem}`. See [HTTP responses](http-responses.md). |
+| Dependencies | Bind `provide={"_actor": identify}` to a private keyword-only argument. A provider can raise PermissionError. A declared security scheme only documents access. See [provider lifetimes](providers.md). |
+| Console applications | Point a project script at the group's bound `main`. Group names form the command path. See [named commands](named-commands.md) for aliases, input precedence, prompts, callbacks, exit codes and completion. |
+
+When omission leaves a value unchanged and null clears it, use a distinct
+default. This also works in a direct Python call.
+
+```python
+import hug
+
+app = hug.Group()
+
+@app.patch("/items/{sku}")
+def label(sku: int, label: str | None = hug.UNSET) -> str:
+    if label is hug.UNSET:
+        return "keep"
+    return "clear" if label is None else label
+```
+
+For a text response, declare `media_type="text/plain"` and return a string.
+The header descriptions document values supplied by the handler.
+Serve the browser application from the same origin. A separate frontend
+origin cannot assume that adding an OPTIONS handler enables CORS.
+Review [ASGI interoperability](asgi.md) before moving middleware, background
+work or WebSockets. The bridge is intended for bounded local applications.
+Native HTTP supports [NDJSON and server-sent events](streams.md).
+
+## Test the installed shop
+
+Save as `test_shop.py` and run with pytest. The HTTP client uses the native
+router. The runner uses the console dispatcher. Neither requires a live
+listener. This test explicitly deletes the item it creates.
+
+```python
+import hug
+from inventory import app
+from inventory.items import identify
+
+def test_shop():
+    with hug.TestClient(app, overrides={identify: lambda request: "Lin"}) as client:
+        reply = client.put("/items/99", json={"stock": 3})
+        assert reply.status_code == 201
+        assert reply.headers["Location"] == "/items/99"
+        assert reply.json() == {"sku": 99, "stock": 3}
+        assert client.delete("/items/99").content == b""
+    with hug.TestClient(app) as other:
+        assert other.get("/items/99").status_code == 403
+    runner = hug.CliRunner(app)
+    with runner.isolated_filesystem():
+        result = runner.invoke(["users", "list", "-s", "active"])
+        assert result.exit_code == 0, result.stderr
+        assert result.stdout == '["Ada"]\n'
+```
+
+The context manager shuts down resources even when assertions fail.
+Use `params`, `headers`, `cookies` and either `json` or `content` on
+requests. Test streaming, disconnects and real network headers separately
+over loopback. Runner stream and directory changes are process-wide.
+Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
+also check a clean installation to catch entry-point packaging mistakes.
