@@ -271,6 +271,8 @@ class WorkspaceTests(unittest.TestCase):
         for expected in ([["0", "1"], ["1", "2"]], [["0", "3"]]):
             page = self.send("take", token=token, limit=2, approval="once")["result"]
             self.assertEqual(page["preview"]["rows"], expected)
+            preview = self.send("inspect", token=token)["result"]["preview"]
+            self.assertIn("Preview leaves the iterator in place.", preview["text"])
         data = self.send(
             "call", module="builtins", name="bytes", args=[[65, 66]], approval="once"
         )["result"]

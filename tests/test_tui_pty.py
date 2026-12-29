@@ -320,7 +320,7 @@ def quote(weight: int):
             self.send("r")
             self.expect("Type yes")
             self.send(" yes\r")
-            self.expect("No items read")
+            self.expect("Preview leaves the iterator in place.")
             self.send("c\x152\r")
             self.expect("Advance once by up to 2 items?")
             self.send("\x1b")

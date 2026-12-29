@@ -536,7 +536,10 @@ def _preview(value, start, limit):
         "__next__" in type.__dict__["__dict__"].__get__(c)
         for c in type.__dict__["__mro__"].__get__(cls)
     ):
-        return {"kind": "iterator", "text": f"{type_name(value)} · No items read"}
+        return {
+            "kind": "iterator",
+            "text": f"{type_name(value)} · Preview leaves the iterator in place.",
+        }
     if value is None:
         return {"kind": "none", "text": "None"}
     return {
