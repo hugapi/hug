@@ -423,12 +423,175 @@
           "content-type": "application/json; charset=utf-8",
           "www-authenticate": ""
         }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided Basic HTTP Authentication credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided API Key Header Authentication credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Token verification credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "token realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided Token verification credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "token realm=\"simple\""
+        }
       ]
     ],
-    "candidate": {
-      "error": "ValueError: username: choose a supported Python type such as username: str"
-    },
-    "match": false
+    "candidate": [
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        200,
+        "Successfully authenticated with user: User1",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": ""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided Basic HTTP Authentication credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided API Key Header Authentication credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Token verification credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "token realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Invalid Authentication": "Provided Token verification credentials were invalid"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "token realm=\"simple\""
+        }
+      ]
+    ],
+    "match": true
   },
   "versioning": {
     "oracle": [
@@ -555,12 +718,35 @@
           "content-type": "application/json; charset=utf-8",
           "access-control-allow-origin": "*"
         }
+      ],
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*"
+        }
       ]
     ],
-    "candidate": {
-      "error": "ValueError: Use CORSMiddleware with an explicit origin allowlist."
-    },
-    "match": false
+    "candidate": [
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*"
+        }
+      ],
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*"
+        }
+      ]
+    ],
+    "match": true
   },
   "override_404": {
     "oracle": [
@@ -642,12 +828,58 @@
         {
           "content-type": "application/json; charset=utf-8"
         }
-      ]
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      {
+        "committed": [
+          "hello",
+          "world",
+          ":)"
+        ],
+        "users": 1
+      }
     ],
-    "candidate": {
-      "error": "ValueError: data: choose a supported Python type such as data: str"
-    },
-    "match": false
+    "candidate": [
+      [
+        200,
+        "hello world :)",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      {
+        "committed": [
+          "hello",
+          "world",
+          ":)"
+        ],
+        "users": 1
+      }
+    ],
+    "match": true
   },
   "marshmallow_example": {
     "oracle": [

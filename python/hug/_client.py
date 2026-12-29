@@ -27,6 +27,40 @@ class TestResponse:
             raise ValueError(f"HTTP {self.status_code}")
 
 
+def _migration_issue(entry, sig):
+    """Reserve incompatible fixed routes. Never expose secrets as public fields."""
+    from ._signatures import _sensitive
+
+    if entry.kind not in ("post", "get") or "{" in entry.name:
+        return None
+    hints = [
+        p.annotation for p in sig.parameters.values() if p.name not in entry.provide
+    ]
+    if any(
+        _sensitive(name)
+        and name not in entry.provide
+        and not name.startswith("_")
+        and not getattr(p.annotation, "directive", False)
+        for name, p in sig.parameters.items()
+    ):
+        return "Use an explicit credential verifier instead of public secret inputs."
+    if any(
+        any(
+            base.__module__ == "marshmallow.schema" and base.__name__ == "Schema"
+            for base in type(hint).__mro__
+        )
+        for hint in (*hints, sig.return_annotation)
+    ):
+        return (
+            "Convert Marshmallow schemas to public fields and explicit result records."
+        )
+    return None
+
+
+def _unavailable(*args, **kwargs):
+    raise PermissionError("Route requires migration.")
+
+
 def _routes(app, bridge):
     from . import _worker
     from ._registry import bindings
@@ -37,7 +71,17 @@ def _routes(app, bridge):
         if not entry.http:
             continue
         fn = entry.function
-        plan = _worker._handler(fn, signature(fn), "dev", entry, bridge)
+        sig = signature(fn)
+        issue = _migration_issue(entry, sig) if bridge.legacy_http else None
+        if issue:
+            if vars(app).get("__hug_docs__"):
+                raise ValueError(f"{entry.name}: {issue}")
+            bridge.issues[entry.kind.upper(), entry.name] = issue
+            # Keep the path in the native router for overlap, method and
+            # fallback checks. Alternative spellings cannot reach the handler.
+            plan = (_unavailable, fn.__name__, "Migration required", [])
+        else:
+            plan = _worker._handler(fn, sig, "dev", entry, bridge)
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -112,6 +156,7 @@ class TestClient:
         self.headers = dict(headers or {})
         self._stack = None
         self._router = None
+        self._caller_thread = False
 
     def __enter__(self):
         from . import _native
@@ -125,6 +170,24 @@ class TestClient:
             bridge.in_process = True
             bridge.legacy_http = self.legacy_http
             bridge.documents = set()
+            bridge.issues = {}
+            bridge.public_cors = set()
+            bridge.public_cors_allowed = (
+                not any(
+                    vars(self.app).get(key)
+                    for key in (
+                        "__hug_middleware__",
+                        "__hug_context_factory__",
+                        "__hug_fallbacks__",
+                    )
+                )
+                and self.negotiation is None
+            )
+            if self.legacy_http:
+                from types import ModuleType
+
+                if isinstance(self.app, ModuleType):
+                    bridge.context_owner = self.app
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
@@ -133,6 +196,19 @@ class TestClient:
             )
             routes = _routes(self.app, bridge)
             self._documents = frozenset(bridge.documents)
+            from types import MappingProxyType
+
+            self.legacy_issues = MappingProxyType(bridge.issues)
+            self._public_cors = frozenset(bridge.public_cors)
+            if self.legacy_issues:
+                import warnings
+
+                for (method, path), reason in self.legacy_issues.items():
+                    warnings.warn(
+                        f"{method} {path} unavailable in legacy HTTP. {reason}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
             router = _native.fixture_routes(routes)
             stack.enter_context(resources(registered(self.app), bridge))
             self._router = router
@@ -186,6 +262,13 @@ class TestClient:
         try:
             if self._versioned:
                 path = version_path(path, pairs, self.default_version, self._versioned)
+            if (method.upper(), path.partition("?")[0]) in self.legacy_issues:
+                fields = Message()
+                fields["content-type"] = "application/json; charset=utf-8"
+                fields["cache-control"] = "no-store"
+                return TestResponse(
+                    501, fields, b'{"error":"This operation requires migration."}'
+                )
             content, pairs = decode(
                 content or b"",
                 pairs,
@@ -199,6 +282,21 @@ class TestClient:
         middleware = vars(self.app).get("__hug_middleware__", ())
         request = Request(path.partition("?")[0], pairs)
         request.method = method.upper()
+        if self.legacy_http:
+            from ._local import _LegacyContext
+
+            request.context = _LegacyContext()
+        public_cors = request.method == "GET" and request.path in self._public_cors
+        if public_cors:
+            if (
+                content
+                or middleware
+                or len(request.headers) != len(pairs)
+                or request.headers.keys()
+                & {"authorization", "cookie", "x-api-key", "proxy-authorization"}
+            ):
+                return TestResponse(403, Message(), b"")
+            pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
         if middleware and len(request.headers) != len(pairs):
             return TestResponse(400, Message(), b"")
         formatter = None
@@ -264,7 +362,13 @@ class TestClient:
                         hook.process_response(request, response)
                 return response
         status, raw, body, missing = self._router.dispatch(
-            method.upper(), path, pairs, content, _emit, request.context
+            method.upper(),
+            path,
+            pairs,
+            content,
+            _emit,
+            request.context,
+            self._caller_thread,
         )
         if missing and method.upper() == "GET" and not content:
             hosts = [v for k, v in pairs if k.lower() == "host"]
@@ -281,6 +385,34 @@ class TestClient:
         fields = Message()
         for key, value in raw:
             fields[key] = value
+        if public_cors and not missing and 200 <= status < 300:
+            if any(
+                name in fields
+                for name in (
+                    "set-cookie",
+                    "access-control-allow-origin",
+                    "access-control-allow-credentials",
+                )
+            ):
+                raise ValueError(
+                    "Do not combine wildcard CORS with cookies or additional CORS headers."
+                )
+            fields["access-control-allow-origin"] = "*"
+        if self.legacy_http and isinstance(request.context, _LegacyContext):
+            if status == 403 and request.context.challenge:
+                failure, challenge = request.context.challenge
+                status = 401
+                body = _json.dumps(failure).encode()
+                del fields["content-length"]
+                del fields["content-type"]
+                fields["content-type"] = "application/json"
+                fields["www-authenticate"] = challenge
+            elif (
+                200 <= status < 300
+                and request.context.basic_verified
+                and "www-authenticate" not in fields
+            ):
+                fields["www-authenticate"] = ""
         response = TestResponse(status, fields, body)
         if (
             formatter

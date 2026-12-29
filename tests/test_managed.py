@@ -247,6 +247,110 @@ class Managed(unittest.TestCase):
             ]["application/json"]["schema"]
             self.assertEqual(schema["properties"]["values"]["items"]["type"], "integer")
 
+    def test_legacy_refusal(self):
+        app = hug.Group(docs=False)
+        invoked = []
+
+        @app.get("/ok")
+        def ok():
+            return "ok"
+
+        @app.post("/login")
+        def login(password: str):
+            invoked.append(password)
+
+        with self.assertRaisesRegex(ValueError, "secret"), hug.TestClient(app):
+            self.fail("secret fields should never enter the public plan")
+        with (
+            self.assertWarnsRegex(RuntimeWarning, "POST /login unavailable"),
+            hug.TestClient(app, legacy_http=True) as client,
+        ):
+            self.assertIn("verifier", client.legacy_issues["POST", "/login"])
+            self.assertEqual(client.get("/ok").json(), "ok")
+            response = client.post("/login", json={"password": "sensitive"})
+            self.assertEqual(response.status_code, 501)
+            self.assertNotIn("sensitive", response.text)
+            self.assertGreaterEqual(client.post("/log%69n", json={}).status_code, 400)
+        self.assertFalse(invoked)
+
+    def test_legacy_context_and_challenges(self):
+        api = ModuleType("mounted_legacy_api")
+        parent = ModuleType("mounted_legacy_parent")
+        with patch.dict(sys.modules, {api.__name__: api, parent.__name__: parent}):
+            exec(  # noqa: S102 - test module
+                """import hug
+events=[]
+def verify(user, password, context):
+    events.append(("check",context["id"]))
+    if password=="error":
+        raise TypeError("internal")
+    if password=="b":
+        return user
+@hug.get("/restricted",requires=hug.auth.basic(verify))
+def restricted(user:hug.directives.user):
+    events.append(("run",user))
+    return user
+@hug.get("/denied",requires=hug.auth.basic(verify))
+def denied():
+    raise PermissionError
+""",
+                vars(api),
+            )
+            exec(  # noqa: S102 - test module
+                """import hug
+import mounted_legacy_api as child
+@hug.context_factory()
+def start():
+    return {"id":"ctx"}
+@hug.delete_context()
+def stop(context,exception):
+    child.events.append(("end",exception is None))
+@hug.extend_api()
+def apis():
+    return [child]
+""",
+                vars(parent),
+            )
+            with hug.test.Client(parent) as c:
+                self.assertEqual(c.get("/restricted").status_code, 401)
+                self.assertEqual(api.events, [("end", False)])
+                success = c.get("/restricted", headers={"Authorization": "Basic YTpi"})
+                self.assertEqual(success.data, "a")
+                self.assertEqual(success.headers_dict["www-authenticate"], "")
+                self.assertEqual(
+                    api.events[1:], [("check", "ctx"), ("run", "a"), ("end", True)]
+                )
+                api.events.clear()
+                denial = c.get("/denied", headers={"Authorization": "Basic YTpi"})
+                self.assertEqual(denial.status_code, 403)
+                self.assertNotIn("www-authenticate", denial.headers_dict)
+                self.assertEqual(api.events, [("check", "ctx"), ("end", False)])
+                api.events.clear()
+                failure = c.get(
+                    "/restricted", headers={"Authorization": "Basic YTplcnJvcg=="}
+                )
+                self.assertEqual(failure.status_code, 500)
+                self.assertEqual(api.events, [("check", "ctx"), ("end", False)])
+                self.assertNotIn("internal", str(failure.data))
+
+    def test_legacy_thread_affinity(self):
+        app = hug.Group()
+        owner = threading.get_ident()
+
+        @app.get("/thread")
+        def thread():
+            return threading.get_ident() == owner
+
+        @app.get("/timed", timeout_ms=500)
+        def timed():
+            return threading.get_ident() == owner
+
+        with hug.test.Client(app) as client:
+            self.assertTrue(client.get("/thread").data)
+            self.assertFalse(client.get("/timed").data)
+        with hug.TestClient(app, legacy_http=True) as client:
+            self.assertFalse(client.get("/thread").json())
+
     def test_legacy_client(self):
         app = hug.Group()
         events = []

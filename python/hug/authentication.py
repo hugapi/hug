@@ -16,7 +16,48 @@ def verify(user, password):
     return check
 
 
+class _Challenge(PermissionError):
+    """Only failures produced by the credential check get an HTTP challenge."""
+
+    def __init__(self, scheme, reason):
+        self.scheme = scheme
+        self.reason = reason
+
+    def response(self):
+        label = {
+            "basic": "Basic HTTP Authentication",
+            "api_key": "API Key Header Authentication",
+            "token": "Token verification",
+            "bearer": "Bearer",
+        }[self.scheme]
+        if self.reason == "missing":
+            title, description = (
+                "Authentication Required",
+                f"Please provide valid {label} credentials",
+            )
+        elif self.reason == "invalid":
+            title, description = (
+                "Invalid Authentication",
+                f"Provided {label} credentials were invalid",
+            )
+        else:
+            title, description = "Authentication Error", self.reason
+        scheme = "Basic" if title == "Authentication Error" else self.scheme
+        return {"errors": {title: description}}, f'{scheme} realm="simple"'
+
+
 def _auth(scheme, verify_user):
+    try:
+        parameters = inspect.signature(verify_user).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    context_parameter = parameters.get("context")
+    if context_parameter is not None and context_parameter.kind not in (
+        inspect.Parameter.KEYWORD_ONLY,
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    ):
+        raise TypeError("Declare verifier context as a keyword parameter.")
+
     def require(request, **kwargs):
         if request is None:
             raise PermissionError
@@ -24,29 +65,39 @@ def _auth(scheme, verify_user):
             "X-Api-Key" if scheme == "api_key" else "Authorization"
         )
         if not value:
-            raise PermissionError
+            raise _Challenge(scheme, "missing")
         args = (value,)
         if scheme in ("basic", "bearer"):
-            kind, _, token = value.partition(" ")
+            kind, separator, token = value.partition(" ")
+            if scheme == "basic" and not separator:
+                raise _Challenge(scheme, "Authentication header is improperly formed")
             if kind.lower() != scheme or not token or " " in token:
-                raise PermissionError
+                raise _Challenge(scheme, "invalid")
             if scheme == "basic":
                 try:
                     name, password = (
                         base64.b64decode(token, validate=True).decode().split(":", 1)
                     )
                 except ValueError:
-                    raise PermissionError from None
+                    raise _Challenge(
+                        scheme,
+                        "Unable to determine user and password with provided encoding",
+                    ) from None
                 args = (name, password)
             else:
                 args = (token,)
-        user = verify_user(*args)
+        if context_parameter is not None and list(parameters).index("context") >= len(
+            args
+        ):
+            user = verify_user(*args, context=kwargs.get("context"))
+        else:
+            user = verify_user(*args)
         if inspect.isawaitable(user):
             if inspect.iscoroutine(user):
                 user.close()
             raise TypeError("Use a synchronous credential verifier.")
         if not user:
-            raise PermissionError
+            raise _Challenge(scheme, "invalid")
         request.context["user"] = user
 
     require.scheme = scheme

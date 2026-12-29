@@ -34,6 +34,12 @@ CASES = {
             "/authenticated",
             {"headers": {"Authorization": "fixture"}},
         ),
+        ("/authenticated", {"headers": {"Authorization": "Basic YTpi"}}),
+        ("/authenticated", {"headers": {"Authorization": "Basic %%%"}}),
+        ("/key_authenticated", {}),
+        ("/key_authenticated", {"headers": {"X-Api-Key": "invalid"}}),
+        ("/token_authenticated", {}),
+        ("/token_authenticated", {"headers": {"Authorization": "invalid"}}),
     ],
     "versioning": [("/v1/echo", {"text": "hello"}), ("/v3/echo", {"text": "hello"})],
     "file_upload_example": [
@@ -47,12 +53,15 @@ CASES = {
     ],
     "image_serve": [("/image.png", {})],
     "cors_middleware": [("/demo", {"headers": {"Origin": "https://app.example"}})],
-    "cors_per_route": [("/cors_supported", {})],
+    "cors_per_route": [
+        ("/cors_supported", {}),
+        ("/cors_supported", {"headers": {"Origin": "https://example.org"}}),
+    ],
     "override_404": [("/missing", {})],
     "sink_example": [("/all/hello", {})],
     "cli_object": [],
     "multiple_files/api": [("/part1", {})],
-    "sqlalchemy_example/demo/app": [("/hello", {})],
+    "sqlalchemy_example/demo/app": [("/hello", {}), ("/protected", {})],
     "marshmallow_example": [
         ("/dateadd", {"value": "2020-01-01T10:00:00", "addend": "1"})
     ],
@@ -260,6 +269,24 @@ def probe(key, old):
             )
         if key == "write_once":
             results.append(get.call_count)
+        if key == "sqlalchemy_example/demo/app":
+            from demo.context import session_factory
+            from demo.models import TestModel, TestUser
+
+            session_factory.remove()
+            try:
+                session = session_factory()
+                results.append(
+                    {
+                        "committed": [
+                            row.name
+                            for row in session.query(TestModel).order_by(TestModel.id)
+                        ],
+                        "users": session.query(TestUser).count(),
+                    }
+                )
+            finally:
+                session_factory.remove()
     return results
 
 

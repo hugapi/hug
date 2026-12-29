@@ -74,6 +74,7 @@ class _Router(Protocol):
         body: bytes,
         send: Any = None,
         context: Any = None,
+        caller_thread: bool = False,
     ) -> tuple[int, list[tuple[str, str]], bytes, bool]: ...
     def request(
         self, method: str, target: str, headers: list[tuple[str, str]], body: bytes

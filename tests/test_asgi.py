@@ -86,6 +86,51 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_legacy_public_cors(self):
+        routes = hug.Group()
+        calls = []
+
+        @routes.get("/shared")
+        def shared(cors: hug.directives.cors = "*"):
+            calls.append(cors)
+            return "ok"
+
+        @routes.get("/private")
+        def private():
+            calls.append("private")
+            return "private"
+
+        with self.assertRaisesRegex(ValueError, "allowlist"), hug.TestClient(routes):
+            self.fail()
+        app = Application(routes, host="testserver", legacy_http=True)
+        await self.start(app)
+        origin = (HOST, (b"origin", b"https://example.org"))
+        success = await http(app, path="/shared", headers=origin)
+        self.assertEqual(success[0]["status"], 200)
+        self.assertEqual(
+            dict(success[0]["headers"])[b"access-control-allow-origin"], b"*"
+        )
+        for key in (b"authorization", b"cookie", b"x-api-key"):
+            result = await http(
+                app, path="/shared", headers=(*origin, (key, b"example"))
+            )
+            self.assertEqual(result[0]["status"], 403)
+        for path in ("/private", "/unknown"):
+            result = await http(app, path=path, headers=origin)
+            self.assertEqual(result[0]["status"], 403)
+        self.assertEqual(calls, ["*"])
+        protected = hug.Group()
+
+        @protected.get("/bad", requires=lambda: True)
+        def bad(cors: hug.directives.cors = "*"):
+            return cors
+
+        with (
+            self.assertRaisesRegex(ValueError, "allowlist"),
+            hug.TestClient(protected, legacy_http=True),
+        ):
+            self.fail()
+
     async def test_encoded_literal_cannot_be_handled_as_a_capture(self):
         routes = hug.Group()
         seen = []

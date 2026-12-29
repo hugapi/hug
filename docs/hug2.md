@@ -67,7 +67,10 @@ with hug.use.Local(routes) as service:
 The example token is synthetic. Keep real credentials out of code, descriptions
 and logs. Basic takes a two-argument verifier, bearer strips its scheme, token passes
 the complete Authorization value, and api_key reads X-Api-Key. Use api_key alone.
-A denied request returns 403. A request-only requirement also denies a managed
+Default clients receive 403 on denial. In legacy HTTP mode a missing or
+invalid credential returns 401 with the scheme challenge. A separate
+permission denial remains 403. A verifier can declare a trailing `context`
+parameter. A verifier exception never triggers a second attempt. A request-only requirement also denies a managed
 Python call without credentials. For private `provide=` inputs, use the registered
 route through `hug.use.Local`. Direct raw calls are trusted Python, never a security
 boundary. Attach different policies to separate wrappers around a shared core.
@@ -123,7 +126,11 @@ Keep `hug.type(error_text=...)` messages suitable for public display.
 
 Use `with hug.test.Client(app) as client:` to reuse a single router and
 lifespan across calls. Outside the block each request opens and closes its own
-lifespan. A response has `status` such as `"200 OK"`, numeric `status_code`,
+lifespan. Untimed synchronous test handlers run on the calling thread,
+which preserves thread-local fixtures such as in-memory SQLite. A nested
+fixture on that runtime thread is refused. Use a separate thread for a nested
+client. Timed handlers, ordinary TestClient, WSGI and ASGI still use workers.
+Use a shared database for those workers. A response has `status` such as `"200 OK"`, numeric `status_code`,
 `headers_dict` and `data`. This adapter accepts relative paths, query_string
 and GET field dictionaries. For other hosts or schemes use ASGI.
 
@@ -166,7 +173,11 @@ the cookie is Secure, HttpOnly and SameSite=Lax. Use a trusted TLS terminator.
 `session: hug.directives.session` receives the session mapping. Only successful
 responses persist changes. Session data alone does not establish identity.
 CORS preflight accepts explicit origins and fixed registered methods with
-Content-Type, Authorization or X-Api-Key. Wildcards are refused.
+Content-Type, Authorization or X-Api-Key. CORSMiddleware refuses wildcards.
+For public GETs only, legacy HTTP accepts `cors: hug.directives.cors = "*"`.
+Use a fixed path, no credentials, other injected arguments, policies, middleware,
+fallbacks or negotiation. This permits simple reads. Use the explicit allowlist
+for preflight, authenticated requests and more complex routes.
 
 Plain bool in a managed Python call retains Python truthiness, so the string
 `"false"` is true. Use `hug.types.smart_boolean` to parse textual flags.
@@ -221,6 +232,20 @@ providers commit. If cleanup fails, the redirect is withheld. Keep request
 middleware on the declaring module. Serving only a group with module
 middleware is refused, even for handlers imported from another module.
 
+## Routes that require migration
+
+In legacy HTTP mode a fixed GET or POST with a public secret input or a
+Marshmallow schema instance is reserved and unavailable. The client emits
+a runtime warning and exposes `client.legacy_issues[(method, path)]` after
+startup. Requests to the exact route receive 501 without running the handler.
+This keeps sibling routes usable without publishing secret inputs or claiming
+the unsupported operation works. With generated HTTP docs enabled, startup
+fails instead of advertising an unavailable operation. Replace password
+parameters with explicit credential verification and schema objects with
+public fields. A mounted module can use its parent's legacy context factory
+and cleanup. Defining context hooks in both modules requires an explicit
+choice.
+
 ## Recorded migration gaps
 
 The case baseline in `tools/hug2/cases.json` records exact observed outcomes.
@@ -238,12 +263,12 @@ modules and examples without an independent probe.
 | Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. |
 | Hello world, Unicode, JSON POST, birthday tests and three quick-start files | Match. The quick-start fixtures freeze the timer and check local calls plus available HTTP routes. The archived tests import Falcon status strings. |
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
-| Authentication | The archived module also declares untyped login inputs. The native planner refuses them. Use explicit typed fields and credential verifiers. Denial is 403 without a Basic challenge. |
-| Per-route wildcard CORS | Use exact origins with CORSMiddleware. |
-| SQLAlchemy | The untyped data parameter blocks the archived app. Move transaction lifetime to a request provider and project public fields. |
+| Authentication | Basic success, missing, invalid and malformed credentials, and missing and invalid API keys and tokens match. The separate login operation requires migration. |
+| Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
+| SQLAlchemy | The synchronous test matches the greeting, protected denial and committed rows in a fresh session. User creation and schema output require migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 
-Twenty-four of twenty-seven observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+All 27 selected observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
 and uses the compatibility test helper. The selected dependency pins are
 fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
 They are optional to the installed Hug 3 framework. The managed tutorial

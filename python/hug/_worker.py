@@ -1368,7 +1368,24 @@ def _handler(
         from .directives import cors
 
         if any(p.annotation is cors for p in injections):
-            raise ValueError("Use CORSMiddleware with an explicit origin allowlist.")
+            if (
+                not getattr(await_result, "legacy_http", False)
+                or not binding
+                or binding.kind != "get"
+                or "{" in binding.name
+                or len(injections) != 1
+                or injections[0].default != "*"
+                or binding.provide
+                or binding.inputs
+                or binding.security
+                or getattr(function, "__hug_checks__", ())
+                or getattr(function, "__globals__", {}).get("__hug_context_factory__")
+                or not await_result.public_cors_allowed
+            ):
+                raise ValueError(
+                    "Use CORSMiddleware with an explicit origin allowlist."
+                )
+            await_result.public_cors.add(binding.name)
         signature = signature.replace(
             parameters=[p for p in signature.parameters.values() if p not in injections]
         )
@@ -1461,7 +1478,13 @@ def _handler(
         page=page,
         propagate=propagate,
     )
-    bound = guard(bound, function, binding, injections)
+    bound = guard(
+        bound,
+        function,
+        binding,
+        injections,
+        owner=getattr(await_result, "context_owner", None),
+    )
     if respond:
         bound = respond(bound)
     if binding and binding.version is not None:

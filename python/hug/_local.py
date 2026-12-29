@@ -318,12 +318,39 @@ class Request:
         return self.headers.get(name.lower(), default)
 
 
-def guard(handler, fn, binding, injections):
+class _LegacyContext(dict):
+    """Per-request metadata stays out of the application mapping."""
+
+    challenge = None
+    basic_verified = False
+
+
+def guard(handler, fn, binding, injections, *, owner=None):
     """Apply the same requirements before any provider or handler runs."""
     checks = getattr(fn, "__hug_checks__", ())
-    if not checks and not injections:
-        return handler
+    from ._registry import _HTTP
+
     module = sys.modules.get(fn.__module__)
+    if owner is not None and owner is not module:
+        hooks = ("__hug_context_factory__", "__hug_delete_context__")
+        if any(name in vars(owner) for name in hooks):
+            if module and any(name in vars(module) for name in hooks):
+                raise ValueError("Choose one context owner when extending an API.")
+            module = owner
+    if (
+        not checks
+        and not injections
+        and not (
+            module
+            and binding
+            and binding.kind in _HTTP
+            and any(
+                key in vars(module)
+                for key in ("__hug_context_factory__", "__hug_delete_context__")
+            )
+        )
+    ):
+        return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
         len(checks) != 1 or binding is None or not binding.http or binding.provide
@@ -368,16 +395,26 @@ def guard(handler, fn, binding, injections):
             return execute(context, request, authorization, args, kwargs)
 
     def execute(context, request, authorization, args, kwargs):
+        from .authentication import _Challenge
+
+        legacy = request is not None and isinstance(request.context, _LegacyContext)
         for check in checks:
-            denied = _supply(
-                check,
-                {
-                    "request": request,
-                    "response": None,
-                    "context": context,
-                    "module": module,
-                },
-            )
+            try:
+                denied = _supply(
+                    check,
+                    {
+                        "request": request,
+                        "response": None,
+                        "context": context,
+                        "module": module,
+                    },
+                )
+            except _Challenge as error:
+                if legacy:
+                    request.context.challenge = error.response()
+                raise
+            if legacy and getattr(check, "scheme", None) == "basic":
+                request.context.basic_verified = True
             if denied is False or (denied and denied is not True):
                 raise PermissionError
         with ExitStack() as directives:

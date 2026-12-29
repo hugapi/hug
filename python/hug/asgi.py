@@ -162,7 +162,7 @@ class Application:
                 }
             )
 
-    def _headers(self, scope):
+    def _headers(self, scope, target):
         hosts, origins, pairs = [], [], []
         size = 0
         for index, (name, value) in enumerate(scope.get("headers", ())):
@@ -184,7 +184,15 @@ class Application:
             origins
             and origins != [b"http://" + self._host]
             and scope["type"] == "http"
-            and allowed(self._app, origins[0].decode("ascii"))
+            and (
+                allowed(self._app, origins[0].decode("ascii"))
+                or (
+                    self._ready
+                    and scope.get("method") == "GET"
+                    and target is not None
+                    and target.partition("?")[0] in self._client._public_cors
+                )
+            )
         ):
             pairs.append(("origin", origins[0].decode("ascii")))
             return pairs
@@ -209,8 +217,8 @@ class Application:
             scheme = "ws" if socket else "http"
             if scope.get("scheme", scheme) != scheme:
                 raise PermissionError
-            headers = self._headers(scope)
             target = _target(scope, self._prefix)
+            headers = self._headers(scope, target)
             if target is None or len(target) > 8192:
                 status = 414
             elif not self._ready or self._active >= 16:

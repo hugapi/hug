@@ -13,6 +13,7 @@ class Client:
 
     def __init__(self, api_or_module):
         self.app = TestClient(api_or_module, legacy_http=True)
+        self.app._caller_thread = True
         self._active = False
 
     def __enter__(self):

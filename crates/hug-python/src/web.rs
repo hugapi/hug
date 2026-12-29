@@ -648,7 +648,7 @@ async fn invoke<T: Send + 'static>(
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
-    let callback = cancel::blocking(site.shutdown.clone(), move || {
+    let work = move || {
         let _permit = permit;
         worker.measure(method, "callback", || {
             Python::attach(|py| {
@@ -670,7 +670,18 @@ async fn invoke<T: Send + 'static>(
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
-    });
+    };
+    // Preserve thread-bound fixture resources (for example SQLite memory
+    // databases) after normal admission and binding. Timed operations always
+    // need a separate worker to keep their deadline independently observable.
+    if deadline.is_none() && fixture::caller_thread() {
+        let result = work();
+        if let Some(observation) = waiting {
+            observation.finish(false);
+        }
+        return result;
+    }
+    let callback = cancel::blocking(site.shutdown.clone(), work);
     let result = if let Some(end) = deadline {
         match tokio::time::timeout_at(end.into(), callback).await {
             Ok(value) if Instant::now() < end => value,

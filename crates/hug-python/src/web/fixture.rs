@@ -9,16 +9,32 @@ use tower::ServiceExt;
 
 const HOST: &str = "127.0.0.1:0";
 
+// Only the synchronous compatibility tester opts in. This runtime
+// belongs to one fixture dispatch, never to a listener or another client.
+tokio::task_local! {
+    static CALLER_THREAD: bool;
+}
+
+pub(super) fn caller_thread() -> bool {
+    CALLER_THREAD.try_with(|flag| *flag).unwrap_or(false)
+}
+
 fn dispatch(
     router: Router,
     request: Request<Body>,
     limit: usize,
     send: Option<Py<PyAny>>,
+    caller_thread: bool,
 ) -> io::Result<(Parts, Bytes)> {
+    if CALLER_THREAD.try_with(|_| ()).is_ok() {
+        return Err(io::Error::other(
+            "Cannot start a second fixture on the same runtime thread. Use a separate thread for a nested client.",
+        ));
+    }
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(async {
+        .block_on(CALLER_THREAD.scope(caller_thread && send.is_none(), async {
             let pending = router.oneshot(request);
             tokio::pin!(pending);
             let response = if let Some(callback) = &send {
@@ -78,7 +94,7 @@ fn dispatch(
             }
             let bytes = to_bytes(body, limit).await.map_err(io::Error::other)?;
             Ok((parts, bytes))
-        })
+        }))
 }
 
 #[pyclass]
@@ -132,7 +148,7 @@ impl Client {
         let request = request
             .body(Body::from(body.unwrap_or_default()))
             .map_err(io::Error::other)?;
-        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024, None)?;
+        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024, None, false)?;
         if let Some(value) = header_value(&response.headers, "set-cookie") {
             self.cookie = value.split(';').next().map(str::to_owned);
         }
@@ -195,11 +211,11 @@ impl HttpClient {
         body: Vec<u8>,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>)> {
         let (status, fields, data, _) =
-            self.dispatch(py, method, target, headers, body, None, None)?;
+            self.dispatch(py, method, target, headers, body, None, None, false)?;
         Ok((status, fields, data))
     }
 
-    #[pyo3(signature=(method,target,headers,body,send=None,context=None))]
+    #[pyo3(signature=(method,target,headers,body,send=None,context=None,caller_thread=false))]
     #[allow(clippy::too_many_arguments)]
     fn dispatch(
         &self,
@@ -210,6 +226,7 @@ impl HttpClient {
         body: Vec<u8>,
         send: Option<Py<PyAny>>,
         context: Option<Py<PyAny>>,
+        caller_thread: bool,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>, bool)> {
         let mut request = Request::builder().method(method).uri(target);
         if !headers
@@ -225,8 +242,15 @@ impl HttpClient {
             request = request.extension(std::sync::Arc::new(value));
         }
         let request = request.body(Body::from(body)).map_err(io::Error::other)?;
-        let (parts, bytes) =
-            py.detach(move || dispatch(self.router.clone(), request, 16 * 1024 * 1024, send))?;
+        let (parts, bytes) = py.detach(move || {
+            dispatch(
+                self.router.clone(),
+                request,
+                16 * 1024 * 1024,
+                send,
+                caller_thread,
+            )
+        })?;
         let headers = parts
             .headers
             .iter()
