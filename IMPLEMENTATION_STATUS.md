@@ -1,5 +1,17 @@
 # Implementation status
 
+**Combined local integration · under review.** The nine feature histories
+share one core and separately installed providers. The aggregate extras
+`all` and `everything` use the same requirements. The base wheel stays
+independent. Static website export uses `--static` or `--hybrid`, while
+`--platform web` packages a bespoke application. Desktop runs use Flutter.
+The [protocol tests](tests/test_protocol_hooks.py) require the original
+operation's adapter policy even for a partial. The [schema tests](tests/test_managed.py)
+exercise invocation-local field ownership on Marshmallow 3.26 and 4.4.
+Only 3.26 provides inferred fields. The [extension proposal](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
+remains a draft at `2ae7dcdc3ec5dca382e55a27a27082f69788fae1`.
+Prior feature measurements below describe their own revisions.
+
 **GraphQL · experimental local implementation.** The
 [interface draft](../HOPE/drafts/HOPE-9999--GraphQL-Interface.md) at
 `35f1df2c5a57e1b0cfa157b64b1abbf9bd78ec4c` remains under review. See the

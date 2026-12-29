@@ -2117,7 +2117,7 @@ def wrapped(x:Detail())->hug.types.MarshmallowReturnSchema(shared):
             )
             a, b = ({"item": {"n": n}} for n in (1, 2))
             self.assertEqual(mod.one(a), a)
-            self.assertFalse(mod.shared.context)
+            self.assertFalse(getattr(mod.shared, "context", None))
             self.assertEqual(mod.two(b), b)
             mod.barrier = threading.Barrier(2)
             with ThreadPoolExecutor(2) as pool:
@@ -2126,8 +2126,8 @@ def wrapped(x:Detail())->hug.types.MarshmallowReturnSchema(shared):
             mod.barrier = None
             self.assertEqual(mod.three({"pair": [{"n": 3}, "1"]}), ({"n": 3}, 1))
             self.assertEqual(mod.wrapped({"n": 4}), {"n": 4})
-            self.assertFalse(mod.shared.context)
-            self.assertFalse(mod.schema.context)
+            self.assertFalse(getattr(mod.shared, "context", None))
+            self.assertFalse(getattr(mod.schema, "context", None))
 
     @unittest.skipUnless(
         importlib.util.find_spec("marshmallow"), "optional Marshmallow"
@@ -2188,7 +2188,7 @@ def create(api_version):
     return {"version":api_version}
 class Version(fields.Field):
     def _serialize(self,*args,**kwargs):
-        return self.context["version"]
+        return self.root.context["version"]
 class Inferred(Schema):
     TYPE_MAPPING={**Schema.TYPE_MAPPING,int:Version}
     class Meta:
@@ -2210,7 +2210,8 @@ class Container(Schema):
     item=fields.Nested(Wrapped())
 @hug.local(version=5)
 def container()->Container():return {"item":{"n":3}}
-inferred=Inferred()
+# Marshmallow 4 removed implicitly inferred fields.
+inferred=Inferred() if hasattr(fields,"Inferred") else None
 wrapped=Wrapped()
 def route(version,schema):
     @hug.local(version=version,transform=schema,on_invalid=False)
@@ -2237,10 +2238,13 @@ def receive(x:Recursive()):
 """,
                 vars(mod),
             )
-            for schema in (mod.inferred, mod.wrapped):
+            for schema in (mod.wrapped, mod.inferred):
+                if schema is None:
+                    continue
                 for version in (1, 2):
                     self.assertEqual(mod.route(version, schema)(), {"n": version})
-            self.assertEqual(mod.inferred.fields["n"]._field_cache, {})
+            if mod.inferred is not None:
+                self.assertEqual(mod.inferred.fields["n"]._field_cache, {})
             self.assertEqual(mod.container(), {"item": {"n": 5}})
             self.assertEqual(mod.read({"n": 7}), 7)
             with hug.TestClient(mod) as client:
@@ -2339,7 +2343,9 @@ def dumped()->Sample():return {"n":2,"internal":1}
                 vars(mod),
             )
             self.assertEqual(mod.dumped(), {"n": 2})
-            self.addCleanup(self.assertFalse, mod.shared.context)
+            self.addCleanup(
+                lambda: self.assertFalse(getattr(mod.shared, "context", None))
+            )
             with hug.TestClient(mod) as client:
                 for name in ("only", "excluded", "nested", "dynamic"):
                     with self.subTest(name=name):
