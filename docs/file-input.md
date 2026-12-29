@@ -26,7 +26,7 @@ separate lines and a blank line between them. Selecting it leaves the
 bytes in the browser until you submit. Submit to see **3**. Choose the
 file again, check **Skip Blank** and submit to see **2**.
 
-For a desktop window, install the [native extra](installation.md) and
+For a desktop window, install the [Flutter app extra](installation.md) and
 run `hug ui count_lines`. The picker reads a bounded copy when you choose
 a file. Clear removes the selection. Only the bytes reach the function
 when you submit. Choose the file again after each attempt.

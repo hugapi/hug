@@ -6,7 +6,7 @@ fictional account, so keep this on loopback and use sample data only.
 
 ## Try the desktop app
 
-With the native extra installed, run
+With the Flutter app extra installed, run
 
 ```sh
 hug ui --native --sign-in books.py

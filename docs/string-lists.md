@@ -32,7 +32,7 @@ On a page with several forms, the optional script replaces only the edited
 form and preserves drafts in other forms. With scripts off, the full page
 reloads and unsaved changes in other forms can be lost.
 
-With the native extra, `hug ui collect` opens the same exercise in a
+With the Flutter app extra, `hug ui collect` opens the same exercise in a
 desktop window. In either form, remove all rows and submit to send `[]`.
 Leave one row blank to send `[""]`.
 

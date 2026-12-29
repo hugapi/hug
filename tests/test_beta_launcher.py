@@ -129,6 +129,29 @@ class BetaLauncher(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(report)
 
+    def test_preview_metadata_cannot_replace_the_renderer_wheel(self):
+        first = self.activate()
+        self.stage("b")
+        self.activate()
+        before = self.state.read_bytes()
+        self.smoke.reset_mock()
+        for action, path in (("update", self.next), ("rollback", first / "pair.json")):
+            report = json.loads(path.read_bytes())
+            del report["previews"]["wheels"][WHEELS[-1]]
+            path.write_text(json.dumps(report))
+            pair = hashlib.sha256(path.read_bytes()).hexdigest()
+            preview = self.home / "flutter-old"
+            preview.mkdir(exist_ok=True)
+            for name in ("dispatch.py", "preview.bash"):
+                (preview / name).touch()
+            (self.home / f"flutter-{pair}.json").write_text(
+                json.dumps({"pair": pair, "bundle": preview.name})
+            )
+            with self.assertRaisesRegex(ValueError, "verified Linux pair"):
+                self.switch(action)
+            self.smoke.assert_not_called()
+            self.assertEqual(self.state.read_bytes(), before)
+
     def test_unchanged_update_and_retested_rollback(self):
         first = self.activate()
         self.stage("b")

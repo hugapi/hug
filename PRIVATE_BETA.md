@@ -202,6 +202,10 @@ colliding names, an import sentinel and a protected page before sign-off.
 
 ## Flutter preview
 
+The following notes describe historical installations. The current launcher
+requires matching Hug, hug-flutter and Flutter Studio wheels for updates
+and rollback. Separate preview bundles are no longer supported.
+
 The artwork update uses `flutter-351a5bc98dc4d7b6`. Rolling back to
 the greeting update restores `flutter-9496e208db188509`. The [original
 preview](research/flutter-preview.md) remains paired with its own build.

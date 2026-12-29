@@ -870,7 +870,7 @@ fn dispatch() -> Result<u8, String> {
             let options = env::args().skip(2).filter(|s| s != "--native");
             return flutter::launch(action == "web", options);
         }
-        if sign_in && !(desktop && target.ends_with(".py")) {
+        if sign_in {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
         if let Some(revision) = project_review {
@@ -894,7 +894,7 @@ fn dispatch() -> Result<u8, String> {
                 return Err("Select a project-relative module.".into());
             }
             return launch(
-                adaptive::reviewed(&root, &module, &revision, desktop)?,
+                adaptive::reviewed(&root, &module, &revision)?,
                 no_open.then(|| "--no-open".to_owned()).into_iter(),
             );
         }
@@ -915,7 +915,7 @@ fn dispatch() -> Result<u8, String> {
                     "Use --builtin only with --trust-library and one built-in function.".into(),
                 );
             }
-            return library::builtin(&target, desktop, no_open, &types);
+            return library::builtin(&target, no_open, &types);
         }
         if qualified || library_root.is_some() || trust_library || !types.is_empty() {
             if preview_only || sign_in || page.is_some() || !types.is_empty() && !trust_library {
@@ -937,36 +937,27 @@ fn dispatch() -> Result<u8, String> {
             if let Some(expected) = review {
                 selected.verify(&expected)?;
             }
-            return library::launch(selected, desktop, no_open, trust_library, &types);
+            return library::launch(selected, no_open, trust_library, &types);
         }
         if !preview_only && !sign_in && page.is_none() && (target == "." || target.ends_with(".py"))
         {
             let root = env::current_dir().map_err(|e| e.to_string())?;
-            if let Some(status) =
-                adaptive::launch(&root, &target, desktop, no_open, native.is_some())?
-            {
+            if let Some(status) = adaptive::launch(&root, &target, no_open, native.is_some())? {
                 return Ok(status);
             }
         }
-        native = Some(desktop);
-        if page.is_some() || sign_in {
+        if let Some(page) = page {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
             let metadata = source::script_metadata(&path)?;
             return worker(
-                if desktop { "desktop" } else { "web-pages" },
+                "web-pages",
                 &path,
                 // A leading slash cannot be a discovered Python function name.
-                page.as_deref().unwrap_or(""),
+                &page,
                 metadata.as_ref(),
-                [
-                    sign_in.then_some("--sign-in"),
-                    no_open.then_some("--no-open"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned),
+                no_open.then(|| "--no-open".to_owned()).into_iter(),
             );
         }
     }
@@ -1179,7 +1170,7 @@ fn dispatch() -> Result<u8, String> {
                 let Ok(selected) = library::select(&root, &target, None) else {
                     return Err(error);
                 };
-                return library::launch(selected, native == Some(true), no_open, false, &types);
+                return library::launch(selected, no_open, false, &types);
             }
             Err(error) => return Err(error),
         },
@@ -1377,8 +1368,6 @@ fn dispatch() -> Result<u8, String> {
     }
     let mode = if interfaces {
         "interfaces"
-    } else if native == Some(true) {
-        "desktop"
     } else if ui {
         "ui"
     } else {
@@ -1388,11 +1377,7 @@ fn dispatch() -> Result<u8, String> {
         if s.placeholder_line.is_some() {
             return Err("Implement the function before adding a form.".into());
         }
-        if native == Some(true) {
-            "implicit-desktop"
-        } else {
-            "implicit-web"
-        }
+        "implicit-web"
     } else {
         mode
     };
@@ -1417,7 +1402,7 @@ fn dispatch() -> Result<u8, String> {
             );
         }
     }
-    if matches!(mode, "run" | "ui" | "serve" | "desktop")
+    if matches!(mode, "run" | "ui" | "serve")
         && (!s.warnings.is_empty()
             || display_symbol
                 .fields

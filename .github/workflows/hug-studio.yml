@@ -98,10 +98,14 @@ jobs:
           venv.create(root, with_pip=True)
           with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
               print(root / ("Scripts" if os.name == "nt" else "bin"), file=paths)
+      - name: Exercise installed editor sessions and native run approvals
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -IB designer/tests/test_studio_session.py -v
+          python -IB designer/tests/test_native_run_runtime.py -v
       - name: Exercise Flutter editor transports
         if: runner.os == 'Linux'
         run: |
-          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
           python -IB designer/flutter/test_web_host.py -v
           python -IB designer/flutter/test_page_host.py -v
       - name: Check the installed editor in Chromium

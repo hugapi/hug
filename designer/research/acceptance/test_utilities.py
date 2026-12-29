@@ -242,7 +242,7 @@ class Utilities(unittest.TestCase):
     def test_csv_dialect_quoting_and_recovery(self):
         self.project("csv_tool")
         missing = self.command("design", "convert_csv", "--no-open", status=2)
-        self.assertIn("hug[native,studio]", missing)
+        self.assertIn("Flutter studio bundle for desktop", missing)
         self.assertIn("hug[studio] for --web", missing)
         self.assertIn("hug_studio", missing)
         caption = "Convert rows"

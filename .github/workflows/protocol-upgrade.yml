@@ -70,7 +70,7 @@ jobs:
         working-directory: candidate
         run: python -IB tools/check_upgrade.py --protocol-upgrade ../previous/dist/*.whl dist/*.whl
 
-      - name: Exercise the same candidate in fixed browser pages and native forms after rollback
+      - name: Exercise the same candidate in fixed browser pages and missing-renderer checks after rollback
         working-directory: candidate
         run: |
           wheels=(dist/hug-*.whl)

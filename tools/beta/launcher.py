@@ -199,13 +199,11 @@ def new_project(kind):
     print(folder)
 
 
-def validate(report, *, standalone=False):
+def validate(report):
     pair = report["previews"]
     core = report["candidate"]
     wheels = pair["wheels"]
-    expected = {"hug", "hug_studio"}
-    if not standalone:
-        expected.add("hug_flutter")
+    expected = {"hug", "hug_studio", "hug_flutter"}
     if (
         report["platform"] != "linux-x86_64"
         or report["protocol_upgrade_and_rollback"] != "passed"
@@ -342,20 +340,12 @@ def switch(action):
                 raise ValueError("No previous working pair is available.")
             slot = HOME / "versions" / previous
             report = read(slot / "pair.json")
-            validate(
-                report,
-                standalone=bool(preview_for(slot)) and not packaged_flutter(report),
-            )
-            check_preview(slot)
+            validate(report)
             test(slot, report["candidate"]["protocol"])
         else:
             report = read(HOME / "next.json")
             wheels = []
-            standalone = (
-                not packaged_flutter(report)
-                and preview_selection(digest(HOME / "next.json")).name != "flutter.json"
-            )
-            for name, sha in validate(report, standalone=standalone).items():
+            for name, sha in validate(report).items():
                 path = HOME / "packages" / sha / name
                 if path.parent.is_symlink() or digest(path) != sha:
                     raise ValueError(
@@ -370,7 +360,6 @@ def switch(action):
             try:
                 test(slot, report["candidate"]["protocol"], wheels)
                 replace(slot / "pair.json", report)
-                check_preview(slot)
             except BaseException:
                 shutil.rmtree(slot, ignore_errors=True)
                 raise
@@ -379,51 +368,6 @@ def switch(action):
         print(
             f"Existing terminals keep their versions. Open {HOME}/start for this pair."
         )
-
-
-def preview_selection(pair):
-    path = HOME / f"flutter-{pair}.json"
-    if path.exists() or path.is_symlink():
-        return path
-    return HOME / "flutter.json"  # First preview, pinned to one receipt.
-
-
-def check_preview(slot):
-    # Verify staged bundles before activation. Ordinary starts stay cheap.
-    pair = digest(slot / "pair.json")
-    selection = preview_selection(pair)
-    if selection.name == "flutter.json":
-        return
-    root = preview_for(slot)
-    if not root:
-        raise ValueError("Missing paired Flutter preview. Stage the preview again.")
-    manifest = root / "manifest.json"
-    if digest(manifest) != read(selection)["manifest"] or any(
-        digest(root / name) != expected for name, expected in read(manifest).items()
-    ):
-        raise ValueError("Changed paired Flutter preview. Stage the preview again.")
-
-
-def preview_for(slot):
-    # A renderer is bound to its tested pair. Old shells keep their path.
-    try:
-        pair = digest(slot / "pair.json")
-        selection = preview_selection(pair)
-        if not selection.exists():
-            return None
-        preview = read(selection)
-        if preview["pair"] != pair:
-            return None
-        if not re.fullmatch("flutter-[a-zA-Z0-9_-]+", preview["bundle"]):
-            return None
-        root = HOME / preview["bundle"]
-        if root.is_symlink() or not root.is_dir():
-            return None
-        regular(root / "dispatch.py")
-        regular(root / "preview.bash")
-        return root
-    except (OSError, KeyError, ValueError, TypeError):
-        return None
 
 
 def main(args):
@@ -450,7 +394,6 @@ def main(args):
     slot = HOME / "versions" / selected
     report = read(slot / "pair.json")
     version = describe(report)
-    preview = preview_for(slot)
     if args == ["status"]:
         print("Active", version)
         if state["previous"]:
@@ -463,34 +406,13 @@ def main(args):
             print("Available", describe(available))
         if packaged_flutter(report):
             print("Flutter applications and studio")
-        elif preview:
-            print("Flutter preview", preview.name)
         print("Projects", HOME / "projects")
         return
     env = environment(slot)
     env["HUG_BETA_VERSION"] = version
     if packaged_flutter(report):
         env["HUG_APP_RENDERER"] = "flutter"
-    elif preview:
-        env["HUG_FLUTTER_PREVIEW"] = str(preview)
     if args:
-        if (
-            not packaged_flutter(report)
-            and args[0] == "hug"
-            and args[1:2] in (["ui"], ["web"], ["design"])
-            and (
-                args[2:3] == ["--flutter"]
-                or args[1:4] == ["design", "--web", "--flutter"]
-            )
-        ):
-            if not preview:
-                raise ValueError(
-                    "Flutter preview unavailable for this pair. Check start status."
-                )
-            python = str(slot / "bin/python")
-            os.execve(
-                python, [python, "-IB", str(preview / "dispatch.py"), *args[1:]], env
-            )
         executable = slot / "bin" / args[0]
         os.execve(executable, [str(executable), *args[1:]], env)
     projects = HOME / "projects"
@@ -505,7 +427,7 @@ def main(args):
             "bash",
             "--noprofile",
             "--rcfile",
-            str(preview / "preview.bash" if preview else HOME / "shell.bash"),
+            str(HOME / "shell.bash"),
             "-i",
         ],
         env,
