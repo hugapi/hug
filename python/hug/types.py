@@ -117,6 +117,10 @@ def uses_context(hint):
     return getattr(hint, "__hug_context__", False) is True
 
 
+class _ContextSignatureError(TypeError):
+    """An invalid converter declaration cannot be recovered by trying another type."""
+
+
 class _Composite(Codec):
     __hug_codec__ = True
 
@@ -138,7 +142,7 @@ class _Composite(Codec):
             try:
                 signature(type(self).__call__).bind(self, object(), context=None)
             except (TypeError, ValueError):
-                raise TypeError(
+                raise _ContextSignatureError(
                     "Accept and forward context= in a contextual converter override."
                 ) from None
         return required
@@ -275,6 +279,8 @@ class Multi(_Composite):
         for cast in self.types:
             try:
                 return convert(cast, value, context)
+            except _ContextSignatureError:
+                raise
             except (ValueError, TypeError, LookupError, ArithmeticError):
                 continue
         raise ValueError(self.__doc__)

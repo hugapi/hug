@@ -264,6 +264,37 @@ def actor(request):
                 ):
                     self.fail("Module policy must not be skipped")
 
+    def test_contextual_inputs_require_request_metadata(self):
+        for route in ("stream", "page", "ui"):
+            for annotation in ("Row", "offset"):
+                mod = ModuleType("contextual_inputs")
+                with (
+                    self.subTest(route=route, annotation=annotation),
+                    patch.dict(sys.modules, {mod.__name__: mod}),
+                ):
+                    exec(  # noqa: S102 - isolated registrations
+                        f"""import hug
+from dataclasses import dataclass
+from typing import Iterator
+@hug.type(accept_context=True)
+def offset(value,context):return value
+@dataclass
+class Row:
+    amount:offset
+@hug.{route}("/sample")
+def sample(item:{annotation}):
+    raise AssertionError
+""",
+                        vars(mod),
+                    )
+                    with (
+                        self.assertRaisesRegex(
+                            ValueError, "cannot supply request context"
+                        ),
+                        hug.TestClient(mod),
+                    ):
+                        self.fail("Reject incompatible input before dispatch")
+
     def test_converter_override(self):
         app = hug.Group()
 
@@ -519,6 +550,61 @@ def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nul
 
             with self.assertRaisesRegex(TypeError, "forward context="):
                 hug.types.Chain(MissingContext())("1,2", context={"n": 1})
+
+            with self.assertRaisesRegex(TypeError, "forward context="):
+                hug.types.multi(MissingContext(), str)("1,2", context={"n": 1})
+
+    def test_record_codec_context_and_errors(self):
+        mod = ModuleType("contextual_records")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - isolated application
+                """import hug
+from dataclasses import dataclass
+from uuid import UUID
+events=[]
+@hug.context_factory()
+def factory():
+    events.append("start")
+    return {"n":len(events)}
+@hug.delete_context()
+def release(context):
+    events.append("end")
+@hug.type(extend=hug.types.number,accept_context=True)
+def offset(value,context):
+    return value+context["n"]
+@dataclass
+class Line:
+    units:offset
+    item:UUID
+@hug.post("/price")
+def price(main:Line,others:list[Line])->int:
+    events.append("handler")
+    return main.units+sum(row.units for row in others)
+""",
+                vars(mod),
+            )
+            row = {"units": "1", "item": str(UUID(int=1))}
+            with hug.TestClient(mod) as c:
+                self.assertEqual(
+                    c.post("/price", json={"main": row, "others": [row]}).json(), 4
+                )
+                for field in ("units", "item"):
+                    bad = dict(row, **{field: "private-input"})
+                    for path, main, others in (
+                        ("main", bad, [row]),
+                        ("others[1]", row, [row, bad]),
+                    ):
+                        response = c.post(
+                            "/price", json={"main": main, "others": others}
+                        )
+                        self.assertEqual(response.status_code, 400, response.text)
+                        self.assertEqual(
+                            response.json()["errors"][0]["field"], path + "." + field
+                        )
+                        self.assertNotIn("private-input", response.text)
+            self.assertEqual(
+                mod.events, ["start", "handler", "end"] + ["start", "end"] * 4
+            )
 
     def test_old_command_spelling(self):
         api = hug.API("shop")

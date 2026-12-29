@@ -4,6 +4,7 @@ import inspect
 from dataclasses import MISSING, fields, is_dataclass
 from typing import get_args, get_origin
 
+from ._errors import InputError
 from ._invariants import Duration, control_rules, evaluate, record_requirements
 from ._projection import _plain_fields, _public_hints
 from ._references import InputFields, Reference
@@ -48,7 +49,12 @@ class Rows:
         for index, row in enumerate(items):
             for name, convert in self.converters.items():
                 if row.get(name) is not None:
-                    row[name] = convert(row[name])
+                    try:
+                        row[name] = convert(row[name])
+                    except InputError as exc:
+                        raise InputError(
+                            f"{self.path}[{index}].{name}", exc.message
+                        ) from None
             if self.rules:
                 submitted = {**self.defaults, **row}
                 evaluate(self.rules, submitted.__getitem__, f"{self.path}[{index}].")
@@ -165,7 +171,7 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
         leaf = {}
         try:
             _, *description = next(
-                scalar_fields(inspect.Signature([parameter]), {}, leaf)
+                scalar_fields(inspect.Signature([parameter]), {}, leaf, field_path=key)
             )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{location}.{exc}") from None

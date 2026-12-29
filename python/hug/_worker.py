@@ -169,7 +169,10 @@ def _fields(
     patch=False,
     cli=False,
     codec_context=None,
+    field_path=None,
 ):
+    from functools import partial
+
     from .types import MarshmallowInputSchema, Multiple
 
     empty = inspect.Parameter.empty
@@ -201,7 +204,14 @@ def _fields(
 
             if param.default is not empty:
                 raise ValueError(f"{name}: make the record required")
-            yield from describe(annotation, name, _fields, converters, records)
+
+            yield from describe(
+                annotation,
+                name,
+                partial(_fields, codec_context=codec_context),
+                converters,
+                records,
+            )
             continue
         if records is not None and get_origin(annotation) is list:
             from ._records import Rows, row_type
@@ -209,7 +219,10 @@ def _fields(
             if item := row_type(annotation):
                 if param.default is not empty:
                     raise ValueError(f"{name}: make the list of records required")
-                rows = converters[name] = Rows(item, name, _fields)
+
+                rows = converters[name] = Rows(
+                    item, name, partial(_fields, codec_context=codec_context)
+                )
                 yield (
                     name,
                     "records",
@@ -247,7 +260,9 @@ def _fields(
                 from ._marshmallow import request
 
                 schema, converters[name] = request(
-                    annotation, name, codec_context=codec_context
+                    annotation,
+                    name,
+                    codec_context=codec_context() if codec_context else None,
                 )
             else:
                 schema, converters[name] = request_model(annotation, name, model)
@@ -338,13 +353,18 @@ def _fields(
             and wire_codec(annotation)
             and not (cli and annotation is Path)
         ):
+            from .types import uses_context
 
-            def parse(value, hint=annotation, key=name):
+            variable = (
+                codec_context() if codec_context and uses_context(annotation) else None
+            )
+
+            def parse(value, hint=annotation, key=field_path or name, context=variable):
                 try:
                     return convert(
                         hint,
                         value,
-                        codec_context.get() if codec_context is not None else None,
+                        context.get() if context is not None else None,
                     )
                 except Exception:  # noqa: BLE001 - never expose converter failures
                     from ._errors import InputError
@@ -1529,20 +1549,27 @@ def _handler(
         )
     from contextvars import ContextVar
 
-    from .types import uses_context
+    # Allocate once when a leaf needs context, including dataclass members.
+    codec_context = None
 
-    codec_context = (
-        ContextVar("hug_codec_context", default=None)
-        if any(uses_context(p.annotation) for p in signature.parameters.values())
-        else None
-    )
+    def request_context():
+        nonlocal codec_context
+        if binding and binding.kind in ("stream", "page", "ui"):
+            raise ValueError(
+                "Streams, pages and HTTP forms cannot supply request context to converters. "
+                "Use a plain input type and an explicit provider."
+            )
+        if codec_context is None:
+            codec_context = ContextVar("hug_codec_context", default=None)
+        return codec_context
+
     handler, name, doc, fields = _adapter(
         function,
         signature,
         action,
         binding,
         await_result,
-        codec_context=codec_context,
+        codec_context=request_context,
         status_field=status_field,
         scoped=bool(asynchronous),
         local_form=local_form,
