@@ -117,6 +117,40 @@ class SurfaceSession(unittest.TestCase):
         self.assertEqual(editor.ordered.read_bytes(), saved)
         self.assertEqual(load(path)["tokens"]["gap"], "3px")
 
+    @unittest.skipUnless(
+        hasattr(surface, "style_snapshot"), "requires ordered surface core"
+    )
+    def test_other_session_undo_during_preflight_invalidates_review(self):
+        path = self.session.source
+        model = load(path)
+        model["root"]["children"].append(node("column", key="more"))
+        save(model, path)
+        writer = Session(path.parent)
+        style = dict(writer.review()["style"], orders={"@root": ["more", "stats"]})
+        writer.save(writer.review(style)["ticket"])
+        editor = Session(path.parent)
+        change = editor.review(dict(style, tokens={"gap": "11px"}))
+        ticket = writer.review(undo=True)["ticket"]
+        lstat = Path.lstat
+        undone = False
+
+        def undo(file):
+            nonlocal undone
+            if file == editor.ordered and not undone:
+                undone = True
+                writer.save(ticket)
+            return lstat(file)
+
+        with (
+            patch.object(Path, "lstat", undo),
+            self.assertRaisesRegex(ValueError, "Files changed"),
+        ):
+            editor.review()
+        self.assertTrue(undone)
+        with self.assertRaisesRegex(ValueError, "Review"):
+            editor.save(change["ticket"])
+        self.assertFalse(editor.ordered.exists())
+
     def test_restart_redo_exact_bytes_and_branch(self):
         path = self.session.path
         original = b'{ "version": "hug.surface/1", "tokens": {} }\r\n'

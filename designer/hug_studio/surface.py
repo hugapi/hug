@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 import tempfile
 import threading
 import webbrowser
@@ -53,16 +54,23 @@ class Session:
 
     def snapshot(self):
         for p in (self.source, self.path, self.ordered):
-            if p.is_symlink() or (
-                p.exists() and (not p.is_file() or p.stat().st_size > 1024 * 1024)
-            ):
+            try:
+                info = p.lstat()
+            except FileNotFoundError:
+                # Another editor may have undone a saved sidecar. The actual
+                # snapshot below still has to match before review or save.
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
                 raise ValueError("Choose regular documents up to one MiB")
         if hasattr(surface, "style_snapshot"):
             active, legacy = surface.style_snapshot(self.source)
         else:
             if self.ordered.exists():
                 raise ValueError("Install the matching Hug core for ordered layouts")
-            active = legacy = self.path.read_bytes() if self.path.exists() else None
+            try:
+                active = legacy = self.path.read_bytes()
+            except FileNotFoundError:
+                active = legacy = None
         return self.source.read_bytes(), active, legacy
 
     def review(self, style=None, undo=False, redo=False):
