@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `703eaaa856af2a54fc262b738e7168bef4dd655a`. Both remain drafts.
+at HOPE revision `ab5214aeafd9d01c32a602cfcf11a61fad60457f`. Both remain drafts.
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
@@ -19,8 +19,9 @@ execution callback and [two simultaneous jobs](tools/check_community_tasks.py)
 in private queues. The jobs pause after their first partition. Cancel
 one and release both. Only the other job may read the second partition.
 The [iterator tests](tests/test_extensions.py) also cover cancellation
-before delayed iteration and during a read. A blocked source must still
-cooperate. An independent CLI worker records progress for replay.
+before delayed iteration, during a read and when a sized source signals
+exhaustion. A blocked source must still cooperate. An independent CLI
+worker records progress for replay.
 
 Run `python -I tools/check_community.py --base-only --tasks --live DIR`
 with an extracted task sdist as DIR and the SDK installed. The
@@ -29,8 +30,8 @@ with an extracted task sdist as DIR and the SDK installed. The
 and MCP all observe it. The [event sample](extensions/tasks/examples/dashboard/events.py)
 uses synthetic loopback identities. Revoke observer access while idle,
 check that local ownership continues, then restore scope and test replay
-and invalid offsets. A watch occupies the stdio server until it ends. The
-MCP `history` tool returns one page using the same offset as HTTP,
+and invalid offsets through both HTTP and MCP. A watch occupies the stdio
+server until it ends. The MCP `history` tool returns one page using the same offset as HTTP,
 including a heartbeat at the live edge. The dashboard limits projected
 results to nonnegative row counts.
 For local Linux rendering replace `--base-only` with
@@ -47,8 +48,10 @@ native field bound for validation before provider acquisition.
 
 The [import checker](tools/check_extension_boundaries.py) scans the
 checkout and accepts wheel and sdist patterns. The [regressions](tests/test_extension_boundaries.py)
-also run from the core source archive. The alternate Studio build checks
-the packaged editor before copying the wheel. The
+also run from the core source archive. Flutter and the alternate Studio
+build check packaged Python before copying their wheels. The
+[Flutter packaging tests](tests/test_flutter_wheel.py) verify that a
+private import leaves the output directory without a wheel. The
 [host regression](designer/flutter/test_web_host.py) overrides the
 public `hug.rendering.MAX_ITEMS` to check repeatable text fields.
 

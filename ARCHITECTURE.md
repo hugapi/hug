@@ -368,7 +368,10 @@ A wheel advertises its distribution name and package in the
 `hug.extensions` entry point group. The package ships a RECORD-listed
 `hug-extension.json`. Its inclusive API interval and typed hooks are
 read without loading the entry point. Run `hug extensions new meter`
-to see the minimal layout. Use `hug extensions stubs` for editor imports.
+to see the minimal layout. The generated package and decorator share a
+name. Check both against reserved names and installed manifests before
+creating files, including manifests disabled in the active project.
+Use `hug extensions stubs` for editor imports.
 Enable command groups explicitly under `[tool.hug.extensions]` in the
 working directory with `enabled = ["hug-tasks"]`. A direct Python alias
 selects one hook. The `disabled` list takes precedence. Explicit Python
@@ -389,6 +392,8 @@ configuration validators, documentation and inspection notes have hosts.
 Other hook kinds are available for explicit resolution. Studio and Flutter retain their build
 roots and use the public rendering capability list. A renderer may
 request data, never decide whether a protected operation should run.
+Reject an explicit Flutter launch with `--preview` before starting Python.
+Use the built-in web preview to inspect sample data.
 
 Run `python -I tools/check_extension_boundaries.py` to check source
 imports. Pass quoted patterns for the actual extension wheels and source
