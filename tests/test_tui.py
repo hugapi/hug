@@ -45,6 +45,38 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(data["values"]["note"], "007")
         return self.reply
 
+    def test_result_label_and_hint_follow_the_visible_success(self):
+        self.form.update(result_label="Shelf <A>", result_hint="Count by color")
+        self.app.initial = False
+        for response in (
+            {},
+            {"error": "No inventory"},
+            {"result": ""},
+            {"result": "Two jars"},
+            {"records": {"columns": ["Jar"], "rows": []}},
+        ):
+            with self.subTest(response=response):
+                self.app.results[self.key] = response
+                self.screen.reset_mock()
+                self.app.form(self.screen, self.form)
+                shown = "result" in response or "records" in response
+                self.assertEqual(
+                    self.screen.method_calls.count(call.line("Shelf <A>")), int(shown)
+                )
+                self.assertEqual(
+                    self.screen.method_calls.count(call.paragraph("Count by color")),
+                    int(shown),
+                )
+
+    def test_initial_result_focus_does_not_duplicate_heading(self):
+        self.app.initial = True
+        self.screen.rows = []
+        self.form.update(initial_result=True, result_label="Saved count")
+        self.app.results[self.key] = self.reply
+        self.app.form(self.screen, self.form)
+        self.screen.line.assert_called_once_with("Saved count")
+        self.screen.paragraph.assert_called_once_with("Saved")
+
     def test_defaults_do_not_fill_required_fields_or_change_row_drafts(self):
         note = {
             "name": "note",

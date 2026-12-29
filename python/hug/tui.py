@@ -1430,9 +1430,14 @@ class Application:
         if advance or (self.initial and node.get("initial_action")):
             s.index = len(s.rows)
         s.button(node["button"], self.submit, s, node, key, values)
-        if self.initial and node.get("initial_result"):
+        focus_result = self.initial and node.get("initial_result")
+        if focus_result:
             s.index = len(s.rows)
-            s.line(node.get("result_label", "Result"))
+        if focus_result or "result" in reply or reply.get("records"):
+            if focus_result or node.get("result_label"):
+                s.line(node.get("result_label") or "Result")
+            if node.get("result_hint"):
+                s.paragraph(node["result_hint"])
         if reply.get("error"):
             s.paragraph(reply["error"])
         if "result" in reply:
