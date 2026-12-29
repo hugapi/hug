@@ -498,8 +498,57 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     return sig, info
 
 
+def operation_signature(sig, entry):
+    """Apply HTTP converters to this registration only, after resolving the Python signature."""
+    hints = getattr(entry, "args", None)
+    if not hints:
+        return sig
+    from ._marshmallow import is_schema
+
+    params = dict(sig.parameters)
+    result = sig.return_annotation
+    for key, hint in hints.items():
+        if hint is sig.empty or isinstance(hint, str):
+            raise ValueError(f"{key}: supply an actual type or converter in args=.")
+        if key == "return":
+            if not (
+                result is sig.empty
+                or result is hint
+                or result is dict
+                and is_schema(hint)
+            ):
+                raise ValueError(
+                    "return: keep the declared projection or use a separate HTTP wrapper."
+                )
+            result = hint
+            continue
+        if key not in params:
+            raise ValueError(f"{key}: unknown HTTP args= parameter.")
+        param = params[key]
+        old = param.annotation
+        if (
+            key in entry.provide
+            or _sensitive(key)
+            or key in ("request", "response", "hug_timer")
+            or getattr(old, "directive", False)
+            or getattr(hint, "directive", False)
+        ):
+            raise ValueError(
+                f"{key}: keep providers, credentials and directives out of args=."
+            )
+        if old is not hint and all(
+            old is not kind for kind in (sig.empty, int, float, bool, str)
+        ):
+            raise ValueError(
+                f"{key}: keep the declared converter or constraint. Use a separate HTTP wrapper."
+            )
+        params[key] = param.replace(annotation=hint)
+    return sig.replace(parameters=params.values(), return_annotation=result)
+
+
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
-    return resolve(
+    sig, _ = resolve(
         fn, command_help=getattr(entry, "command_version", None) is not None
-    )[0]
+    )
+    return operation_signature(sig, entry)

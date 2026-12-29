@@ -69,7 +69,7 @@ def _routes(app, bridge):
         if not entry.http:
             continue
         fn = entry.function
-        sig = signature(fn)
+        sig = signature(fn, entry)
         issue = (
             _migration_issue(entry, sig)
             if getattr(bridge, "legacy_http", False)
@@ -181,6 +181,7 @@ class TestClient:
             bridge = stack.enter_context(AsyncBridge())
             bridge.in_process = True
             bridge.legacy_http = self.legacy_http
+            bridge.raise_validation = self.legacy_http and self._caller_thread
             bridge.documents = set()
             bridge.issues = {}
             bridge.public_cors = set()
@@ -490,6 +491,13 @@ class TestClient:
             for k, v in response.headers.raw_items()
         ):
             raise ValueError("Invalid response header.")
+        if (
+            self.legacy_http
+            and self._caller_thread
+            and isinstance(request.context, _LegacyContext)
+            and request.context.validation is not None
+        ):
+            raise request.context.validation
         return response
 
     def get(self, path, **kwargs):

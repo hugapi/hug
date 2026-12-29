@@ -358,6 +358,172 @@ def sample(item:{annotation}{actor}):
             for size in (0, 16 * 1024 * 1024):
                 self.assertEqual(c.get(f"/png?size={size}").status_code, 500)
 
+    def test_http_args(self):
+        app = hug.Group()
+        seen = []
+
+        @hug.type(extend=hug.types.number)
+        def quantity(value):
+            seen.append(value)
+            return value + 1
+
+        hints = {"n": quantity}
+
+        @hug.local()
+        @app.get("/custom", args=hints)
+        @app.get("/native", args={"n": int})
+        def read(n: str) -> str:
+            return f"{type(n).__name__}:{n}"
+
+        hints["n"] = bool
+        self.assertIs(inspect.signature(read).parameters["n"].annotation, str)
+        self.assertEqual(read(1), "str:1")
+        self.assertEqual(read.raw(1), "int:1")
+        docs = hug.openapi(app)["paths"]
+        self.assertEqual(
+            docs["/custom"]["get"]["parameters"][0]["schema"]["type"], "string"
+        )
+        self.assertEqual(
+            docs["/native"]["get"]["parameters"][0]["schema"]["type"], "integer"
+        )
+        self.assertFalse(seen)
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/custom?n=2").json(), "int:3")
+            self.assertEqual(client.get("/native?n=2").json(), "int:2")
+            bad = client.get("/custom?n=private-input")
+            self.assertEqual(bad.status_code, 400)
+            self.assertNotIn("private-input", bad.text)
+        self.assertEqual(seen, [2])
+
+        api = hug.Group()
+
+        @api.get("/double", args={"n": int, "return": int}, versions=range(1, 3))
+        def double(n):
+            return n * 2
+
+        self.assertEqual(double("3"), "33")
+        self.assertEqual(hug.use.Local(api, version=2).double(3), 6)
+
+    def test_http_args_policy(self):
+        for key in ("_actor", 42, ""):
+            with self.assertRaisesRegex(ValueError, "public parameter"):
+                hug.get("/policy", args={key: str})
+        with self.assertRaisesRegex(TypeError, "boolean"):
+            hug.get("/policy", raise_on_invalid="yes")
+        for key, hint, expected in (
+            ("missing", int, "unknown"),
+            ("actor", str, "directives"),
+            ("count", str, "constraint"),
+            ("return", str, "projection"),
+            ("password", str, "credentials"),
+        ):
+            app = hug.Group()
+
+            @app.get("/policy", args={key: hint})
+            def guarded(
+                actor: hug.directives.user,
+                count: hug.types.in_range(1, 10),
+                password: str,
+            ) -> int:
+                raise AssertionError
+
+            with self.assertRaisesRegex(ValueError, expected):
+                hug.openapi(app)
+
+        app = hug.Group()
+        events = []
+
+        def deny():
+            events.append("deny")
+            return False
+
+        @hug.type()
+        def convert(value):
+            events.append("convert")
+            return value
+
+        @app.get("/protected", args={"value": convert}, requires=deny)
+        def protected(value):
+            events.append("called")
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/protected?value=a").status_code, 403)
+        self.assertEqual(events, ["deny"])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_http_args_marshmallow(self):
+        from marshmallow import Schema, ValidationError, fields, validate
+
+        from hug.exceptions import InvalidTypeData
+
+        calls = []
+
+        class Public(Schema):
+            bar = fields.Integer()
+
+        def verify(value):
+            calls.append(value)
+
+        spec = {
+            "foo": fields.Integer(validate=[validate.Range(min=1), verify]),
+            "return": Public(),
+        }
+        app = hug.Group()
+
+        @app.get("/hello", args=spec)
+        def hello(foo: int) -> dict:
+            calls.append("run")
+            return {"bar": foo, "password": "private"}
+
+        docs = hug.openapi(app)["paths"]["/hello"]["get"]
+        self.assertNotIn("password", str(docs))
+        self.assertEqual(
+            docs["responses"]["200"]["content"]["application/json"]["schema"][
+                "properties"
+            ]["bar"]["type"],
+            "integer",
+        )
+        self.assertFalse(calls)
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/hello?foo=4").json(), {"bar": 4})
+            self.assertEqual(client.get("/hello?foo=0").status_code, 400)
+        self.assertEqual(calls, [4, "run", 0])
+
+        exposed = hug.Group()
+
+        @exposed.cli("profile")
+        @exposed.get("/profile", args={"return": Public()})
+        def profile():
+            calls.append("unsafe")
+            return {"bar": 1, "internal": "private"}
+
+        result = hug.CliRunner(exposed).invoke(["profile"])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("args= projection", result.stderr)
+        self.assertNotIn("private", result.stdout)
+
+        tests = hug.Group()
+
+        @tests.get("/check", args=spec, raise_on_invalid=True)
+        def check(foo: int) -> dict:
+            calls.append("test")
+            return {"bar": "bad" if foo == 1 else foo}
+
+        with (
+            self.assertRaisesRegex(ValueError, "hug.test"),
+            hug.TestClient(tests, legacy_http=True),
+        ):
+            self.fail()
+        with hug.test.Client(tests) as client:
+            with self.assertRaises(ValidationError):
+                client.get("/check", foo="a")
+            with self.assertRaises(InvalidTypeData):
+                client.get("/check", foo=1)
+            self.assertEqual(client.get("/check", foo=2).data, {"bar": 2})
+        self.assertEqual(calls, [4, "run", 0, 1, "test", 2, "test"])
+
     def test_mutable_schema(self):
         conversions = []
 

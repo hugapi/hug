@@ -1023,11 +1023,21 @@ def _application(
                         signatures[id(function)] = (
                             selected_signature(function, filename, name, text_review)
                             if text_review and registration is None
-                            else resolved_signature(function, registration)
+                            else resolved_signature(
+                                function,
+                                registration
+                                if registration and registration.kind == "cli"
+                                else None,
+                            )
                         )
+                    from ._signatures import operation_signature
+
+                    effective = operation_signature(
+                        signatures[id(function)], registration
+                    )
                     plan = _handler(
                         function,
-                        signatures[id(function)],
+                        effective,
                         action,
                         registration,
                         await_result,
@@ -1038,20 +1048,17 @@ def _application(
 
                         from ._checks import explain_inputs
 
-                        explain_inputs(
-                            json.loads(source), signatures[id(function)], plan[3]
-                        )
+                        explain_inputs(json.loads(source), effective, plan[3])
                     plans.append((registration, plan))
                     if (
                         action == "serve"
-                        and signatures[id(function)].return_annotation
-                        is not inspect.Signature.empty
+                        and effective.return_annotation is not inspect.Signature.empty
                     ):
                         import json
 
                         from ._snapshot import _shape
 
-                        output = signatures[id(function)].return_annotation
+                        output = effective.return_annotation
                         settings = json.dumps(_shape(output, None, for_openapi=True)[2])
         except (TypeError, ValueError, NameError) as exc:
             if proxy is not None:
@@ -1291,10 +1298,13 @@ def _inspect(selected, app_path):
         print(function.__name__)
         if doc := inspect.getdoc(function):
             print("  " + doc.splitlines()[0])
-        signature = resolved_signature(
+        from ._signatures import operation_signature
+
+        original = resolved_signature(
             function, next((e for e in entries if e.command_version is not None), None)
         )
         for entry in entries:
+            signature = operation_signature(original, entry)
             method = methods.get(entry.kind, entry.kind.upper())
             if entry.kind == "stream":
                 method += f" ({entry.stream_format.upper()})"
@@ -1404,6 +1414,12 @@ def _handler(
 
     function = raw(function)
     status_field = False
+    if getattr(binding, "raise_on_invalid", False) and (
+        not getattr(await_result, "raise_validation", False) or binding.provide
+    ):
+        raise ValueError(
+            "HTTP raise_on_invalid=True requires hug.test without providers. For serving, omit it and handle validation responses."
+        )
     if binding and binding.http and getattr(await_result, "legacy_http", False):
         from .directives import Timer, _Status, request
 
@@ -1890,6 +1906,40 @@ def _adapter(
             return finish_response(
                 Response(value, status=named["response"]._code), args, named
             )
+
+    if getattr(binding, "raise_on_invalid", False):
+        from ._errors import InputError
+        from ._marshmallow import is_schema
+        from .exceptions import InvalidTypeData
+
+        schema_result = is_schema(signature.return_annotation)
+        if not converters and not schema_result:
+            raise ValueError(
+                "Use raise_on_invalid=True with a Python input converter or Marshmallow result. Native binding errors return HTTP 400."
+            )
+        bind_values = arguments
+        project_result = finish
+
+        def arguments(kwargs):
+            try:
+                return bind_values(kwargs)
+            except InputError as error:
+                # Only the legacy test client can retrieve a converter error.
+                # Never run the converter again to recover its exception.
+                error._hug_validation = (
+                    error.__context__ if error.__context__ is not None else error
+                )
+                raise
+
+        def finish(value, args, named):
+            try:
+                return project_result(value, args, named)
+            except ProjectionError as error:
+                if schema_result:
+                    error._hug_validation = InvalidTypeData(
+                        "Invalid schema result", [str(error)]
+                    )
+                raise
 
     # Classify only an explicit refusal from the operation. A provider,
     # converter, result projection or cleanup may fail after a write.
