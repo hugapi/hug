@@ -19,6 +19,8 @@ def append(value:int)->int:
     with open("receipts","a") as receipt:
         print(value,file=receipt,flush=True)
         os.fsync(receipt.fileno())
+    with open("written","x"):
+        pass
     time.sleep(60)
     return value
 
@@ -39,7 +41,7 @@ def commit(value:int)->int:
     with subprocess.Popen(command, cwd=root) as process:
         try:
             deadline = time.monotonic() + 10
-            while not (root / "receipts").is_file():
+            while not (root / "written").is_file():
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("Handler did not start")
                 time.sleep(0.02)

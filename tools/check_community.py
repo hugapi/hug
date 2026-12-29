@@ -1,5 +1,6 @@
 """Run only in a disposable installed Hug environment with pip and fixture extras."""
 
+import argparse
 import importlib.metadata
 import json
 import subprocess
@@ -18,6 +19,15 @@ def run(*args, ok=True):
     return result.stdout
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--base-only",
+    action="store_true",
+    help="Exercise CLI, HTTP and terminal in core-only CI.",
+)
+adapters = ["cli", "http", "tui"]
+if not parser.parse_args().base_only:
+    adapters.extend(["native", "browser", "mcp"])
 if sys.prefix == sys.base_prefix or any(
     d.name == "meter-demo" for d in importlib.metadata.distributions()
 ):
@@ -62,14 +72,7 @@ def double(number: int) -> int:
                     "cases": [
                         {
                             "example": "Double",
-                            "adapters": [
-                                "cli",
-                                "http",
-                                "tui",
-                                "native",
-                                "browser",
-                                "mcp",
-                            ],
+                            "adapters": adapters,
                         }
                     ],
                 }

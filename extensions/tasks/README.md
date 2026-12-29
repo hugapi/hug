@@ -57,3 +57,18 @@ exception text and progress messages. A private socket example is in
 tests/test_socket.py. Optional `hug_tasks.sqs.Wakeups` transports only
 IDs to workers sharing the same database. Test it with the local SDK stub
 in tests/test_sqs.py. No queue is provisioned by the wheel.
+
+## Installed evidence
+
+Run `python -I -m unittest discover -s extensions/tasks/tests` from the
+monorepo. Run `hug test report --interfaces` in examples with the fixture
+extras and matching renderer installed. This creates a private disposable
+queue on each call and displays only the authorized count and progress.
+It does not expose the local queue as a network service.
+
+`python -I extensions/tasks/examples/kill_write.py` kills a disposable
+worker after a local write and verifies reconciliation without replay.
+`python -I extensions/tasks/examples/refresh.py` requires more than 2 GiB
+free under TMPDIR. It kills a process running two partitions, restarts
+from committed blocks and validates four partitions before publishing
+one local manifest. Both examples clean up their temporary projects.

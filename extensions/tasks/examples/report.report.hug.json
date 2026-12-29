@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "example": "Three rows",
+      "adapters": ["python", "cli", "http", "browser", "native", "tui", "mcp"]
+    }
+  ]
+}

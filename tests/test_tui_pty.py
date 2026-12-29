@@ -34,6 +34,7 @@ class Terminal(unittest.TestCase):
                         "HUG_PYTHON": sys.executable,
                         "TERM": "xterm-256color",
                         "HOME": project,
+                        "TMPDIR": project,
                         "LC_ALL": "C.UTF-8",
                     },
                     cwd=project,
@@ -66,6 +67,19 @@ class Terminal(unittest.TestCase):
                 self.fail(f"Missing {text!r} in {self.pending[-900:]!r}")
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
+    )
+    def test_task_report(self):
+        path = (
+            Path(__file__).resolve().parents[1] / "extensions/tasks/examples/report.py"
+        )
+        with self.launch("report", path.read_text()):
+            self.expect("Rows")
+            self.send("\t\r3\r\r")
+            self.expect("3 rows")
+            self.send("q")
 
     def test_composed_article(self):
         path = Path(__file__).resolve().parents[1] / "examples/composition/articles.py"

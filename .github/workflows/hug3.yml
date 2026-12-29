@@ -130,11 +130,14 @@ jobs:
       - name: Build an independent extension from a copied source tree
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
+          python -m pip install --only-binary=:all: 'setuptools>=77' wheel
+          python -I tools/check_community.py --base-only
           cp -R extensions/tasks "$RUNNER_TEMP/tasks"
           python -m build "$RUNNER_TEMP/tasks" -o "$RUNNER_TEMP/task-dist"
           python -m pip install --no-index --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
           hug extensions check
           python -I -m unittest discover -s extensions/tasks/tests
+          python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task_report
           python -m pip uninstall -y hug-tasks
           python -I -c 'import hug; assert not hasattr(hug, "task")'
       - name: Install shared libraries required by Qt on the headless runner
