@@ -136,6 +136,10 @@ jobs:
           python -I extensions/flutter/build.py --sdist --out "$RUNNER_TEMP/flutter-dist"
           cp -R extensions/tasks "$RUNNER_TEMP/tasks"
           python -m build "$RUNNER_TEMP/tasks" -o "$RUNNER_TEMP/task-dist"
+          python -I tools/check_extension_boundaries.py \
+            "$RUNNER_TEMP/flutter-dist/hug_flutter-*.tar.gz" \
+            "$RUNNER_TEMP/task-dist/hug_tasks-*.tar.gz" \
+            "$RUNNER_TEMP/task-dist/hug_tasks-*.whl"
           python -m pip install --no-index --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
           hug extensions check
           mkdir "$RUNNER_TEMP/task-source"

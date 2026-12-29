@@ -8,6 +8,7 @@ to build the clients.
 
 ```sh
 python -I extensions/flutter/build.py --out "$TMPDIR/renderer"
+python -I tools/check_extension_boundaries.py "$TMPDIR/renderer/*.tar.gz" "$TMPDIR/renderer/*.whl"
 ```
 
 This stages tracked paths from the working tree and builds a source archive,

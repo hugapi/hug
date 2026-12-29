@@ -390,6 +390,13 @@ Other hook kinds are available for explicit resolution. Studio and Flutter retai
 roots and use the public rendering capability list. A renderer may
 request data, never decide whether a protected operation should run.
 
+Run `python -I tools/check_extension_boundaries.py` to check source
+imports. Pass quoted patterns for the actual extension wheels and source
+archives to include generated Python and typing stubs. Each pattern must
+match. The checker reads member bytes without extraction or imports.
+It flags private names in imports, simple aliases and literal dynamic
+lookups. Computed names and arbitrary runtime behavior still need review.
+
 The local [task distribution](extensions/tasks/README.md) owns queue
 policy, SQLite, recurrence and worker commands. A task worker can be
 offered through an application-owned Hug execution operation as in
