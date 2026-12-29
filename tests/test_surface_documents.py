@@ -117,6 +117,23 @@ class SurfaceTests(unittest.TestCase):
                     self.assertFalse((root / "output").exists())
                 del target[key]
 
+    def test_windows_prerequisites_before_build(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            save(
+                document("demo", "Demo", hug.column(), app_id="org.test.demo"),
+                root / "surface.json",
+            )
+            with (
+                patch("sys.platform", "win32"),
+                patch("shutil.which", return_value=None),
+                self.assertRaisesRegex(ValueError, "Inno Setup"),
+            ):
+                build(root, "windows", root / "out")
+            self.assertFalse((root / "out").exists())
+
     def test_install_repair(self):
         import shutil
         import subprocess
@@ -184,6 +201,8 @@ class SurfaceTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 make(bad)
+        with self.assertRaisesRegex(ValueError, "descriptive"):
+            calculation("Annual", inputs=inputs, outputs={"2027": "count", "2026": 0})
         inputs["count"]["secret"] = "never publish"
         with self.assertRaises(ValueError):
             make("count")

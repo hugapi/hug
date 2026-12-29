@@ -625,14 +625,17 @@ class _CalculationState extends State<Calculation> {
         ),
         for (final entry in inputs.entries) ...[
           Text('${entry.value["label"]} · ${read(entry.key)}'),
-          Semantics(
-            label: entry.value['label'],
-            child: Slider(
-              value: read(entry.key).toDouble(),
-              min: entry.value['min'].toDouble(),
-              max: entry.value['max'].toDouble(),
-              divisions: entry.value['max'] - entry.value['min'],
-              onChanged: (v) => setState(() => values[entry.key] = v.round()),
+          MergeSemantics(
+            child: Semantics(
+              label: entry.value['label'],
+              child: Slider(
+                semanticFormatterCallback: (value) => value.round().toString(),
+                value: read(entry.key).toDouble(),
+                min: entry.value['min'].toDouble(),
+                max: entry.value['max'].toDouble(),
+                divisions: entry.value['max'] - entry.value['min'],
+                onChanged: (v) => setState(() => values[entry.key] = v.round()),
+              ),
             ),
           ),
         ],

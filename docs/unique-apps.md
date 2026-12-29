@@ -10,7 +10,7 @@ activate a beta, publish a package or sign with personal keys.
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
-| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Native editor support open. |
+| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. iOS bridge open. |
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
@@ -73,7 +73,7 @@ installation remain open.
 Use `hug build . --platform web --output NEW_DIRECTORY` for static files.
 For native Flutter, select linux, windows, macos, android or ios on an
 appropriate build host. Native supports text, headings, rows, columns, the
-board, notebook, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
+board, notebook, calculation, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
 Use a cached Flutter 3.50.1 SDK, the host toolchain and an isolated HOME.
 The manual CI matrix builds Canvas, checks for output and never distributes
 it. It has not run on hosted runners. Offline pub resolution requires a
@@ -124,8 +124,10 @@ sharing. Every string, photo, font, prop and fixture in the projection is
 public. Do not use production records. Blank optional fields are omitted.
 A string default stays private. The numeric hint comes from source facts.
 
-For a row or column root run `hug design --web surface.json` from its
-directory with the matching Studio wheel. Studio previews inert blocks,
+For a row or column root run `hug design surface.json` from its directory
+with the matching Linux Flutter Studio wheel. Ctrl+S reviews the draft.
+Choose Save to apply the reviewed change. Review undo also requires Save.
+Use `hug design --web surface.json` with either Studio package for browser editing. Studio previews inert blocks,
 saves surface.style.json after diff review and warns if the base changed.
 Undo is session-local. Empty token fields inherit. Add a key to any nested row or column to edit its direction separately.
 Missing keys are ignored and listed for review. Choose Inherit to remove one. Regenerate the base, inspect the diff and rebuild
@@ -147,6 +149,22 @@ Wait for save confirmation before closing. Offline installation caches the
 public shell only. The API stays online. A server failure can mean an
 unknown write outcome. Verify it before another attempt. This projection
 does not grant authorization or replace managed action confirmation.
+
+## Native Studio rehearsal
+
+On Linux with the installed Flutter pair, PyGObject, AT-SPI, KWin Wayland
+and Spectacle, use a short home-backed TMPDIR and run from the checkout.
+
+```sh
+/usr/bin/python3 -I designer/flutter/rehearse_surface_native.py "$(command -v hug)" examples/unique/ledger/surface.json --screenshot "$TMPDIR/studio.png"
+python -I -m unittest discover -s designer/tests -p test_surface_session.py
+```
+
+The rehearsal runs on a private virtual compositor and session bus. It edits a
+copy, saves a palette change, reviews and applies undo, saves again, reopens
+and refuses a stale save. It compares source bytes and a handwritten Python
+file. The preview shows structure and palette only. Save before closing the
+native window. Unsaved drafts and undo history do not survive exit.
 
 ## Repeat the evidence
 
@@ -307,3 +325,7 @@ on the slider. The Flutter widget test exercised the same nested expression
 with a smaller range and checked reset. The native test ran in a generated
 runner using the updated Dart sources. The earlier Android and Linux
 application archives predate this calculation component.
+
+
+Use descriptive output labels such as `Year 2027` in calculations. Bare
+JavaScript array indices are rejected because the browser would reorder them.

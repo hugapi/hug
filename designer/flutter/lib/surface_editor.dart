@@ -24,7 +24,15 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
   late Data draft = jsonDecode(jsonEncode(result['style']));
   bool busy = false, dirty = false;
   String message = '';
-  int revision = 0;
+  final fields = <String, FocusNode>{};
+
+  @override
+  void dispose() {
+    for (final field in fields.values) {
+      field.dispose();
+    }
+    super.dispose();
+  }
 
   void edit(VoidCallback change) => setState(() {
     change();
@@ -36,6 +44,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     if (busy) return;
     if (op == "surface_save" && (dirty || result["ticket"] == null)) return;
     if (op == "surface_undo" && (dirty || result["ticket"] != null)) return;
+    final focused = fields.values.where((node) => node.hasFocus).firstOrNull;
     setState(() => busy = true);
     try {
       final next = await widget.request({
@@ -47,7 +56,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       result = next;
       draft = jsonDecode(jsonEncode(next['style']));
       dirty = false;
-      revision++;
+
       message = op == 'surface_save'
           ? 'Saved'
           : next['ticket'] == null
@@ -60,7 +69,14 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       dirty = true;
       message = 'Connection lost. Check files before reopening Studio.';
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        if (focused != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && focused.context != null) focused.requestFocus();
+          });
+        }
+      }
     }
   }
 
@@ -69,6 +85,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         ? draft['layout']
         : draft['layouts']?[name] ?? '';
     return DropdownButtonFormField<String>(
+      key: ValueKey((name, current)),
       initialValue: current,
       isExpanded: true,
       decoration: InputDecoration(labelText: name ?? 'Root layout'),
@@ -81,15 +98,17 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         for (final kind in ['column', 'row'])
           DropdownMenuItem(value: kind, child: Text(defaultCaption(kind))),
       ],
-      onChanged: (value) => edit(() {
-        if (name == null) {
-          draft['layout'] = value;
-        } else if (value == '') {
-          draft['layouts']?.remove(name);
-        } else {
-          (draft['layouts'] ??= <String, dynamic>{})[name] = value;
-        }
-      }),
+      onChanged: busy
+          ? null
+          : (value) => edit(() {
+              if (name == null) {
+                draft['layout'] = value;
+              } else if (value == '') {
+                draft['layouts']?.remove(name);
+              } else {
+                (draft['layouts'] ??= <String, dynamic>{})[name] = value;
+              }
+            }),
     );
   }
 
@@ -104,6 +123,8 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     final sample = color(tokens[name] ?? inherited);
     return TextFormField(
       key: ValueKey(name),
+      focusNode: fields.putIfAbsent(name, () => FocusNode()),
+      readOnly: busy,
       initialValue: tokens[name] ?? '',
       decoration: InputDecoration(
         labelText: name,
@@ -157,7 +178,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       ...?draft['layouts']?.keys,
     };
     final controls = KeyedSubtree(
-      key: ValueKey(revision),
+      key: ValueKey(jsonEncode(result['style'])),
       child: Column(
         spacing: 16,
         children: [
@@ -244,7 +265,8 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                   child: AbsorbPointer(
                     absorbing: busy,
                     child: Focus(
-                      descendantsAreFocusable: !busy,
+                      autofocus: true,
+                      skipTraversal: true,
                       child: LayoutBuilder(
                         builder: (context, size) {
                           if (size.maxWidth < 680)

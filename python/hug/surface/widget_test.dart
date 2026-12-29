@@ -84,6 +84,10 @@ void main() {
       ),
     );
     expect(find.text('Margin · 54'), findsOneWidget);
+    final slider = tester.getSemantics(find.byType(Slider)).getSemanticsData();
+    expect(slider.label, 'Copies');
+    expect(slider.value, '3');
+    expect(slider.increasedValue, '4');
     await tester.tap(find.byType(Slider));
     await tester.pumpAndSettle();
     expect(find.text('Margin · 90'), findsOneWidget);

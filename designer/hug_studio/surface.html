@@ -97,7 +97,25 @@
       preview = q("#preview");
     let ticket, style;
     async function send(command) {
+      if (form.inert) return;
+      const active = document.activeElement;
+      form.inert = true;
       save.disabled = true;
+      try {
+        await exchange(command);
+      } catch {
+        q("output").textContent =
+          "Connection lost. Check files before reopening Studio.";
+      } finally {
+        form.inert = false;
+        if (active?.name) form.elements.namedItem(active.name)?.focus();
+        else if (active?.dataset.key)
+          q("#layouts select[data-key='" + active.dataset.key + "']")?.focus();
+        else if (active?.isConnected && !active.disabled) active.focus();
+        else if (active) q("form button").focus();
+      }
+    }
+    async function exchange(command) {
       const result = await (
         await fetch(location.href, {
           method: "POST",
@@ -143,7 +161,7 @@
         label.textContent = name;
         input.name = name;
         input.value = style.tokens[name] || "";
-        input.placeholder = result.model.tokens[name] || "Inherited";
+        input.placeholder = result.inheritedTokens[name] || "Inherited";
         label.append(input);
         q("#tokens").append(label);
       }
@@ -172,11 +190,11 @@
       }
       for (const item of result.model.root.children) render(item, preview);
       q("pre").textContent = result.diff || "No pending changes";
-      undo.disabled = !result.undo;
+      undo.disabled = !result.undo || !!ticket;
       save.disabled = !ticket;
     }
     form.oninput = () => {
-      save.disabled = true;
+      save.disabled = undo.disabled = true;
       q("pre").textContent = "Review the new draft before saving";
     };
     form.onsubmit = (e) => {

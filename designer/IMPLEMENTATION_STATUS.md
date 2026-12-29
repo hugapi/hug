@@ -1,6 +1,10 @@
 # hug studio evidence
 
-The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested keyed layouts and stale-key warnings are covered. Native surface editing remains open.
+The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested keyed layouts and stale-key warnings are covered. Linux Flutter Studio also edits explicit surfaces through its private pipe.
+The shared session checks review tickets and stale files for both hosts.
+See the [native rehearsal](../docs/unique-apps.md#native-studio-rehearsal)
+for scope and commands. The Qt package offers the browser path only for
+these documents.
 
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.

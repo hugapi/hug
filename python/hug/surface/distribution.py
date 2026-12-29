@@ -88,6 +88,8 @@ def build(
         )
     if build_number < 1:
         raise ValueError("Choose a positive build number")
+    if platform == "windows":
+        windows_prerequisites()
     flutter = shutil.which("flutter")
     if not flutter:
         raise ValueError("Install Flutter with the requested platform SDK")
@@ -253,6 +255,24 @@ def build(
     print(artifact)
 
 
+def windows_prerequisites():
+    compiler = shutil.which("ISCC.exe")
+    if not compiler:
+        raise ValueError("Install Inno Setup 6 and put ISCC.exe on PATH")
+    runtime = os.environ.get("HUG_MSVC_RUNTIME")
+    if not runtime:
+        raise ValueError(
+            "Set HUG_MSVC_RUNTIME to the matching Microsoft x64 CRT redistributable directory"
+        )
+    files = []
+    for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        path = Path(runtime) / dll
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"Missing regular Microsoft runtime file {dll}")
+        files.append(path)
+    return compiler, files
+
+
 def desktop_installer(platform, output, artifact, model, build_number):
     """Compile unsigned installers using host tools. Never touch installed apps."""
     name = model["name"]
@@ -293,19 +313,9 @@ def desktop_installer(platform, output, artifact, model, build_number):
         if not (artifact / f"{name}.exe").is_file():
             raise ValueError("Missing Windows application executable")
         dest = output / (stem + ".exe")
-        compiler = shutil.which("ISCC.exe")
-        if not compiler:
-            raise ValueError("Install Inno Setup 6 and put ISCC.exe on PATH")
-        runtime = os.environ.get("HUG_MSVC_RUNTIME")
-        if not runtime:
-            raise ValueError(
-                "Set HUG_MSVC_RUNTIME to the matching Microsoft x64 CRT redistributable directory"
-            )
-        for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-            path = Path(runtime) / dll
-            if not path.is_file() or path.is_symlink():
-                raise ValueError(f"Missing regular Microsoft runtime file {dll}")
-            shutil.copyfile(path, artifact / dll)
+        compiler, files = windows_prerequisites()
+        for path in files:
+            shutil.copyfile(path, artifact / path.name)
         parts = artifact.relative_to(output)
         script = output / "install.iss"
         script.write_text(

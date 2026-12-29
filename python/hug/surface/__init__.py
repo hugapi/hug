@@ -132,6 +132,9 @@ def _check_calculation(item):
     for label, expr in outputs.items():
         if not isinstance(label, str) or not label.strip():
             raise ValueError("Label each derived value")
+        # JavaScript enumerates array-index properties first, unlike Python and Dart.
+        if re.fullmatch(r"0|[1-9][0-9]{0,9}", label) and int(label) < 2**32 - 1:
+            raise ValueError("Use descriptive output labels such as Year 2027")
         bound(expr)
 
 

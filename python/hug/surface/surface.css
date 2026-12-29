@@ -389,6 +389,7 @@ select {
   box-shadow: var(--shadow, none);
 }
 button:enabled:hover {
+  color: var(--onHover, #202328);
   background: var(--hover, #e8e6da);
 }
 :focus-visible {

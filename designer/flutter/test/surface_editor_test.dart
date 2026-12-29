@@ -20,7 +20,10 @@ void main() {
           ],
         },
       },
-      'style': {'layout': 'column', 'tokens': {}},
+      'style': {
+        'layout': 'column',
+        'tokens': {if (ticket != null) 'paper': '#102d36'},
+      },
       'inherited': {'stats': 'row'},
       'inheritedTokens': {},
       'tokenNames': ['paper'],
@@ -33,6 +36,7 @@ void main() {
       Studio(
         request: (data) async {
           calls.add(data['op']);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
           return {
             'ok': true,
             'result': switch (data['op']) {
@@ -53,14 +57,27 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(find.text('+paper'), findsOneWidget);
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(of: input, matching: find.byType(EditableText)),
+          )
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
     await tester.enterText(input, '#ff0000');
     await tester.tap(find.text('Save'));
-    expect(calls, ['project', 'surface_review']);
+    expect(calls, ['project', 'surface_review', 'surface_review']);
     for (final label in ['Review changes', 'Save', 'Review undo', 'Save']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }
-    expect(calls.skip(2), [
+    expect(calls.skip(3), [
       'surface_review',
       'surface_save',
       'surface_undo',

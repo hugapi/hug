@@ -78,15 +78,33 @@ def insecure_notebook(page):
             model["tokens"] = {
                 "darkPaper": "#101215",
                 "darkInk": "#f5f5f5",
-                "hover": "#ffcc00",
+                "hover": "#1b2a4a",
             }
             if story:
+                planner = {
+                    "kind": "calculation",
+                    "title": "Estimate",
+                    "inputs": {
+                        "count": {
+                            "label": "Count",
+                            "min": -10,
+                            "max": 10,
+                            "initial": -2,
+                        }
+                    },
+                    "outputs": {"Estimate": ["*", "count", 2]},
+                    "children": [],
+                }
                 model["root"] = {
                     "kind": "story",
                     "children": [],
                     "items": [
                         {"title": "Reed", "paragraphs": ["One."], "alt": "Lines"}
                     ],
+                }
+                model["root"] = {
+                    "kind": "column",
+                    "children": [model["root"], planner, planner],
                 }
             route.fulfill(json=model)
         elif name in (
@@ -111,11 +129,13 @@ def insecure_notebook(page):
     assert note.input_value() == "Keeps a draft"
     unselected = page.locator('nav button[aria-current="false"]').first
     assert unselected.evaluate("e=>getComputedStyle(e).color") == "rgb(245, 245, 245)"
-    unselected.hover()
-    assert (
-        unselected.evaluate("e=>getComputedStyle(e).backgroundColor")
-        == "rgb(255, 204, 0)"
-    )
+    for button in (unselected, page.locator('nav button[aria-current="true"]').first):
+        button.hover()
+        assert (
+            button.evaluate("e=>getComputedStyle(e).backgroundColor")
+            == "rgb(27, 42, 74)"
+        )
+        assert button.evaluate("e=>getComputedStyle(e).color") == "rgb(255, 255, 255)"
     assert note.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
     assert (
         page.locator("aside > button").evaluate(
@@ -125,6 +145,14 @@ def insecure_notebook(page):
     )
     story = True
     page.reload()
+    sliders = page.get_by_role("slider", name="Count")
+    sliders.first.press("ArrowRight")
+    assert page.locator(".calculation dd").all_text_contents() == ["-2", "-4"]
+    reset = page.get_by_role("button", name="Reset inputs").first
+    reset.hover()
+    assert reset.evaluate("e=>getComputedStyle(e).color") == "rgb(255, 255, 255)"
+    reset.click()
+    assert page.locator(".calculation dd").all_text_contents() == ["-4", "-4"]
     assert (
         page.locator('.story [aria-current="true"]').evaluate(
             "e=>getComputedStyle(e).color"
