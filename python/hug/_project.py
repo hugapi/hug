@@ -298,7 +298,6 @@ class Project:
         root = self.root
         if Path(file).parts[0] == "src":
             root = root / "src"
-        source_root = root
         if (root / "__init__.py").is_file():
             while (root / "__init__.py").is_file():
                 root = root.parent
@@ -314,11 +313,9 @@ class Project:
         if parts[-1] == "__init__":
             parts.pop()
         key = ".".join(parts)
-        short = (
-            path.stem
-            if path.parent == source_root and path.name != "__init__.py"
-            else None
-        )
+        # The plan already removed src and package initializers. Keep the
+        # entire remaining path so sibling packages never share a leaf alias.
+        short = ".".join(self.inventory["modules"][file])
         if (
             short
             and short != key

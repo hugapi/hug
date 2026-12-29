@@ -70,6 +70,7 @@
       "tests/test_project_discovery.py::Discovery.test_bare_target_never_falls_through_on_ambiguity",
       "tests/test_project_discovery.py::Discovery.test_overload_stubs_and_mixed_imports",
       "tests/test_project_discovery.py::Discovery.test_namespace_sibling_uses_the_initialized_connection",
+      "tests/test_project_discovery.py::Discovery.test_nested_imports_share_lifespans_in_either_file_order",
       "tests/test_project_discovery.py::Discovery.test_shop",
       "tests/test_project_discovery.py::Discovery.test_reload"
     ],

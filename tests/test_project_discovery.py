@@ -232,6 +232,33 @@ if True:
             "unexpected HTTP registration", self.cli("serve", "pkg/", success=False)
         )
 
+    def test_nested_imports_share_lifespans_in_either_file_order(self):
+        self.write("pkg/_helper.py", "v=1")
+        self.write("pkg/a.py", "from ._helper import v\ndef value():return v")
+        self.write(
+            "pkg/sub/db.py",
+            """import hug
+from pathlib import Path
+with Path("imports").open("a") as out: out.write("x")
+conn = None
+@hug.lifespan
+def start():
+    global conn
+    conn = "open"
+    yield
+""",
+        )
+        for stem in ("b", "z"):
+            reader = self.write(
+                f"pkg/{stem}.py", "from sub import db\ndef read():return str(db.conn)"
+            )
+            with self.subTest(stem=stem), server(self.root, "pkg/", api=True) as host:
+                status, data = api_request(host, f"/{stem}/read", b"{}")
+                self.assertEqual((status, json.loads(data)), (200, "open"))
+                self.assertEqual((self.root / "imports").read_text(), "x")
+            reader.unlink()
+            (self.root / "imports").unlink()
+
     def test_conflicts_before_import(self):
         self.write("billing/__init__.py", "def invoices(kind,n):pass")
         self.write("billing/invoices.py", "def create(n):pass")
