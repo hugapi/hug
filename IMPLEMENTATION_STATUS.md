@@ -3,8 +3,9 @@
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
 source previews. The installed progression tests cover command dispatch,
-HTTP, OpenAPI, MCP stdio and protected wrappers. Rendered acceptance is
-separate. These changes are proposed for review and leave the beta unchanged.
+HTTP, OpenAPI, MCP stdio and protected wrappers. Local Linux trials verified
+desktop, browser and terminal input and results on plain, stacked and shared-core files.
+These changes are proposed for review and leave the beta unchanged.
 
 **29 December 2026 · [APIs and commands](docs/first-class.md).**
 The task branch adds explicit HTTP methods, grouped registrations, response

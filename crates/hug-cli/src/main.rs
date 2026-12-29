@@ -369,22 +369,17 @@ fn dispatch() -> Result<u8, String> {
             {
                 return flutter::launch(action == "web", args);
             }
-            if !preview
-                && (action == "serve" && words.peek().is_none() || action == "run" && explicit)
-            {
+            if !preview && action == "serve" && words.peek().is_none() {
                 let path = Path::new(&file)
                     .canonicalize()
                     .map_err(|e| format!("{file}: {e}"))?;
                 let metadata = source::script_metadata(&path)?;
-                let mode = if action == "run" {
-                    "explicit-command"
-                } else if explicit {
+                let mode = if explicit {
                     "explicit-serve"
                 } else {
                     "file-serve"
                 };
-                let selector = words.next().unwrap_or_default();
-                return worker(mode, &path, &selector, metadata.as_ref(), words);
+                return worker(mode, &path, "", metadata.as_ref(), words);
             }
         }
     }
@@ -620,6 +615,7 @@ fn dispatch() -> Result<u8, String> {
     }
     // Prefix grants apply exclusively to a missing-local library selection.
     // Never forward a grant as a parameter or discard it on a local match.
+    let explicit_run = action == "run" && args.next_if(|s| s == "--explicit").is_some();
     let mut library_options = Vec::new();
     if action == "run" {
         while let Some(flag) =
@@ -639,6 +635,9 @@ fn dispatch() -> Result<u8, String> {
     if target == "--help" || target == "-h" {
         println!("{}", help::command(&action));
         return Ok(0);
+    }
+    if explicit_run && !target.ends_with(".py") {
+        return Err("Use --explicit with a local application file ending in .py.".into());
     }
     if !library_options.is_empty()
         && (!target.contains('.')
@@ -1031,8 +1030,13 @@ fn dispatch() -> Result<u8, String> {
                 std::iter::empty(),
             );
         }
+        let mode = if explicit_run || args.next_if(|s| s == "--explicit").is_some() {
+            "explicit-command"
+        } else {
+            "command"
+        };
         let selector = args.next().unwrap_or_default();
-        return worker("command", &path, &selector, metadata.as_ref(), args);
+        return worker(mode, &path, &selector, metadata.as_ref(), args);
     }
     let mut json = false;
     let mut against = None;

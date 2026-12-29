@@ -87,6 +87,48 @@ class SurfaceLaunch(unittest.TestCase):
                     self.launch(surface, "--explicit", "--preview", success=False)
             self.assertFalse((self.root / "imported").exists())
 
+    def test_direct_callback_is_not_a_public_operation(self):
+        self.path.write_text("""import hug
+from pathlib import Path
+def record():
+    Path("called").touch()
+def handler():
+    return hug.Response("ok", background=record)
+""")
+        result = subprocess.run(
+            [HUG, "run", "app.py:record"],
+            check=False,
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("callback", result.stderr)
+        self.assertFalse((self.root / "called").exists())
+
+    def test_pin_preserves_destination_selection(self):
+        self.path.write_text("""import hug
+from pathlib import Path
+Path("imported").touch()
+@hug.cli()
+def echo(on: str = "no"): return on
+""")
+        self.launch("run", "--explicit", "echo", "--on", "missing.sock", success=False)
+        self.assertFalse((self.root / "imported").exists())
+        result = subprocess.run(
+            [HUG, "run", "--local", "app.py", "--explicit", "echo", "--on", "yes"],
+            check=False,
+            cwd=self.root,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(result.stdout.strip(), "yes")
+
     def test_progression(self):
         for source, command, args, expected, path in (
             (PLAIN, "add", ["1", "2"], "3", "/add"),

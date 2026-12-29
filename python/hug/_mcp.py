@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from . import _native, _worker
@@ -192,6 +193,10 @@ def main():
     args = parser.parse_args()
     try:
         path, selected = _selection(args.target, args.tool, args.explicit)
+        if args.preview and not selected.entries:
+            with redirect_stdout(sys.stderr):
+                selected.show()
+            return 2
         selected.require_entries()
         if args.preview:
             selected.show()

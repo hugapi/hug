@@ -339,6 +339,8 @@ def _callbacks(tree, functions, blocked, aliases):
         qualified = aliases.get(root, root) + ("." + tail if tail else "")
         if call.args and qualified in (
             "hug.form",
+            "hug.table",
+            "hug.refresh",
             "hug.action",
             "hug.button",
             "hug.require",
@@ -347,7 +349,13 @@ def _callbacks(tree, functions, blocked, aliases):
         ):
             protect(call.args[0])
         for kw in call.keywords:
-            if kw.arg in (
+            if (qualified, kw.arg) in {
+                ("hug.Response", "background"),
+                ("hug.table", "reader"),
+                ("hug.form", "function"),
+                ("hug.refresh", "reader"),
+                ("hug.refresh", "after"),
+            } or kw.arg in (
                 "provide",
                 "callback",
                 "output",
@@ -438,6 +446,7 @@ def check_policy(module, fn, entry):
                 or other.security
                 or other.include is not None
                 or other.callbacks
+                or callable(other.output)
                 or other.inputs
             )
         ):

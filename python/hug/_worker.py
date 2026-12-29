@@ -1056,7 +1056,7 @@ def _select(target, action, name):
             )
         return [(item.function, item) for item in entries]
 
-    from ._surfaces import reserved
+    from ._surfaces import reserved, scan
 
     function = vars(target).get(name)
     if action != "test" and (reserved(target, function) or name.startswith("_")):
@@ -1075,6 +1075,10 @@ def _select(target, action, name):
         raise ValueError(
             f"{name} has authored bindings. Use hug inspect --runtime {Path(target.__file__).name} to select one."
         )
+    if action != "test":
+        source = scan(Path(target.__file__))
+        if source.blocked.get(name) == "provider or callback":
+            raise ValueError(f"{name}: choose a public operation, not a callback.")
     return [(function, None)]
 
 

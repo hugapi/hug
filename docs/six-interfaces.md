@@ -30,7 +30,8 @@ See [group composition](first-class.md) for prefixes and command aliases.
 2. Check every public top-level function defined in the file. A literal
    `__all__` list or tuple limits inference, including an empty list. Imported
    functions, private names, Hug handlers (even unmounted), providers, hooks
-   and callbacks stay out. Explicit registrations are independent of exports.
+   and callbacks stay out. This includes form actions, table readers and response
+   background callbacks. Explicit registrations are independent of exports.
    A wrapper does not hide a separate public core. Rename private helpers.
 3. Register the operations each client should see. The first registration
    replaces that interface's inferred set. Reuse a name across interfaces.
@@ -44,7 +45,8 @@ See [group composition](first-class.md) for prefixes and command aliases.
    restores inference. `--tool` can only narrow the selected MCP tools.
    File inference also applies to the MCP directory shorthand for `tools.py`.
 5. Test denial and failure. Stacking a new tool on an operation with
-   injected inputs, projections, security or callbacks can be refused.
+   injected inputs, projections, security, custom output formatters or callbacks
+   can be refused.
    Use separate wrappers and check authority explicitly. A security scheme
    describes access. The application still needs to enforce it. File launches
    enter module resource scopes. Group HTTP lifespans remain scoped to HTTP.

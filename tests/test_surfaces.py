@@ -59,6 +59,35 @@ def web_sum(): pass
             web=["web_sum"],
         )
 
+    def test_component_and_response_callbacks_are_not_tools(self):
+        self.table(
+            """import hug
+from hug import table as grid
+def rows(): return []
+def more(): return []
+def save(): pass
+def done(): pass
+def core(): return "ok"
+def view():
+    grid(rows)
+    hug.table(reader=more)
+    hug.form(function=save)
+    return hug.Response(core(), background=done)
+""",
+            ["core", "view"],
+        )
+
+    def test_formatter_is_not_a_raw_result_on_another_surface(self):
+        self.path.write_text("""import hug
+def public(value): return "redacted"
+@hug.cli(output=public)
+@hug.mcp()
+def record(): return "sensitive"
+""")
+        module = _worker._load(self.path)
+        with self.assertRaisesRegex(ValueError, "policy"):
+            resolve(module, review(self.path, "mcp"))
+
     def test_terminal_module_and_decorator_coexist(self):
         import hug
         from hug import tui
