@@ -35,13 +35,20 @@ class ServiceError(Exception):
 
 class Service:
     def __init__(self, *, version=None, headers=None, raise_on=(500,)):
-        if version is not None and (type(version) is not int or version < 0):
-            raise ValueError("Choose a nonnegative integer version.")
+        if version is not None and (
+            type(version) is not int or not 0 <= version <= 999_999_999
+        ):
+            raise ValueError(
+                "Choose a nonnegative integer version of at most nine digits."
+            )
         self.version = version
         self.headers = dict(headers or {})
         self.raise_on = (raise_on,) if type(raise_on) is int else tuple(raise_on)
 
     def request(self, method, url, url_params=None, headers=None, **params):
+        return self._request(method, url, url_params, headers, params, self.version)
+
+    def _request(self, method, url, url_params, headers, params, version):
         method = method.upper()
         path = "/" + url.lstrip("/")
         for key, value in (url_params or {}).items():
@@ -51,8 +58,8 @@ class Service:
             path = path.replace(marker, quote(str(value), safe=""))
         if any(c in path for c in "{}?#") or ".." in path.split("/"):
             raise ValueError("Use an operation path and separate parameters.")
-        if self.version is not None:
-            path = f"/v{self.version}" + path
+        if version is not None:
+            path = f"/v{version}" + path
         fields = {**self.headers, **(headers or {})}
         content = None
         if method in ("POST", "PATCH", "PUT"):
@@ -76,9 +83,9 @@ class Service:
         return self._submit(op.method, op.path, values)
 
     def _submit(self, method, route, values):
-        path = (
-            route if self.version is None else route.removeprefix(f"/v{self.version}")
-        )
+        # This exact path was checked against the destination description.
+        # Its version segment can follow one or more group prefixes.
+        path = route
         params = {
             key: values.pop(key) for key in tuple(values) if "{" + key + "}" in path
         }
@@ -88,7 +95,7 @@ class Service:
         ):
             raise ValueError("Invalid path parameter.")
         try:
-            return self.request(method, path, url_params=params, **values)
+            return self._request(method, path, params, None, values, None)
         except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
@@ -123,8 +130,10 @@ class Service:
         from ._contracts import _LISTS, _matches, _wire, described_record, http_fields
         from ._signatures import _hide_default
 
-        if self.version is not None and not path.startswith(f"/v{self.version}/"):
-            raise ValueError("Description does not match the selected version.")
+        if self.version is not None:
+            from ._contracts import check_version
+
+            check_version(path, op, self.version)
         schema = http_fields(method, path, op)
 
         def fingerprint(document):

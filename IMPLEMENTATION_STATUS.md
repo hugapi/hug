@@ -11,7 +11,9 @@ TypedDict records against public dataclass projections. Legacy requirements
 now gate native field errors, including the archived TinyDB challenge.
 Independent wire converters report all declared field corrections together.
 The archived test for these messages passes on a fresh router. Raw exception
-text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504. Optional
+text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504.
+Mounted versioned operations share their published paths with typed Local and
+HTTP clients. Version diffs retain literal version-like path segments. Optional
 model fields, complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

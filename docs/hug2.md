@@ -295,7 +295,14 @@ Use [ASGI](asgi.md) for application-wide lifespan and streaming.
 Supply `versions=1` or `versions=range(2,5)` for explicit /v1 or /v2 through /v4
 routes. Use distinct function names for import-free review. X-API-Version and
 api_version select a version in TestClient and ASGI. Conflicts return 400.
-Choose `default_version=` explicitly. Set `deprecated=True` for OpenAPI.
+Choose `default_version=` explicitly. A registration accepts up to 100
+versions, each a nonnegative integer of at most nine decimal digits.
+Version selectors follow the group prefix and precede the authored route.
+A default for GET leaves a POST-only sibling alone. A versioned capture
+cannot take over a fixed unversioned endpoint. When the same fixed route
+has both declarations, a selector chooses the versioned one.
+Set `deprecated=True` for OpenAPI. Each versioned operation publishes
+`x-hug-version` for [mounted clients](use.md#select-a-mounted-version).
 `hug.version_diff(app, 1, 2)` compares published paths after removing the version
 segment and generated IDs. It returns added, removed and changed operations.
 It cannot compare application behavior. For native serving use explicit URL
@@ -536,7 +543,7 @@ modules and examples without an independent probe.
 | Observation | Result and migration |
 | --- | --- |
 | Local binding, options, CLI object, PNG, static file, movie bytes | These probes match, including local lifecycle and mapped validation errors. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
-| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. |
+| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. Versioning compares six responses across explicit paths, header and query selection, matching simultaneous selectors and an unversioned sibling. |
 | Hello world, Unicode, JSON POST, birthday tests and three quick-start files | Match. The quick-start fixtures freeze the timer and check local calls plus available HTTP routes. The archived tests import Falcon status strings. |
 | CLI, repeated options, nested CLI, startup, HTML, 400, redirect, quick server and Pillow | Selected outputs match. The image probe compares bytes and the redirect checks Location. Nested command execution has a separate installed test. |
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |

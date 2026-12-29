@@ -1686,6 +1686,34 @@
         {
           "content-type": "application/json; charset=utf-8"
         }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Version 6",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
       ]
     ],
     "candidate": [
@@ -1699,6 +1727,34 @@
       [
         200,
         "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Version 6",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Hello world!",
         {
           "content-type": "application/json; charset=utf-8"
         }

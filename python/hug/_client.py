@@ -170,7 +170,11 @@ class TestClient:
         self.legacy_http = legacy_http
         self.negotiation = negotiation
         self.app = application(app)
-        self.default_version = default_version
+        from ._registry import _version_number
+
+        self.default_version = (
+            None if default_version is None else _version_number(default_version)
+        )
         self.overrides = dict(overrides or {})
         self.headers = dict(headers or {})
         self._stack = None
@@ -212,10 +216,23 @@ class TestClient:
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
-            self._versioned = tuple(
-                e for e in bindings(self.app) if e.version is not None
-            )
+            entries = bindings(self.app)
             routes = _routes(self.app, bridge)
+            self._versioned = tuple(e for e in entries if e.version is not None)
+            if self._versioned:
+                from ._registry import _METHODS
+
+                self._fixed = {
+                    (method.lower(), e.name)
+                    for e in entries
+                    if e.http and e.version is None and "{" not in e.name
+                    for method in _METHODS[e.kind]
+                }
+                self._fixed.update(
+                    ("get", name)
+                    for kind, name, *_ in routes
+                    if kind in ("schema", "docs")
+                )
             self._documents = frozenset(bridge.documents)
             from types import MappingProxyType
 
@@ -296,9 +313,31 @@ class TestClient:
         from ._local import Request
         from .input_format import decode
 
+        suffix = None
+        if self.negotiation and method.upper() == "GET":
+            route, sep, query = path.partition("?")
+            base, dot, extension = route.rpartition(".")
+            if dot and extension in self.negotiation.suffixes:
+                suffix = extension
+                path = base + sep + query
         try:
             if self._versioned:
-                path = version_path(path, pairs, self.default_version, self._versioned)
+                selection = method.lower()
+                if selection == "options":
+                    for key, value in pairs:
+                        if key.lower() == "access-control-request-method":
+                            selection = value.lower()
+                            break
+                path = version_path(
+                    path,
+                    pairs,
+                    self.default_version,
+                    self._versioned,
+                    selection,
+                    self._fixed,
+                )
+                if path is None:
+                    return TestResponse(404, Message(), b"")
             if (method.upper(), path.partition("?")[0]) in self.legacy_issues:
                 fields = Message()
                 fields["content-type"] = "application/json; charset=utf-8"
@@ -338,12 +377,6 @@ class TestClient:
             return TestResponse(400, Message(), b"")
         formatter = None
         if self.negotiation and method.upper() == "GET":
-            route, sep, query = path.partition("?")
-            base, dot, suffix = route.rpartition(".")
-            if dot and suffix in self.negotiation.suffixes:
-                path = base + sep + query
-            else:
-                suffix = None
             try:
                 formatter = self.negotiation.select(
                     request.get_header("accept", "*/*"), suffix

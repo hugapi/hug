@@ -258,6 +258,7 @@ class Operation:
     doc: str
     method: str
     path: str
+    version: int | None = None
 
     def bind(self, args, kwargs):
         bound = self.sig.bind(*args, **kwargs)
@@ -298,6 +299,8 @@ class Operation:
     def verify_http(self, description):
         try:
             op = description["paths"][self.path][self.method]
+            if self.version is not None:
+                check_version(self.path, op, self.version)
             result = op["responses"]["200"]["content"]["application/json"]["schema"]
             schema = http_fields(self.method, self.path, op)
             # Hug adds its own path grammar to string captures. The native
@@ -321,6 +324,17 @@ class Operation:
             raise ValueError(
                 f"{self.name}: expected a described {self.method.upper()} {self.path} with a JSON result"
             ) from exc
+
+
+def check_version(path, op, version):
+    # Older descriptions only expose the leading /vN/ convention.
+    if "x-hug-version" in op:
+        declared = op["x-hug-version"]
+        if type(declared) is int and declared == version and f"/v{version}/" in path:
+            return
+    elif path.startswith(f"/v{version}/"):
+        return
+    raise ValueError("Description does not match the selected version.")
 
 
 def http_fields(method, path, op):
@@ -547,6 +561,7 @@ def _module(module, version):
             inspect.getdoc(fn) or "",
             entry.kind,
             entry.name,
+            entry.version,
         )
 
 
@@ -631,7 +646,7 @@ def install(client, interface, version=None):
                 raise TypeError(f"{op.name}: unsupported parameter {k}")
             if p.default is not P.empty:
                 _check(p.annotation, p.default, k)
-        if version is not None and not op.path.startswith(f"/v{version}/"):
+        if version is not None and op.version != version:
             raise ValueError("Choose an explicitly versioned module contract.")
         selected[op.name] = op
     if not selected:

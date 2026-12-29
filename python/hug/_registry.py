@@ -89,6 +89,10 @@ class Registration:
     examples: str | None = None
     deprecated: bool = False
     version: int | None = None
+    # Original decorator path, retained through nested mounts. A literal
+    # /v2/ in the path is not the segment introduced by versions=.
+    version_route: str = ""
+
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     raise_on_invalid: bool = False
     command_version: str | None = None
@@ -96,6 +100,10 @@ class Registration:
         default=None, repr=False
     )
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
+
+    @property
+    def version_prefix(self):
+        return self.name.removesuffix(f"/v{self.version}{self.version_route}")
 
     @property
     def http(self):
@@ -170,21 +178,29 @@ def _selection(include):
     return tuple(include)
 
 
+def _version_number(value):
+    if type(value) is int and 0 <= value <= 999_999_999:
+        return value
+    if (
+        type(value) is str
+        and 1 <= len(value) <= 9
+        and value.isascii()
+        and value.isdecimal()
+    ):
+        return int(value)
+    raise ValueError("Choose nonnegative integer versions of at most nine digits.")
+
+
 def _versions(versions):
     if versions is not None:
         if isinstance(versions, (int, str)):
             versions = (versions,)
         if (
             not isinstance(versions, (list, tuple, range))
-            or not 1 <= len(versions) <= 100
+            or not 1 <= len(versions[:101]) <= 100
         ):
             raise ValueError("Choose 1 to 100 versions.")
-        if not all(
-            str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 9
-            for v in versions
-        ):
-            raise ValueError("Choose nonnegative integer versions.")
-        versions = tuple(int(v) for v in versions)
+        versions = tuple(_version_number(v) for v in versions)
 
     return versions
 
@@ -430,7 +446,9 @@ def _register(
         )
         if versions is not None:
             entries = [
-                replace(item, name=f"/v{v}{item.name}", version=v)
+                replace(
+                    item, name=f"/v{v}{item.name}", version=v, version_route=item.name
+                )
                 for v in versions
                 for item in entries
             ]

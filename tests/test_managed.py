@@ -107,11 +107,16 @@ class Managed(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             self.assertIsInstance(seen[0], hug.InputError)
             self.assertEqual((seen[0].field, seen[0].message), ("a", "Invalid value."))
+            seen[0].add_note("cleanup")
+            seen[0].stage = "conversion"
             for restored in (
                 copy.copy(seen[0]),
+                copy.deepcopy(seen[0]),
                 pickle.loads(pickle.dumps(seen[0])),
             ):
                 self.assertEqual(restored.args, seen[0].args)
+                self.assertEqual(restored.__notes__, ["cleanup"])
+                self.assertEqual(restored.stage, "conversion")
                 self.assertEqual(
                     public_corrections(restored),
                     [("a", "Invalid value."), ("b", "Choose a size.")],
@@ -2214,6 +2219,78 @@ hug.mount(routes)
             hug.call(secret, _actor="forged")
         with hug.TestClient(parent) as client:
             self.assertEqual(client.get("/private").json(), "verified")
+
+    def test_version_ownership(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get("/{label}", versions=(1, 2))
+        def capture(label: str, version: hug.directives.api_version):
+            calls.append((label, version))
+            return version
+
+        @app.get("/health")
+        def health():
+            return "up"
+
+        @app.post("/orders")
+        def save():
+            return "saved"
+
+        @app.get("/shared")
+        def original():
+            return "original"
+
+        @app.get("/shared", versions=2)
+        def revised():
+            return "revised"
+
+        @app.get("/v3/status")
+        def unrelated():
+            calls.append("wrong route")
+            return "literal"
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/shared").json(), "original")
+            self.assertEqual(client.get("/shared?api_version=2").json(), "revised")
+        with hug.TestClient(app, default_version=2) as client:
+            self.assertEqual(client.get("/shared").json(), "revised")
+            self.assertEqual(client.get("/health").json(), "up")
+            self.assertEqual(client.get("/he%61lth").status_code, 400)
+            self.assertIn("paths", client.get("/openapi.json").json())
+            self.assertEqual(client.post("/orders", json={}).json(), "saved")
+            self.assertEqual(client.get("/orders").json(), 2)
+            self.assertEqual(client.get("/status?api_version=3").status_code, 404)
+            self.assertEqual(client.get("/v2/status?api_version=1").status_code, 400)
+            self.assertEqual(client.get("/v3/status").json(), "literal")
+        self.assertEqual(calls, [("orders", 2), "wrong route"])
+
+    def test_version_suffix_and_bounds(self):
+        app = hug.Group(prefix="/api")
+
+        @app.get("/item", versions=("1", 2))
+        def item(version: hug.directives.api_version):
+            return {"version": version}
+
+        fmt = hug.output_format
+        choices = fmt.Negotiation(
+            {"application/json": fmt.pretty_json}, suffixes={"json": "application/json"}
+        )
+        with hug.TestClient(app, default_version=1, negotiation=choices) as client:
+            self.assertEqual(client.get("/api/item.json").json(), {"version": 1})
+            self.assertEqual(
+                client.get("/api/item.json?api_version=2").json(), {"version": 2}
+            )
+            self.assertEqual(
+                client.get("/api/v2/item.json?api_version=1").status_code, 400
+            )
+        for value in (True, -1, 10**9, 3.5):
+            with self.assertRaisesRegex(ValueError, "version"):
+                hug.TestClient(app, default_version=value)
+            with self.assertRaisesRegex(ValueError, "version"):
+                hug.use.Local(app, version=value)
+        with self.assertRaisesRegex(ValueError, "100 versions"):
+            app.get("/huge", versions=range(10**100))
 
     def test_version_mount(self):
         app = hug.Group(prefix="/api")

@@ -53,7 +53,7 @@ class _Corrections(InputError):
     def __reduce__(self):
         # args describes the first correction for cleanup hooks. Rebuild
         # from all original corrections when copying across a boundary.
-        return type(self), self.errors
+        return type(self), self.errors, self.__dict__
 
 
 def public_corrections(error: ValueError) -> list[tuple[str, str]] | None:

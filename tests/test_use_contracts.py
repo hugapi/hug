@@ -129,6 +129,41 @@ class Inventory(unittest.TestCase):
         self.assertEqual(request("/update", "put")(n=2).data, 2)
         self.assertEqual(request("/remove/{n}", "delete")(n=1).data, 1)
 
+    def test_mounted_version_contract(self):
+        child = hug.Group(prefix="/team")
+        root = hug.Group(prefix="/api")
+        calls = []
+
+        @child.get("/literal/v2/{item}", versions=range(1, 3))
+        def inventory(item: int, version: hug.directives.api_version) -> int:
+            calls.append((version, item))
+            return version * item
+
+        root.include(child, prefix="/shop")
+        self.assertEqual(
+            hug.version_diff(root, 1, 2), {"removed": [], "added": [], "changed": []}
+        )
+        document = hug.openapi(root)
+        path = "/api/shop/team/v2/literal/v2/{item}"
+        operation = document["paths"][path]["get"]
+        self.assertEqual(operation["x-hug-version"], 2)
+        name = operation["operationId"]
+        service = Local(root, version=2)
+        with self.assertRaisesRegex(ValueError, "version"):
+            Local(root, version=1).operation(document, name)
+        self.assertEqual(calls, [])
+        self.assertEqual(service.inventory(3), 6)
+        request = service.operation(document, name)
+        self.assertEqual(request(item=4).data, 8)
+        for wrong in (1, True, "2"):
+            operation["x-hug-version"] = wrong
+            with patch.object(service, "_describe", return_value=document):
+                with self.assertRaisesRegex(ValueError, "version"):
+                    service.inventory(3)
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    request(item=4)
+        self.assertEqual(calls, [(2, 3), (2, 4)])
+
     def test_description_drift_before_dispatch(self):
         app = hug.Group()
         calls = []
@@ -626,6 +661,13 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
             combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)
             combined.post("/quote")(receipts.quote)
+            mounted = hug.Group(prefix="/shop")
+
+            @mounted.get("/stock/{item}", versions=range(1, 3))
+            def stock(item: int, version: hug.directives.api_version) -> int:
+                return version * item
+
+            combined.include(mounted)
             app = Application(combined, host=endpoint)
             server = uvicorn.Server(
                 uvicorn.Config(app, lifespan="on", ws="none", log_level="error")
@@ -640,6 +682,11 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
                     time.sleep(0.01)
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
+                versioned = use.HTTP(url, interface=mounted, version=2)
+                self.assertEqual(versioned.stock(6), 12)
+                schema = hug.openapi(combined)
+                read = versioned.operation(schema, "get_shop_v2_stock_item")
+                self.assertEqual(read(item=9).data, 18)
                 self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))
                 self.check_calendar(use.HTTP(url, interface=calendar_stub))

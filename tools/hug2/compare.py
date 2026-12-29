@@ -81,7 +81,17 @@ CASES = {
         ("/token_authenticated", {}),
         ("/token_authenticated", {"headers": {"Authorization": "invalid"}}),
     ],
-    "versioning": [("/v1/echo", {"text": "hello"}), ("/v3/echo", {"text": "hello"})],
+    "versioning": [
+        ("/v1/echo", {"text": "hello"}),
+        ("/v3/echo", {"text": "hello"}),
+        ("/echo", {"text": "hello", "headers": {"X-API-Version": "2"}}),
+        ("/echo", {"text": "hello", "api_version": "4"}),
+        (
+            "/v6/echo",
+            {"text": "hello", "api_version": "6", "headers": {"X-API-Version": "6"}},
+        ),
+        ("/unversioned", {}),
+    ],
     "file_upload_example": [
         (
             "/upload",

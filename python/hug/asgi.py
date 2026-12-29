@@ -60,7 +60,11 @@ class Application:
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
         self._prefix = prefix
-        self._default_version = default_version
+        from ._registry import _version_number
+
+        self._default_version = (
+            None if default_version is None else _version_number(default_version)
+        )
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")

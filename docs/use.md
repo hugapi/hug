@@ -224,6 +224,37 @@ before retrying. Execution sockets and AWS still require scalar operations.
   automatic write retries or redirect following. HTTP timeouts apply to socket
   operations. Execution uses its existing fixed transport limits.
 
+## Select a mounted version
+
+Keep the group prefix in the contract. Pass the server origin as the HTTP
+destination when the group itself owns the mount.
+
+```python
+import hug
+
+catalog = hug.Group(prefix="/shop")
+
+
+@catalog.get("/stock/{item}", versions=range(1, 3))
+def stock(item: int, version: hug.directives.api_version) -> int:
+    return item * version
+
+
+source = hug.use.Local(catalog, version=2)
+assert source.stock(6) == 12
+document = hug.openapi(catalog)
+read = source.operation(document, "get_shop_v2_stock_item")
+assert read(item=9).data == 18
+```
+
+When that group is served at the origin, replace the destination with
+`hug.use.HTTP(origin, interface=catalog, version=2)`. Both typed methods
+use the exact described path `/shop/v2/stock/{item}`. A selector mismatch
+stops the call before submission. Older descriptions without
+`x-hug-version` support only a leading `/vN/` selector. Raw `get` and
+`post` still prepend `/vN` to their argument. For a raw mounted request
+use a client without a version and supply the complete path.
+
 ## Measure a switch
 
 Run `python -I tools/hug2/measure.py` with the installed wheel, Uvicorn, MCP

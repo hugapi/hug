@@ -202,7 +202,7 @@ def fallback(app, path, pairs):
     return None
 
 
-def version_path(target, pairs, default, entries):
+def version_path(target, pairs, default, entries, method, fixed):
     path, _, query = target.partition("?")
     values = [v for k, v in pairs if k.lower() == "x-api-version"]
     keep = []
@@ -213,18 +213,34 @@ def version_path(target, pairs, default, entries):
         else:
             keep.append(pair)
     prefixes = set()
+    available = set()
+    explicit = False
+    literal = False
     for entry in entries:
-        prefix, _, tail = entry.name.rpartition(f"/v{entry.version}/")
+        if entry.kind != method and not (method == "head" and entry.kind == "get"):
+            continue
+        prefix = entry.version_prefix
+        tail = entry.version_route[1:]
         pattern = "/".join(
             "[^/]+" if part.startswith("{") else re.escape(part)
             for part in tail.split("/")
         )
         match = re.fullmatch(re.escape(prefix) + r"(?:/v([0-9]+))?/" + pattern, path)
         if match:
+            literal |= "{" not in tail
             prefixes.add(prefix)
+            available.add(str(entry.version))
             if match[1]:
+                explicit = True
                 values.append(match[1])
     if not prefixes:
+        return target
+    # A versioned capture must not take over a fixed endpoint or its
+    # percent-encoded spelling, including the generated API documents.
+    owner = "get" if method == "head" else method
+    if not explicit and not literal and (owner, unquote(path)) in fixed:
+        if unquote(path) != path:
+            raise ValueError("Use the literal operation path.")
         return target
     if not values and default is not None:
         values.append(str(default))
@@ -238,8 +254,14 @@ def version_path(target, pairs, default, entries):
         raise ValueError("Conflicting or invalid API versions.")
     prefix = prefixes.pop()
     marker = prefix + "/v" + values[0]
-    if not path.startswith(marker + "/"):
+    if not explicit:
+        # A selector must never turn an unknown version into an unrelated
+        # literal operation at /vN/... or invoke a fallback on its behalf.
+        if values[0] not in available:
+            return None
         path = marker + path[len(prefix) :]
+        if (owner, unquote(path)) in fixed:
+            return None
     query = "&".join(keep)
     return path + ("?" + query if query else "")
 
