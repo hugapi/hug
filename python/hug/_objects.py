@@ -360,6 +360,14 @@ class _Grant:
         )
 
 
+def _module_binding(module, labels):
+    # A later import must not overwrite an earlier result, even after release.
+    # Labels cannot start with "_". Escape underscores to distinguish a_b from a.b.
+    if module.partition(".")[0] in labels:
+        return "_" + module.replace("_", "__").replace(".", "_")
+    return module
+
+
 def _environment(imports):
     """Describe observed dependencies without evaluating library version hooks."""
     yield f"# Recorded with Python {sys.version.split()[0]}. Check files, random state and external services."
@@ -507,15 +515,15 @@ class ObjectSession:
                 for module, first in self._imports.items()
                 if stop is None or first < stop
             ]
-            imports = [f"import {module}" for module in modules]
             steps = self._steps[:stop]
-            runner = "asyncio"
-            if any(step.asynchronous for step in steps):
-                if "asyncio" in self._names:
-                    runner = "_asyncio"
-                    imports.append("import asyncio as _asyncio")
-                elif "asyncio" not in modules:
-                    imports.append("import asyncio")
+            runner = _module_binding("asyncio", self._names)
+            if any(step.asynchronous for step in steps) and "asyncio" not in modules:
+                modules.append("asyncio")
+            imports = []
+            for module in modules:
+                binding = _module_binding(module, self._names)
+                alias = f" as {binding}" if binding != module else ""
+                imports.append(f"import {module}{alias}")
             lines = []
             for step in steps:
                 if step.expression is None:
@@ -642,8 +650,6 @@ class ObjectSession:
             if approval is None and not selected["has_grant"]:
                 raise PermissionError("Callable changed. Review and approve again.")
             replay = selected["replay"]
-            if module and module.split(".")[0] in self._names:
-                raise ValueError("Module conflicts with an earlier result label.")
             roots = {m.split(".")[0] for m in [*self._imports, module or ""]}
             if label is None:
                 label = f"result_{len(self._steps) + 1}"
@@ -671,9 +677,12 @@ class ObjectSession:
             fields.extend(f"{k}={expr}" for k, (_, expr) in named.items())
             prefix = module or self._binding(token)[1]
             operation = f"{prefix}.{name}"
-            expression = f"{operation}({', '.join(fields)})"
+            binding = _module_binding(module, self._names) if module else prefix
+            expression = f"{binding}.{name}({', '.join(fields)})"
             # Budget for the encoded reply, including non-ASCII escapes.
             size = len(json.dumps(f"{label} = {expression}")) + len(module or "") + 10
+            if module and binding != module and module not in self._imports:
+                size += len(f" as {binding}")
             # Reserve room for the runner before resolving or executing the entry point.
             if self._source_size + size + len("_asyncio.run()") > 2 * 1024**2:
                 raise ValueError("Session source is too large. Export and reset first.")
