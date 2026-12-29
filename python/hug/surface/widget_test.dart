@@ -12,6 +12,118 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  test('register snapshots refuse unknown fields and keep exact cents', () {
+    expect(decodeCollection('[]', 'register'), isEmpty);
+    expect(
+      () => decodeCollection(
+        '[{"label":"Test","cents":1,"other":"private"}]',
+        'register',
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeCollection('[{"label":"Test","cents":1.5}]', 'register'),
+      throwsFormatException,
+    );
+    expect(
+      formatAmount(BigInt.parse('-9007199254740991'), 'USD'),
+      r'-$90,071,992,547,409.91',
+    );
+  });
+
+  testWidgets(
+    'register rolls back, uses confirmed values and filters locally',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/journal.json');
+      var calls = 0;
+      final first = Completer<FormReply>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Register(
+                {
+                  'items': [
+                    {'label': 'Seed', 'cents': 1000},
+                  ],
+                  'fields': [
+                    {
+                      'type': 'str',
+                      'name': 'label',
+                      'label': 'Description',
+                      'required': true,
+                    },
+                    {
+                      'type': 'int',
+                      'control': 'currency',
+                      'name': 'cents',
+                      'label': 'Amount',
+                      'required': true,
+                    },
+                  ],
+                  'button': 'Record',
+                },
+                Uri.parse('https://example.test/api/record'),
+                file,
+                tokens: {},
+                post: (uri, values) async {
+                  expect(values, {'label': 'Draft', 'cents': -125});
+                  calls++;
+                  if (calls == 1) return first.future;
+                  if (calls == 2) {
+                    return (
+                      code: 200,
+                      message: null,
+                      data: {'label': 'Confirmed', 'cents': -120},
+                    );
+                  }
+                  return (
+                    code: 200,
+                    message: null,
+                    data: {'label': 'Private', 'cents': 1, 'extra': 'hidden'},
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      final inputs = find.byType(TextField);
+      await tester.enterText(inputs.at(1), 'Draft');
+      await tester.enterText(inputs.last, '-1.25');
+      expect(calls, 0);
+      Future<void> click(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await click('Record');
+      expect(find.text(r'$8.75'), findsOneWidget);
+      first.complete((code: 400, message: 'Rejected', data: null));
+      await tester.pumpAndSettle();
+      expect(find.text('Rejected'), findsOneWidget);
+      expect(find.text(r'$8.75'), findsNothing);
+      await click('Record');
+      expect(find.text(r'$8.80'), findsOneWidget);
+      await tester.enterText(inputs.first, 'con');
+      await tester.pumpAndSettle();
+      expect(find.text('Seed'), findsNothing);
+      expect(find.text('Confirmed'), findsOneWidget);
+      await click('Undo');
+      expect(find.text('No matching entries'), findsOneWidget);
+      await click('Redo');
+      expect(find.text('Confirmed'), findsOneWidget);
+      expect(calls, 2);
+      await click('Record');
+      expect(find.textContaining('Outcome unknown'), findsOneWidget);
+      expect(find.text('Private'), findsNothing);
+      expect(file.existsSync(), isFalse);
+    },
+  );
   test('local feed and form ask for plain JSON and bypass proxies', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

@@ -97,7 +97,7 @@ def build(
                 native_tags.add(tag)
             if tag in (trusted_widgets or {}):
                 widgets[tag] = trusted_widgets[tag]
-        if item["kind"] == "form" and item["action"] is not None:
+        if item["kind"] in ("form", "register") and item["action"] is not None:
             routes.add(item["action"])
         if item["kind"] == "feed":
             feeds.add(item["action"])
@@ -107,6 +107,7 @@ def build(
         if item["kind"] not in (
             "calculation",
             "form",
+            "register",
             "album",
             "column",
             "row",
@@ -181,6 +182,7 @@ def build(
         "notebook.dart",
         "story.dart",
         "feed.dart",
+        "register.dart",
     ):
         shutil.copyfile(assets / module, runner / "lib" / module)
     (runner / "test").mkdir(exist_ok=True)

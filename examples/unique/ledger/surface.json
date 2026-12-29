@@ -1,4 +1,5 @@
 {
+  "appId": "org.hugtrial.ledger",
   "version": "hug.surface/1",
   "name": "ledger",
   "title": "Ledger",
@@ -20,27 +21,27 @@
         "children": []
       },
       {
-        "kind": "register",
-        "key": "record",
+        "action": "/api/record",
+        "button": "Record entry",
+        "children": [],
         "fields": [
           {
-            "name": "label",
-            "label": "Description",
             "control": "text",
-            "type": "str",
-            "required": true
+            "label": "Description",
+            "name": "label",
+            "required": true,
+            "type": "str"
           },
           {
-            "name": "cents",
-            "label": "Amount (USD)",
             "control": "currency",
-            "type": "int",
-            "required": true
+            "label": "Amount (USD)",
+            "name": "cents",
+            "required": true,
+            "type": "int"
           }
         ],
-        "button": "Record entry",
-        "action": "/api/record",
-        "children": [],
+        "key": "record",
+        "kind": "register",
         "items": [
           {
             "label": "Illustration",

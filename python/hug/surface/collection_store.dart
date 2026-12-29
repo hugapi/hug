@@ -6,12 +6,21 @@ class CollectionChanged implements Exception {
   const CollectionChanged();
 }
 
+bool validTransaction(Object? row) {
+  if (row is! Map || row.length != 2 || row['label'] is! String) return false;
+  final cents = row['cents'];
+  return cents is int &&
+      cents >= -9007199254740991 &&
+      cents <= 9007199254740991;
+}
+
 /// Keep the original list format readable by earlier native installations.
 /// Reject unknown shapes before editing, so a damaged or newer document
 /// cannot be silently rewritten with only the fields this runner knows.
 List decodeCollection(String source, String kind) {
   final value = jsonDecode(source);
-  if (value is! List || (kind != 'board' && value.isEmpty)) {
+  if (value is! List ||
+      (kind != 'board' && kind != 'register' && value.isEmpty)) {
     throw const FormatException('Invalid collection');
   }
   bool position(dynamic n) => n is num && n >= 0 && n <= 100;
@@ -25,6 +34,7 @@ List decodeCollection(String source, String kind) {
   }
 
   for (final entry in value) {
+    if (kind == 'register' && validTransaction(entry)) continue;
     if (entry is! Map || entry['title'] is! String) {
       throw const FormatException('Invalid entry');
     }

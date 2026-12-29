@@ -24,13 +24,23 @@ def main():
     parser.add_argument("ledger", type=Path)
     parser.add_argument("binary", type=Path)
     parser.add_argument("capture", type=Path)
+    parser.add_argument(
+        "--journal",
+        action="store_true",
+        help="Install the full Ledger tarball supplied as binary",
+    )
     args = parser.parse_args()
+    journal = vars(args).pop("journal")
     python, ledger, binary, capture = (path.absolute() for path in vars(args).values())
     capture.mkdir()
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         isolate(Path(d), stack, width=1320, height=930)
         os.environ["TMPDIR"] = d
-        ui = controls("org.hugtrial.ledgerentry")
+        if journal:
+            subprocess.run(["tar", "xzf", binary], check=True)
+            subprocess.run(["sh", "install.sh", Path(d) / "release"], check=True)
+            binary = Path(d) / "release/current/ledger"
+        ui = controls("org.hugtrial.ledger" if journal else "org.hugtrial.ledgerentry")
 
         def visible(text):
             return any(text in (n.get_name() or "") for n in ui.nodes())
@@ -59,7 +69,7 @@ def main():
             try:
                 wait(lambda: server.poll() is None and ready(), "No ASGI server")
                 with running(binary):
-                    ui.enter("Description", "Paper")
+                    ui.enter("Description", "Clay" if journal else "Paper")
                     ui.enter("Amount (USD)", "0")
                     assert (
                         "POST /api/record HTTP"
@@ -67,12 +77,29 @@ def main():
                     )
                     submit()
                     wait(lambda: visible("Entry rejected"), "Missing Python rejection")
-                    assert ui.value("Description") == "Paper"
+                    assert ui.value("Description") == ("Clay" if journal else "Paper")
                     snap("rejected")
                     ui.enter("Amount (USD)", "-1.25")
                     submit()
-                    wait(lambda: visible('"cents":-125'), "Missing cents result")
-                    assert visible('"label":"Paper"')
+                    if journal:
+                        wait(lambda: visible("Saved on this device"), "Save")
+                        wait(lambda: visible("$1,178.75"), "Total")
+                        ui.enter("Filter transactions", "Clay")
+                        wait(
+                            lambda: (
+                                visible("FILTERED TOTAL")
+                                and not visible("Illustration")
+                            ),
+                            "Filter",
+                        )
+                        snap("filtered")
+                        ui.tap("button", "Undo")
+                        wait(lambda: visible("No matching entries"), "Undo")
+                        ui.tap("button", "Redo")
+                        wait(lambda: visible("-$1.25"), "Redo")
+                    else:
+                        wait(lambda: visible('"cents":-125'), "Missing cents result")
+                        assert visible('"label":"Paper"')
                     snap("accepted")
             finally:
                 server.terminate()
@@ -110,6 +137,9 @@ def main():
             thread.start()
             try:
                 with running(binary):
+                    if journal:
+                        wait(lambda: visible("$1,178.75") and visible("Clay"), "Reopen")
+                        snap("reopened")
                     ui.enter("Description", "Ink")
                     ui.enter("Amount (USD)", "1.80")
                     submit()

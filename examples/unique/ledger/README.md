@@ -5,7 +5,7 @@ the filter, enter 1.25 USD and try zero to see a rejected draft.
 POST /api/record accepts a JSON object with string label and integer cents.
 A successful response returns those fields with trimmed label. Invalid
 amounts return HTTP 400. This endpoint only validates. The fictional journal
-belongs to the browser profile. It never charges a card or posts a payment.
+belongs to the browser profile or native installation. It never charges a card or posts a payment.
 
 ## Grow the same function
 
@@ -58,3 +58,31 @@ in a separate output directory. Install the APK on that emulator and use
 `adb -s SERIAL reverse tcp:8731 tcp:8731` in its isolated ADB session.
 Remove the mapping when finished. The test URL refers to the device's own
 loopback. Use a reviewed HTTPS endpoint for a remote service.
+
+## Install the journal
+
+The original document also builds a native journal with transaction bars,
+local search, a running total and the print planner. Use a fresh copy.
+The same ASGI service validates a transaction once on submission.
+
+```sh
+hug build . --platform web --output site
+hug build . --platform linux --output journal --build-number 1 \
+  --trusted-action http://127.0.0.1:8731/api/record
+python -I app.py
+```
+
+Use the install instructions in journal/build.json. For an isolated
+emulator substitute the Android flags above. Try a description of Glaze
+and an amount of 0. The projected balance rolls back. Correct it to
+1.25 and look for “Saved on this device”. Reopen and filter by Glaze.
+The filtered total is $1.25. The chart rescales to matching entries.
+
+A register reads only label and cents from the confirmed transaction.
+The native response must contain exactly those fields with HTTP 200 or
+201. A refused entry leaves the draft available. An ambiguous response
+requires checking the outcome before another submission. Undo and Redo
+change local rows only. They never invoke a server action. The saved list
+survives restart, while the fifty-step history is session-local. Without
+persist=True the list is session-local too. Keep fixture data fictional.
+There is no encryption or synchronization between installations.

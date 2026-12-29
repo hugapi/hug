@@ -55,6 +55,7 @@ save(
         "ledger",
         "Ledger",
         journal(hug.heading("Studio ledger"), form),
+        app_id="org.hugtrial.ledger",
         tokens={
             "icon": "angle",
             "paper": "#102d36",

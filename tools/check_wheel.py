@@ -220,6 +220,7 @@ SURFACE_ASSETS = (
     "notebook.dart",
     "story.dart",
     "feed.dart",
+    "register.dart",
     "widget_test.dart",
     "surface.js",
     "offline.js",

@@ -10,6 +10,8 @@ import 'story.dart';
 import 'feed.dart';
 import 'widgets.dart' as plugins;
 
+part 'register.dart';
+
 typedef Node = Map<String, dynamic>;
 
 Future<void> main() async {
@@ -118,11 +120,25 @@ class Surface extends StatelessWidget {
           spec['value'],
           style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 2),
         );
+      case 'register':
       case 'form':
         final action = spec['action'];
         final url = plugins.endpoints[action];
         if (action != null && url == null) {
           throw const FormatException('Unbound native action');
+        }
+        if (kind == 'register') {
+          final String key = spec['key'];
+          if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(key)) {
+            throw const FormatException('Invalid storage key');
+          }
+          return Register(
+            spec,
+            Uri.parse(url!),
+            File('${directory.path}/$key.json'),
+            tokens: model["tokens"],
+            key: ValueKey(key),
+          );
         }
         return PreviewForm(spec, endpoint: url == null ? null : Uri.parse(url));
       case 'feed':
@@ -212,11 +228,18 @@ Color surfaceAccent(BuildContext context, Node tokens) {
   );
 }
 
-/// One explicit submission. Never follow redirects or retry a write.
+typedef FormReply = ({String? message, Object? data, int code});
+
 Future<String> postForm(Uri endpoint, Node values) async {
+  final reply = await postEntry(endpoint, values);
+  return reply.message ?? 'Result: ${jsonEncode(reply.data)}';
+}
+
+/// One explicit submission. Never follow redirects or retry a write.
+Future<FormReply> postEntry(Uri endpoint, Node values) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   configureClient(client, endpoint);
-  Future<String> send() async {
+  Future<FormReply> send() async {
     final request = await client.postUrl(endpoint);
     request.followRedirects = false;
     request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
@@ -224,18 +247,22 @@ Future<String> postForm(Uri endpoint, Node values) async {
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     request.add(utf8.encode(jsonEncode(values)));
     final response = await request.close();
+    FormReply status(String text) =>
+        (message: text, data: null, code: response.statusCode);
     switch (response.statusCode) {
       case 400:
       case 422:
-        return 'Entry rejected. Check the submitted values.';
+        return status('Entry rejected. Check the submitted values.');
       case 401:
-        return 'Authentication required. This form sends no credentials.';
+        return status(
+          'Authentication required. This form sends no credentials.',
+        );
       case 403:
-        return 'Access denied.';
+        return status('Access denied.');
       case 409:
-        return 'Conflict. Refresh before editing again.';
+        return status('Conflict. Refresh before editing again.');
       case 204:
-        return 'Submitted.';
+        return status('Submitted.');
     }
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
@@ -249,7 +276,11 @@ Future<String> postForm(Uri endpoint, Node values) async {
       }
       bytes.addAll(chunk);
     }
-    return 'Result: ${jsonEncode(jsonDecode(utf8.decode(bytes)))}';
+    return (
+      message: null,
+      data: jsonDecode(utf8.decode(bytes)),
+      code: response.statusCode,
+    );
   }
 
   try {
@@ -298,10 +329,12 @@ class PreviewForm extends StatefulWidget {
     super.key,
     this.endpoint,
     this.submit = postForm,
+    this.disabled = false,
   });
   final Node spec;
   final Uri? endpoint;
   final Future<String> Function(Uri, Node) submit;
+  final bool disabled;
 
   @override
   State<PreviewForm> createState() => _FormState();
@@ -317,6 +350,7 @@ class _FormState extends State<PreviewForm> {
   Future<void> send() async {
     final endpoint = widget.endpoint;
     if (pending ||
+        widget.disabled ||
         uncertain ||
         endpoint == null ||
         !form.currentState!.validate()) {
@@ -440,7 +474,11 @@ class _FormState extends State<PreviewForm> {
             for (final field in widget.spec['fields']) input(field),
             if (widget.endpoint != null) Text('Send to ${widget.endpoint}'),
             FilledButton(
-              onPressed: widget.endpoint == null || pending || uncertain
+              onPressed:
+                  widget.disabled ||
+                      widget.endpoint == null ||
+                      pending ||
+                      uncertain
                   ? null
                   : send,
               child: Text(widget.spec['button']),

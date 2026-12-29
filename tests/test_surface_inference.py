@@ -158,6 +158,13 @@ class FormProjection(unittest.TestCase):
                 build(self.root, platform, self.root / "out", trusted_actions=[url])
             self.assertFalse((self.root / "out").exists())
 
+    def test_journal_requires_granted_action_even_with_a_matching_feed(self):
+        ledger = Path(__file__).resolve().parents[1] / "examples/unique/ledger"
+        for grants in ({}, {"trusted_feeds": ["http://127.0.0.1:8731/api/record"]}):
+            with self.assertRaisesRegex(ValueError, "--trusted-action"):
+                build(ledger, "linux", self.root / "out", **grants)
+            self.assertFalse((self.root / "out").exists())
+
     def test_feed_and_form_grants_are_separate(self):
         from hug.surface import document, node
         from hug.surface.distribution import _form_endpoints

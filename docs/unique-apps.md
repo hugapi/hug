@@ -14,7 +14,7 @@ activate a beta, publish a package or sign with personal keys.
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
-| Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
+| Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Local journals on Chromium, installed Linux and AOSP 35. |
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
 | Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
 | Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Native Linux and Android emulator switched essays. Search indexing unverified. |
@@ -26,10 +26,10 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Ledger entry, plugin | Pocket 10 and 11 detached test signatures | private prefix | virtual KWin | Verified installs in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10 and 11 detached test signatures | private prefix | virtual KWin | Verified installs in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
-| Android | Canvas, Pocket, Ink, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| Android | Canvas, Pocket, Ink, Bloom, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
 | Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
 
@@ -349,9 +349,8 @@ Use 1–24 named inputs and 1–24 labelled outputs. Each slider allows up
 to 10,000 unit steps. Constants and endpoints are bounded to one million
 in magnitude. Validation rejects trees deeper than eight operations and
 conservatively bounds intermediate integers for exact browser arithmetic.
-See Ledger for independently adjustable prices and costs. Flutter supports
-the calculation component in isolation. The complete Ledger journal still
-uses its web-only register and ASGI route.
+See Ledger for independently adjustable prices and costs. The complete Ledger journal includes the calculation component and
+uses the same ASGI route on web and Flutter.
 
 The later Ledger trial changed Copies from 40 to 41 by keyboard. Margin
 changed from 720 to 738 and reset to 720 without an API call. Focus stayed
@@ -784,3 +783,31 @@ resumed after a simulated outage on a private loopback mapping. The
 request count held at 59 during Pause and 63 while backgrounded in
 three-second observation windows. These are emulator observations.
 No physical phone, production signing or remote HTTPS service was used.
+
+### Installed Ledger journal and monitoring follow-up
+
+Both clients now build directly from their existing documents. The public
+Ledger function is unchanged. Build from [Ledger](../examples/unique/ledger/README.md)
+in a disposable APP directory with the server stopped. Use the trusted
+tarball from that build. From the checkout run the following command.
+
+```sh
+/usr/bin/python3 -I tools/check_surface_forms.py --journal "$(command -v python)" \
+  "$APP" "$APP/journal/ledger-1.tar.gz" "$RUN/ledger"
+```
+
+The Linux virtual desktop test rejected zero, retained the draft, accepted
+−$1.25, filtered, undid, redid and reopened at $1,178.75. It then exercised
+a redirect and a dropped response. The development-signed Android build
+on AOSP 35 recorded Glaze for $1.25 after rejecting zero. The balance
+reopened at $1,181.25 after force-stop. Filtering showed only Glaze.
+Each service log recorded two transaction submissions.
+
+Independent review of 57fb0a07 reproduced an encoding mismatch in native
+HTTP. The follow-up e5fe7ab7 requests identity encoding on both paths,
+bypasses proxies on loopback, applies the dark accent, retries interrupted
+handshakes and reports rate limits. HTTP 429 requires manual retry. A
+loopback server test inspected both requests. The generated Ledger and
+Pulse Linux projects each passed analysis and 33 Flutter tests. Pulse
+build 3 passed the installed Linux checks including rate limiting. The
+manual CI matrix now also builds Pulse. Hosted execution remains untested.
