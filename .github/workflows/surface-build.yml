@@ -88,8 +88,8 @@ jobs:
           python -I -m unittest discover -s designer/tests -p test_surface_session.py
           root=$PWD
           cd "$(mktemp -d)"
-          python -I "$root/browser_tests/unique_projection.py" capture
           for browser in chromium firefox; do
+            python -I "$root/browser_tests/unique_projection.py" "projection-$browser" --browser "$browser"
             python -I "$root/browser_tests/unique_apps.py" "$root/examples/unique" "offline-$browser" --browser "$browser"
           done
           python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"

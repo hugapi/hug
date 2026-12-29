@@ -1111,3 +1111,46 @@ the amount retained focus and removed the error offline. No transaction
 was submitted in that trial. The disposable v2 signature verified. Linux
 build 8 is unsigned. These tests establish neither physical device behavior
 nor production readiness.
+
+### Nullable controls and installed evidence
+
+At 733b78f0 the Rust workspace passed 751 tests and Clippy with warnings
+denied. Studio passed 484 Flutter tests, built Linux and web releases
+and passed 13 installed session tests. Its web editor checked the inert
+preview with a nullable field, undo, discard, redo, separate process
+reopens and stale refusal. Independent integration review of
+bfec3ea5..733b78f0 found no blocker. It identified outdated documentation,
+ambiguous untouched text, an omitted numeric hint and missing coverage.
+
+After review, required nullable arguments wait for a mode selection.
+The updated controls show public numeric hints and keep inactive drafts.
+The widget checks now cover zero, false, an invalid hidden draft and a
+denied callback. A longer JSON result also exposed a phone layout issue.
+It widened a 390-pixel page to 995 pixels. The browser checks now assert
+that the full response fits without horizontal scrolling.
+
+The 61390b5c installed wheel passed the public projection in Chromium and
+Firefox. The private Linux test used a Linux release bundle. No
+physical mobile device was tested. The keyboard browser trial moved from Note to
+Copies to Finish by Tab, skipped the unused inputs, and submitted by Enter.
+At 320, 390 and 1320 pixels axe found no violations or horizontal overflow
+on either the initial or result view. This does not test spoken feedback.
+The generated Flutter suite passed 44 tests. A fresh environment with
+optional dependencies passed 45 surface, 84 managed, 18 use-contract,
+11 nullable and 4 parity tests without skips.
+
+Use installed Hug and Studio, cached Flutter, Playwright with both engines,
+and a new home-backed scratch directory. The Linux check requires system
+AT-SPI, KWin and Spectacle. It stages a trusted local proof service and
+client. Run its capture phase only with private loopback and a virtual display.
+
+```sh
+run=$(mktemp -d "$TMPDIR/nullable.XXXXXX")
+for browser in chromium firefox; do
+  python -I browser_tests/unique_projection.py "$run/$browser" --browser "$browser"
+done
+python -I tools/check_surface_nullable.py "$(command -v python)" "$run/project"
+unshare -Urnm bash -c 'ip link set lo up && exec "$@"' _ \
+  /usr/bin/python3 -I tools/check_surface_nullable.py "$(command -v python)" \
+  "$run/project" --capture "$run/desktop"
+```

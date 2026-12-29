@@ -1,5 +1,6 @@
 """Bridge an import-free form and its explicitly bound ASGI application."""
 
+import argparse
 import json
 import os
 import re
@@ -67,7 +68,7 @@ def serve(routes, site):
             assert not thread.is_alive()
 
 
-def exercise(root, output):
+def exercise(root, output, engine="chromium"):
     app = root / "quote.py"
     app.write_text(
         'import hug\nfrom pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
@@ -97,7 +98,7 @@ def exercise(root, output):
     site = root / "site"
     build(root, site)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = getattr(pw, engine).launch()
         page = browser.new_page(
             viewport={"width": 390, "height": 844}, service_workers="block"
         )
@@ -264,9 +265,12 @@ def exercise(root, output):
 
 
 if __name__ == "__main__":
-    import sys
-
-    dest = Path(sys.argv[1])
-    dest.mkdir()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--browser", choices=("chromium", "firefox"), default="chromium"
+    )
+    args = parser.parse_args()
+    args.output.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
-        exercise(Path(tmp), dest)
+        exercise(Path(tmp), args.output, args.browser)

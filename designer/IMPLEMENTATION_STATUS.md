@@ -3,6 +3,8 @@
 The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested keyed layouts and stale-key warnings are covered. Linux Flutter Studio also edits explicit surfaces through its private pipe.
 Both editors support labels, hints and text control overrides on named forms from hug inspect --surface or explicit Python.
 The shared session checks review tickets and stale files for both hosts.
+The 733b78f0 Studio pair renders nullable controls in the inert preview.
+The [installed trial](../docs/unique-apps.md#nullable-controls-and-installed-evidence) covers browser editing and the Flutter preview test.
 The 876a16da history trial covered 13 session tests on each installed
 Studio wheel. The standalone browser saved a style, Flutter reviewed and
 undid it on an isolated Linux display, and a new browser process redid
