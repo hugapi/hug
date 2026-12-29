@@ -339,6 +339,36 @@ shows no jobs. Revocation affects future reads and cannot recall data a
 client already received. The observer does not send progress messages,
 inputs, results or checkpoints to the table.
 
+### Follow an authorized job
+
+The [event example](examples/dashboard/events.py) is for the same
+disposable loopback project. Its synthetic HTTP identity is public.
+Replace the provider with application authentication before using real
+data. The local MCP process represents one trusted read-only observer.
+Preview either selection without importing the application.
+
+```sh
+hug serve events.py --preview
+hug mcp events.py --preview
+```
+
+Run `hug serve events.py` and use the printed loopback origin. A GET
+to `/events?job=ID&offset=0` with the header
+`Authorization: synthetic-observer` returns server-sent events. Use an ID
+printed by jobs.py. Keep the offset of the last **complete** event for
+that job. Heartbeats leave the offset unchanged. To reconnect, supply
+that offset and the same job ID. An interrupted stream does not establish
+the job's outcome. A successful connection conveys no authority to retry.
+
+For an MCP client, run `hug mcp events.py` and call `watch` with the job ID
+in the `job` argument. Subscribe to progress to receive increasing
+fractions during work. The returned string is the last observed state.
+The tool and HTTP stream share the same scoped controls and durable history.
+Changing `.hug-tasks/scope.json` takes effect at the next authorization
+check, even for an open observer with buffered events. Access loss ends
+the subscription and leaves the worker alone. Read access to the database
+itself bypasses the sample policy. Keep it private.
+
 ## Optional SQS wakeups
 
 Install `hug-tasks[sqs]`. The [adapter](hug_tasks/sqs.py) takes a queue,

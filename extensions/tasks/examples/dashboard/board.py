@@ -14,20 +14,24 @@ def _queue():
     return Queue(_directory / "jobs.sqlite3")
 
 
-def _controls():
+def _allowed():
+    """Scope may change between two deliveries on the same subscription."""
     try:
         scope = json.loads((_directory / "scope.json").read_text())
     except (OSError, ValueError, RecursionError):
         scope = []
-    allowed = (
+    return (
         set(scope)
         if isinstance(scope, list) and all(isinstance(job, str) for job in scope)
         else set()
     )
+
+
+def _controls():
     return Controls(
         _queue(),
         authorize=lambda actor, action, job: (
-            job in allowed
+            job in _allowed()
             and (
                 actor in {"operator", "observer"}
                 and action in {"list", "inspect", "dependencies", "events", "schedule"}

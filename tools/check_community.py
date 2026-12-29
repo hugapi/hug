@@ -110,7 +110,29 @@ parser.add_argument(
     action="store_true",
     help="Also check the installed task worker and MCP SDK.",
 )
+parser.add_argument(
+    "--live",
+    type=Path,
+    metavar="TASK_SOURCE",
+    help="Observe the community worker using an unpacked hug-tasks sdist (POSIX, requires --tasks).",
+)
+parser.add_argument(
+    "--desktop-python",
+    type=Path,
+    metavar="PYTHON",
+    help="Also run the private Linux desktop observer using a Python with AT-SPI.",
+)
 options = parser.parse_args()
+if options.live:
+    if not options.tasks or sys.platform == "win32":
+        parser.error("--live requires --tasks and a POSIX terminal")
+    options.live = options.live.resolve()
+if options.desktop_python and (
+    not options.live or options.base_only or sys.platform != "linux"
+):
+    parser.error(
+        "--desktop-python requires --live and the full Linux renderer environment"
+    )
 studio = Path(__file__).resolve().parents[1] / "designer/tests/test_extension_panels.py"
 adapters = ["python", "cli", "http", "tui"]
 if not options.base_only:
@@ -417,6 +439,26 @@ assert all(event.message == "Processing a partition" for event in events)
             check_tasks()
             assert marker.exists()
             marker.unlink()
+        if options.live:
+            tools = Path(__file__).resolve().parent
+            run(sys.executable, "-I", tools / "check_community_live.py", options.live)
+            assert marker.exists()
+            marker.unlink()
+            if not options.base_only:
+                exercise = [
+                    tools.parent / "flutter/check_task_activity.py",
+                    Path(sys.executable).with_name("hug"),
+                    options.live,
+                    "--worker",
+                    tools / "community_activity_worker.py",
+                ]
+                run(sys.executable, *exercise)
+                assert marker.exists()
+                marker.unlink()
+                if options.desktop_python:
+                    run(options.desktop_python.absolute(), *exercise, "--desktop")
+                    assert marker.exists()
+                    marker.unlink()
         if "mcp" in adapters:
             asyncio.run(check_mcp())
             assert marker.exists()

@@ -19,7 +19,7 @@ class Dashboard(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         source = Path(__file__).resolve().parents[1] / "examples/dashboard"
-        for name in ("jobs.py", "board.py", "pyproject.toml"):
+        for name in ("jobs.py", "board.py", "events.py", "pyproject.toml"):
             shutil.copy(source / name, self.root / name)
         self.ids = json.loads(self.run_process(sys.executable, "-I", "jobs.py"))
         self.parent = self.ids["fetch"]
@@ -45,6 +45,33 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(self.board._controls().activity("observer"), [])
             scope.write_bytes(allowed)
             self.assertEqual(len(self.board._controls().activity("observer")), 2)
+
+    def test_event_interface_previews_exclude_other_transports(self):
+        # A preview must succeed even without the imported policy module.
+        (self.root / "board.py").unlink()
+        http = self.run_process("hug", "serve", "events.py", "--preview")
+        self.assertIn("stream /events <- events.py:events", http)
+        self.assertNotIn("<- events.py:watch", http)
+        mcp = self.run_process("hug", "mcp", "events.py", "--preview")
+        self.assertIn("mcp watch <- events.py:watch", mcp)
+        self.assertNotIn("<- events.py:events", mcp)
+
+    def test_revoke_open_observer_before_the_next_buffered_event(self):
+        scope = self.root / ".hug-tasks/scope.json"
+        stream = self.controls.follow("observer", self.parent)
+        self.assertEqual(next(stream)["kind"], "queued")
+        scope.write_text(json.dumps([self.job]))
+        with self.assertRaises(PermissionError):
+            next(stream)
+        with self.assertRaises(PermissionError):
+            self.controls.request("operator", "retry", self.parent)
+        self.assertEqual(
+            [row["id"] for row in self.controls.activity("observer")], [self.job]
+        )
+        scope.unlink()
+        self.assertFalse(self.controls.activity("observer"))
+        with self.assertRaises(PermissionError):
+            self.controls.request("operator", "resume", self.job)
 
     def test_scope(self):
         @task()
