@@ -8,6 +8,7 @@ at the terminal for the offline guide.
 from typing import TYPE_CHECKING
 
 from . import authentication, directives, types
+from .surface import component
 from . import authentication as auth
 from ._compat import (
     API,
@@ -127,6 +128,7 @@ __all__ = [
     "call",
     "cli",
     "column",
+    "component",
     "context_factory",
     "default_input_format",
     "default_output_format",

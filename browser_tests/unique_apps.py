@@ -1,0 +1,113 @@
+"""Run with an installed wheel and Playwright. Use a fresh evidence directory."""
+
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+import tempfile
+
+from playwright.sync_api import sync_playwright
+from hug.surface.web import build
+
+
+def exercise(browser, base, profile, output, name, phone):
+    size = dict(width=390, height=844) if phone else dict(width=1320, height=930)
+    options = dict(
+        viewport=size, has_touch=phone, is_mobile=phone, reduced_motion="reduce"
+    )
+    url = f"{base}/{name}/"
+    context = browser.launch_persistent_context(profile, **options)
+    page = context.pages[0]
+    page.goto(url)
+    page.wait_for_selector("h1")
+    page.evaluate("navigator.serviceWorker.ready")
+    page.wait_for_function("navigator.serviceWorker.controller !== null")
+    context.set_offline(True)
+    requests = []
+    page.on("request", lambda req: requests.append(req.url))
+    if name == "canvas":
+        card = page.locator(".board button").first
+        before = card.bounding_box()
+        x, y = before["x"] + 20, before["y"] + 20
+        if phone:
+            client = context.new_cdp_session(page)
+            for kind, points in (
+                ("touchStart", [dict(x=x, y=y)]),
+                ("touchMove", [dict(x=x + 60, y=y + 30)]),
+                ("touchEnd", []),
+            ):
+                client.send(
+                    "Input.dispatchTouchEvent", dict(type=kind, touchPoints=points)
+                )
+        else:
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 60, y + 30, steps=30)
+            page.mouse.up()
+        page.wait_for_selector("output:not(:empty)")
+        moved = card.bounding_box()
+        assert moved["x"] > before["x"] + 50, (before, moved)
+        page.get_by_text("Undo", exact=True).click()
+        assert abs(card.bounding_box()["x"] - before["x"]) < 1
+        page.get_by_text("Redo", exact=True).click()
+        card.press("ArrowRight")
+        assert card.evaluate("e=>e===document.activeElement")
+        end = card.bounding_box()["x"]
+        assert end > moved["x"]
+    else:
+        note = page.get_by_role("textbox", name="Note", exact=True)
+        note.fill("Collect seed from the meadow.")
+        note.select_text()
+        page.get_by_text("Bold", exact=True).click()
+        assert note.evaluate("e=>e===document.activeElement")
+        search = page.get_by_role("searchbox")
+        search.fill("meadow")
+        assert page.locator("nav button").count() == 1
+        search.clear()
+    assert not requests, requests
+    context.close()
+    context = browser.launch_persistent_context(profile, offline=True, **options)
+    page = context.pages[0]
+    page.goto(url)
+    page.wait_for_selector("h1")
+    if name == "canvas":
+        assert abs(page.locator(".board button").first.bounding_box()["x"] - end) < 1
+    else:
+        assert (
+            page.locator(".preview strong").inner_text()
+            == "Collect seed from the meadow."
+        )
+    label = name + ("-phone" if phone else "-desktop")
+    page.screenshot(path=output / (label + ".png"), full_page=True)
+    print(label, "offline restart passed", page.evaluate("performance.now()"), "ms")
+    context.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("examples", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True)
+    with tempfile.TemporaryDirectory() as work, sync_playwright() as playwright:
+        root = Path(work) / "site"
+        handler = partial(SimpleHTTPRequestHandler, directory=root)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            for name in ("canvas", "pocket"):
+                build(args.examples / name, root / name)
+                for phone in (False, True):
+                    exercise(
+                        playwright.chromium,
+                        f"http://127.0.0.1:{server.server_port}",
+                        Path(work) / f"{name}{phone}",
+                        args.output,
+                        name,
+                        phone,
+                    )
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

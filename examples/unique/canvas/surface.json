@@ -1,0 +1,53 @@
+{
+  "version": "hug.surface/1",
+  "name": "canvas",
+  "title": "Field trip",
+  "description": "",
+  "tokens": {
+    "paper": "#f2f3eb",
+    "accent": "#4140c9"
+  },
+  "root": {
+    "kind": "column",
+    "key": null,
+    "children": [
+      {
+        "kind": "text",
+        "value": "CANVAS   /   PROJECT 08",
+        "level": null,
+        "children": []
+      },
+      {
+        "kind": "heading",
+        "value": "Field trip",
+        "level": 1,
+        "children": []
+      },
+      {
+        "kind": "board",
+        "key": "trip",
+        "items": [
+          {
+            "title": "Walk the shoreline",
+            "detail": "Scout the north cove at low tide.",
+            "x": 6,
+            "y": 10
+          },
+          {
+            "title": "Collect field recordings",
+            "detail": "Waves, wind and the ferry bell.",
+            "x": 55,
+            "y": 36
+          },
+          {
+            "title": "Edit the first cut",
+            "detail": "Keep it under three minutes.",
+            "x": 14,
+            "y": 68
+          }
+        ],
+        "children": []
+      }
+    ]
+  }
+}

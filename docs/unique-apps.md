@@ -35,3 +35,14 @@ activate a beta, publish a package or sign with personal keys.
 
 A dash means unverified. Browser viewport emulation never counts as a phone
 install. Track clean-host CI separately from local commands.
+
+## First offline run
+
+With the installed CPython 3.11 wheel, run
+`python -I browser_tests/unique_apps.py examples/unique NEW_DIRECTORY`.
+Headless Chromium passed four cold profile reopens with networking disabled.
+Canvas used a mouse at 1320 × 930 and CDP touch at 390 × 844, followed by
+undo, redo and keyboard movement. Pocket exercised search, bold selection and
+retained editor focus. No interaction issued a request. Navigation to the
+assertion took 205 / 184 ms for Canvas and 176 / 600 ms for Pocket in this
+single run. These observations are browser simulations only.
