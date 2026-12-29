@@ -224,14 +224,39 @@ def _serve(path, selected, *, library=None, project=None):
             # Keep synchronous application code off the protocol event loop.
             async with lock:
                 from concurrent.futures import CancelledError
+                from threading import Event
 
                 from .extensions import execution
 
                 context = server.request_context
                 token = getattr(context.meta, "progressToken", None)
                 args = (_invoke, types, plans.get(name), arguments)
+
+                async def invoke(report):
+                    stopped = Event()
+
+                    async def observe_cancel():
+                        try:
+                            await anyio.sleep_forever()
+                        finally:
+                            stopped.set()
+
+                    # Never abandon an application thread or release the lock
+                    # while it may still write. The sibling sees cancellation
+                    # while run_sync shields the call and its cleanup.
+                    async with anyio.create_task_group() as group:
+                        group.start_soon(observe_cancel)
+                        try:
+                            with execution(report, stopped.is_set):
+                                result = await anyio.to_thread.run_sync(*args)
+                        finally:
+                            group.cancel_scope.cancel()
+                    # The SDK already replied to a cancelled request.
+                    await anyio.lowlevel.checkpoint_if_cancelled()
+                    return result
+
                 if token is None:
-                    return await anyio.to_thread.run_sync(*args)
+                    return await invoke(lambda progress: None)
 
                 # Async handlers use a separate application loop. Route both
                 # kinds through the MCP session's own event loop. Only send
@@ -265,8 +290,7 @@ def _serve(path, selected, *, library=None, project=None):
                                 return
 
                     try:
-                        with execution(report):
-                            return await anyio.to_thread.run_sync(*args)
+                        return await invoke(report)
                     finally:
                         active = False
 

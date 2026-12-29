@@ -149,3 +149,13 @@ Check the caller and job again on each event. Ignore heartbeats and omit
 all arguments, log text, checkpoint contents and raw results. Use the
 final tool result to determine success. Losing a listener does not grant
 permission to repeat the operation or cancel a durable run.
+
+## Cancel a tool call
+
+An MCP cancellation notification asks the active tool to stop. Use
+`hug.extensions.check_cancelled()` between units of work or call
+`hug.progress`, which also checks for cancellation. The client can receive
+a cancellation response while the handler is still cleaning up. The server
+waits for the handler to return before starting another tool. A handler
+that never checks can keep running. Cancellation cannot undo a write or
+stop a separately submitted job. Use an authorized task control for that.

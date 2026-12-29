@@ -124,6 +124,77 @@ async def work()->int:
 
         asyncio.run(exercise())
 
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_cancelled_call_keeps_session_and_waits_for_cleanup(self):
+        self.script.write_text("""import atexit, time
+from pathlib import Path
+from hug.extensions import check_cancelled
+import hug
+
+atexit.register(Path("closed").touch)
+
+def slow()->int:
+    hug.progress(.1)
+    Path("started").touch()
+    end = time.monotonic() + 3
+    try:
+        while time.monotonic() < end:
+            check_cancelled()
+            time.sleep(.01)
+        Path("completed").touch()
+        return 1
+    finally:
+        time.sleep(.1)
+        Path("clean").touch()
+
+def ready()->bool:
+    return Path("clean").exists()
+""")
+
+        sync_source = self.script.read_text()
+        async_source = sync_source.replace("def slow()", "async def slow()").replace(
+            "time.sleep(.01)", "await asyncio.sleep(.01)"
+        )
+
+        async def exercise(subscribe):
+            from mcp import McpError, types
+
+            async def record(*args):
+                pass
+
+            async with self.session(".") as client:
+                # Capture the SDK-assigned id before sending the only request.
+                request_id = client._request_id
+                pending = asyncio.create_task(
+                    client.call_tool(
+                        "slow", {}, progress_callback=record if subscribe else None
+                    )
+                )
+                while not (self.root / "started").exists():
+                    await asyncio.sleep(0.01)
+                await client.send_notification(
+                    types.ClientNotification(
+                        types.CancelledNotification(
+                            params=types.CancelledNotificationParams(
+                                requestId=request_id
+                            )
+                        )
+                    )
+                )
+                with self.assertRaises(McpError):
+                    await pending
+                result = await client.call_tool("ready", {})
+                self.assertEqual(result.structuredContent, {"result": True})
+                self.assertFalse((self.root / "completed").exists())
+
+        for subscribe in (False, True):
+            with self.subTest(subscribe=subscribe):
+                if subscribe:
+                    self.script.write_text("import asyncio\n" + async_source)
+                for name in ("started", "clean", "closed", "completed"):
+                    (self.root / name).unlink(missing_ok=True)
+                asyncio.run(exercise(subscribe))
+
     def launch(self, *args):
         return subprocess.run(
             [*SERVER, *args],
