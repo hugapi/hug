@@ -36,6 +36,86 @@ def entries() -> list[Entry]:
 
 
 class StartupHints(unittest.TestCase):
+    def test_named_form_refusals_before_import(self):
+        source = """from pathlib import Path
+import hug
+Path("imported").touch()
+
+def _identity(fn):
+    return fn
+
+@hug.example(weight=10).named("private-canary")
+def quote(weight: float):
+    Path("called").touch()
+    return weight
+"""
+        bare = source.replace("weight: float", "weight")
+        for program, stub, correction in [
+            (
+                source.replace("def quote", "@_identity\ndef quote"),
+                "",
+                "undecorated public wrapper",
+            ),
+            (
+                source.replace("def quote", "@_identity\ndef quote")
+                + "\ndef other(value: float): return value\n",
+                "def other(private_canary: float): ...",
+                "undecorated public wrapper",
+            ),
+            (bare, "def quote(mass: float): ...", "Match parameter names"),
+            (
+                source.replace("weight: float", "*weight").replace(
+                    '@hug.example(weight=10).named("private-canary")', ""
+                ),
+                "",
+                "No interactive form for quote",
+            ),
+            (
+                bare,
+                "@_identity\ndef quote(weight: float): ...",
+                "journal.pyi for decorators",
+            ),
+            (
+                source.replace("weight=10", 'weight=int("private-canary")'),
+                "",
+                "Example at line 8: Use a short literal",
+            ),
+        ]:
+            for command in (["ui"], ["web", "--no-open"]):
+                with (
+                    self.subTest(command=command, correction=correction),
+                    tempfile.TemporaryDirectory() as folder,
+                ):
+                    root = Path(folder)
+                    (root / "journal.py").write_text(program, encoding="utf-8")
+                    if stub:
+                        (root / "journal.pyi").write_text(stub, encoding="utf-8")
+                    run = self.launch(root, command, "quote")
+                    self.assertFalse((root / "imported").exists())
+                    self.assertFalse((root / "called").exists())
+                    self.assertEqual(run.returncode, 2, run.stderr)
+                    self.assertEqual(run.stdout, "")
+                    self.assertIn(correction, run.stderr)
+                    self.assertIn("hug inspect journal.py:quote --types", run.stderr)
+                    self.assertNotIn("private-canary", run.stderr)
+                    self.assertNotIn("_identity", run.stderr)
+
+    def launch(self, root, command, target):
+        return subprocess.run(
+            [_executable(), *command, target],
+            cwd=root,
+            env=dict(
+                os.environ,
+                HUG_PYTHON=sys.executable,
+                DISPLAY=":missing",
+                WAYLAND_DISPLAY="missing",
+            ),
+            timeout=8,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
     def failure(self, target, source, *, native=False, seed=None):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -44,20 +124,7 @@ class StartupHints(unittest.TestCase):
                 seed(root)
                 before = (root / "private-canary.sqlite3").read_bytes()
             command = ["ui"] if native else ["web", "--no-open"]
-            run = subprocess.run(
-                [_executable(), *command, target],
-                cwd=root,
-                env=dict(
-                    os.environ,
-                    HUG_PYTHON=sys.executable,
-                    DISPLAY=":missing",
-                    WAYLAND_DISPLAY="missing",
-                ),
-                timeout=8,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            run = self.launch(root, command, target)
             if seed:
                 self.assertEqual(before, (root / "private-canary.sqlite3").read_bytes())
             self.assertFalse((root / "called").exists())

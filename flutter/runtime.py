@@ -774,6 +774,45 @@ def select(target, *, reviewed=None):
     review = catalog(module if reviewed is not None else path.stem)
     if reviewed is not None and review.get("module_review") != reviewed:
         raise Unsupported("The selected module changed. Review it again.")
+
+    def refusal(fallback):
+        if whole or not data["public"]:
+            return Unsupported(fallback)
+        name = data["name"]
+        origin = f"{path.stem}.{name}"
+        warnings = data["warnings"]
+        # Match only this function. Catalog warnings can concern unrelated tools.
+        if f"{origin} has a different stub signature. Using source only." in review.get(
+            "warnings", ()
+        ):
+            reason = (
+                f"The stub signature in {path.stem}.pyi differs from the source. "
+                "Match parameter names, kinds and defaults."
+            )
+        elif (review.get("selected") or {}).get("stub") and any(
+            field["control"] is None for field in data["fields"]
+        ):
+            reason = (
+                f"Some inputs have no control. Check {path.stem}.pyi for decorators "
+                "and unsupported annotations, or annotate the function directly."
+            )
+        elif issue := next(
+            (w for w in warnings if w.startswith("Example at line ")), None
+        ):
+            # hug-source emits a line number and a fixed correction, never values.
+            reason = issue
+        elif "Decorators may change the signature at runtime." in warnings:
+            reason = (
+                "Decorators may change the signature at runtime. "
+                "Expose an undecorated public wrapper with typed inputs."
+            )
+        else:
+            reason = fallback
+        return Unsupported(
+            f"No interactive form for {name}. {reason} "
+            f"Run hug inspect {filename}:{name} --types for details."
+        )
+
     # A named selection can have its own review even when there are no
     # automatic tools. Never promote these names into file or directory mode.
     selected_text = () if whole else tuple(data.get("selected_text", ()))
@@ -794,9 +833,9 @@ def select(target, *, reviewed=None):
             or data["name"] not in review.get("selected_text_functions", ())
             or not hasattr(_worker, "selected_signature")
         ):
-            raise Unsupported("Check the selected function and its visible inputs.")
+            raise refusal("Check the selected function and its visible inputs.")
     elif not selected_stub and not review.get("module_review"):
-        raise Unsupported(
+        raise refusal(
             "Choose ordinary public functions or an explicit root page. Check saved layout settings."
         )
     if script := items[0].get("script"):
@@ -816,7 +855,7 @@ def select(target, *, reviewed=None):
         return path, None, (), presentation
     named_form = selected_text or selected_file or selected_stub
     if capability != "forms" and not named_form:
-        raise Unsupported(
+        raise refusal(
             "Choose ordinary public functions or a file with an explicit root page."
         )
     layout = Path("hug.layout.toml")
@@ -937,7 +976,7 @@ def select(target, *, reviewed=None):
         )
     ]
     if not names:
-        raise Unsupported(
+        raise refusal(
             f"{filename} has no eligible form for this selection. Check the public "
             "parameters, local dataclass fields and literal defaults with hug inspect."
         )
