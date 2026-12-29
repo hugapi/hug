@@ -24,10 +24,13 @@ belongs to the browser profile or native installation. It never charges a card o
    earlier** with Enter. Review the new order and save. The title stays
    first. Reopen in the other editor with `hug design surface.json`.
    Review undo and save to restore the journal above the planner. Review redo
-   and save to bring the planner back to the top. Regenerate the base
-   with `python design.py` and rebuild. Keep both `surface.style.json`
-   and `surface.style.2.json` if present. The ordered layout lives in
-   the second file. The first remains available to older clients.
+   and save to bring the planner back to the top.
+   In **Move between groups**, choose **record · Root**, **New column**
+   and type `journal`. Choose **Review move**. Check that the register
+   sits inside the journal, save, then regenerate with `python design.py`
+   and rebuild. Keep every `surface.style*.json` file. The grouping is in
+   `surface.style.3.json`. Older clients can read the fallback but saving
+   from one can invalidate newer edits.
 4. In a fresh copy, install the adjacent plugin with `pip install ../plugins`.
    Review its script before running `python plugin_build.py`. Start app.py.
    The journal stamp is a separately installed custom element.

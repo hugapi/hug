@@ -5,6 +5,7 @@ The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
 omission, an explicit None and typed values for public scalar inputs and
 choices, including [local dates and times](docs/temporal.md#compose-a-form). Projection stays import-free. The form needs an explicit route
 before submission.
+Both Studio hosts [move keyed components into existing or new groups](docs/unique-apps.md#moving-components-between-groups) and review stale placements without rewriting Python.
 The [Linux terminal installer](docs/unique-apps.md#terminal-runtime-and-installer) packages Dispatch and Orbit with a supplied Python runtime and local wheels.
 Ledger and Pulse can [bundle a private Python group](docs/unique-apps.md#private-linux-service) on Linux with explicit action and feed grants.
 Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
