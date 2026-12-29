@@ -374,6 +374,18 @@ def sdist_sources(checkout: Path) -> set[Path]:
                 "tests/test_runtime.py",
             ):
                 expected.add(checkout / name)
+    # The Flutter browser check imports these two sibling scripts. Keep
+    # archived releases predating the check verifiable independently.
+    accessibility = checkout / "browser_tests/test_flutter_accessibility.py"
+    if accessibility.is_file():
+        expected.update(
+            (
+                accessibility,
+                checkout / "flutter/test_browser.py",
+                checkout / "flutter/check_object_workspace_draft.py",
+                checkout / "flutter/test_startup_hints.py",
+            )
+        )
     # Some tests import a driver at collection time. Older releases did not
     # ship these tests, even when they had standalone benchmark scripts.
     if (checkout / "tests/test_packaging_sdist.py").is_file():
