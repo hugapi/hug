@@ -85,7 +85,25 @@ fn select(
     let word = crate::static_tools::command_word(target).unwrap_or_else(|| "TARGET".into());
     let mut target = resolve(&root, target)?;
     if replay && !target.example_eligible {
-        target = with_stub_choices(target)?;
+        // Resolve the handler from source first. Recheck examples with the
+        // same float evidence as inspection, including local type aliases.
+        // Bare text still requires independently verified Literal choices.
+        let checked = hug_source::inspect_adjacent(target.clone());
+        let mut required = checked
+            .fields
+            .iter()
+            .filter(|field| field.required && field.type_source == Some("adjacent"))
+            .peekable();
+        target = if checked.example_eligible
+            && checked.placeholder_line.is_none()
+            && checked.warnings.is_empty()
+            && required.peek().is_some()
+            && required.all(|field| field.annotation.as_deref() == Some("float"))
+        {
+            checked
+        } else {
+            with_stub_choices(target)?
+        };
     }
     if !target.example_eligible || !target.authored_surfaces.is_empty() {
         return Err(

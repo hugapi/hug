@@ -75,6 +75,70 @@ class SelectOneExample(unittest.TestCase):
 
         return report
 
+    def test_adjacent_float_replays_decorator_id_and_named_companion(self):
+        source = SOURCE.replace(
+            "weight: float, international: bool", "weight, international"
+        )
+        self.file.write_text(source)
+        line = next(i for i, s in enumerate(source.splitlines(), 1) if "Overseas" in s)
+        self.companion(10, label="Export", expected=12.5)
+        for alias, kind in (
+            ("", "float"),
+            ("Mass = float\n", "Mass"),
+            ("from typing import TypeAlias\nMass: TypeAlias = float\n", "Mass"),
+        ):
+            with self.subTest(alias=alias):
+                self.file.with_suffix(".pyi").write_text(
+                    f"{alias}def quote(weight: {kind}, international: bool = ...) -> float: ..."
+                )
+                self.calls.unlink(missing_ok=True)
+                self.invoke(f"decorator:{line}")
+                self.invoke("Export")
+                self.assertEqual(
+                    self.calls.read_text().splitlines(), ["10 True", "10 False"]
+                )
+
+    def test_invalid_adjacent_float_replay_never_imports(self):
+        source = SOURCE.replace(
+            "weight: float, international: bool", "weight, international"
+        )
+        stub = "def quote(weight: float, international: bool = ...) -> float: ..."
+        for declaration, program in (
+            (stub.replace("weight", "mass"), source),
+            (stub.replace("bool", "int"), source),
+            (stub + "\n" + stub.replace("float", "str"), source),
+            ("float = str\n" + stub, source),
+            (stub, source.replace("weight=10", "weight='wrong'")),
+            (stub, source.replace("def quote", '@hug.get("/rates")\ndef quote')),
+        ):
+            with self.subTest(declaration=declaration, program=program):
+                self.file.write_text(program)
+                self.file.with_suffix(".pyi").write_text(declaration)
+                self.invoke("Overseas", status=2)
+                self.assertFalse(self.imported.exists())
+                self.assertFalse(self.calls.exists())
+
+    def test_adjacent_float_companion_requires_review_before_import(self):
+        self.file.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            'def quote(weight):\n    Path("calls").touch()\n    return weight * 1.25\n'
+        )
+        self.file.with_suffix(".pyi").write_text(
+            "def quote(weight: float) -> float: ..."
+        )
+        self.companion("10", expected=12.5)
+        self.invoke("zero", status=2)
+        self.companion(10, expected=12.5)
+        self.invoke("unknown", status=2)
+        with patch.dict(os.environ, HUG_STUB_PATH=str(self.root)):
+            self.invoke("zero", status=2)
+        self.assertFalse(self.imported.exists())
+        self.assertFalse(self.calls.exists())
+        self.invoke("zero")
+        self.assertTrue(self.calls.exists())
+        self.companion(10, expected=99)
+        self.invoke("zero", status=1)
+
     def choice_case(self):
         self.file.write_text(
             'from pathlib import Path\nPath("imported").touch()\n'
