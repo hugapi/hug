@@ -65,8 +65,9 @@ when omitted. A direct Python call returns the original object. Its
 
 Hug checks the body against the selected annotation before sending headers.
 Private fields and extra subclass fields stay out of typed records.
-`include=["sku"]` narrows the usual item body further. Each alternate
-schema has its own public fields, so choose a small error record.
+`include=["sku"]` narrows the usual item body and alternate responses
+using that same record type. Other types have their own public fields,
+so choose a small error record.
 `hug.ensure` sees the projected body, including alternate bodies. A failed
 check withholds the response. Check for saved changes before retrying.
 

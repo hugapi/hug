@@ -124,6 +124,20 @@ def body_annotation(annotation):
     return annotation
 
 
+def response_include(annotation, alternate, include):
+    """Changing HTTP status must not widen the same public record."""
+    if include is None:
+        return None
+
+    def record(hint):
+        hint = body_annotation(hint)
+        if get_origin(hint) is list and len(get_args(hint)) == 1:
+            return get_args(hint)[0]
+        return hint
+
+    return include if record(annotation) is record(alternate) else None
+
+
 def _metadata(response, default):
     status = default if response.status is None else response.status
     if type(status) is not int or not 200 <= status <= 599:
@@ -180,7 +194,9 @@ def compile_response(annotation, include, ensure, binding):
             )
         if other is None:
             empty_statuses.add(code)
-        alternatives[code] = compile_result(body_annotation(other))
+        alternatives[code] = compile_result(
+            body_annotation(other), include=response_include(annotation, other, include)
+        )
     binary = hint is bytes
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:

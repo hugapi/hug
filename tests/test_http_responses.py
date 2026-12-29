@@ -211,9 +211,11 @@ class Contracts(unittest.TestCase):
             "/items/{sku}",
             status=201,
             include=["name"],
-            responses={404: Problem, 304: None},
+            responses={200: Item, 404: Problem, 304: None},
         )
         def replace(sku: str) -> Response[Item]:
+            if sku == "existing":
+                return Response(Item(sku, 200, "private"), status=200)
             if sku == "missing":
                 return Response(Problem("missing", "private"), status=404)
             if sku == "unchanged":
@@ -234,6 +236,9 @@ class Contracts(unittest.TestCase):
             self.assertEqual(created.status_code, 201)
             self.assertEqual(created.headers["Location"], "/items/abc")
             self.assertEqual(created.json(), {"name": "abc"})
+            existing = client.put("/items/existing", json={})
+            self.assertEqual(existing.status_code, 200)
+            self.assertEqual(existing.json(), {"name": "existing"})
             missing = client.put("/items/missing", json={})
             self.assertEqual(missing.status_code, 404)
             self.assertEqual(missing.json(), {"reason": "missing"})
@@ -244,6 +249,42 @@ class Contracts(unittest.TestCase):
             self.assertNotIn(b"private", invalid.content)
             deleted = client.delete("/items/abc")
             self.assertEqual((deleted.status_code, deleted.content), (204, b""))
+
+    def test_temporary_download_finishes_inside_async_provider(self):
+        from contextlib import asynccontextmanager
+
+        events = []
+
+        @asynccontextmanager
+        async def prepare(request):
+            if request.authorization != "permitted":
+                raise PermissionError
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "report.csv"
+                path.write_bytes(b"sku,count\n42,3\n")
+                events.append("opened")
+                try:
+                    yield path
+                finally:
+                    events.append("closed")
+
+        app = hug.Group()
+
+        @app.get("/report", provide={"_path": prepare})
+        async def report(*, _path) -> FileResponse:
+            events.append("called")
+            return FileResponse(_path, media_type="text/csv")
+
+        with hug.TestClient(app) as client:
+            denied = client.get("/report")
+            self.assertEqual(denied.status_code, 403)
+            self.assertNotIn("Content-Disposition", denied.headers)
+            self.assertEqual(events, [])
+            response = client.get("/report", headers={"Authorization": "permitted"})
+            self.assertEqual(events, ["opened", "called", "closed"])
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, b"sku,count\n42,3\n")
+            self.assertEqual(response.headers["Content-Type"], "text/csv")
 
     def test_alternatives_cannot_replace_default_contract(self):
         for status in (200, "404", 600, True):
