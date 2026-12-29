@@ -25,6 +25,22 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
     if !target.is_dir() {
         return None;
     }
+    if action == "inspect"
+        && words
+            .iter()
+            .any(|w| matches!(w.as_str(), "--types" | "--data" | "--against"))
+    {
+        return None;
+    }
+    // Preserve bare function dispatch. An explicit path always selects the directory.
+    if action == "run"
+        && target.file_name() == Some(target.as_os_str())
+        && target
+            .to_str()
+            .is_some_and(|name| hug_source::resolve_local(Path::new("."), name).is_ok())
+    {
+        return None;
+    }
     if action == "ui" && words.iter().any(|w| w == "--no-open") {
         // Legacy semantic form host, separate from native Flutter.
         return None;
@@ -55,7 +71,20 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
             || options.iter().any(|w| *w == "--preview")
             || words[0] == "--preview");
     Some((|| {
-        let python = interpreter()?;
+        let python = if matches!(action, "inspect" | "list" | "docs") || preview {
+            super::catalog_python()?
+        } else {
+            interpreter()?
+        };
+        if matches!(action, "ui" | "web")
+            && !preview
+            && !python.is_file()
+            && hug_source::project::discover(target, &[], None)?
+                .modules
+                .is_empty()
+        {
+            return Err(super::EMPTY_PROJECT.into());
+        }
         let make = || {
             let mut cmd = if matches!(action, "inspect" | "list" | "docs") || preview {
                 catalog(&python, "hug._project")
@@ -86,7 +115,7 @@ pub(super) fn commands(
     root: &Path,
     prefix: &[String],
 ) -> Option<std::collections::BTreeSet<String>> {
-    let output = catalog(&interpreter().ok()?, "hug._project")
+    let output = catalog(&super::catalog_python().ok()?, "hug._project")
         .args([PROTOCOL_TAG, "completion"])
         .arg(root)
         .output()

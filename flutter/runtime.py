@@ -813,7 +813,9 @@ class Session:
         }
 
 
-def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
+def select(
+    target, *, reviewed=None, surface=None, explicit=False, page=False, project=None
+):
     """Use project discovery before importing even a named function."""
     if (
         target != "."
@@ -885,10 +887,16 @@ def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
         and path.is_file()
         and not path.is_symlink()
     ):
-        from hug._surfaces import review as review_file
+        from hug._surfaces import scan
+        from hug._surfaces import select as select_surface
 
         try:
-            plan = review_file(path.resolve(), surface, explicit)
+            if project:
+                source = project.sources[filename]
+                plan = project.plans[filename][surface]
+            else:
+                source = scan(path.resolve())
+                plan = select_surface(source, surface, explicit)
         except ValueError as exc:
             raise Unsupported(str(exc)) from None
         if not plan.entries:
@@ -963,9 +971,6 @@ def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
         and any(f.get("type_source") == "adjacent" for f in data["fields"])
     )
     if plan and plan.mode == "inferred":
-        from hug._surfaces import scan
-
-        source = scan(path)
         if any(e.source.startswith("_") for e in source.entries):
             raise Unsupported(
                 "Review private registrations before opening this module."
@@ -3083,6 +3088,7 @@ def main(*, terminal=None, project=None):
             else select(
                 args.target,
                 reviewed=args.project_review,
+                project=project,
                 surface="tui" if terminal else "web" if args.web else "ui",
                 explicit=args.explicit,
                 page=args.page is not None or args.sign_in,
@@ -3143,7 +3149,7 @@ def main(*, terminal=None, project=None):
                 print(f"{host} · running trusted {path.name}", file=sys.stderr)
                 try:
                     module = (
-                        project.load(str(path.relative_to(project.root)))
+                        project.load(str(path.absolute().relative_to(project.root)))
                         if project
                         else _worker._load(path)
                     )
@@ -3196,7 +3202,7 @@ def main(*, terminal=None, project=None):
                         _initial(session.root, focus)
                 return session
 
-            if project is not None:
+            if project is not None and selection is None:
                 from hug._flutter_project import Directory
 
                 session = Directory(project, activate)

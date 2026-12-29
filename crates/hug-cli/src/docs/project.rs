@@ -149,8 +149,13 @@ pub(super) fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, Strin
     let files = if let Some(modules) = &config.modules {
         let mut files = vec![];
         for module in modules {
-            if module.contains('/') || !safe_path(&module.replace('.', "/")) {
+            if module.contains('/') {
                 return Err("Use dotted module names in pyproject.toml.".into());
+            }
+            if !safe_path(&module.replace('.', "/")) {
+                return Err(
+                    "Invalid local module. Check the module names in pyproject.toml.".into(),
+                );
             }
             let mut found = false;
             for (file, parts) in &plan.modules {

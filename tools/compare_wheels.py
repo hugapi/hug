@@ -39,6 +39,7 @@ def stage(work: Path) -> None:
         "artwork/hug-3/icon.png",
         "docs/**/*.md",
         "examples/shipping/file.py",
+        "examples/six_interfaces/app.py",
         "examples/express/file.py",
         "examples/timer/timer.py",
     ):

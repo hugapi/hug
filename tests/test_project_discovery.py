@@ -114,6 +114,84 @@ class Discovery(unittest.TestCase):
             "run", ".", "--explicit", "billing", "invoices", "plain", success=False
         )
 
+    def test_composed_application(self):
+        self.write(
+            "pkg/groups.py",
+            'import hug\ng=hug.Group("staff", prefix="/staff")\n@g.get("/ls")\ndef people():return "team"',
+        )
+        self.write(
+            "pkg/app.py",
+            "import hug\nfrom . import groups\nhug.mount(groups.g)\ndef plain():return 0",
+        )
+        self.write(
+            "other.py",
+            'import hug\ng=hug.Group("other", prefix="/other")\n@g.get("/ls")\ndef people():return 2\nhug.mount(g)',
+        )
+        self.write(
+            "hidden.py",
+            'import hug\ng=hug.Group("hidden", docs=False)\n@g.get("/hidden")\ndef hidden():return 1\nhug.mount(g)',
+        )
+        self.write(
+            "settings.py",
+            """import hug
+from pathlib import Path
+hug.site(navigation=[("Home","/")])
+@hug.lifespan
+def start():
+    Path("started").touch()
+    yield
+    Path("closed").touch()
+""",
+        )
+        self.write(
+            "pages.py",
+            'import hug\n@hug.page("/")\ndef home():return hug.heading("Welcome")\n@hug.get("/c")\ndef third():return 3',
+        )
+        self.write(
+            "plain.py",
+            'from pathlib import Path\ndef p():return Path("started").exists()',
+        )
+        preview = self.cli("serve", ".", "--preview")
+        self.assertIn("/staff/ls", preview)
+        self.assertNotIn("/pkg/app/plain", preview)
+        self.assertFalse((self.root / "started").exists())
+        with server(self.root, ".", api=True) as host:
+            self.assertEqual(api_request(host, "/staff/ls")[0], 200)
+            self.assertEqual(api_request(host, "/hidden")[0], 200)
+            self.assertEqual(api_request(host, "/")[0], 200)
+            self.assertTrue(json.loads(api_request(host, "/plain/p", b"{}")[1]))
+            paths = json.loads(api_request(host, "/openapi.json")[1])["paths"]
+            self.assertEqual(set(paths), {"/staff/ls", "/other/ls", "/plain/p", "/c"})
+        self.write(".hugignore", "pkg/groups.py")
+        self.assertIn("unresolved mount", self.cli("serve", ".", "--preview"))
+        self.assertIn("unresolved mount", self.cli("serve", ".", success=False))
+
+    def test_conflicts_before_import(self):
+        self.write("billing/__init__.py", "def invoices(kind,n):pass")
+        self.write("billing/invoices.py", "def create(n):pass")
+        self.assertIn("hides", self.cli("run", ".", "--preview", success=False))
+        for second in ('"/u/{y}"', '"/v", operation_id="read"'):
+            self.write(
+                "one.py",
+                'import hug\n@hug.get("/u/{x}", operation_id="read")\ndef a(x):pass',
+            )
+            self.write("two.py", f"import hug\n@hug.get({second})\ndef b(y):pass")
+            err = self.cli("serve", ".", "--preview", success=False)
+            self.assertIn("one.py", err)
+            self.assertIn("two.py", err)
+
+    def test_bare_precedence_and_scripts(self):
+        self.write("tools.py", "def greet(name:str):return name")
+        self.write("greet/app.py", "def call():return 3")
+        self.assertIn("Bo", self.cli("run", "greet", "Bo"))
+        self.assertIn("3", self.cli("run", "./greet", "app", "call"))
+        self.write(
+            "s.py",
+            '# /// script\n# requires-python = ">=3.99"\n# ///\nopen("imported","w")\ndef go():return 1',
+        )
+        self.assertIn("3.99", self.cli("run", ".", "s", "go", success=False))
+        self.assertFalse((self.root / "imported").exists())
+
     def test_relative_and_mounted(self):
         self.write("src/pkg/_local.py", "VALUE=9")
         self.write(

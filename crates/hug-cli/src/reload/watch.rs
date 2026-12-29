@@ -65,10 +65,13 @@ impl Graph {
                 }
             }
         }
-        self.root == import_root(entry).unwrap_or(Path::new(""))
+        (self.root == entry || self.root == import_root(entry).unwrap_or(Path::new("")))
             && self.stamps.iter().all(|(name, stamp)| {
                 match fs::symlink_metadata(self.root.join(name)) {
-                    Ok(info) => info.is_file() && stamp.as_ref() == Some(&Stamp::of(&info)),
+                    Ok(info) => {
+                        (info.is_file() || self.root == entry && info.is_dir())
+                            && stamp.as_ref() == Some(&Stamp::of(&info))
+                    }
                     Err(e) => {
                         stamp.is_none()
                             && matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
@@ -194,6 +197,14 @@ pub(super) fn snapshot_with(
         let mut files = BTreeMap::new();
         let mut stamps = BTreeMap::new();
         let mut remaining = MAX_BYTES;
+        for dir in project.directories {
+            check_recovery(&dir)?;
+            let meta = fs::symlink_metadata(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            stamps.insert(
+                dir.strip_prefix(path).unwrap().to_owned(),
+                Some(Stamp::of(&meta)),
+            );
+        }
         let mut pending: BTreeSet<_> = project.modules.into_keys().collect();
         pending.extend(
             project
@@ -211,7 +222,6 @@ pub(super) fn snapshot_with(
             if let Some(data) = &bytes {
                 remaining -= data.len();
                 if name.extension().is_some_and(|e| e == "py") {
-                    check_recovery(&path.join(&name))?;
                     if let Ok(text) = std::str::from_utf8(data) {
                         let mut candidates = hug_source::local_imports(text, &name)?;
                         if name.parent() == Some(Path::new("")) {
@@ -233,7 +243,12 @@ pub(super) fn snapshot_with(
                             );
                         }
                         for candidate in candidates {
-                            if candidate != name && !files.contains_key(&candidate) {
+                            if candidate != name
+                                && !files.contains_key(&candidate)
+                                && !candidate
+                                    .ancestors()
+                                    .any(|part| path.join(part).is_symlink())
+                            {
                                 pending.insert(candidate);
                             }
                         }
@@ -319,6 +334,22 @@ pub(super) fn snapshot_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_project_uses_stamps_and_detects_new_nested_modules() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let nested = root.join("billing");
+        fs::create_dir(&nested).unwrap();
+        let graph = snapshot(&root, None).unwrap();
+        assert!(graph.unchanged(&root));
+        fs::write(nested.join("invoices.py"), "def create():pass").unwrap();
+        assert!(!graph.unchanged(&root));
+        let graph = snapshot(&root, None).unwrap();
+        assert!(graph.unchanged(&root));
+        fs::write(nested.join(".hugignore"), "invoices.py").unwrap();
+        assert!(!graph.unchanged(&root));
+    }
 
     #[test]
     fn reuse_an_unchanged_cycle_and_replace_a_removed_branch() {

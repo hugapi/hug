@@ -142,7 +142,7 @@ class Project:
                         self.session = self._activate(filename, previous)
                         self.activate = None
                         return self.session.respond({"action": "open"})
-                    except Exception:  # noqa: BLE001 - exceptions may contain user data
+                    except (Exception, SystemExit):  # noqa: BLE001 - exceptions may contain user data
                         self.activate = None
                         return {
                             "error": "Could not start this module. Check its imports, supported controls and access rules before reopening."
@@ -301,19 +301,11 @@ class Directory(Project):
 
     def _current(self, plan):
         # A ticket must not outlive the source or a changed exclusion.
-        project = self.project
-        current = type(project)(project.options, project.surfaces)
-        return (
-            current.revisions == project.revisions
-            and current.inventory == project.inventory
-        )
+        return self.project.current()
 
     def _activate(self, filename, plan):
-        project = self.project
-        if (project.root / "hug.layout.toml").exists():
-            raise ValueError(
-                "Use the layout-aware --project-browser for curated projects."
-            )
+        if (self.project.root / "hug.layout.toml").exists():
+            raise ValueError("Layout changed. Review the project again.")
         page = plan.entries[0].kind == "page"
         names = None if page else [e.name for e in plan.entries]
         return self.activate(

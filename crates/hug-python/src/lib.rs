@@ -948,6 +948,19 @@ fn execute(
 }
 
 #[pyfunction]
+fn project_name(surface: &str, parts: Vec<String>, label: &str, mode: &str) -> String {
+    hug_source::project::public_name(surface, &parts, label, mode)
+}
+
+#[pyfunction]
+fn project_script(path: std::path::PathBuf) -> PyResult<String> {
+    let script =
+        hug_source::script_metadata(&path).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    serde_json::to_string(&script)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
+#[pyfunction]
 fn project_sources(
     root: std::path::PathBuf,
     exclude: Vec<String>,
@@ -971,6 +984,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<_IncompleteLibraryResult>(),
     )?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
+    module.add_function(wrap_pyfunction!(project_name, module)?)?;
+    module.add_function(wrap_pyfunction!(project_script, module)?)?;
     module.add_function(wrap_pyfunction!(project_sources, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;

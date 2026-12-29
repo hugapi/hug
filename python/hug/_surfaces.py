@@ -29,6 +29,7 @@ class Entry:
     line: int
     aliases: tuple = ()
     origin: str | None = None
+    operation_id: str | None = None
 
 
 @dataclass
@@ -287,10 +288,20 @@ def scan(path, *, tree=None, imported=None):
                     tuple(
                         " ".join(filter(None, (command, a))) for a in aliases_for_entry
                     ),
+                    operation_id=opts.get("operation_id"),
                 )
             )
         else:
-            entries.append(Entry(kind, label, name, line, aliases_for_entry))
+            entries.append(
+                Entry(
+                    kind,
+                    label,
+                    name,
+                    line,
+                    aliases_for_entry,
+                    operation_id=opts.get("operation_id"),
+                )
+            )
 
     if imported is not None:
         for group in [*mounts, *(child for _, child, _ in includes)]:
@@ -341,6 +352,7 @@ def scan(path, *, tree=None, imported=None):
                     entry.line,
                     aliases_for_entry,
                     entry.origin,
+                    entry.operation_id,
                 )
             )
     for group, opts in mounts.items():
@@ -603,9 +615,15 @@ def resolve(module, plan, *, defer_command_policy=False):
                 and b.name == e.name
                 and b.module_file
                 and Path(b.module_file).resolve() == Path(e.origin)
+                and inspect.isfunction(b.function)
+                and b.function.__qualname__ == e.source
+                and Path(b.function.__code__.co_filename).resolve() == Path(e.origin)
+                and not hasattr(b.function, "__wrapped__")
+                and not hasattr(b.function, "__signature__")
                 and b.function.__name__ == e.source
                 and b.function.__code__.co_firstlineno == e.line
                 and b.aliases == e.aliases
+                and b.operation_id == e.operation_id
             ]
             if len(matches) != 1:
                 raise ValueError(f"{e.name}: mounted registration changed.")
@@ -639,7 +657,11 @@ def resolve(module, plan, *, defer_command_policy=False):
             matches = [
                 b
                 for b in live
-                if b.kind == e.kind and b.name == e.name and b.function is fn
+                if b.kind == e.kind
+                and b.name == e.name
+                and b.function is fn
+                and b.aliases == e.aliases
+                and b.operation_id == e.operation_id
             ]
             if len(matches) != 1:
                 raise ValueError(

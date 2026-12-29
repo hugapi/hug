@@ -11,6 +11,7 @@ aho-corasick 1.1.5
   Source: https://static.crates.io/crates/aho-corasick/aho-corasick-1.1.5.crate
   SHA-256: c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   COPYING -> Text 1
   LICENSE-MIT -> Text 2
   UNLICENSE -> Text 3
@@ -20,6 +21,7 @@ arrayvec 0.7.9
   Source: https://static.crates.io/crates/arrayvec/arrayvec-0.7.9.crate
   SHA-256: 47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 5
 
@@ -62,7 +64,7 @@ bitflags 2.13.2
   Source: https://static.crates.io/crates/bitflags/bitflags-2.13.2.crate
   SHA-256: 3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 11
 
@@ -79,6 +81,7 @@ boxcar 0.2.14
   Source: https://static.crates.io/crates/boxcar/boxcar-0.2.14.crate
   SHA-256: 36f64beae40a84da1b4b26ff2761a5b895c12adc41dc25aaee1c4f2bbfe97a6e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE -> Text 14
 
 bstr 1.14.0
@@ -86,6 +89,7 @@ bstr 1.14.0
   Source: https://static.crates.io/crates/bstr/bstr-1.14.0.crate
   SHA-256: a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   COPYING -> Text 15
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 16
@@ -103,6 +107,7 @@ castaway 0.2.4
   Source: https://static.crates.io/crates/castaway/castaway-0.2.4.crate
   SHA-256: dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE -> Text 18
 
 cfg-if 1.0.5
@@ -119,6 +124,7 @@ char_str 0.0.5
   Source: https://static.crates.io/crates/char_str/char_str-0.0.5.crate
   SHA-256: 243d126bb3dd2afb1cd119791c13ce9b3f9614d2856bd3ac1a52ccb884e9045b
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE -> Text 20
 
 compact_str 0.10.0
@@ -126,6 +132,7 @@ compact_str 0.10.0
   Source: https://static.crates.io/crates/compact_str/compact_str-0.10.0.crate
   SHA-256: 79fcda08c33bb58b97008b2cdada6622500e949e060f5913361763121abd2416
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE -> Text 21
 
 core_detect 1.0.0
@@ -145,20 +152,47 @@ cpufeatures 0.2.17
   LICENSE-APACHE -> Text 12
   LICENSE-MIT -> Text 24
 
+crossbeam-deque 0.8.8
+  License: MIT OR Apache-2.0
+  Source: https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.8.crate
+  SHA-256: 622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 4
+  LICENSE-MIT -> Text 25
+
+crossbeam-epoch 0.9.21
+  License: MIT OR Apache-2.0
+  Source: https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.21.crate
+  SHA-256: dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 4
+  LICENSE-MIT -> Text 25
+
+crossbeam-utils 0.8.23
+  License: MIT OR Apache-2.0
+  Source: https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.23.crate
+  SHA-256: a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 4
+  LICENSE-MIT -> Text 25
+
 crypto-common 0.1.7
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/crypto-common/crypto-common-0.1.7.crate
   SHA-256: 78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 12
-  LICENSE-MIT -> Text 25
+  LICENSE-MIT -> Text 26
 
 data-encoding 2.12.0
   License: MIT
   Source: https://static.crates.io/crates/data-encoding/data-encoding-2.12.0.crate
   SHA-256: 759826d540d3707afbe81a6bf65c19d99a57c83859d0b79679db04f0513c2a92
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 26
+  LICENSE -> Text 27
 
 digest 0.10.7
   License: MIT OR Apache-2.0
@@ -166,13 +200,14 @@ digest 0.10.7
   SHA-256: 9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 12
-  LICENSE-MIT -> Text 27
+  LICENSE-MIT -> Text 28
 
 drop_bomb 0.1.5
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/drop_bomb/drop_bomb-0.1.5.crate
   SHA-256: 9bda8e21c04aca2ae33ffc2fd8c23134f3cac46db123ba97bd9d3f3b8a4a85e1
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 6
 
@@ -181,8 +216,9 @@ either 1.19.0
   Source: https://static.crates.io/crates/either/either-1.19.0.crate
   SHA-256: 0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 28
+  LICENSE-MIT -> Text 29
 
 encoding_rs 0.8.44
   License: (Apache-2.0 OR MIT) AND BSD-3-Clause
@@ -190,18 +226,19 @@ encoding_rs 0.8.44
   SHA-256: 89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 29
-  LICENSE-APACHE -> Text 30
-  LICENSE-MIT -> Text 31
-  LICENSE-WHATWG -> Text 32
+  COPYRIGHT -> Text 30
+  LICENSE-APACHE -> Text 31
+  LICENSE-MIT -> Text 32
+  LICENSE-WHATWG -> Text 33
 
 equivalent 1.0.3
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/equivalent/equivalent-1.0.3.crate
   SHA-256: 00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 33
+  LICENSE-MIT -> Text 34
 
 errno 0.3.15
   License: MIT OR Apache-2.0
@@ -210,7 +247,7 @@ errno 0.3.15
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 34
+  LICENSE-MIT -> Text 35
 
 fastrand 2.5.0
   License: Apache-2.0 OR MIT
@@ -227,7 +264,7 @@ form_urlencoded 1.2.3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 35
+  LICENSE-MIT -> Text 36
 
 futures-core 0.3.34
   License: MIT OR Apache-2.0
@@ -235,16 +272,16 @@ futures-core 0.3.34
   SHA-256: 92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 36
-  LICENSE-MIT -> Text 37
+  LICENSE-APACHE -> Text 37
+  LICENSE-MIT -> Text 38
 
 futures-sink 0.3.34
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/futures-sink/futures-sink-0.3.34.crate
   SHA-256: 1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 36
-  LICENSE-MIT -> Text 37
+  LICENSE-APACHE -> Text 37
+  LICENSE-MIT -> Text 38
 
 futures-task 0.3.34
   License: MIT OR Apache-2.0
@@ -252,8 +289,8 @@ futures-task 0.3.34
   SHA-256: cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 36
-  LICENSE-MIT -> Text 37
+  LICENSE-APACHE -> Text 37
+  LICENSE-MIT -> Text 38
 
 futures-util 0.3.34
   License: MIT OR Apache-2.0
@@ -261,22 +298,23 @@ futures-util 0.3.34
   SHA-256: 0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 36
-  LICENSE-MIT -> Text 37
+  LICENSE-APACHE -> Text 37
+  LICENSE-MIT -> Text 38
 
 generic-array 0.14.7
   License: MIT
   Source: https://static.crates.io/crates/generic-array/generic-array-0.14.7.crate
   SHA-256: 85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 38
+  LICENSE -> Text 39
 
 get-size2 0.12.1
   License: MIT
   Source: https://static.crates.io/crates/get-size2/get-size2-0.12.1.crate
   SHA-256: faaafc5494d7daff51771d2fc9c1a0166b829af36f6718ac0ebbb10235a5fd9e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 39
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 40
 
 getrandom 0.3.4
   License: MIT OR Apache-2.0
@@ -284,24 +322,35 @@ getrandom 0.3.4
   SHA-256: 899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 40
-  LICENSE-MIT -> Text 41
+  LICENSE-APACHE -> Text 41
+  LICENSE-MIT -> Text 42
 
 getrandom 0.4.4
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/getrandom/getrandom-0.4.4.crate
   SHA-256: 5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 40
-  LICENSE-MIT -> Text 42
+  LICENSE-APACHE -> Text 41
+  LICENSE-MIT -> Text 43
+
+globset 0.4.22
+  License: Unlicense OR MIT
+  Source: https://static.crates.io/crates/globset/globset-0.4.22.crate
+  SHA-256: 71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYING -> Text 1
+  LICENSE-MIT -> Text 2
+  UNLICENSE -> Text 3
 
 hashbrown 0.17.2
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/hashbrown/hashbrown-0.17.2.crate
   SHA-256: 735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 43
+  LICENSE-MIT -> Text 44
 
 http 1.6.0
   License: MIT OR Apache-2.0
@@ -309,8 +358,8 @@ http 1.6.0
   SHA-256: a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 44
-  LICENSE-MIT -> Text 45
+  LICENSE-APACHE -> Text 45
+  LICENSE-MIT -> Text 46
 
 http-body 1.1.0
   License: MIT
@@ -318,7 +367,7 @@ http-body 1.1.0
   SHA-256: ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 46
+  LICENSE -> Text 47
 
 http-body-util 0.1.5
   License: MIT
@@ -326,7 +375,7 @@ http-body-util 0.1.5
   SHA-256: 23169fe34a5fbcdd3f3862e78fb9b6fccd5f02a6dc6f732547005d45631ce71c
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 46
+  LICENSE -> Text 47
 
 httparse 1.10.1
   License: MIT OR Apache-2.0
@@ -335,7 +384,7 @@ httparse 1.10.1
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 47
+  LICENSE-MIT -> Text 48
 
 httpdate 1.0.4
   License: MIT OR Apache-2.0
@@ -343,8 +392,8 @@ httpdate 1.0.4
   SHA-256: 62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 48
-  LICENSE-MIT -> Text 49
+  LICENSE-APACHE -> Text 49
+  LICENSE-MIT -> Text 50
 
 hyper 1.13.1
   License: MIT
@@ -352,7 +401,7 @@ hyper 1.13.1
   SHA-256: 0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 50
+  LICENSE -> Text 51
 
 hyper-util 0.1.22
   License: MIT
@@ -360,96 +409,118 @@ hyper-util 0.1.22
   SHA-256: 94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 51
+  LICENSE -> Text 52
 
 icu_collections 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_collections/icu_collections-2.4.0.crate
   SHA-256: fe090a42a0d3140fed8c63263ed1fecc02422cb2f4bfe55cd8de2de1b8e105dd
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_locale_core 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_locale_core/icu_locale_core-2.4.0.crate
   SHA-256: 25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_normalizer 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_normalizer/icu_normalizer-2.4.0.crate
   SHA-256: 404a3b8c486f205c87fe7f23ab6894d84a4ad76d6e4671ae1981ba7def87c599
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_normalizer_data 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_normalizer_data/icu_normalizer_data-2.4.0.crate
   SHA-256: 20f0088bfb7441f7a37fa0c9e20cb1e9cba1cac6b9ce8cd2a6dc44294f8e8cbc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_properties 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_properties/icu_properties-2.4.0.crate
   SHA-256: 2ea83d991c56158f7cf898bf86436c1dfe7c07ee82fe88951f2695c9f37a379f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_properties_data 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_properties_data/icu_properties_data-2.4.0.crate
   SHA-256: b98f29af82d02b163fe50161388350e743bb3107cc8e8c2f7314cb505faddfcf
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 icu_provider 2.4.0
   License: Unicode-3.0
   Source: https://static.crates.io/crates/icu_provider/icu_provider-2.4.0.crate
   SHA-256: 413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 idna 1.1.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/idna/idna-1.1.0.crate
   SHA-256: 3b0875f23caa03898994f6ddc501886a45c7d3d62d04d2d90788d47be1b1e4de
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 53
+  LICENSE-MIT -> Text 54
 
 idna_adapter 1.2.2
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/idna_adapter/idna_adapter-1.2.2.crate
   SHA-256: cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 54
+  LICENSE-MIT -> Text 55
+
+ignore 0.4.35
+  License: Unlicense OR MIT
+  Source: https://static.crates.io/crates/ignore/ignore-0.4.35.crate
+  SHA-256: df0a7d5f105e76bda602bed0a44af048542d3c9af12ec35aaf16f106c6f34270
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYING -> Text 1
+  LICENSE-MIT -> Text 2
+  UNLICENSE -> Text 3
 
 indexmap 2.15.0
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/indexmap/indexmap-2.15.0.crate
   SHA-256: 79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 55
+  LICENSE-MIT -> Text 56
 
 itertools 0.13.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/itertools/itertools-0.13.0.crate
   SHA-256: 413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 28
+  LICENSE-MIT -> Text 29
 
 itertools 0.15.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/itertools/itertools-0.15.0.crate
   SHA-256: 8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 28
+  LICENSE-MIT -> Text 29
 
 itoa 1.0.19
   License: MIT OR Apache-2.0
@@ -457,7 +528,7 @@ itoa 1.0.19
   SHA-256: 3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 libc 0.2.192
@@ -466,8 +537,8 @@ libc 0.2.192
   SHA-256: 8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
-  LICENSE-MIT -> Text 57
+  LICENSE-APACHE -> Text 57
+  LICENSE-MIT -> Text 58
 
 linux-raw-sys 0.12.1
   License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
@@ -475,9 +546,9 @@ linux-raw-sys 0.12.1
   SHA-256: 32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53
   hug-cli: x86_64-unknown-linux-gnu
   hug-python: x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 58
+  COPYRIGHT -> Text 59
   LICENSE-APACHE -> Text 4
-  LICENSE-Apache-2.0_WITH_LLVM-exception -> Text 59
+  LICENSE-Apache-2.0_WITH_LLVM-exception -> Text 60
   LICENSE-MIT -> Text 6
 
 litemap 0.8.3
@@ -485,7 +556,8 @@ litemap 0.8.3
   Source: https://static.crates.io/crates/litemap/litemap-0.8.3.crate
   SHA-256: 47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 log 0.4.35
   License: MIT OR Apache-2.0
@@ -502,8 +574,8 @@ matchit 0.8.4
   SHA-256: 47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 60
-  LICENSE.httprouter -> Text 61
+  LICENSE -> Text 61
+  LICENSE.httprouter -> Text 62
 
 memchr 2.8.4
   License: Unlicense OR MIT
@@ -522,7 +594,7 @@ mime 0.3.18
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 62
+  LICENSE-MIT -> Text 63
 
 mio 1.2.6
   License: MIT
@@ -530,14 +602,14 @@ mio 1.2.6
   SHA-256: 2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 63
+  LICENSE -> Text 64
 
 multer 3.1.0
   License: MIT
   Source: https://static.crates.io/crates/multer/multer-3.1.0.crate
   SHA-256: 83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 64
+  LICENSE -> Text 65
 
 once_cell 1.21.4
   License: MIT OR Apache-2.0
@@ -553,24 +625,27 @@ ordermap 1.3.0
   Source: https://static.crates.io/crates/ordermap/ordermap-1.3.0.crate
   SHA-256: 6881983c52c2be976c49e2392997568cbc9a976c7d31462cb969fa058c3d486b
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 55
+  LICENSE-MIT -> Text 56
 
 pep440_rs 0.7.3
   License: Apache-2.0 OR BSD-2-Clause
   Source: https://static.crates.io/crates/pep440_rs/pep440_rs-0.7.3.crate
   SHA-256: 31095ca1f396e3de32745f42b20deef7bc09077f918b085307e8eab6ddd8fb9c
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  License-Apache -> Text 65
-  License-BSD -> Text 66
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  License-Apache -> Text 66
+  License-BSD -> Text 67
 
 pep508_rs 0.9.2
   License: Apache-2.0 OR BSD-2-Clause
   Source: https://static.crates.io/crates/pep508_rs/pep508_rs-0.9.2.crate
   SHA-256: faee7227064121fcadcd2ff788ea26f0d8f2bd23a0574da11eca23bc935bcc05
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  License-Apache -> Text 65
-  License-BSD -> Text 66
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  License-Apache -> Text 66
+  License-BSD -> Text 67
 
 percent-encoding 2.3.2
   License: MIT OR Apache-2.0
@@ -579,21 +654,23 @@ percent-encoding 2.3.2
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 53
+  LICENSE-MIT -> Text 54
 
 phf 0.14.0
   License: MIT
   Source: https://static.crates.io/crates/phf/phf-0.14.0.crate
   SHA-256: 010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 67
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 68
 
 phf_shared 0.14.0
   License: MIT
   Source: https://static.crates.io/crates/phf_shared/phf_shared-0.14.0.crate
   SHA-256: c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 67
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 68
 
 pin-project-lite 0.2.19
   License: Apache-2.0 OR MIT
@@ -601,7 +678,7 @@ pin-project-lite 0.2.19
   SHA-256: f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 68
+  LICENSE-APACHE -> Text 69
   LICENSE-MIT -> Text 6
 
 potential_utf 0.1.6
@@ -609,80 +686,82 @@ potential_utf 0.1.6
   Source: https://static.crates.io/crates/potential_utf/potential_utf-0.1.6.crate
   SHA-256: d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 ppv-lite86 0.2.21
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/ppv-lite86/ppv-lite86-0.2.21.crate
   SHA-256: 85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 69
-  LICENSE-MIT -> Text 70
+  LICENSE-APACHE -> Text 70
+  LICENSE-MIT -> Text 71
 
 pulldown-cmark 0.13.6
   License: MIT
   Source: https://static.crates.io/crates/pulldown-cmark/pulldown-cmark-0.13.6.crate
   SHA-256: 3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 71
+  LICENSE -> Text 72
 
 pulldown-cmark-escape 0.11.0
   License: MIT
   Source: https://static.crates.io/crates/pulldown-cmark-escape/pulldown-cmark-escape-0.11.0.crate
   SHA-256: 007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 71
+  LICENSE -> Text 72
 
 pyo3 0.29.3
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/pyo3/pyo3-0.29.3.crate
   SHA-256: 700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 72
-  LICENSE-MIT -> Text 73
-  pyo3-runtime/LICENSE-APACHE -> Text 72
-  pyo3-runtime/LICENSE-MIT -> Text 73
+  LICENSE-APACHE -> Text 73
+  LICENSE-MIT -> Text 74
+  pyo3-runtime/LICENSE-APACHE -> Text 73
+  pyo3-runtime/LICENSE-MIT -> Text 74
 
 pyo3-ffi 0.29.3
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/pyo3-ffi/pyo3-ffi-0.29.3.crate
   SHA-256: dfc0b8e19df29aad7086cf977bb0c2a2f143e30567eb113e9cf72b62ca698330
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 72
-  LICENSE-MIT -> Text 73
+  LICENSE-APACHE -> Text 73
+  LICENSE-MIT -> Text 74
 
 rand 0.9.5
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/rand/rand-0.9.5.crate
   SHA-256: b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 74
-  LICENSE-APACHE -> Text 75
-  LICENSE-MIT -> Text 76
+  COPYRIGHT -> Text 75
+  LICENSE-APACHE -> Text 76
+  LICENSE-MIT -> Text 77
 
 rand_chacha 0.9.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/rand_chacha/rand_chacha-0.9.0.crate
   SHA-256: d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 74
-  LICENSE-APACHE -> Text 75
-  LICENSE-MIT -> Text 76
+  COPYRIGHT -> Text 75
+  LICENSE-APACHE -> Text 76
+  LICENSE-MIT -> Text 77
 
 rand_core 0.9.5
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/rand_core/rand_core-0.9.5.crate
   SHA-256: 76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 74
-  LICENSE-APACHE -> Text 77
-  LICENSE-MIT -> Text 76
+  COPYRIGHT -> Text 75
+  LICENSE-APACHE -> Text 78
+  LICENSE-MIT -> Text 77
 
 regex 1.13.2
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/regex/regex-1.13.2.crate
   SHA-256: 9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 11
 
@@ -691,6 +770,7 @@ regex-automata 0.4.19
   Source: https://static.crates.io/crates/regex-automata/regex-automata-0.4.19.crate
   SHA-256: 41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 11
 
@@ -699,61 +779,69 @@ regex-syntax 0.8.12
   Source: https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.12.crate
   SHA-256: d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
   LICENSE-MIT -> Text 11
-  src/unicode_tables/LICENSE-UNICODE -> Text 78
+  src/unicode_tables/LICENSE-UNICODE -> Text 79
 
 ruff_python_ast 0.0.25
   License: MIT
   Source: https://static.crates.io/crates/ruff_python_ast/ruff_python_ast-0.0.25.crate
   SHA-256: 4d77f3dc1c2e27715863fcfe7956c4602b42a6372347a865740ad1eb088c65c6
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 79
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 80
 
 ruff_python_parser 0.0.25
   License: MIT
   Source: https://static.crates.io/crates/ruff_python_parser/ruff_python_parser-0.0.25.crate
   SHA-256: 0c6804366eef254964f758b19402935c4a285e12823e6d3ecc9a3e3433c96dbf
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 79
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 80
 
 ruff_python_trivia 0.0.25
   License: MIT
   Source: https://static.crates.io/crates/ruff_python_trivia/ruff_python_trivia-0.0.25.crate
   SHA-256: 56c6b827f27334e43ff7ae818072cb132c699862d81f17f95001c9d8c46248b3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 79
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 80
 
 ruff_source_file 0.0.25
   License: MIT
   Source: https://static.crates.io/crates/ruff_source_file/ruff_source_file-0.0.25.crate
   SHA-256: f93b2f4e0aa5dcc846ab72bcb287c72a8aa05b21bfc44a5817179004f75639db
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 79
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 80
 
 ruff_text_size 0.0.25
   License: MIT
   Source: https://static.crates.io/crates/ruff_text_size/ruff_text_size-0.0.25.crate
   SHA-256: 829a5780454fe2c30594fa28fa9533fc69776f892f991307099bd6600395c1f0
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 79
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  https://github.com/astral-sh/ruff/blob/9c57bfb5156c57d704518ceee4fbbc39545a5ace/LICENSE -> Text 80
 
 ruff_unicode_names2 0.0.25
   License: (MIT OR Apache-2.0) AND Unicode-DFS-2016
   Source: https://static.crates.io/crates/ruff_unicode_names2/ruff_unicode_names2-0.0.25.crate
   SHA-256: bb6c00c6b72c2cdd7fff3a402bcb2720376980b0d096c636f1fa5037ef21b46e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 80
-  data/LICENSE-UNICODE -> Text 81
+  LICENSE-MIT -> Text 81
+  data/LICENSE-UNICODE -> Text 82
 
 rustc-hash 2.1.5
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.5.crate
   SHA-256: 2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 82
-  LICENSE-MIT -> Text 83
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 83
+  LICENSE-MIT -> Text 84
 
 rustix 1.1.7
   License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
@@ -761,9 +849,9 @@ rustix 1.1.7
   SHA-256: 78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 84
+  COPYRIGHT -> Text 85
   LICENSE-APACHE -> Text 4
-  LICENSE-Apache-2.0_WITH_LLVM-exception -> Text 59
+  LICENSE-Apache-2.0_WITH_LLVM-exception -> Text 60
   LICENSE-MIT -> Text 6
 
 ryu 1.0.23
@@ -772,8 +860,18 @@ ryu 1.0.23
   SHA-256: 9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
-  LICENSE-BOOST -> Text 85
+  LICENSE-APACHE -> Text 57
+  LICENSE-BOOST -> Text 86
+
+same-file 1.0.6
+  License: Unlicense/MIT
+  Source: https://static.crates.io/crates/same-file/same-file-1.0.6.crate
+  SHA-256: 93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYING -> Text 1
+  LICENSE-MIT -> Text 87
+  UNLICENSE -> Text 3
 
 scopeguard 1.2.0
   License: MIT OR Apache-2.0
@@ -782,7 +880,7 @@ scopeguard 1.2.0
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 86
+  LICENSE-MIT -> Text 88
 
 serde 1.0.230
   License: MIT OR Apache-2.0
@@ -790,7 +888,7 @@ serde 1.0.230
   SHA-256: 8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 serde_core 1.0.230
@@ -799,7 +897,7 @@ serde_core 1.0.230
   SHA-256: 10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 serde_json 1.0.157
@@ -808,7 +906,7 @@ serde_json 1.0.157
   SHA-256: debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 serde_path_to_error 0.1.20
@@ -817,7 +915,7 @@ serde_path_to_error 0.1.20
   SHA-256: 10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 serde_spanned 1.1.3
@@ -826,8 +924,8 @@ serde_spanned 1.1.3
   SHA-256: 9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 87
-  LICENSE-MIT -> Text 88
+  LICENSE-APACHE -> Text 89
+  LICENSE-MIT -> Text 90
 
 serde_urlencoded 0.7.1
   License: MIT/Apache-2.0
@@ -835,8 +933,8 @@ serde_urlencoded 0.7.1
   SHA-256: d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
-  LICENSE-MIT -> Text 89
+  LICENSE-APACHE -> Text 57
+  LICENSE-MIT -> Text 91
 
 sha1 0.10.7
   License: MIT OR Apache-2.0
@@ -844,7 +942,7 @@ sha1 0.10.7
   SHA-256: a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 12
-  LICENSE-MIT -> Text 90
+  LICENSE-MIT -> Text 92
 
 signal-hook-registry 1.4.9
   License: MIT OR Apache-2.0
@@ -853,7 +951,7 @@ signal-hook-registry 1.4.9
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 91
+  LICENSE-MIT -> Text 93
 
 simdutf8 0.1.5
   License: MIT OR Apache-2.0
@@ -861,17 +959,18 @@ simdutf8 0.1.5
   SHA-256: e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-Apache -> Text 92
-  LICENSE-MIT -> Text 93
+  LICENSE-Apache -> Text 94
+  LICENSE-MIT -> Text 95
 
 siphasher 1.0.6
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/siphasher/siphasher-1.0.6.crate
   SHA-256: cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYING -> Text 94
-  LICENSE-APACHE -> Text 30
-  LICENSE-MIT -> Text 95
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYING -> Text 96
+  LICENSE-APACHE -> Text 31
+  LICENSE-MIT -> Text 97
 
 slab 0.4.12
   License: MIT
@@ -879,7 +978,7 @@ slab 0.4.12
   SHA-256: 0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 96
+  LICENSE -> Text 98
 
 smallvec 1.16.7
   License: MIT OR Apache-2.0
@@ -888,7 +987,7 @@ smallvec 1.16.7
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 97
+  LICENSE-MIT -> Text 99
 
 socket2 0.6.7
   License: MIT OR Apache-2.0
@@ -904,23 +1003,25 @@ spin 0.9.9
   Source: https://static.crates.io/crates/spin/spin-0.9.9.crate
   SHA-256: 3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 98
+  LICENSE -> Text 100
 
 stable_deref_trait 1.2.1
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/stable_deref_trait/stable_deref_trait-1.2.1.crate
   SHA-256: 6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 99
+  LICENSE-MIT -> Text 101
 
 static_assertions 1.1.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/static_assertions/static_assertions-1.1.0.crate
   SHA-256: a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 30
-  LICENSE-MIT -> Text 100
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 31
+  LICENSE-MIT -> Text 102
 
 strsim 0.11.1
   License: MIT
@@ -928,14 +1029,14 @@ strsim 0.11.1
   SHA-256: 7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 101
+  LICENSE -> Text 103
 
 subtle 2.6.1
   License: BSD-3-Clause
   Source: https://static.crates.io/crates/subtle/subtle-2.6.1.crate
   SHA-256: 13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 102
+  LICENSE -> Text 104
 
 sync_wrapper 1.0.3
   License: Apache-2.0
@@ -943,7 +1044,7 @@ sync_wrapper 1.0.3
   SHA-256: 38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 68
+  LICENSE -> Text 69
 
 tempfile 3.27.0
   License: MIT OR Apache-2.0
@@ -951,14 +1052,15 @@ tempfile 3.27.0
   SHA-256: 32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 103
+  LICENSE-MIT -> Text 105
 
 thin-vec 0.2.21
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/thin-vec/thin-vec-0.2.21.crate
   SHA-256: d6a4b9ba8738cb4a4f399d37e266becfd475e75eb73425b87a05a2f2039ba63e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 thiserror 1.0.69
@@ -966,7 +1068,8 @@ thiserror 1.0.69
   Source: https://static.crates.io/crates/thiserror/thiserror-1.0.69.crate
   SHA-256: b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 thiserror 2.0.24
@@ -975,7 +1078,7 @@ thiserror 2.0.24
   SHA-256: c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
 
 tinystr 0.8.5
@@ -983,16 +1086,18 @@ tinystr 0.8.5
   Source: https://static.crates.io/crates/tinystr/tinystr-0.8.5.crate
   SHA-256: abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 tinyvec 1.13.3
   License: Zlib OR Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/tinyvec/tinyvec-1.13.3.crate
   SHA-256: fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE.md -> Text 30
-  LICENSE-MIT.md -> Text 104
-  LICENSE-ZLIB.md -> Text 105
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE.md -> Text 31
+  LICENSE-MIT.md -> Text 106
+  LICENSE-ZLIB.md -> Text 107
 
 tokio 1.55.0
   License: MIT
@@ -1000,14 +1105,14 @@ tokio 1.55.0
   SHA-256: ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 106
+  LICENSE -> Text 108
 
 tokio-tungstenite 0.29.0
   License: MIT
   Source: https://static.crates.io/crates/tokio-tungstenite/tokio-tungstenite-0.29.0.crate
   SHA-256: 8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 107
+  LICENSE -> Text 109
 
 toml 1.2.3+spec-1.1.0
   License: MIT OR Apache-2.0
@@ -1015,8 +1120,8 @@ toml 1.2.3+spec-1.1.0
   SHA-256: 26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 87
-  LICENSE-MIT -> Text 88
+  LICENSE-APACHE -> Text 89
+  LICENSE-MIT -> Text 90
 
 toml_datetime 1.1.3+spec-1.1.0
   License: MIT OR Apache-2.0
@@ -1024,8 +1129,8 @@ toml_datetime 1.1.3+spec-1.1.0
   SHA-256: 173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 87
-  LICENSE-MIT -> Text 88
+  LICENSE-APACHE -> Text 89
+  LICENSE-MIT -> Text 90
 
 toml_parser 1.1.7+spec-1.1.0
   License: MIT OR Apache-2.0
@@ -1033,8 +1138,8 @@ toml_parser 1.1.7+spec-1.1.0
   SHA-256: 0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 87
-  LICENSE-MIT -> Text 88
+  LICENSE-APACHE -> Text 89
+  LICENSE-MIT -> Text 90
 
 tower 0.5.3
   License: MIT
@@ -1042,7 +1147,7 @@ tower 0.5.3
   SHA-256: ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 108
+  LICENSE -> Text 110
 
 tower-layer 0.3.3
   License: MIT
@@ -1050,7 +1155,7 @@ tower-layer 0.3.3
   SHA-256: 121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 108
+  LICENSE -> Text 110
 
 tower-service 0.3.3
   License: MIT
@@ -1058,7 +1163,7 @@ tower-service 0.3.3
   SHA-256: 8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 108
+  LICENSE -> Text 110
 
 tracing 0.1.45
   License: MIT
@@ -1066,7 +1171,7 @@ tracing 0.1.45
   SHA-256: 9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 109
+  LICENSE -> Text 111
 
 tracing-core 0.1.37
   License: MIT
@@ -1074,8 +1179,8 @@ tracing-core 0.1.37
   SHA-256: 35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 109
-  src/spin/LICENSE -> Text 110
+  LICENSE -> Text 111
+  src/spin/LICENSE -> Text 112
 
 tungstenite 0.29.0
   License: MIT OR Apache-2.0
@@ -1083,16 +1188,16 @@ tungstenite 0.29.0
   SHA-256: 6c01152af293afb9c7c2a57e4b559c5620b421f6d133261c60dd2d0cdb38e6b8
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 111
+  LICENSE-MIT -> Text 113
 
 typenum 1.20.1
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/typenum/typenum-1.20.1.crate
   SHA-256: b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 112
-  LICENSE-APACHE -> Text 113
-  LICENSE-MIT -> Text 114
+  LICENSE -> Text 114
+  LICENSE-APACHE -> Text 115
+  LICENSE-MIT -> Text 116
 
 unicase 2.10.0
   License: MIT OR Apache-2.0
@@ -1100,7 +1205,7 @@ unicase 2.10.0
   SHA-256: 357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 115
+  LICENSE-MIT -> Text 117
 
 unicode-ident 1.0.27
   License: (MIT OR Apache-2.0) AND Unicode-3.0
@@ -1108,35 +1213,38 @@ unicode-ident 1.0.27
   SHA-256: a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 6
-  LICENSE-UNICODE -> Text 116
+  LICENSE-UNICODE -> Text 118
 
 unicode-normalization 0.1.26
   License: (MIT OR Apache-2.0) AND Unicode-3.0
   Source: https://static.crates.io/crates/unicode-normalization/unicode-normalization-0.1.26.crate
   SHA-256: 75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 117
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYRIGHT -> Text 119
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 118
-  LICENSE-UNICODE -> Text 116
+  LICENSE-MIT -> Text 120
+  LICENSE-UNICODE -> Text 118
 
 unicode-width 0.2.3
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/unicode-width/unicode-width-0.2.3.crate
   SHA-256: ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 117
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYRIGHT -> Text 119
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 118
+  LICENSE-MIT -> Text 120
 
 unscanny 0.1.0
   License: MIT OR Apache-2.0
   Source: https://static.crates.io/crates/unscanny/unscanny-0.1.0.crate
   SHA-256: e9df2af067a7953e9c3831320f35c1cc0600c30d44d9f7a12b01db1cd88d6b47
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 56
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE-APACHE -> Text 57
   LICENSE-MIT -> Text 14
 
 url 2.5.9
@@ -1144,40 +1252,65 @@ url 2.5.9
   Source: https://static.crates.io/crates/url/url-2.5.9.crate
   SHA-256: f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   LICENSE-APACHE -> Text 4
-  LICENSE-MIT -> Text 53
+  LICENSE-MIT -> Text 54
 
 urlencoding 2.1.3
   License: MIT
   Source: https://static.crates.io/crates/urlencoding/urlencoding-2.1.3.crate
   SHA-256: daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 119
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 121
 
 utf8_iter 1.1.0
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/utf8_iter/utf8_iter-1.1.0.crate
   SHA-256: af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 120
-  LICENSE-APACHE -> Text 30
-  LICENSE-MIT -> Text 31
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYRIGHT -> Text 122
+  LICENSE-APACHE -> Text 31
+  LICENSE-MIT -> Text 32
 
 utf_types 1.0.0
   License: Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/utf_types/utf_types-1.0.0.crate
   SHA-256: 3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  COPYRIGHT -> Text 121
-  LICENSE-APACHE -> Text 30
-  LICENSE-MIT -> Text 31
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYRIGHT -> Text 123
+  LICENSE-APACHE -> Text 31
+  LICENSE-MIT -> Text 32
 
 version-ranges 0.1.3
   License: MPL-2.0
   Source: https://static.crates.io/crates/version-ranges/version-ranges-0.1.3.crate
   SHA-256: 31e9bd4e9c9ff6a2a9b5969462ba26216af3e010df0377dad8320ab515262ef8
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 122
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 124
+
+walkdir 2.5.1
+  License: Unlicense/MIT
+  Source: https://static.crates.io/crates/walkdir/walkdir-2.5.1.crate
+  SHA-256: b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403
+  hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  COPYING -> Text 1
+  LICENSE-MIT -> Text 2
+  UNLICENSE -> Text 3
+
+winapi-util 0.1.11
+  License: Unlicense OR MIT
+  Source: https://static.crates.io/crates/winapi-util/winapi-util-0.1.11.crate
+  SHA-256: c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22
+  hug-cli: x86_64-pc-windows-msvc
+  hug-python: x86_64-pc-windows-msvc
+  COPYING -> Text 1
+  LICENSE-MIT -> Text 87
+  UNLICENSE -> Text 3
 
 windows-link 0.101.0
   License: MIT OR Apache-2.0
@@ -1185,8 +1318,8 @@ windows-link 0.101.0
   SHA-256: f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4
   hug-cli: x86_64-pc-windows-msvc
   hug-python: x86_64-pc-windows-msvc
-  license-apache-2.0 -> Text 123
-  license-mit -> Text 124
+  license-apache-2.0 -> Text 125
+  license-mit -> Text 126
 
 windows-link 0.2.1
   License: MIT OR Apache-2.0
@@ -1194,8 +1327,8 @@ windows-link 0.2.1
   SHA-256: f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5
   hug-cli: x86_64-pc-windows-msvc
   hug-python: x86_64-pc-windows-msvc
-  license-apache-2.0 -> Text 123
-  license-mit -> Text 124
+  license-apache-2.0 -> Text 125
+  license-mit -> Text 126
 
 windows-sys 0.61.2
   License: MIT OR Apache-2.0
@@ -1203,8 +1336,8 @@ windows-sys 0.61.2
   SHA-256: ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc
   hug-cli: x86_64-pc-windows-msvc
   hug-python: x86_64-pc-windows-msvc
-  license-apache-2.0 -> Text 123
-  license-mit -> Text 124
+  license-apache-2.0 -> Text 125
+  license-mit -> Text 126
 
 winnow 1.0.5
   License: MIT
@@ -1212,51 +1345,56 @@ winnow 1.0.5
   SHA-256: 8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-MIT -> Text 125
+  LICENSE-MIT -> Text 127
 
 writeable 0.6.4
   License: Unicode-3.0
   Source: https://static.crates.io/crates/writeable/writeable-0.6.4.crate
   SHA-256: 3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 yoke 0.8.4
   License: Unicode-3.0
   Source: https://static.crates.io/crates/yoke/yoke-0.8.4.crate
   SHA-256: 417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 zerocopy 0.8.66
   License: BSD-2-Clause OR Apache-2.0 OR MIT
   Source: https://static.crates.io/crates/zerocopy/zerocopy-0.8.66.crate
   SHA-256: cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a
   hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE-APACHE -> Text 126
-  LICENSE-BSD -> Text 127
-  LICENSE-MIT -> Text 128
+  LICENSE-APACHE -> Text 128
+  LICENSE-BSD -> Text 129
+  LICENSE-MIT -> Text 130
 
 zerofrom 0.1.8
   License: Unicode-3.0
   Source: https://static.crates.io/crates/zerofrom/zerofrom-0.1.8.crate
   SHA-256: 0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 zerotrie 0.2.5
   License: Unicode-3.0
   Source: https://static.crates.io/crates/zerotrie/zerotrie-0.2.5.crate
   SHA-256: 4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 zerovec 0.11.9
   License: Unicode-3.0
   Source: https://static.crates.io/crates/zerovec/zerovec-0.11.9.crate
   SHA-256: f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40
   hug-cli: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
-  LICENSE -> Text 52
+  hug-python: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu
+  LICENSE -> Text 53
 
 zmij 1.0.23
   License: MIT
@@ -2418,7 +2556,9 @@ DEALINGS IN THE SOFTWARE.
 
 ===== Text 25 =====
 
-Copyright (c) 2021 RustCrypto Developers
+The MIT License (MIT)
+
+Copyright (c) 2019 The Crossbeam Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2446,6 +2586,34 @@ DEALINGS IN THE SOFTWARE.
 
 ===== Text 26 =====
 
+Copyright (c) 2021 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+===== Text 27 =====
+
 The MIT License (MIT)
 
 Copyright (c) 2015 Julien Cretin
@@ -2469,7 +2637,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 27 =====
+===== Text 28 =====
 
 Copyright (c) 2017 Artyom Pavlov
 
@@ -2497,7 +2665,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 28 =====
+===== Text 29 =====
 
 Copyright (c) 2015
 
@@ -2525,7 +2693,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 29 =====
+===== Text 30 =====
 
 encoding_rs is copyright Mozilla Foundation.
 
@@ -2545,7 +2713,7 @@ source code, are licensed under the BSD 3-Clause License
 Test code within encoding_rs is dedicated to the Public Domain when so
 designated (see the individual files for PD/CC0-dedicated sections).
 
-===== Text 30 =====
+===== Text 31 =====
 
 
                                  Apache License
@@ -2750,7 +2918,7 @@ designated (see the individual files for PD/CC0-dedicated sections).
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== Text 31 =====
+===== Text 32 =====
 
 Copyright Mozilla Foundation
 
@@ -2778,7 +2946,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 32 =====
+===== Text 33 =====
 
 Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 
@@ -2807,7 +2975,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 33 =====
+===== Text 34 =====
 
 Copyright (c) 2016--2023
 
@@ -2835,7 +3003,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 34 =====
+===== Text 35 =====
 
 Copyright (c) 2014 Chris Wong
 
@@ -2863,7 +3031,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 35 =====
+===== Text 36 =====
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -2891,7 +3059,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 36 =====
+===== Text 37 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -3096,7 +3264,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 37 =====
+===== Text 38 =====
 
 Copyright (c) 2016 Alex Crichton
 Copyright (c) 2017 The Tokio Authors
@@ -3125,7 +3293,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 38 =====
+===== Text 39 =====
 
 The MIT License (MIT)
 
@@ -3149,7 +3317,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 39 =====
+===== Text 40 =====
 
 MIT License
 
@@ -3173,7 +3341,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 40 =====
+===== Text 41 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -3377,7 +3545,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 41 =====
+===== Text 42 =====
 
 Copyright (c) 2018-2025 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -3406,7 +3574,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 42 =====
+===== Text 43 =====
 
 Copyright (c) 2018-2026 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -3435,7 +3603,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 43 =====
+===== Text 44 =====
 
 Copyright (c) 2016 Amanieu d'Antras
 
@@ -3463,7 +3631,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 44 =====
+===== Text 45 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -3667,7 +3835,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 45 =====
+===== Text 46 =====
 
 Copyright (c) 2017 http-rs authors
 
@@ -3695,7 +3863,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 46 =====
+===== Text 47 =====
 
 Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
 
@@ -3723,7 +3891,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 47 =====
+===== Text 48 =====
 
 Copyright (c) 2015-2025 Sean McArthur
 
@@ -3746,7 +3914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== Text 48 =====
+===== Text 49 =====
 
 Apache License
 Version 2.0, January 2004
@@ -3950,7 +4118,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 49 =====
+===== Text 50 =====
 
 Copyright (c) 2016 Pyfisch
 
@@ -3972,7 +4140,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 50 =====
+===== Text 51 =====
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -3994,7 +4162,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 51 =====
+===== Text 52 =====
 
 Copyright (c) 2023-2025 Sean McArthur
 
@@ -4016,7 +4184,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 52 =====
+===== Text 53 =====
 
 UNICODE LICENSE V3
 
@@ -4065,7 +4233,7 @@ SPDX-License-Identifier: Unicode-3.0
 Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
-===== Text 53 =====
+===== Text 54 =====
 
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -4093,7 +4261,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 54 =====
+===== Text 55 =====
 
 Copyright (c) The rust-url developers
 
@@ -4121,7 +4289,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 55 =====
+===== Text 56 =====
 
 Copyright (c) 2016--2017
 
@@ -4149,7 +4317,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 56 =====
+===== Text 57 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -4328,7 +4496,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== Text 57 =====
+===== Text 58 =====
 
 Copyright (c) The Rust Project Developers
 
@@ -4356,7 +4524,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 58 =====
+===== Text 59 =====
 
 Short version for non-lawyers:
 
@@ -4388,7 +4556,7 @@ is licensed under:
 
 at your option.
 
-===== Text 59 =====
+===== Text 60 =====
 
 
                                  Apache License
@@ -4611,7 +4779,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 
 
-===== Text 60 =====
+===== Text 61 =====
 
 MIT License
 
@@ -4635,7 +4803,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 61 =====
+===== Text 62 =====
 
 BSD 3-Clause License
 
@@ -4667,7 +4835,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 62 =====
+===== Text 63 =====
 
 Copyright (c) 2014 Sean McArthur
 
@@ -4690,7 +4858,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== Text 63 =====
+===== Text 64 =====
 
 Copyright (c) 2014 Carl Lerche and other MIO contributors
 
@@ -4712,7 +4880,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 64 =====
+===== Text 65 =====
 
 MIT License
 
@@ -4736,7 +4904,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 65 =====
+===== Text 66 =====
 
                                  Apache License
                            Version 2.0, January 2004
@@ -4915,7 +5083,7 @@ SOFTWARE.
 
    END OF TERMS AND CONDITIONS
 
-===== Text 66 =====
+===== Text 67 =====
 
 Copyright (c) 2023 konstin
 
@@ -4940,7 +5108,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 67 =====
+===== Text 68 =====
 
 The MIT License (MIT)
 
@@ -4963,7 +5131,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== Text 68 =====
+===== Text 69 =====
 
 
                                  Apache License
@@ -5143,7 +5311,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
    END OF TERMS AND CONDITIONS
 
-===== Text 69 =====
+===== Text 70 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -5347,7 +5515,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 70 =====
+===== Text 71 =====
 
 Copyright (c) 2019 The CryptoCorrosion Contributors
 
@@ -5375,7 +5543,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 71 =====
+===== Text 72 =====
 
 The MIT License
 
@@ -5399,7 +5567,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 72 =====
+===== Text 73 =====
 
 Copyright (c) 2017-present PyO3 Project and Contributors.  https://github.com/PyO3
 
@@ -5580,7 +5748,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== Text 73 =====
+===== Text 74 =====
 
 Copyright (c) 2023-present PyO3 Project and Contributors.  https://github.com/PyO3
 
@@ -5608,7 +5776,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 74 =====
+===== Text 75 =====
 
 Copyrights in the Rand project are retained by their contributors. No
 copyright assignment is required to contribute to the Rand project.
@@ -5623,7 +5791,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 The Rand project includes code from the Rust project
 published under these same licenses.
 
-===== Text 75 =====
+===== Text 76 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -5802,7 +5970,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== Text 76 =====
+===== Text 77 =====
 
 Copyright 2018 Developers of the Rand project
 Copyright (c) 2014 The Rust Project Developers
@@ -5831,7 +5999,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 77 =====
+===== Text 78 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -6021,7 +6189,7 @@ APPENDIX: How to apply the Apache License to your work.
    same "printed page" as the copyright notice for easier
    identification within third-party archives.
 
-===== Text 78 =====
+===== Text 79 =====
 
 UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
 
@@ -6081,7 +6249,7 @@ shall not be used in advertising or otherwise to promote the sale,
 use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 
-===== Text 79 =====
+===== Text 80 =====
 
 MIT License
 
@@ -6516,7 +6684,7 @@ are:
     DEALINGS IN THE SOFTWARE.
   """
 
-===== Text 80 =====
+===== Text 81 =====
 
 Copyright (c) 2014 Huon Wilson
 
@@ -6544,7 +6712,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 81 =====
+===== Text 82 =====
 
 COPYRIGHT AND PERMISSION NOTICE
 
@@ -6584,7 +6752,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-===== Text 82 =====
+===== Text 83 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -6763,7 +6931,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== Text 83 =====
+===== Text 84 =====
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6789,7 +6957,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 84 =====
+===== Text 85 =====
 
 Short version for non-lawyers:
 
@@ -6821,7 +6989,7 @@ is licensed under:
 
 at your option.
 
-===== Text 85 =====
+===== Text 86 =====
 
 Boost Software License - Version 1.0 - August 17th, 2003
 
@@ -6847,7 +7015,31 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 86 =====
+===== Text 87 =====
+
+The MIT License (MIT)
+
+Copyright (c) 2017 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===== Text 88 =====
 
 Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 
@@ -6875,7 +7067,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 87 =====
+===== Text 89 =====
 
                                  Apache License
                            Version 2.0, January 2004
@@ -7080,7 +7272,7 @@ DEALINGS IN THE SOFTWARE.
    limitations under the License.
 
 
-===== Text 88 =====
+===== Text 90 =====
 
 Copyright (c) Individual contributors
 
@@ -7102,7 +7294,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 89 =====
+===== Text 91 =====
 
 Copyright (c) 2016 Anthony Ramine
 
@@ -7130,7 +7322,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 90 =====
+===== Text 92 =====
 
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation
@@ -7160,7 +7352,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 91 =====
+===== Text 93 =====
 
 Copyright (c) 2017 tokio-jsonrpc developers
 
@@ -7188,7 +7380,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 92 =====
+===== Text 94 =====
 
 
                                  Apache License
@@ -7368,7 +7560,7 @@ DEALINGS IN THE SOFTWARE.
 
    END OF TERMS AND CONDITIONS
 
-===== Text 93 =====
+===== Text 95 =====
 
 MIT License
 
@@ -7390,7 +7582,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 94 =====
+===== Text 96 =====
 
 Copyright 2012-2016 The Rust Project Developers.
 Copyright 2016-2026 Frank Denis.
@@ -7400,7 +7592,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
 option.
 
-===== Text 95 =====
+===== Text 97 =====
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -7420,7 +7612,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 96 =====
+===== Text 98 =====
 
 Copyright (c) 2019 Carl Lerche
 
@@ -7448,7 +7640,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 97 =====
+===== Text 99 =====
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -7476,7 +7668,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 98 =====
+===== Text 100 =====
 
 The MIT License (MIT)
 
@@ -7500,7 +7692,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 99 =====
+===== Text 101 =====
 
 Copyright (c) 2017 Robert Grosse
 
@@ -7528,7 +7720,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 100 =====
+===== Text 102 =====
 
 MIT License
 
@@ -7552,7 +7744,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 101 =====
+===== Text 103 =====
 
 The MIT License (MIT)
 
@@ -7578,7 +7770,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 102 =====
+===== Text 104 =====
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
 Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
@@ -7610,7 +7802,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 103 =====
+===== Text 105 =====
 
 Copyright (c) 2015 Steven Allen
 
@@ -7638,7 +7830,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 104 =====
+===== Text 106 =====
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -7646,7 +7838,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== Text 105 =====
+===== Text 107 =====
 
 Copyright (c) 2019 Daniel "Lokathor" Gee.
 
@@ -7660,7 +7852,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-===== Text 106 =====
+===== Text 108 =====
 
 MIT License
 
@@ -7684,7 +7876,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 107 =====
+===== Text 109 =====
 
 Copyright (c) 2017 Daniel Abramov
 Copyright (c) 2017 Alexey Galakhov
@@ -7707,7 +7899,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 108 =====
+===== Text 110 =====
 
 Copyright (c) 2019 Tower Contributors
 
@@ -7735,7 +7927,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 109 =====
+===== Text 111 =====
 
 Copyright (c) 2019 Tokio Contributors
 
@@ -7763,7 +7955,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 110 =====
+===== Text 112 =====
 
 The MIT License (MIT)
 
@@ -7787,7 +7979,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 111 =====
+===== Text 113 =====
 
 Copyright (c) 2017 Alexey Galakhov
 Copyright (c) 2016 Jason Housley
@@ -7810,11 +8002,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 112 =====
+===== Text 114 =====
 
 MIT OR Apache-2.0
 
-===== Text 113 =====
+===== Text 115 =====
 
                               Apache License
                         Version 2.0, January 2004
@@ -8018,7 +8210,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 114 =====
+===== Text 116 =====
 
 The MIT License (MIT)
 
@@ -8042,7 +8234,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 115 =====
+===== Text 117 =====
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -8065,7 +8257,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== Text 116 =====
+===== Text 118 =====
 
 UNICODE LICENSE V3
 
@@ -8107,7 +8299,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-===== Text 117 =====
+===== Text 119 =====
 
 Licensed under the Apache License, Version 2.0
 <LICENSE-APACHE or
@@ -8117,7 +8309,7 @@ at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
 
-===== Text 118 =====
+===== Text 120 =====
 
 Copyright (c) 2015 The Rust Project Developers
 
@@ -8145,7 +8337,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 119 =====
+===== Text 121 =====
 
 © 2016 Bertram Truong
 © 2021 Kornel Lesiński
@@ -8168,7 +8360,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 120 =====
+===== Text 122 =====
 
 Copyright Mozilla Foundation
 
@@ -8213,7 +8405,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
-===== Text 121 =====
+===== Text 123 =====
 
 Copyright Mozilla Foundation
 
@@ -8236,7 +8428,7 @@ limitations under the Licenses.
 Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
-===== Text 122 =====
+===== Text 124 =====
 
 Mozilla Public License Version 2.0
 ==================================
@@ -8612,7 +8804,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 
-===== Text 123 =====
+===== Text 125 =====
 
                                  Apache License
                            Version 2.0, January 2004
@@ -8816,7 +9008,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
    See the License for the specific language governing permissions and
    limitations under the License.
 
-===== Text 124 =====
+===== Text 126 =====
 
     MIT License
 
@@ -8840,7 +9032,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
 
-===== Text 125 =====
+===== Text 127 =====
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -8861,7 +9053,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== Text 126 =====
+===== Text 128 =====
 
                                  Apache License
                            Version 2.0, January 2004
@@ -9066,7 +9258,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    limitations under the License.
 
 
-===== Text 127 =====
+===== Text 129 =====
 
 Copyright 2019 The Fuchsia Authors.
 
@@ -9093,7 +9285,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 128 =====
+===== Text 130 =====
 
 Copyright 2023 The Fuchsia Authors
 

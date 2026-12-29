@@ -20,7 +20,38 @@ struct Rules {
 pub struct Project {
     pub modules: BTreeMap<PathBuf, Vec<String>>,
     pub excluded: BTreeMap<PathBuf, String>,
+    pub directories: Vec<PathBuf>,
     pub inputs: Vec<PathBuf>,
+}
+
+/// Map one reviewed declaration into the public namespace of its selected root.
+/// The file policy supplies the declared label, including any group prefixes.
+pub fn public_name(surface: &str, parts: &[String], label: &str, mode: &str) -> String {
+    if surface == "serve" && mode != "inferred" {
+        return label.to_owned();
+    }
+    let separator = match surface {
+        "serve" => "/",
+        "mcp" => "_",
+        "run" => " ",
+        _ => ".",
+    };
+    let leaf = if surface == "serve" {
+        label.trim_start_matches('/')
+    } else {
+        label
+    };
+    let name = parts
+        .iter()
+        .map(String::as_str)
+        .chain([leaf])
+        .collect::<Vec<_>>()
+        .join(separator);
+    match surface {
+        "serve" => format!("/{name}"),
+        "mcp" => name.replace(|c: char| !c.is_ascii_alphanumeric(), "_"),
+        _ => name,
+    }
 }
 
 fn patterns(root: &Path, lines: &[String]) -> Result<Gitignore, String> {
@@ -81,6 +112,7 @@ pub(crate) fn walk(
     let stop = patterns(root, &rules.stop)?;
     let mut pending = vec![(root.to_owned(), 0, None::<String>, Vec::new())];
     while let Some((dir, level, boundary, mut ignores)) = pending.pop() {
+        project.directories.push(dir.clone());
         let ignore = dir.join(".hugignore");
         if let Some(text) = read(&ignore)? {
             project.inputs.push(ignore.clone());

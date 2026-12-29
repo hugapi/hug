@@ -1,6 +1,6 @@
 # Run a Python project
 
-Start in [shop](../examples/shop). Review the directory before you trust its imports.
+Start in `examples/shop`. Review the directory before you trust its imports.
 
 ```sh
 hug inspect . --discovery
@@ -36,6 +36,14 @@ for inferred JSON POST routes, dots for the picker and underscores for MCP.
 Authored HTTP paths keep their routes. Group names, mount prefixes and CLI
 aliases stay inside the module command path. Duplicate modules or public
 names in an interface stop selection. Rename one source or exclude it.
+
+A bare command such as `hug run greet Bo` still selects a matching public
+function. Write `hug run ./greet` to force a directory. Bare lookups follow
+the project exclusions. Select a trusted helper directly with
+`hug run file.py:name`. For a mount, include the defining module and use
+a literal group import. Unresolved mounts block directory HTTP and command
+dispatch. Compatible groups share API documents with their ordinary
+siblings. Groups with docs disabled stay out of the document.
 
 Each module independently uses the [file rules](six-interfaces.md).
 Try adding `import hug` and `@hug.get("/invoices")` on a new function in

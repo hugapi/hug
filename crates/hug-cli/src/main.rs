@@ -258,7 +258,7 @@ fn library_candidate(root: &Path, target: &str) -> bool {
             })
 }
 
-fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String> {
+fn catalog_python() -> Result<PathBuf, String> {
     let adjacent = env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name(if cfg!(windows) {
@@ -266,11 +266,15 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
         } else {
             "python"
         });
-    let python = if adjacent.is_file() {
-        adjacent
+    if adjacent.is_file() {
+        Ok(adjacent)
     } else {
-        interpreter()?
-    };
+        interpreter()
+    }
+}
+
+fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String> {
+    let python = catalog_python()?;
     let mut cmd = catalog(&python, "hug._surfaces");
     cmd.args([surface, file]);
     if explicit {

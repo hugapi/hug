@@ -5,25 +5,15 @@ import ast
 import importlib
 import json
 import os
-import re
 import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import ModuleType
 
 from . import _native, _worker
+from ._native import project_name as public
 from ._registry import _METHODS
 from ._surfaces import SURFACES, resolve, scan, select
-
-
-def public(surface, parts, name, mode):
-    if surface == "serve":
-        return (
-            "/" + "/".join([*parts, name.lstrip("/")]) if mode == "inferred" else name
-        )
-    if surface == "mcp":
-        return re.sub("[^a-zA-Z0-9_]", "_", "_".join([*parts, name]))
-    return (" " if surface == "run" else ".").join([*parts, name])
 
 
 def claim(seen, key, origin):
@@ -42,6 +32,8 @@ class Project:
         self.inventory = json.loads(
             _native.project_sources(self.root, options.exclude, options.depth)
         )
+        if len(surfaces) == 1 and surfaces[0] in ("ui", "web", "tui"):
+            self.boundaries = self.boundary_state()
         self.modules = {}
         self.plans = {}
         self.names = {}
@@ -49,6 +41,10 @@ class Project:
         seen = {}
         self.sources = {}
         self.relative = set()
+        self.settings = set()
+        self.unresolved = []
+        templates = {}
+        routes = {}
         for file, parts in self.inventory["modules"].items():
             claim(self.modules, ".".join(parts), file)
         for file, parts in self.inventory["modules"].items():
@@ -59,13 +55,63 @@ class Project:
                 raise ValueError(f"{file}: {exc}") from None
             self.plans[file] = plans
             for surface, plan in plans.items():
+                if (
+                    surface in ("ui", "web", "tui")
+                    and plan.mode == "inferred"
+                    and any(e.source.startswith("_") for e in source.entries)
+                ):
+                    for e in plan.entries:
+                        plan.excluded[e.source] = (
+                            "review private registrations before opening this module"
+                        )
+                    plan.entries.clear()
+                if plan.composed and surface in ("serve", "run"):
+                    plan.entries.clear()
+                    plan.excluded["mount"] = (
+                        "unresolved mount, include the defining module"
+                    )
+                    self.unresolved.append(file)
                 for entry in plan.entries:
                     for label in (entry.name, *entry.aliases):
                         name = public(surface, parts, label, plan.mode)
-                        origin = f"{file}:{entry.line} ({entry.source})"
+                        source_file = (
+                            Path(entry.origin).relative_to(self.root)
+                            if entry.origin
+                            else file
+                        )
+                        origin = (
+                            f"{source_file}:{entry.line} ({entry.source}, via {file})"
+                        )
+                        if surface == "serve" and entry.operation_id:
+                            claim(seen, ("operation_id", entry.operation_id), origin)
                         for method in _METHODS.get(entry.kind, (surface,)):
                             claim(seen, (surface, method, name), origin)
+                            if surface == "serve":
+                                candidates = routes if "{" in name else templates
+                                for previous, kind, first in candidates.get(method, ()):
+                                    if _native.route_conflict(
+                                        name, entry.kind, previous, kind
+                                    ):
+                                        raise ValueError(
+                                            f"Collision for {method} {previous} and {name}: {first} and {origin}"
+                                        )
+                                routes.setdefault(method, []).append(
+                                    (name, entry.kind, origin)
+                                )
+                                if "{" in name:
+                                    templates.setdefault(method, []).append(
+                                        (name, entry.kind, origin)
+                                    )
                         self.names[surface, name] = (file, entry)
+        for (surface, name), (file, entry) in self.names.items():
+            if surface == "run":
+                words = name.split()
+                for end in range(1, len(words)):
+                    parent = self.names.get(("run", " ".join(words[:end])))
+                    if parent:
+                        raise ValueError(
+                            f"A command hides a nested command {name}: {parent[0]}:{parent[1].line} and {file}:{entry.line}"
+                        )
         if options.tool:
             for name in options.tool:
                 if ("mcp", name) not in self.names:
@@ -79,6 +125,24 @@ class Project:
                 ]
                 plan.narrowed = True
 
+    def boundary_state(self):
+        # A trust ticket covers the same tree and rules. No second catalog scan.
+        return (
+            [
+                (stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_ctime_ns)
+                for d in self.inventory["directories"]
+                for stamp in [Path(d).stat(follow_symlinks=False)]
+            ],
+            [Path(p).read_bytes() for p in self.inventory["inputs"]],
+        )
+
+    def current(self):
+        return self.boundaries == self.boundary_state() and all(
+            (self.root / file).resolve() == self.root / file
+            and (self.root / file).read_bytes() == revision
+            for file, revision in self.revisions.items()
+        )
+
     def source(self, file):
         if file in self.sources:
             return self.sources[file]
@@ -90,6 +154,13 @@ class Project:
         package = parts if path.name == "__init__.py" else parts[:-1]
         imports = {}
         for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    imports[alias.asname or top] = (
+                        "",
+                        alias.name if alias.asname else top,
+                    )
             if isinstance(node, ast.ImportFrom):
                 if node.level:
                     self.relative.add(file)
@@ -98,14 +169,29 @@ class Project:
                 for alias in node.names:
                     imports[alias.asname or alias.name] = (key, alias.name)
 
+        def qualified(expr):
+            head, *tail = expr.split(".")
+            if head not in imports:
+                return expr
+            return ".".join(filter(None, (*imports[head], *tail)))
+
+        for node in tree.body:
+            expressions = list(getattr(node, "decorator_list", ()))
+            if isinstance(node, (ast.Expr, ast.Assign, ast.AnnAssign)):
+                expressions.append(node.value)
+            for expr in expressions:
+                if expr is not None and qualified(
+                    ast.unparse(expr.func if isinstance(expr, ast.Call) else expr)
+                ) in {"hug.lifespan", "hug.site", "hug.assets", "hug.pwa"}:
+                    self.settings.add(file)
+
         def imported(group):
-            if group not in imports:
-                return None
-            key, attr = imports[group]
+            key, _, attr = qualified(group).rpartition(".")
             origin = self.modules.get(key)
             if (
                 not origin
                 or not (other := self.source(origin))
+                or other.composed
                 or attr not in other.groups
             ):
                 return None
@@ -145,6 +231,10 @@ class Project:
                             if e.origin
                             else file,
                             public=self.name(file, plan, e),
+                            public_aliases=[
+                                public(surface, parts, alias, plan.mode)
+                                for alias in e.aliases
+                            ],
                         )
                         for e in plan.entries
                     ],
@@ -172,6 +262,8 @@ class Project:
                     print(
                         f"    {e['kind']} {e['public']} <- {e['origin']}:{e['line']} {e['source']}"
                     )
+                    for alias in e["public_aliases"]:
+                        print(f"      alias {alias}")
                 for key, reason in plan["excluded"].items():
                     print(f"    excluded {key} — {reason}")
         for key, reason in data["excluded"].items():
@@ -181,6 +273,11 @@ class Project:
         path = self.root / file
         if path.resolve() != path or path.read_bytes() != self.revisions[file]:
             raise ValueError(f"{file} changed. Review the project again.")
+        if b"# /// script" in self.revisions[file]:
+            from ._requirements import verify
+
+            if script := json.loads(_native.project_script(path)):
+                verify(script["requires_python"], script["dependencies"])
         root = self.root
         if Path(file).parts[0] == "src":
             root = root / "src"
@@ -204,13 +301,19 @@ class Project:
     def bind(self, surface):
         target = ModuleType("hug_project")
         selected = []
+        owners = {}
+        documented = []
         seen = {}
+        active = any(plans[surface].entries for plans in self.plans.values())
         for file, plans in self.plans.items():
             plan = plans[surface]
-            if not plan.entries and not (plan.composed and surface == "serve"):
+            if not plan.entries and not (
+                active and surface == "serve" and file in self.settings
+            ):
                 continue
             module = self.load(file)
-            for fn, entry in resolve(module, plan):
+            docs = vars(module).get("__hug_docs__") or {}
+            for fn, entry in resolve(module, plan) if plan.entries else ():
                 label = entry.name if entry else fn.__name__
                 name = public(
                     surface, self.inventory["modules"][file], label, plan.mode
@@ -218,9 +321,12 @@ class Project:
                 for method in _METHODS[entry.kind] if entry else (surface,):
                     claim(seen, (method, name), f"{file}:{fn.__name__}")
                 if surface == "serve":
-                    selected.append(
-                        (fn, replace(entry, name=name) if entry.name != name else entry)
-                    )
+                    binding = replace(entry, name=name) if entry.name != name else entry
+                    selected.append((fn, binding))
+                    if not entry.grouped or any(
+                        entry is b for b in docs.get("bindings", ())
+                    ):
+                        documented.append(binding)
                 else:
                     selected.append((name, fn))
             for key in ("__hug_lifespans__", "__hug_module_hooks__", "__hug_assets__"):
@@ -228,11 +334,25 @@ class Project:
                 items.extend(x for x in vars(module).get(key, ()) if x not in items)
             for key in ("__hug_docs__", "__hug_pwa__", "__hug_site__"):
                 if key in vars(module):
-                    if key in vars(target):
+                    setting = vars(module)[key]
+                    if key == "__hug_docs__":
+                        setting = {k: v for k, v in setting.items() if k != "bindings"}
+                        if vars(target).get(key) == setting:
+                            continue
+                    if key in owners:
                         raise ValueError(
-                            f"Multiple project settings for {key}. Choose one owner."
+                            f"Conflicting {key} in {owners[key]} and {file}. Choose one owner."
                         )
-                    vars(target)[key] = vars(module)[key]
+                    owners[key] = file
+                    vars(target)[key] = setting
+                    if key == "__hug_site__":
+                        target.__file__ = module.__file__
+        if surface == "serve":
+            target.__hug_bindings__ = [entry for _, entry in selected]
+            target.__hug_docs__ = {
+                **vars(target).get("__hug_docs__", {"openapi_url": "/openapi.json"}),
+                "bindings": documented,
+            }
         if not selected:
             raise ValueError(
                 f"No {surface} entries. Check --explicit, exports and exclusions."
@@ -304,6 +424,10 @@ def main():
     if options.preview or surface not in SURFACES:
         project.show()
         return 0
+    if project.unresolved:
+        raise ValueError(
+            f"{', '.join(project.unresolved)}: unresolved mount. Include its source or use a literal group import."
+        )
     if surface == "run":
         return project.run(rest)
     if surface == "serve":
@@ -319,6 +443,10 @@ def main():
         return 0
     from . import _app_session as runtime
 
+    if not project.names and project.plans:
+        raise ValueError(
+            f"No {surface} entries. Check private registrations, exports and --explicit."
+        )
     terminal = None
     if surface == "tui":
         from .tui import run as terminal
@@ -335,10 +463,13 @@ def main():
         len(project.plans) == 1
         and not options.explicit
         and project.root == Path.cwd()
-        and not project.inventory["modules"][next(iter(project.plans))][:-1]
         and "/" not in next(iter(project.plans))
         and "__init__.py" not in project.plans
     )
+    if not single and (project.root / "hug.layout.toml").exists():
+        raise ValueError(
+            "Use --project-browser . to review a saved multi-module layout."
+        )
     sys.argv = (
         [sys.argv[0], next(iter(project.plans))]
         if single
@@ -348,7 +479,7 @@ def main():
         sys.argv.append("--web")
         if options.no_open:
             sys.argv.append("--no-open")
-    return runtime.main(terminal=terminal, project=None if single else project)
+    return runtime.main(terminal=terminal, project=project)
 
 
 if __name__ == "__main__":
