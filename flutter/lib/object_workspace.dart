@@ -507,7 +507,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           title: const Text('Export earlier steps?'),
           scrollable: true,
           content: Text(
-            reply['interrupted'] == true
+            reply['guarded'] == true
+                ? 'Only steps before the first replay stop can become a function. The guarded operation and all later steps will be omitted. Export Python keeps the whole script with its stops.'
+                : reply['interrupted'] == true
                 ? 'The worker stopped. Review the earlier Python and check for effects before running it. The interrupted action will not be repeated.'
                 : 'Review the Python up to the first failure. The failed operation may have changed objects or files. Exporting cannot undo those changes.',
           ),
@@ -519,7 +521,11 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Export before failure'),
+              child: Text(
+                reply['guarded'] == true
+                    ? 'Use earlier steps'
+                    : 'Export before failure',
+              ),
             ),
           ],
         ),

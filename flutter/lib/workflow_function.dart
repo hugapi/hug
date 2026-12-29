@@ -140,7 +140,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
           children: [
             if (widget.options['prefix'] == true)
               const Text(
-                'Only steps before the first uncertain operation are included.',
+                'Only steps before the first failure or replay stop are included.',
               ),
             if (saved != null) ...[
               const Text(

@@ -13,6 +13,7 @@ void main() {
   bool refuseDefaults = false;
   bool expired = false;
   bool failed = false;
+  bool guarded = false;
   Future<Data> request(Data message) async {
     if (message['action'] == 'open') {
       return {
@@ -33,7 +34,12 @@ void main() {
     if (failed &&
         {'source', 'function_options'}.contains(command['op']) &&
         command['prefix'] != true) {
-      return {'ok': false, 'error': 'A call failed.', 'recoverable': true};
+      return {
+        'ok': false,
+        'error': 'A call failed.',
+        'recoverable': true,
+        if (guarded) 'guarded': true,
+      };
     }
     Data? result;
     switch (command['op']) {
@@ -209,6 +215,7 @@ void main() {
     refuseDefaults = false;
     expired = false;
     failed = false;
+    guarded = false;
     objects = [];
     await tester.pumpWidget(Application(request: request));
     await tester.pumpAndSettle();
@@ -644,6 +651,26 @@ void main() {
       expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
     },
   );
+
+  testWidgets('A replay stop offers only the earlier operations', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Run once');
+    failed = guarded = true;
+    await tap(tester, 'Save as function');
+    expect(find.textContaining('guarded operation'), findsOneWidget);
+    expect(find.text('Export before failure'), findsNothing);
+    await tap(tester, 'Cancel');
+    expect(requests.any((r) => r['prefix'] == true), isFalse);
+    await tap(tester, 'Save as function');
+    await tap(tester, 'Use earlier steps');
+    await tap(tester, 'Preview function');
+    expect(requests.last['prefix'], isTrue);
+    await tap(tester, 'Save function');
+    expect(requests.last['prefix'], isTrue);
+    expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
+  });
 
   testWidgets('Example expectations retain the authored JSON through review', (
     tester,

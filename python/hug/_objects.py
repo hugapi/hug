@@ -84,8 +84,19 @@ def _async_problem(value):
 
 
 class IncompleteSource(RuntimeError):
-    def __init__(self, recoverable):
+    def __init__(self, recoverable, *, guarded=False):
+        self.guarded = guarded
         self.recoverable = recoverable
+        if guarded:
+            super().__init__(
+                "This history needs an explicit replay stop. "
+                + (
+                    "Save earlier steps or review Export Python instead."
+                    if recoverable
+                    else "Review Export Python instead."
+                )
+            )
+            return
         super().__init__(
             "A failed operation may have changed live objects. "
             + (
@@ -451,7 +462,7 @@ class ObjectSession:
         self._values = {}
         self._grants = {}
         self._imports = {}
-        self._environment_notes = None
+        self._environment_notes = {}
         self._steps = []
         self._origins = {}
         self._names = set()
@@ -514,7 +525,7 @@ class ObjectSession:
             self._values.clear()
             self._grants.clear()
             self._imports.clear()
-            self._environment_notes = None
+            self._environment_notes = {}
             self._steps.clear()
             self._origins.clear()
             self._names.clear()
@@ -538,17 +549,28 @@ class ObjectSession:
         if module is not None and name not in self._origins:
             self._origins[name] = (module, _origin(module))
 
-    def source(self, *, prefix=False):
+    def source(self, *, prefix=False, for_function=False):
         """Return a whole script, or explicitly stop before the first uncertain call."""
         with self._operation():
             self._check_sources()
             stop = self._uncertain
+            # Ordinary scripts preserve explicit stops. A reusable function
+            # can only contain the calls before the first such barrier.
+            if for_function:
+                stop = next(
+                    (
+                        i
+                        for i, step in enumerate(self._steps[:stop])
+                        if step.expression and step.replay == "consequential"
+                    ),
+                    stop,
+                )
             if prefix is not False and (prefix is not True or stop is None):
                 raise ValueError("No failed operation to recover.")
             if stop is not None:
                 recoverable = any(s.expression for s in self._steps[:stop])
                 if not prefix or not recoverable:
-                    raise IncompleteSource(recoverable)
+                    raise IncompleteSource(recoverable, guarded=stop != self._uncertain)
             return self._script(stop)
 
     def _checkpoint(self):
@@ -589,9 +611,14 @@ class ObjectSession:
                 expr = f"{runner}.run({expr})"
             lines.append(f"{step.label} = {expr}{warning}")
         if stop is not None:
-            failed = self._steps[stop]
+            omitted = self._steps[stop]
+            reason = (
+                f"{omitted.callable} raised {omitted.exception}"
+                if stop == self._uncertain
+                else f"replay stop before {omitted.callable}"
+            )
             lines.append(
-                f"# Omitted step {stop + 1} ({failed.callable} raised {failed.exception}) "
+                f"# Omitted step {stop + 1} ({reason}) "
                 f"and all later steps ({len(self._steps) - stop - 1})."
             )
         if not lines:
@@ -599,12 +626,14 @@ class ObjectSession:
         # Capture metadata once per set of imports. Saving a reviewed
         # program rechecks live source origins, without scanning every
         # distribution again or replacing the observed environment.
-        if not checkpoint and self._environment_notes is None:
-            self._environment_notes = tuple(_environment(modules))
+        # Full scripts and pre-stop functions can have different imports.
+        key = tuple(modules)
+        if not checkpoint and key not in self._environment_notes:
+            self._environment_notes[key] = tuple(_environment(modules))
         return "\n".join(
             [
                 "# Review inputs and effects before running. Calls may change external state.",
-                *(self._environment_notes or ()),
+                *self._environment_notes.get(key, ()),
                 *imports,
                 "",
                 *lines,
@@ -779,7 +808,7 @@ class ObjectSession:
                 self._grants[key] = grant
             if module and module not in self._imports:
                 if self._uncertain is None:
-                    self._environment_notes = None
+                    self._environment_notes = {}
                 self._imports[module] = len(self._steps)
             self._steps.append(
                 _Step(label, operation, replay, expression, asynchronous=asynchronous)

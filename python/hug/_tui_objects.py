@@ -321,13 +321,16 @@ class Objects:
             and not reply["ok"]
             and reply.get("recoverable")
         ):
-            if not s.confirm(
-                "The worker stopped. Use only the Python before interruption? Check files and other effects before running it."
-                if reply.get("interrupted")
-                else "A failed operation may have changed live objects. "
-                "Use only the Python before that failure? The failed call and all later steps will be omitted.",
-                review=(),
-            ):
+            if reply.get("guarded"):
+                prompt = "Use only steps before the first replay stop? The guarded operation and all later steps will be omitted."
+            elif reply.get("interrupted"):
+                prompt = "The worker stopped. Use only the Python before interruption? Check files and other effects before running it."
+            else:
+                prompt = (
+                    "A failed operation may have changed live objects. "
+                    "Use only the Python before that failure? The failed call and all later steps will be omitted."
+                )
+            if not s.confirm(prompt, review=()):
                 return None
             reply = self.workspace.request({"op": op, "prefix": True})
         if not reply["ok"]:
@@ -792,7 +795,7 @@ class Objects:
         if not s.dialog(
             "Review function",
             [
-                "Only steps before the failure will run."
+                "Only the earlier steps shown below will run."
                 if options.get("prefix")
                 else "Each run repeats all steps.",
                 "Named values omitted. Check fixed values for private data."

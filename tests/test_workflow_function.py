@@ -263,6 +263,67 @@ assert popular("mint", "mint", 1) == [("mint", 2)]
         refusal = self.request("function_options", False)
         self.assertIn("explicit replay stop", refusal["error"])
 
+    def test_offer_only_pre_stop_calls_and_preserve_full_script(self):
+        date = self.request(
+            "call",
+            module="datetime",
+            name="date",
+            args=[2024, 2, 29],
+            approval="once",
+            label="day",
+        )
+        self.request(
+            "call",
+            module="builtins",
+            name="getattr",
+            args=[{"$ref": date["result"]["token"]}, "year"],
+            approval="once",
+        )
+        self.request("call", module="math", name="sqrt", args=[81], approval="once")
+        original = self.request("source")["source"]
+        self.assertIn("Stopped before builtins.getattr", original)
+        refused = self.request("function_options", False)
+        self.assertTrue(refused["recoverable"] and refused["guarded"])
+        self.request("source", False, prefix=True)
+        options = self.request("function_options", prefix=True)["options"]
+        self.assertEqual(options["results"], ["day"])
+        self.assertTrue(options["prefix"])
+        self.assertEqual(len(options["inputs"]), 3)
+        plan = {
+            "revision": options["revision"],
+            "result": "day",
+            "name": "month_of",
+            "projection": "field",
+            "field": "month",
+            "parameters": {"2": "month"},
+        }
+        self.request("function_preview", False, **plan)
+        review = self.request("function_preview", prefix=True, **plan)
+        source = review["source"]
+        self.assertIn(
+            "Omitted step 2 (replay stop before builtins.getattr) and all later steps (1).",
+            source,
+        )
+        for text in ("'year'", "import builtins", "import math", "sqrt(", "getattr("):
+            self.assertNotIn(text, source)
+        save = dict(plan, digest=review["digest"], filename="calendar_app.py")
+        self.request("save_function", False, **save)
+        self.assertFalse(Path("calendar_app.py").exists())
+        self.request("save_function", prefix=True, **save)
+        self.assertEqual(Path("calendar_app.py").read_text(), source)
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                source + "\nassert month_of() == 2 and month_of(3) == 3",
+            ],
+            check=True,
+        )
+        self.assertEqual(self.request("source")["source"], original)
+        self.request("call", module="math", name="sqrt", args=[16], approval="once")
+        self.request("function_preview", False, prefix=True, **plan)
+
     def test_date_projection(self):
         self.request(
             "call",

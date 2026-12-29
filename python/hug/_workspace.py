@@ -297,9 +297,13 @@ def _dispatch(session, objects, message):
         from ._workflow_function import draft
 
         try:
-            source = session.source(prefix=message.get("prefix", False))
+            source = session.source(
+                prefix=message.get("prefix", False), for_function=True
+            )
         except IncompleteSource as exc:
-            return dict(_error(str(exc)), recoverable=exc.recoverable)
+            return dict(
+                _error(str(exc)), recoverable=exc.recoverable, guarded=exc.guarded
+            )
         try:
             reply.update(draft(source, message))
             if op == "function_options" and message.get("prefix") is True:

@@ -174,10 +174,17 @@ A second copy of the same text in a fixed argument remains visible. Check
 the whole preview before saving. The live history and **Export Python**
 still contain the original inputs. Keep secrets out of the session.
 
-Every call repeats all recorded steps in order, even when returning an earlier
-object. A later mutation can affect that object. Histories with replay stops
-or uncertain failures require script review. **Effects unknown** marks calls
-whose side effects Hug cannot predict.
+Every call repeats the steps in the preview in order, even when returning an
+earlier object. A later mutation can affect that object. **Effects unknown**
+marks calls whose side effects Hug cannot predict.
+
+If a property read or file write introduced a replay stop, choose **Save as
+function** and **Use earlier steps**. This leaves out the first guarded
+operation and everything after it. Check the omission comment in the preview.
+For example, after resizing an image and reading its width, keep the resize
+and choose **Public field** with `width` to return the width explicitly.
+Reading that field can run code each time the function runs. To keep the
+whole sequence, use **Export Python** and review its stops instead.
 
 For an example that completes a coroutine before calling a method, see
 [Async workflows](async-workflows.md).
@@ -237,8 +244,8 @@ and review **Export before failure**. This keeps only the earlier steps.
 The script names the omitted operation and counts later steps. You can
 keep exploring the live objects. Reset and repeat the corrected sequence
 if you need the entire program. **Save as function** offers the same
-choice of earlier steps. It still refuses any sequence that requires a
-replay stop. A failed operation known to leave inputs unchanged, such as
+choice of earlier steps. If a replay stop comes first, the function ends
+before that stop. A failed operation known to leave inputs unchanged, such as
 changing a leap day to an invalid year on a plain date, lets you correct
 the year and keep the successful steps.
 
