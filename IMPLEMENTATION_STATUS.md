@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `1398d1760f6671d36126507ffae900d9dde54a72`. Both remain drafts.
+at HOPE revision `d53a10c4c1a8e8a15cde878339a82eac21c6753b`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -30,8 +30,13 @@ selects a backend, reviewed interface and configuration validator. Run
 `hug extensions check` for static binding diagnostics. Re-exports still
 require runtime verification. The [tool tests](extensions/tasks/tests/test_plans.py)
 exercise `hug mcp --extension hug-tasks --preview` and SDK calls against
-a named plan without disclosing arguments. Multi-tenant operation,
-hosts for all hook kinds and distributed scheduling remain open.
+a named plan without disclosing arguments. The [observer page](extensions/tasks/examples/dashboard/overview.py)
+uses a read-only widget in Flutter and the terminal. Native Studio shows
+declared documentation in its F8 panel. The [SQS tests](extensions/tasks/tests/test_sqs.py)
+use a stub and a loopback emulator with an unsigned SDK. Four competing
+pollers share a private SQLite database in the [scheduler test](extensions/tasks/tests/test_queue.py).
+Cross-host scheduling, multi-tenant operation and browser Studio panels
+remain open. These changes have local evidence only.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 
