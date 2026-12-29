@@ -50,7 +50,7 @@ cargo-manifest-args = ["--locked"]
 
 [tool.hug.docs]
 title = "hug 3.0"
-modules = ["examples.shipping.file", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
+modules = ["examples.shipping.file", "examples.six_interfaces.app", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
 
 [tool.ruff]
 extend-exclude = ["python/hug/_typeshed"]
