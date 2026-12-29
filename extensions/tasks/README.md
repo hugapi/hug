@@ -29,7 +29,7 @@ outcomes outside the queue. Never reissue an ambiguous operation blindly.
 
 Stack `@hug.every(60)` or `@hug.cron("30 1 * * *", zone="America/New_York")`
 with `@hug.task()` on a zero-argument function. Cron fields support numeric
-lists and stars. The first fold wins. Gaps are skipped. Delayed polls
+lists, stars, ranges and steps on ranges or stars. Sunday is zero. The first fold wins. Gaps are skipped. Delayed polls
 coalesce missed ticks and skip overlapping jobs.
 
 If app.py declares no tasks, the CLI uses Hug's inferred local functions.

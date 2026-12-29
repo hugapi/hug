@@ -27,11 +27,25 @@ def cron(expression, *, zone):
         raise ValueError("Use minute hour day month weekday")
 
     def field(text, lo, hi):
-        if text == "*":
-            return set(range(lo, hi + 1))
-        values = set(map(int, text.split(",")))
-        if min(values) < lo or max(values) > hi:
-            raise ValueError("Cron value out of range")
+        values = set()
+        for part in text.split(","):
+            span, sep, step = part.partition("/")
+            if sep and (not step.isdecimal() or int(step) < 1):
+                raise ValueError("Choose a positive cron step")
+            if span == "*":
+                start, end = lo, hi
+            else:
+                first, dash, last = span.partition("-")
+                if (
+                    not first.isdecimal()
+                    or (dash and not last.isdecimal())
+                    or (sep and not dash)
+                ):
+                    raise ValueError("Use numeric cron fields, ranges or */step")
+                start, end = int(first), int(last or first)
+            if not lo <= start <= end <= hi:
+                raise ValueError("Cron value out of range")
+            values.update(range(start, end + 1, int(step or 1)))
         return values
 
     limits = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 6)]
@@ -48,22 +62,33 @@ def cron(expression, *, zone):
         raise ValueError("No valid calendar date for cron expression")
 
     def next_time(after):
-        cursor = after.astimezone(UTC).replace(second=0, microsecond=0)
-        for _ in range(366 * 24 * 60 * 5):
-            cursor += timedelta(minutes=1)
-            wall = cursor.astimezone(tz)
-            if (
-                wall.fold
-                or wall.minute not in groups[0]
-                or wall.hour not in groups[1]
-                or wall.month not in groups[3]
-            ):
+        if after.utcoffset() is None:
+            raise ValueError("Supply a timezone-aware instant")
+        instant = after.astimezone(UTC)
+        local = instant.astimezone(tz)
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+        # Leap days can be eight years apart at a century boundary.
+        for offset in range(366 * 9):
+            date = midnight + timedelta(days=offset)
+            if date.month not in groups[3]:
                 continue
-            day = wall.day in groups[2]
-            weekday = wall.isoweekday() % 7 in groups[4]
-            if (day and weekday) if "*" in (fields[2], fields[4]) else (day or weekday):
-                return cursor
-        raise ValueError("No occurrence in five years")
+            day = date.day in groups[2]
+            weekday = date.isoweekday() % 7 in groups[4]
+            matches = (
+                (day and weekday) if "*" in (fields[2], fields[4]) else (day or weekday)
+            )
+            if not matches:
+                continue
+            for hour in sorted(groups[1]):
+                for minute in sorted(groups[0]):
+                    wall = date.replace(hour=hour, minute=minute, fold=0)
+                    if wall <= local:
+                        continue
+                    candidate = wall.astimezone(UTC)
+                    # A nonexistent wall time does not survive a round trip.
+                    if candidate > instant and candidate.astimezone(tz) == wall:
+                        return candidate
+        raise ValueError("No occurrence in nine years")
 
     def mark(fn):
         fn.__hug_next__ = next_time

@@ -115,6 +115,24 @@ class Jobs(unittest.TestCase):
             self.q.submit(write)
         self.assertFalse(self.q.list())
 
+    def test_calendar(self):
+        def due(expression, after, zone="UTC"):
+            return hug.cron(expression, zone=zone)(lambda: None).__hug_next__(after)
+
+        start = datetime(2096, 2, 29, tzinfo=UTC)
+        self.assertEqual(due("0 0 29 2 *", start), datetime(2104, 2, 29, tzinfo=UTC))
+        self.assertEqual(
+            due("*/15 9-17/2 * * 1-5", datetime(2026, 3, 6, 17, 45, tzinfo=UTC)),
+            datetime(2026, 3, 9, 9, tzinfo=UTC),
+        )
+        self.assertEqual(
+            due("30 2 * * *", datetime(2026, 3, 8, 6, tzinfo=UTC), "America/New_York"),
+            datetime(2026, 3, 9, 6, 30, tzinfo=UTC),
+        )
+        for invalid in ("*/0", "1-0", "5/2", "0-60", "*/", "-1"):
+            with self.assertRaises(ValueError):
+                hug.cron(f"{invalid} * * * *", zone="UTC")
+
     def test_clock(self):
         @hug.cron("30 1 * * *", zone="America/New_York")
         @hug.task()
