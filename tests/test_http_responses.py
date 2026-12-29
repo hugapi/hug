@@ -334,3 +334,41 @@ class Contracts(unittest.TestCase):
             finish = compile_response(Response[str], None, None, None)
             with self.assertRaisesRegex(ProjectionError, "Declare FileResponse"):
                 finish(FileResponse(path), (), {})
+
+    def test_alternate_wrappers_cannot_widen_selected_record(self):
+        from dataclasses import dataclass
+
+        @dataclass
+        class Item:
+            sku: str
+            cost: int
+
+        @dataclass
+        class Internal(Item):
+            wholesale: int
+
+        @dataclass
+        class Wrapper:
+            item: Item
+
+        for alternate in (
+            Item | None,
+            dict[str, Item],
+            tuple[Item, ...],
+            Internal,
+            Wrapper,
+        ):
+            app = hug.Group()
+
+            @app.get("/item", include=["sku"], responses={202: alternate})
+            def read() -> Item:
+                self.fail("Planning must not run the operation.")
+
+            with self.subTest(alternate=alternate):
+                with self.assertRaisesRegex(ProjectionError, "selected record"):
+                    hug.openapi(app)
+                with (
+                    self.assertRaisesRegex(ProjectionError, "selected record"),
+                    hug.TestClient(app),
+                ):
+                    self.fail("Unexpected dispatch.")

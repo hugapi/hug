@@ -163,3 +163,57 @@ class Client(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.get("https://invalid.example/")
         self.assertEqual(events, ["start", "stop"])
+
+
+class MountedCommands(unittest.TestCase):
+    def test_worker_applies_callbacks_aliases_options_and_provider_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app.py").write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+
+def gate():
+    if not Path("allow").exists():
+        raise PermissionError
+
+@hug.provider(scope="application")
+def database():
+    return "db"
+
+users = hug.Group("users", callback=gate)
+
+@users.cli("show", aliases=["ls"], provide={"_db":database})
+def show(*, status: Annotated[str, hug.Option("-s", env="INVENTORY_STATUS")], _db) -> str:
+    Path("called").touch()
+    return _db + ":" + status
+
+hug.mount(users)
+""")
+
+            def run(*args):
+                return subprocess.run(
+                    [HUG, "run", "app.py", *args],
+                    cwd=root,
+                    env=dict(
+                        os.environ, HUG_PYTHON=sys.executable, INVENTORY_STATUS="active"
+                    ),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            for args in [
+                ("users", "show"),
+                ("users show",),
+                ("users", "ls", "-s", "all"),
+            ]:
+                result = run(*args)
+                self.assertEqual(result.returncode, 1, result)
+                self.assertIn("Permission denied", result.stderr)
+                self.assertFalse((root / "called").exists())
+            (root / "allow").touch()
+            self.assertEqual(run("users", "ls").stdout.strip(), "db:active")
+            self.assertEqual(run("users", "show", "-s", "all").stdout.strip(), "db:all")

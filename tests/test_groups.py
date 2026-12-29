@@ -76,3 +76,26 @@ def read():
             group.delete("/items/{other}")(int)
         with self.assertRaises(ValueError):
             group.route("invalid", "/")(int)
+
+    def test_cli_mount_does_not_claim_documentation(self):
+        module = ModuleType("example")
+        exec(  # noqa: S102 - fixed declarations
+            """import hug
+tools = hug.Group()
+tools.cli("hello")(str)
+hug.mount(tools)
+api = hug.Group(title="Items")
+api.get("/items")(list)
+hug.mount(api)
+""",
+            vars(module),
+        )
+        self.assertEqual(module.__hug_docs__["title"], "Items")
+        self.assertEqual([b.name for b in module.__hug_docs__["bindings"]], ["/items"])
+
+    def test_command_cannot_hide_subcommands(self):
+        outer, inner = hug.Group(), hug.Group("users")
+        outer.cli("users")(str)
+        inner.cli("list")(list)
+        with self.assertRaisesRegex(ValueError, "hides"):
+            outer.include(inner)

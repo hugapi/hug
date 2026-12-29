@@ -208,7 +208,15 @@ def run() -> int:
             {"providers": 0},
             {"kind": "ui", "actor": False},
             {"kind": "ui", "providers": 2},
-            {"kind": "cli", "name": "items"},
+            {"kind": "cli", "name": "items", "actor": True, "providers": 0},
         ]:
             with self.subTest(bad=bad):
                 self.changes(current, current | {"bindings": [item | bad]}, status=2)
+
+    def test_mounted_cli_provider_is_explicit_review_evidence(self):
+        snapshot = self.export(
+            APP.replace('@hug.get("/items",', 'app = hug.Group()\n@app.cli("items",')
+            + "\nhug.mount(app)\n"
+        )
+        self.assertTrue(snapshot["bindings"][0]["actor"])
+        self.assertTrue(self.changes(snapshot, snapshot)[0]["review"])

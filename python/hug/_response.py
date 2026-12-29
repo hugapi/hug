@@ -135,7 +135,43 @@ def response_include(annotation, alternate, include):
             return get_args(hint)[0]
         return hint
 
-    return include if record(annotation) is record(alternate) else None
+    from dataclasses import is_dataclass
+
+    from ._models import is_model
+    from ._projection import _public_hints
+
+    selected = record(annotation)
+    if selected is record(alternate):
+        return include
+
+    # A different error type is fine. A wrapper around the same record,
+    # a subclass or a dynamic projection could silently widen the selection.
+    seen = set()
+
+    def check(hint):
+        if id(hint) in seen:
+            return
+        seen.add(id(hint))
+        if (
+            hint is Any
+            or hint is object
+            or (
+                isinstance(hint, type)
+                and any(base is selected for base in hint.__mro__)
+            )
+        ):
+            raise ProjectionError(
+                "Use the selected record directly or a distinct public response type."
+            )
+        if isinstance(hint, type) and (is_dataclass(hint) or is_model(hint)):
+            for _, field in _public_hints(hint, "response", None):
+                check(field)
+        else:
+            for child in get_args(hint):
+                check(child)
+
+    check(body_annotation(alternate))
+    return None
 
 
 def _metadata(response, default):

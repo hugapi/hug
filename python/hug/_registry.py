@@ -38,6 +38,7 @@ class Registration:
     title: str | None = None
     button: str | None = None
 
+    grouped: bool = False
     aliases: tuple[str, ...] = ()
     callbacks: tuple[Callable, ...] = ()
     tags: tuple[str, ...] = ()
@@ -480,7 +481,16 @@ def _extend(namespace, additions):
                 raise ValueError(f"Duplicate operation ID {entry.operation_id}")
             if previous.name != label:
                 if kind == previous.kind == "cli":
-                    if set(names).isdisjoint((previous.name, *previous.aliases)):
+                    previous_names = (previous.name, *previous.aliases)
+                    if any(
+                        a.startswith(b + " ") or b.startswith(a + " ")
+                        for a in names
+                        for b in previous_names
+                    ):
+                        raise ValueError(
+                            f"A command hides a nested command: {label} and {previous.name}."
+                        )
+                    if set(names).isdisjoint(previous_names):
                         continue
                 elif (
                     kind != "cli"
@@ -572,6 +582,7 @@ class Group:
 
                 entry = replace(
                     entry,
+                    grouped=True,
                     name=nested(entry.name),
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -679,6 +690,7 @@ def mount(group, *, http=True, cli=True):
     """Publish the selected group in this entry module."""
     namespace = sys._getframe(1).f_globals
     selected = _selected(group, http, cli)
+    http = any(entry.kind != "cli" for entry in selected)
     settings = group.__hug_docs__
     if http and "__hug_docs__" in namespace:
         previous = namespace["__hug_docs__"]

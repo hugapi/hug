@@ -761,6 +761,22 @@ def _application(
 
             selected = [(_adaptive.select(target, [name])[0], None)]
         elif not library:
+            if action == "command":
+                from ._registry import bindings
+
+                # Both installed console scripts and hug run must acquire the
+                # same resources and run the same callbacks after validation.
+                if any(
+                    entry.grouped
+                    and any(
+                        path == name or path.startswith(name + " ")
+                        for path in (entry.name, *entry.aliases)
+                    )
+                    for entry in bindings(target)
+                ):
+                    from ._commands import main as run_group
+
+                    return run_group(target, [*name.split(" "), *args])
             selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
@@ -1059,6 +1075,10 @@ def _inspect(selected):
                     )
             if entry.kind == "cli":
                 print(f"    CLI output: {entry.cli_output}")
+                if entry.callbacks:
+                    print(f"    Command callbacks: {len(entry.callbacks)}")
+                if entry.aliases:
+                    print(f"    Aliases: {', '.join(entry.aliases)}")
             if entry.title is not None:
                 print(f"    Title: {entry.title}")
             if entry.button is not None:
