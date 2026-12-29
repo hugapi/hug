@@ -85,44 +85,51 @@ void main() {
     expect(calls, ['']);
   });
 
-  for (final withImages in [false, true]) {
-    testWidgets(
-      'Table heading with ${withImages ? "two images" : "no images"}',
-      (t) async {
-        t.view.devicePixelRatio = 1;
-        t.view.physicalSize = const Size(320, 1200);
-        addTearDown(t.view.reset);
-        const label = 'Shelf <A> inventory by color for the month of June';
-        final calls = <String>[];
-        await t.pumpWidget(
-          app(withImages ? [dot, dot] : [], calls, table: true, label: label),
-        );
-        await t.tap(compare);
-        await t.pumpAndSettle();
-
-        final heading = find.text(label);
-        expect(heading, findsOneWidget);
-        expect(t.getSemantics(heading), isSemantics(isHeader: true));
-        expect(find.text('Count by color'), findsOneWidget);
-        expect(find.text('Two jars'), findsOneWidget);
-        expect(find.text('amber'), findsOneWidget);
-        expect(find.text('2'), findsOneWidget);
-        expect(find.byType(Image), findsNWidgets(withImages ? 2 : 0));
-        if (withImages) {
-          expect(
-            t.getBottomLeft(heading).dy,
-            lessThan(t.getTopLeft(find.byType(Image).first).dy),
-          );
-        }
-
-        t.view.physicalSize = const Size(850, 950);
-        await t.pumpAndSettle();
-        expect(heading, findsOneWidget);
-        expect(find.bySemanticsLabel('Shade, amber'), findsOneWidget);
-        expect(calls, ['']);
-      },
+  Future<void> checkTableHeading(
+    WidgetTester t, {
+    required bool withImages,
+  }) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 1200);
+    addTearDown(t.view.reset);
+    const label = 'Shelf <A> inventory by color for the month of June';
+    final calls = <String>[];
+    await t.pumpWidget(
+      app(withImages ? [dot, dot] : [], calls, table: true, label: label),
     );
+    await t.tap(compare);
+    await t.pumpAndSettle();
+
+    final heading = find.text(label);
+    expect(heading, findsOneWidget);
+    expect(t.getSemantics(heading), isSemantics(isHeader: true));
+    expect(find.text('Count by color'), findsOneWidget);
+    expect(find.text('Two jars'), findsOneWidget);
+    expect(find.text('amber'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byType(Image), findsNWidgets(withImages ? 2 : 0));
+    if (withImages) {
+      expect(
+        t.getBottomLeft(heading).dy,
+        lessThan(t.getTopLeft(find.byType(Image).first).dy),
+      );
+    }
+
+    t.view.physicalSize = const Size(850, 950);
+    await t.pumpAndSettle();
+    expect(heading, findsOneWidget);
+    expect(find.bySemanticsLabel('Shade, amber'), findsOneWidget);
+    expect(calls, ['']);
   }
+
+  testWidgets(
+    'Table heading with no images',
+    (t) => checkTableHeading(t, withImages: false),
+  );
+  testWidgets(
+    'Table heading with two images',
+    (t) => checkTableHeading(t, withImages: true),
+  );
 
   testWidgets('Malformed and oversized previews leave selectable text', (
     t,

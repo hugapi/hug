@@ -4335,7 +4335,7 @@
     "section": "Distribution contract",
     "area": "Packaging",
     "category": "draft",
-    "description": "Require explicit wheel consent, reject damaged archives and roll back failed offline installation.",
+    "description": "Require explicit wheel consent, reject damaged archives and clean up a failed offline install. Preserve an existing partial installation and direct the recipient to --to on retry.",
     "source": [
       "python/hug/_standalone.py",
       "python/hug/_bundle.py"
@@ -4346,7 +4346,7 @@
       "tests/test_standalone.py::Standalone.test_archive_rejects_unexpected_paths_and_corruption",
       "tests/test_standalone.py::Standalone.test_failed_wheel_rolls_back"
     ],
-    "gap": "Installer evidence only. Does not establish a relocatable runtime."
+    "gap": "The retry uses a simulated partial directory. No process interruption, upgrade rollback or relocatable runtime check."
   },
   {
     "id": "328-display-choices",
@@ -10395,6 +10395,29 @@
     "gap": "One module with two functions. No timing or parse count assertion."
   },
   {
+    "id": "327-stub-overrides",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Refuse stub-dependent examples before import when a matching or uncertain override prevents unambiguous binding. Keep unrelated overrides from changing adjacent evidence, plan and replay agreement or direct Python literals.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_stubs.py",
+      "python/hug/_fixtures.py",
+      "python/hug/_example_suite.py",
+      "python/hug/_fixture_examples.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_matching_override_never_becomes_adjacent_in_disposable_checks",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_conflicting_or_invalid_override_never_falls_back",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_uncertain_override_never_supplies_adjacent_evidence",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_unrelated_override_keeps_adjacent_checks_and_python_literals"
+    ],
+    "gap": "Local HUG_STUB_PATH fixtures, single example replay and the Python adapter only."
+  },
+  {
     "id": "327-numeric-replay",
     "hope": "327",
     "section": "Test an expectation independently",
@@ -10632,13 +10655,14 @@
     "description": "Keep one author heading and hint for a table with or without two images. Place the heading above the images and retain accessible cells after resizing without another submission.",
     "source": [
       "flutter/lib/controls.dart",
-      "flutter/lib/image_proof.dart",
-      "flutter/test/image_proof_test.dart"
+      "flutter/lib/image_proof.dart"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Run “Table heading with two images” and “Table heading with no images” separately. Their conditional Dart title is outside the supported single-variable selector syntax. The image-only checks do not exercise a table.",
-    "state": "Implemented but unverified"
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/image_proof_test.dart::Table heading with no images",
+      "flutter/test/image_proof_test.dart::Table heading with two images"
+    ],
+    "gap": "Widget checks with a simulated submission. No window manager or screen reader session."
   },
   {
     "id": "311-adapt-focus",
