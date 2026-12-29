@@ -39,7 +39,7 @@ def with_context(schema, context, *, output=False):
             )
         return other
 
-    def bind(field, parent, root, depth, *, active=True):
+    def bind(field, parent, root, depth, owners, active):
         nonlocal remaining
         if active:
             remaining -= 1
@@ -55,66 +55,90 @@ def with_context(schema, context, *, output=False):
         if isinstance(field, fields.Inferred):
             # Cached fields retain their original parent and its context.
             bound._field_cache = {}
-        if not active:
-            if isinstance(field, fields.Nested):
-                # A schema hook can inspect an inactive nested field. Never
-                # let Marshmallow update a shared factory result's context.
+        if isinstance(field, fields.Nested):
+            # Resolve with an empty parent context. Marshmallow otherwise
+            # updates a shared instance returned by a factory in place.
+            if active:
+                bound._schema = clone(bound.schema, depth + 1, owners)
+            else:
+
                 def resolve():
+                    from collections.abc import MutableMapping
+
+                    if not isinstance(context, MutableMapping):
+                        raise UnsupportedSchema(
+                            "Use a dictionary context for hooks inspecting inactive nested schemas."
+                        )
                     owner = private(root)
                     owner.context = {}
                     detached = private(field)
                     detached.parent = detached.root = owner
-                    return clone(detached.schema, depth + 1)
+                    return clone(detached.schema, depth + 1, owners)
 
                 bound._schema = None
                 bound.nested = resolve
+                # The detached field already applied its selection.
+                bound.only = None
+                bound.exclude = ()
             return bound
-        if isinstance(field, fields.Nested):
-            # Nested.schema may shallow-copy the result of a lazy factory,
-            # then update its context in place. Resolve with an empty parent
-            # context before attaching any per-call data.
-            bound._schema = clone(bound.schema, depth + 1)
-        else:
-            if isinstance(field, fields.Method):
-                bound._bind_to_schema(field.name, parent)
-            if isinstance(field, fields.Tuple):
-                bound.tuple_fields = [
-                    bind(item, bound, root, depth + 1) for item in field.tuple_fields
-                ]
-            # Includes List.inner, Mapping key/value fields, Enum.field
-            # and direct fields on user-defined wrappers.
-            for name, child in vars(field).items():
-                if name in ("parent", "root", "load_default", "dump_default"):
-                    continue
-                if child is field.parent and child is not None:
-                    setattr(bound, name, parent)
-                elif child is field.root and child is not None:
-                    setattr(bound, name, root)
-                elif isinstance(child, fields.Field):
-                    setattr(bound, name, bind(child, bound, root, depth + 1))
-                elif is_schema(child):
-                    setattr(bound, name, clone(child, depth + 1))
+        if isinstance(field, fields.Method):
+            bound._bind_to_schema(field.name, parent)
+        chain = {**owners, id(field): bound}
+
+        def child_field(item):
+            return bind(item, bound, root, depth + 1, chain, active)
+
+        if isinstance(field, fields.Tuple):
+            bound.tuple_fields = [child_field(item) for item in field.tuple_fields]
+        # Includes List.inner, Mapping key/value fields, Enum.field
+        # and direct fields on user-defined wrappers.
+        for name, child in vars(field).items():
+            if name in ("parent", "root", "load_default", "dump_default"):
+                continue
+            if id(child) in chain:
+                setattr(bound, name, chain[id(child)])
+            elif child is field.parent and child is not None:
+                setattr(bound, name, parent)
+            elif child is field.root and child is not None:
+                setattr(bound, name, root)
+            elif isinstance(child, fields.Field):
+                setattr(bound, name, child_field(child))
+            elif active and is_schema(child):
+                setattr(bound, name, clone(child, depth + 1, chain))
         return bound
 
-    def clone(model, depth):
+    def clone(model, depth, owners):
         result = private(model)
         result.context = {}
-        # Match the plan for this direction. A recursive dump-only field
-        # cannot affect a request that only loads the input fields.
+        owners = {**owners, id(model): result}
+        # Keep each Marshmallow map intact, even when application code
+        # edits fields independently of load_fields and dump_fields.
         active = model.dump_fields if output else model.load_fields
-        # Hooks see all selected fields. Marshmallow also checks the
-        # declarations to distinguish excluded validators from misspellings.
-        result.fields = {
-            k: bind(f, result, result, depth, active=k in active)
-            for k, f in model.fields.items()
+        used = {id(f) for f in active.values()}
+        copies = {}
+
+        def bound_fields(source):
+            mapping = {}
+            for name, field in source.items():
+                key = id(field)
+                if key not in copies:
+                    copies[key] = bind(
+                        field, result, result, depth, owners, key in used
+                    )
+                mapping[name] = copies[key]
+            return mapping
+
+        result.fields = bound_fields(model.fields)
+        result.load_fields = bound_fields(model.load_fields)
+        result.dump_fields = bound_fields(model.dump_fields)
+        # Excluded fields remain declared so Marshmallow skips their validators.
+        result.declared_fields = {
+            k: copies.get(id(f), f) for k, f in model.declared_fields.items()
         }
-        result.declared_fields = {**model.declared_fields, **result.fields}
-        result.load_fields = {k: result.fields[k] for k in model.load_fields}
-        result.dump_fields = {k: result.fields[k] for k in model.dump_fields}
         result.context = context
         return result
 
-    return clone(schema, 0)
+    return clone(schema, 0, {})
 
 
 def local_dump(schema, context):

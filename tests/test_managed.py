@@ -1734,6 +1734,10 @@ class Wrapper(fields.Field):
         return self.inner._serialize(*args,**kwargs)
 class Wrapped(Schema):
     n=Wrapper()
+class Container(Schema):
+    item=fields.Nested(Wrapped())
+@hug.local(version=5)
+def container()->Container():return {"item":{"n":3}}
 inferred=Inferred()
 wrapped=Wrapped()
 def route(version,schema):
@@ -1765,6 +1769,7 @@ def receive(x:Recursive()):
                 for version in (1, 2):
                     self.assertEqual(mod.route(version, schema)(), {"n": version})
             self.assertEqual(mod.inferred.fields["n"]._field_cache, {})
+            self.assertEqual(mod.container(), {"item": {"n": 5}})
             self.assertEqual(mod.read({"n": 7}), 7)
             with hug.TestClient(mod) as client:
                 self.assertEqual(client.post("/read", json={"x": {"n": 7}}).json(), 7)
@@ -1788,7 +1793,33 @@ def context():
     return {"v":1}
 class Child(Schema):
     n=fields.Integer()
+    extra=fields.String()
 shared=Child()
+class Parent(Schema):
+    child=fields.Nested(Child)
+class Dynamic(Schema):
+    n=fields.Integer(required=True)
+    m=fields.Integer()
+    selected=fields.Nested(Parent,only=("child.n",),dump_only=True)
+    omitted=fields.Nested(Parent,exclude=("child.extra",),dump_only=True)
+    values=fields.List(fields.Nested(lambda:shared),dump_only=True)
+    plucked=fields.Pluck(Child,"n",dump_only=True)
+    def __init__(self):
+        super().__init__()
+        self.fields.pop("m")
+    @post_load
+    def check(self,data,**kwargs):
+        assert "m" not in self.fields and "m" in self.load_fields
+        for key in ("selected","omitted"):
+            child=self.fields[key].schema.fields["child"].schema
+            assert set(child.fields)=={"n"}
+        assert set(self.fields["plucked"].schema.fields)=={"n"}
+        inner=self.fields["values"].inner
+        assert inner.root is self and inner.schema.context==self.context
+        return data
+@hug.post("/dynamic")
+@hug.local()
+def dynamic(x:Dynamic())->int:return x["n"]
 class Sample(Schema):
     nested=fields.Nested(lambda:shared,dump_only=True)
     n=fields.Integer(required=True)
@@ -1830,7 +1861,7 @@ def dumped()->Sample():return {"n":2,"internal":1}
             self.assertEqual(mod.dumped(), {"n": 2})
             self.addCleanup(self.assertFalse, mod.shared.context)
             with hug.TestClient(mod) as client:
-                for name in ("only", "excluded", "nested"):
+                for name in ("only", "excluded", "nested", "dynamic"):
                     with self.subTest(name=name):
                         value = {"n": 2}
                         if name == "nested":
