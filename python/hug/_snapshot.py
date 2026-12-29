@@ -33,12 +33,17 @@ _SCALARS = {
 }
 
 
-def _shape(annotation, include):
+def _shape(annotation, include, *, for_openapi=False):
     """Describe selected fields once for both diff and response schemas."""
     types = {}
+    # Runtime diff has no vocabulary for positions or arbitrary mapping keys.
+    # Only the public schema needs to descend into these containers.
+    remaining = 4096
 
     def visit(hint, selected=None, parents=(), prefix=""):
-        if len(parents) > 32 or len(types) >= 4096:
+        nonlocal remaining
+        remaining -= 1
+        if len(parents) > 32 or len(types) >= 4096 or (for_openapi and remaining < 0):
             return None, {}
         origin, args = get_origin(hint), get_args(hint)
         if origin is Annotated:
@@ -61,12 +66,42 @@ def _shape(annotation, include):
                 if item
                 else (None, {})
             )
+        if for_openapi and origin is dict and len(args) == 2 and args[0] is str:
+            return "dict", {
+                "type": "object",
+                "propertyNames": {"not": {"pattern": "^_"}},
+                "additionalProperties": visit(args[1], None, parents, prefix)[1],
+            }
+        if (
+            for_openapi
+            and origin is tuple
+            and getattr(hint, "__args__", None) is not None
+        ):
+            if len(args) == 2 and args[1] is Ellipsis:
+                return "tuple", {
+                    "type": "array",
+                    "items": visit(args[0], None, parents, prefix)[1],
+                }
+            schema = {"type": "array", "minItems": len(args), "maxItems": len(args)}
+            if args:
+                schema["prefixItems"] = [
+                    visit(arg, None, parents, prefix)[1] for arg in args
+                ]
+            return "tuple", schema
         if hint is None:
             hint = NoneType
         if isinstance(hint, EnumType) or (
             origin is Literal and args and all(type(value) is str for value in args)
         ):
-            # A selected output need not advertise every possible value.
+            if for_openapi:
+                from ._enums import Choices
+
+                values = (
+                    Choices(hint, "result").members
+                    if isinstance(hint, EnumType)
+                    else args
+                )
+                return "str", {"type": "string", "enum": list(values)}
             return "str", _SCALARS[str]
         if isinstance(hint, type) and hint in _SCALARS:
             return hint.__name__, _SCALARS[hint]
@@ -129,7 +164,7 @@ def openapi(path, name, load, select, handler):
     return 0
 
 
-def output_shape(signature, entry):
+def output_shape(signature, entry, *, for_openapi=False):
     from ._response import body_annotation
 
     annotation = body_annotation(signature.return_annotation)
@@ -141,7 +176,7 @@ def output_shape(signature, entry):
         annotation = item_type(annotation)
     if entry.kind == "page":
         return None, None, {}
-    return _shape(annotation, entry.include)
+    return _shape(annotation, entry.include, for_openapi=for_openapi)
 
 
 def _inputs(fields, sensitive):

@@ -102,10 +102,11 @@ def _responses(entry, op, result, annotation):
             for name, description in entry.response_headers.items()
         }
     responses[str(status)] = success
-    responses.setdefault("403", {"description": "Access denied"})
-    responses.setdefault("500", {"description": "Operation failed"})
-    if "requestBody" in op:
-        responses.setdefault("413", {"description": "Request body too large"})
+    if entry.inputs:
+        responses["400"]["description"] = "Invalid request arguments or input location"
+    # Only the stream handler skips the native bounded body extractor.
+    if entry.kind == "stream":
+        responses.pop("413", None)
     for code, response_type in entry.responses.items():
         if type(code) is not int or not 200 <= code <= 599:
             raise ValueError("Use integer response statuses from 200 to 599.")
@@ -116,9 +117,11 @@ def _responses(entry, op, result, annotation):
         response = {"description": reason}
         if response_type is not None:
             selection = response_include(annotation, response_type, entry.include)
-            response["content"] = {
-                _JSON: {"schema": _shape(body_annotation(response_type), selection)[2]}
-            }
+            schema = _shape(
+                body_annotation(response_type), selection, for_openapi=True
+            )[2]
+            if not (300 <= code < 400 and schema == {"type": "null"}):
+                response["content"] = {_JSON: {"schema": schema}}
         responses[str(code)] = response
     for code, response in responses.items():
         if entry.kind == "head" or code in ("204", "205", "304"):
@@ -146,7 +149,7 @@ def _document(entries, title, version):
             )
         ids.add(identifier)
         sig = signature(entry.function)
-        result = output_shape(sig, entry)[2]
+        result = output_shape(sig, entry, for_openapi=True)[2]
         op = _inputs(entry, plan, result)
         if entry.kind == "patch":
             from ._registry import UNSET

@@ -172,6 +172,9 @@ pub fn operation(
         "description":plan.doc,
         "responses":{
             "200":{"description":"Function result","content":{"application/json":{"schema":result}}},
+            "403":{"description":"Access denied"},
+            "413":{"description":"Request body too large"},
+            "500":{"description":"Operation failed"},
             "503":{"description":"Capacity exhausted or operation explicitly declined before effects"}
         }
     });

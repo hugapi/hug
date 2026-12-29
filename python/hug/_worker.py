@@ -850,7 +850,7 @@ def _application(
                         from ._snapshot import _shape
 
                         output = signatures[id(function)].return_annotation
-                        settings = json.dumps(_shape(output, None)[2])
+                        settings = json.dumps(_shape(output, None, for_openapi=True)[2])
         except (TypeError, ValueError, NameError) as exc:
             if proxy is not None:
                 raise

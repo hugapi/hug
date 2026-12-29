@@ -84,6 +84,10 @@ fn post_and_standalone_share_nested_body_without_sensitive_defaults() {
     assert!(published["responses"].get("504").is_none());
     assert!(published.get("parameters").is_none());
     assert_eq!(standalone["requestBody"], published["requestBody"]);
+    assert_eq!(standalone["responses"], published["responses"]);
+    for status in ["400", "403", "413", "415", "500", "503"] {
+        assert!(standalone["responses"][status]["description"].is_string());
+    }
     assert!(!standalone.to_string().contains("private"));
     let body = &published["requestBody"]["content"]["application/json"]["schema"];
     assert_eq!(body["required"], json!(["filter"]));

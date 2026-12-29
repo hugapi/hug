@@ -966,6 +966,14 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 - M4/309. tests/test_table_columns.py checks developer feedback for missing
   table fields, including typed empty results and reader denial. A dynamic
   empty result has no schema to check. See docs/2.-message-board.md.
+- M2/304/317. Registered and standalone OpenAPI responses describe typed
+  string-keyed dictionaries, positional and variable-length tuples and
+  public string choices. Runtime diff keeps its existing field vocabulary.
+  Installed-wheel tests in tests/test_openapi_outputs.py and
+  tests/test_openapi_example.py compare native responses and schemas,
+  including omitted fields, redirects, errors and inert examples. The
+  inventory Python and TypeScript clients passed on loopback. Their
+  inventory operations do not exercise positional tuple generation.
 - M2/304/317. Local OpenAPI export for registered JSON operations shares
   the query and body plans and the public result shape used by inspection.
   tests/test_openapi.py compares field selections to served bytes and

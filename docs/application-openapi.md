@@ -62,6 +62,15 @@ collision. Use `@hug.example` for public scalar inputs. With no authored
 example, the explorer suggests editable sample values that may need
 correction. It does not run validators to generate these suggestions.
 
+For `dict[str, T]`, the result schema describes each value and excludes
+keys starting with `_`. A fixed tuple becomes a JSON array with a length
+and a schema for each position (`prefixItems`). A variable-length tuple
+uses one item schema. Check client support for OpenAPI 3.1 before relying
+on positional types. Public string `Literal` and enum outputs list their
+wire values, including choices a particular request might never return.
+Example inputs are public. Test expectations and exception cases stay
+out of the document.
+
 The schema describes declared statuses, typed bodies, known HTTP failures
 and timeouts. It cannot predict undeclared dynamic status codes, response
 headers, media-type changes or arbitrary dictionary keys. File responses

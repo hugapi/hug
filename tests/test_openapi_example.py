@@ -39,6 +39,25 @@ class RequestExample(unittest.TestCase):
     def serve(self, *args):
         return server(self.root, "quote", api=True, api_options=args)
 
+    def test_standalone_nested_result_and_native_errors(self):
+        self.file.write_text(
+            "from typing import Literal\n"
+            'def quote() -> dict[str, tuple[Literal["ok", "late"], int]]:\n'
+            '    return {"shipping": ("ok", 4), "_secret": ("late", 5)}\n'
+        )
+        with self.serve() as host:
+            status, raw = api_request(host, "/openapi.json")
+            self.assertEqual(status, 200)
+            op = json.loads(raw)["paths"]["/quote"]["post"]
+            self.assertTrue({"403", "413", "500"}.issubset(op["responses"]))
+            schema = op["responses"]["200"]["content"]["application/json"]["schema"]
+            pair = schema["additionalProperties"]["prefixItems"]
+            self.assertEqual(pair[0]["enum"], ["ok", "late"])
+            self.assertEqual(pair[1]["type"], "integer")
+            status, raw = api_request(host, "/quote", "{}")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), {"shipping": ["ok", 4]})
+
     def test_quotes_submit_selected_request_without_publishing_the_price(self):
         root = shutil.copytree(
             Path(__file__).resolve().parents[1] / "examples/quotes",
