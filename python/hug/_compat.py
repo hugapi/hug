@@ -149,7 +149,7 @@ def _handler_versions(versions):
 
 
 def not_found(*, versions=None):
-    selected = _handler_versions(versions)
+    selected = _handler_versions(None if versions is any else versions)
 
     def register(fn):
         routes = vars(sys.modules[fn.__module__]).setdefault("__hug_fallbacks__", {})
@@ -170,12 +170,15 @@ def static(prefix):
     return _route("static", prefix.rstrip("/") or "/")
 
 
-def fallback(app, path, pairs, default_version=None):
+def fallback(app, path, pairs, default_version, prefixes, unavailable):
+
     routes = vars(app).get("__hug_fallbacks__", {})
     target = path
     path = unquote(path.partition("?")[0], errors="strict")
     for prefix in sorted(routes, key=len, reverse=True):
         kind, fn = routes[prefix]
+        if unavailable is not None and kind != "missing":
+            continue
         if prefix != "/" and not (path == prefix or path.startswith(prefix + "/")):
             continue
         if kind == "static":
@@ -209,10 +212,14 @@ def fallback(app, path, pairs, default_version=None):
         version = None
         if kind == "missing":
             handlers = fn
-            if handlers.keys() != {None}:
+            if unavailable is not None:
+                version = unavailable
+            elif handlers.keys() != {None}:
                 raw, _, query = target.partition("?")
                 values, _, _ = _selectors(query, pairs)
-                segment = raw[1:].partition("/")[0]
+                # A mount can itself contain a literal version-like segment.
+                mount = next((p for p in prefixes if raw.startswith(p + "/")), "")
+                segment = raw[len(mount) + 1 :].partition("/")[0]
                 if re.fullmatch(r"v[0-9]+", segment):
                     values.append(segment[1:])
                 if values:
@@ -279,7 +286,8 @@ def _selected_version(values):
     return values[0]
 
 
-def version_path(target, pairs, default, entries, method, ordinary):
+def version_path(target, pairs, default, entries, method, ordinary) -> str | int | None:
+    """Return the target, an unavailable version number or None for an unsafe rewrite."""
     path, _, query = target.partition("?")
     values, has_selector, suffix = _selectors(query, pairs)
     owner = "get" if method == "head" else method
@@ -374,7 +382,9 @@ def version_path(target, pairs, default, entries, method, ordinary):
     if winner:
         return target if winner[1][0] else path + suffix
     if not selected:
-        return None
+        # An integer signals an unavailable version of a known operation.
+        # Never dispatch the unversioned spelling to a sibling operation.
+        return int(values[0])
     prefixes = {entry.version_prefix for entry, rank in selected if rank == best}
     if len(prefixes) != 1:
         raise ValueError("Ambiguous version mount. Use an explicit version path.")
@@ -433,11 +443,50 @@ def exception(
 
     def register(fn):
         table = namespace.setdefault("__hug_exceptions__", {})
-        if any(cls in table.get(version, {}) for version in selected for cls in errors):
-            raise ValueError("Duplicate exception handler.")
+        for version in selected:
+            for cls in errors:
+                if cls in table.get(version, {}):
+                    raise ValueError(
+                        f"Duplicate exception handler for {cls.__name__} at version {version}. Register each class only once per version."
+                    )
+        signature = inspect.signature(fn)
+        params = signature.parameters
+        if inspect.iscoroutinefunction(fn) or params.keys() & {
+            "request",
+            "response",
+            "body",
+        }:
+            raise TypeError(
+                "Use a synchronous HTTP exception handler accepting only the exception or no arguments."
+            )
+        if not params:
+
+            def invoke(error):
+                return fn()
+        elif "exception" in params and params["exception"].kind in (
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            try:
+                signature.bind(exception=None)
+            except TypeError:
+                raise TypeError(
+                    "Only the exception is supplied to the HTTP exception handler."
+                ) from None
+
+            def invoke(error):
+                return fn(exception=error)
+        else:
+            try:
+                signature.bind(None)
+            except TypeError:
+                raise TypeError(
+                    "Accept one positional exception or no arguments in the HTTP exception handler."
+                ) from None
+            invoke = fn
         for version in selected:
             table.setdefault(version, {}).update(
-                dict.fromkeys(errors, (status, fn, excluded))
+                dict.fromkeys(errors, (status, invoke, excluded))
             )
         return fn
 

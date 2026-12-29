@@ -355,11 +355,15 @@ def item():
 `GET /v1/item` returns 410. A bodyless `GET /unknown?api_version=2`
 returns the custom 404 on TestClient and ASGI. A leading `/v2/`,
 `X-API-Version: 2` or the query parameter can select a missing-route
-handler. Conflicting selectors return 400. An unversioned
-`@hug.not_found()` supplies the fallback. A 404 returned by a matched
-handler stays intact. A version selection rejected before routing
-does not run fallback code. Keep static files and sinks on their own
-prefixes.
+handler. On mounted routes the version segment follows the longest
+matching versioned group prefix, as in `/api/v2/unknown`. A request
+for an unavailable version by header or query can reach its custom 404
+without dispatching the unversioned operation or a sink. Conflicting
+or malformed selectors return 400, including on missing URLs with
+versioned 404 handlers. Hug 2 sometimes returned documentation or the
+common 404 for malformed selectors. An unversioned `@hug.not_found()`
+supplies the fallback. A 404 returned by a matched handler stays intact.
+Keep static files and sinks on their own prefixes.
 
 For exceptions, the selected operation's version chooses the handler
 table. Hug uses the unversioned table when that version has no table.
@@ -367,8 +371,10 @@ Within a table the closest exception class wins. An excluded subclass
 can still reach a broader registered class. Use
 `exceptions=(LookupError, ValueError)` for several classes or
 `@hug.exception()` for a general handler. Register each class once per
-version. The synchronous handler receives the exception as one positional
-argument. Choose a 4xx or 5xx status, defaulting to 500. Authorization
+version. A synchronous handler can take one positional argument,
+a keyword-only `exception`, or no arguments. Legacy request, body and
+response injection into exception handlers is unsupported. Choose a 4xx
+or 5xx status, defaulting to 500. Authorization
 denials, busy responses and input corrections retain their own handling.
 
 Register `hug.middleware.LogMiddleware()` with `hug.API(__name__).add_middleware`
@@ -620,7 +626,7 @@ modules and examples without an independent probe.
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
 49 of 54 observations match, including four local probes, a converter
-comparison and nine requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
+comparison and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.

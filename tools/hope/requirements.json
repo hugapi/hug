@@ -11393,6 +11393,7 @@
       "tests/test_managed.py::Managed.test_reserved_mount_version",
       "tests/test_managed.py::Managed.test_version_ownership",
       "tests/test_managed.py::Managed.test_versioned_not_found",
+      "tests/test_asgi.py::Bridge.test_versioned_missing_routes",
       "tests/test_managed.py::Managed.test_handler_registration",
       "tests/test_managed.py::Managed.test_version_capture_priority",
       "tests/test_managed.py::Managed.test_version_rewrite_preserves_owner",

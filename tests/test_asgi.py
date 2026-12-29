@@ -86,6 +86,67 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_versioned_missing_routes(self):
+        import json
+        import sys
+
+        mod = ModuleType("mounted_missing_fixture")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - fixed fixture
+            """import hug
+events=[]
+shop=hug.Group(prefix="/api")
+@shop.get("/item",versions=(1,2))
+def item():
+    events.append("live")
+    raise KeyError("private")
+hug.mount(shop)
+@hug.get("/api/item")
+def sibling():
+    events.append("unversioned")
+    return "unversioned"
+@hug.exception(KeyError,versions=2,status=410)
+def retired():
+    return "retired"
+@hug.exception(KeyError,versions=1,status=409)
+def absent(*,exception):
+    return type(exception).__name__
+@hug.not_found(versions=range(1,4))
+def missing(api_version):
+    events.append(api_version)
+    return {"missing":api_version}
+@hug.sink("/api/item")
+def sink():
+    events.append("sink")
+    return "not a version"
+""",
+            vars(mod),
+        )
+        server = Application(mod, host="testserver", default_version=1)
+        await self.start(server)
+        for path, query, version, status, body in [
+            ("/api/v3/item", b"", None, 404, {"missing": 3}),
+            ("/api/v2/none", b"", None, 404, {"missing": 2}),
+            ("/api/item", b"", b"3", 404, {"missing": 3}),
+            ("/api/item", b"api_version=3", None, 404, {"missing": 3}),
+            ("/api/v2/none", b"", b"1", 400, None),
+            ("/api/none", b"api_version=beta", None, 400, None),
+            ("/api/v2/item", b"", None, 410, "retired"),
+            ("/api/item", b"", None, 409, "KeyError"),
+        ]:
+            headers = (
+                (HOST,) if version is None else (HOST, (b"x-api-version", version))
+            )
+            with self.subTest(path=path, query=query, version=version):
+                reply = await http(
+                    server, path=path, query_string=query, headers=headers
+                )
+                self.assertEqual(reply[0]["status"], status)
+                if body is not None:
+                    self.assertEqual(json.loads(reply[1]["body"]), body)
+        self.assertEqual(mod.events, [3, 2, 3, 3, "live", "live"])
+
     async def test_legacy_auth_field_rejections(self):
         app = hug.Group()
         seen = []

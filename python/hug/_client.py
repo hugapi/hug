@@ -236,7 +236,17 @@ class TestClient:
             routes = _routes(
                 self.app, bridge, version_inputs if self._versioned else None
             )
+            self._version_prefixes = sorted(
+                {e.version_prefix for e in self._versioned}, key=len, reverse=True
+            )
+            self._missing_router = None
             if self._versioned:
+                root = vars(self.app).get("__hug_fallbacks__", {}).get("/")
+                if root and root[0] == "missing":
+                    # Validate retired-version requests with the native router
+                    # without making any live endpoint eligible for dispatch.
+                    self._missing_router = _native.fixture_routes([])
+                    stack.callback(self._missing_router.close)
                 from ._registry import _METHODS
 
                 self._ordinary = {
@@ -337,6 +347,7 @@ class TestClient:
             if dot and extension in self.negotiation.suffixes:
                 suffix = extension
                 path = base + sep + query
+        unavailable = None
         try:
             if self._versioned:
                 selection = method.lower()
@@ -345,7 +356,7 @@ class TestClient:
                         if key.lower() == "access-control-request-method":
                             selection = value.lower()
                             break
-                path = version_path(
+                selected = version_path(
                     path,
                     pairs,
                     self.default_version,
@@ -353,9 +364,24 @@ class TestClient:
                     selection,
                     self._ordinary,
                 )
-                if path is None:
+                if isinstance(selected, int):
+                    if (
+                        self._missing_router is None
+                        or selection != "get"
+                        or method.upper() != "GET"
+                        or content
+                    ):
+                        return TestResponse(404, Message(), b"")
+                    unavailable = selected
+                    router = self._missing_router
+                elif selected is None:
                     return TestResponse(404, Message(), b"")
-            if (method.upper(), path.partition("?")[0]) in self.legacy_issues:
+                else:
+                    path = selected
+            if (
+                unavailable is None
+                and (method.upper(), path.partition("?")[0]) in self.legacy_issues
+            ):
                 fields = Message()
                 fields["content-type"] = "application/json; charset=utf-8"
                 fields["cache-control"] = "no-store"
@@ -379,7 +405,11 @@ class TestClient:
             from ._local import _LegacyContext
 
             request.context = _LegacyContext()
-        public_cors = request.method == "GET" and request.path in self._public_cors
+        public_cors = (
+            unavailable is None
+            and request.method == "GET"
+            and request.path in self._public_cors
+        )
         if public_cors:
             if (
                 content
@@ -474,7 +504,14 @@ class TestClient:
             ] not in ([], ["http://127.0.0.1:0"]):
                 return TestResponse(403, Message(), b"")
             try:
-                result = fallback(self.app, path, pairs, self.default_version)
+                result = fallback(
+                    self.app,
+                    path,
+                    pairs,
+                    self.default_version,
+                    self._version_prefixes,
+                    unavailable,
+                )
             except PermissionError:
                 return TestResponse(403, Message(), b"")
             if result:

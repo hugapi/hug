@@ -248,7 +248,7 @@ def probe(key, old):
         def missing():
             return "missing"
 
-        @hug.not_found(versions=(1, 2))
+        @hug.not_found(versions=(1, 2, 4))
         def version_missing(api_version):
             return ["missing", api_version]
 
@@ -267,6 +267,8 @@ def probe(key, old):
             ("/v1/nothing", {}),
             ("/nothing", {"api_version": 2}),
             ("/nothing", {"headers": {"X-API-Version": "1"}}),
+            ("/fail", {"api_version": 4}),
+            ("/fail", {"headers": {"X-API-Version": "4"}}),
             ("/v3/nothing", {}),
             ("/nothing", {}),
         ]:

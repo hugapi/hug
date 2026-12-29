@@ -2879,6 +2879,13 @@ def other(request):return request.path
                 hug.exception(**options)
         with self.assertRaises(TypeError):
             hug.exception(ValueError, exceptions=KeyError)
+        for invalid in (
+            lambda request, exception: None,
+            lambda response, exception=None: None,
+            lambda a, b: None,
+        ):
+            with self.assertRaisesRegex(TypeError, "exception"):
+                hug.exception(ValueError)(invalid)
         mod = ModuleType("duplicate_handlers_fixture")
         with fixture_modules(mod):
             exec(  # noqa: S102 - fixed fixture

@@ -16,7 +16,7 @@ Mounted versioned operations share their published paths with typed Local and
 HTTP clients. Version diffs retain literal version-like path segments.
 Local, HTTP and named MCP clients distinguish omitted keys from nulls,
 including on defaulted record fields. They check nullable results against
-the published schema before dispatch. A nine-request differential checks
+the published schema before dispatch. An eleven-request differential checks
 versioned exception handlers, exclusions and custom missing-route responses.
 Complete version parity and full
 legacy coverage remain open. The differential suite runs 43 unchanged
