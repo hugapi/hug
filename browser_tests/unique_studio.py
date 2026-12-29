@@ -191,6 +191,72 @@ def check(page, root, capture=None):
             process.terminate()
 
 
+def repair_groups(page, root, source, reset_first):
+    """Reproduce stale movement after the source loses one keyed sibling."""
+    root.mkdir()
+    path = root / "surface.json"
+    base = json.loads(Path(source).read_bytes())
+    base["root"]["children"].insert(
+        1, {"kind": "column", "key": "journal", "children": []}
+    )
+    path.write_text(json.dumps(base))
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+
+    def save():
+        page.wait_for_selector("#save:enabled")
+        assert page.locator("#save").evaluate("e=>e===document.activeElement")
+        page.locator("#save").press("Enter")
+        page.locator("output").filter(has_text="Saved").wait_for()
+
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.locator("#transfer summary").click()
+            page.select_option("#component", "record")
+            page.select_option("#destination", "journal")
+            page.locator("#move").press("Enter")
+            page.wait_for_selector("#save:enabled")
+            page.select_option("#component", "estimate")
+            page.select_option("#destination", "journal")
+            page.locator("#move").press("Enter")
+            page.locator("#preview > div").filter(has_text="journal").filter(
+                has_text="estimate"
+            ).wait_for()
+            save()
+        finally:
+            process.terminate()
+    model = json.loads(path.read_bytes())
+    assert model["root"]["children"].pop()["key"] == "estimate"
+    path.write_text(json.dumps(model))
+    original = path.read_bytes()
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.locator("output").filter(has_text="Review removal").wait_for()
+            page.locator("#transfer summary").click()
+            if reset_first:
+                page.get_by_role("group", name="Order · journal").get_by_role(
+                    "button", name="Reset order", exact=True
+                ).press("Enter")
+                gap = page.get_by_label("gap", exact=True)
+                gap.fill("invalid")
+                page.locator("#repair").press("Enter")
+                page.locator("output").filter(has_text="whole pixels").wait_for()
+                assert page.locator("#repair").evaluate("e=>e===document.activeElement")
+                gap.fill("")
+            page.locator("#repair").press("Enter")
+            save()
+            group = load(path)["root"]["children"][-1]
+            assert group["key"] == "journal" and group["children"][0]["key"] == "record"
+            page.locator("#resetGroups").press("Enter")
+            save()
+            assert load(path) == model and path.read_bytes() == original
+            assert not errors, errors
+        finally:
+            process.terminate()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         root = Path(tmp) / "project"
@@ -217,6 +283,8 @@ if __name__ == "__main__":
                 assert load(root / "surface.json")["tokens"]["gap"] == "32px"
             finally:
                 process.terminate()
+        for reset in (False, True):
+            repair_groups(page, Path(tmp) / f"repair-{reset}", sys.argv[1], reset)
         browser.close()
         assert (root / "app.py").read_bytes() == code
         print(
