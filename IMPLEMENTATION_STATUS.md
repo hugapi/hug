@@ -19,6 +19,10 @@ TypedDict records against public dataclass projections. Explicit Path
 contracts round-trip native paths on these three transports. A description
 alone keeps plain text. Legacy requirements
 now gate native field errors, including the archived TinyDB challenge.
+The installed managed-call tests cover bound method predicates in Python,
+CLI and HTTP, including denial before dispatch and a withheld result after
+one invocation. Local guarantees see the supplied positional and keyword
+values even when a default exists.
 Independent wire converters report all declared field corrections together.
 The archived test for these messages passes on a fresh router. Raw exception
 text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504.

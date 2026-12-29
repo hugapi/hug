@@ -39,6 +39,28 @@ Python binding still rejects duplicate arguments and unknown keywords. Missing r
 fields and failed conversions normally return an `errors` mapping. Local errors can
 contain the original input. Never relay them as public diagnostics.
 
+Managed calls also apply `@hug.require` before the handler and `@hug.ensure`
+to its public result. You can opt in for a single bound method call without
+changing other callers.
+
+```python
+class Ledger:
+    @hug.require(lambda amount: amount > 0, field="amount", message="Enter a positive amount.")
+    @hug.ensure(lambda result, amount: result == amount)
+    def credit(self, amount: int = 1) -> int:
+        return amount
+
+ledger = Ledger()
+assert ledger.credit("3") == "3"
+assert hug.call(ledger.credit, "3") == 3
+```
+
+Passing `"-1"` to the managed call raises `hug.InputError` before credit runs.
+A failed output guarantee raises a `ValueError` after the handler has run.
+Check for saved changes before retrying. Registering `ledger.credit` with
+a CLI or HTTP group keeps both rules. A predicate receives the converted
+argument even when the caller supplied a positional value in place of a default.
+
 Run `hug inspect demo.py` for import-free selection and `hug run demo.py add 1 2`
 for the command. With the optional interfaces installed, try
 `hug ui demo.py`, `hug web --no-open demo.py`, `hug tui demo.py` or

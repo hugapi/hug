@@ -242,7 +242,9 @@ def _invocation(
                 step = transform
 
                 def transform(value):
-                    ensure(project(value), bound.args, bound.kwargs)
+                    # BoundArguments.args also contains positional-or-keyword
+                    # values. Rules need the full name mapping even for those.
+                    ensure(project(value), bound.args, bound.arguments)
                     return step(value) if step else value
 
             yield bound, transform, output

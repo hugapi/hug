@@ -1406,6 +1406,102 @@ def price(main:Line,others:list[Line])->int:
         self.assertTrue(inspect.iscoroutinefunction(account.add))
         self.assertEqual(asyncio.run(hug.call(account.add, "3", extra="4")), 7)
 
+    def test_local_guarantee_uses_converted_arguments(self):
+        seen = []
+
+        def matches(result, first, second, *, extra):
+            seen.append((first, second, extra))
+            return result == first + second + extra
+
+        @hug.ensure(matches)
+        @hug.local(map_params={"value": "second"})
+        def add(first: int, /, second: int = 2, *, extra: int = 1) -> int:
+            return first + second + extra
+
+        self.assertEqual(add("1", "4", extra="3"), 8)
+        self.assertEqual(hug.call(add, "1", value="5"), 7)
+        self.assertEqual(add("1"), 4)
+        self.assertEqual(seen, [(1, 4, 3), (1, 5, 1), (1, 2, 1)])
+
+    def test_bound_method_contracts_across_interfaces(self):
+        events = []
+
+        def positive(amount):
+            events.append(("check", amount))
+            return amount > 0
+
+        def matches(result, amount):
+            events.append(("ensure", result))
+            return result == amount
+
+        class Ledger:
+            @hug.require(positive, field="amount", message="Must be positive.")
+            @hug.ensure(matches)
+            def post(self, amount: int = 3) -> int:
+                events.append(("post", amount))
+                return 8 if amount == 7 else amount
+
+        ledger = Ledger()
+        post = ledger.post
+        self.assertEqual(post("-1"), "-1")
+        self.assertEqual(events.pop(), ("post", "-1"))
+        expected = [
+            ("check", -1),
+            ("check", 7),
+            ("post", 7),
+            ("ensure", 8),
+            ("check", 2),
+            ("post", 2),
+            ("ensure", 2),
+        ]
+        with self.assertRaises(hug.InputError):
+            hug.call(post, "-1")
+        with self.assertRaisesRegex(ValueError, "Result withheld"):
+            hug.call(post, "7")
+        self.assertEqual(hug.call(post, amount="2"), 2)
+        self.assertEqual(events, expected)
+        events.clear()
+
+        app = hug.Group()
+        app.cli("post")(app.get("/post")(post))
+        with hug.TestClient(app) as client:
+            denied = client.get("/post?amount=-1")
+            self.assertEqual(denied.status_code, 400)
+            self.assertEqual(denied.json()["errors"][0]["field"], "amount")
+            failed = client.get("/post?amount=7")
+            self.assertEqual(failed.status_code, 500)
+            self.assertNotIn(b"8", failed.content)
+            self.assertEqual(client.get("/post?amount=2").json(), 2)
+        self.assertEqual(events, expected)
+        events.clear()
+
+        runner = hug.CliRunner(app)
+        for value, status in (("-1", 2), ("7", 1), ("2", 0)):
+            result = runner.invoke(["post", "--amount", value])
+            self.assertEqual(result.exit_code, status)
+            self.assertEqual(result.stdout.strip(), "" if status else "2")
+        self.assertEqual(events, expected)
+
+    def test_async_bound_class_method_contracts(self):
+        calls = []
+
+        class Account:
+            @classmethod
+            @hug.ensure(lambda result, amount: result == amount)
+            @hug.require(
+                lambda amount: amount > 0, field="amount", message="Positive only."
+            )
+            async def credit(cls, amount: int) -> int:
+                calls.append((cls, amount))
+                return min(amount, 5)
+
+        with self.assertRaises(hug.InputError):
+            asyncio.run(hug.call(Account.credit, "-1"))
+        with self.assertRaisesRegex(ValueError, "Result withheld"):
+            asyncio.run(hug.call(Account.credit, "6"))
+        self.assertEqual(asyncio.run(hug.call(Account.credit, "4")), 4)
+        self.assertEqual(calls, [(Account, 6), (Account, 4)])
+
     def test_codecs(self):
         @hug.local()
         def sample(

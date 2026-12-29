@@ -506,11 +506,16 @@
     "category": "normative",
     "description": "Run predicates only at the operation boundary.",
     "source": [
-      "python/hug/_invariants.py"
+      "python/hug/_invariants.py",
+      "python/hug/_local.py",
+      "python/hug/_postconditions.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_invariants.py::Invariants.test_predicate_runs_only_at_the_operation_boundary"
+      "tests/test_invariants.py::Invariants.test_predicate_runs_only_at_the_operation_boundary",
+      "tests/test_managed.py::Managed.test_local_guarantee_uses_converted_arguments",
+      "tests/test_managed.py::Managed.test_bound_method_contracts_across_interfaces",
+      "tests/test_managed.py::Managed.test_async_bound_class_method_contracts"
     ],
     "gap": ""
   },

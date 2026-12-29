@@ -48,6 +48,8 @@ def ensure(predicate: Callable[..., bool]) -> Callable[[_F], _F]:
 
 
 def guarantees(function):
+    if inspect.ismethod(function):
+        function = function.__func__
     return (
         vars(function).get("__hug_ensure__", ()) if inspect.isfunction(function) else ()
     )
