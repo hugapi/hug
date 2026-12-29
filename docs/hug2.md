@@ -371,8 +371,11 @@ Within a table the closest exception class wins. An excluded subclass
 can still reach a broader registered class. Use
 `exceptions=(LookupError, ValueError)` for several classes or
 `@hug.exception()` for a general handler. Register each class once per
-version. A synchronous handler can take one positional argument,
-a keyword-only `exception`, or no arguments. Legacy request, body and
+version. A synchronous handler takes no arguments, one parameter named
+`exception` (also accepted as keyword-only or with a default), or one
+required positional parameter named `error`. Rename other parameters that
+receive the exception to `exception`. Hug rejects ambiguous signatures at
+registration to keep private errors out of request fields. Legacy request, body and
 response injection into exception handlers is unsupported. Choose a 4xx
 or 5xx status, defaulting to 500. Authorization
 denials, busy responses and input corrections retain their own handling.

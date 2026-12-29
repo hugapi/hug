@@ -449,41 +449,45 @@ def exception(
                     raise ValueError(
                         f"Duplicate exception handler for {cls.__name__} at version {version}. Register each class only once per version."
                     )
-        signature = inspect.signature(fn)
-        params = signature.parameters
-        if inspect.iscoroutinefunction(fn) or params.keys() & {
-            "request",
-            "response",
-            "body",
-        }:
-            raise TypeError(
-                "Use a synchronous HTTP exception handler accepting only the exception or no arguments."
-            )
+        guidance = (
+            "Use a synchronous HTTP exception handler with an inspectable signature. "
+            "Accept no arguments, a required positional parameter named error, or a parameter named exception."
+        )
+        try:
+            params = tuple(inspect.signature(fn).parameters.values())
+        except (TypeError, ValueError):
+            raise TypeError(guidance) from None
+        if (
+            inspect.iscoroutinefunction(fn)
+            or inspect.iscoroutinefunction(fn.__call__)
+            or len(params) > 1
+        ):
+            raise TypeError(guidance)
         if not params:
 
             def invoke(error):
                 return fn()
-        elif "exception" in params and params["exception"].kind in (
-            inspect.Parameter.KEYWORD_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-        ):
-            try:
-                signature.bind(exception=None)
-            except TypeError:
-                raise TypeError(
-                    "Only the exception is supplied to the HTTP exception handler."
-                ) from None
-
-            def invoke(error):
-                return fn(exception=error)
         else:
-            try:
-                signature.bind(None)
-            except TypeError:
-                raise TypeError(
-                    "Accept one positional exception or no arguments in the HTTP exception handler."
-                ) from None
-            invoke = fn
+            param = params[0]
+            positional = param.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+            # Never bind a private exception to a legacy request input.
+            if (
+                param.name == "exception"
+                and param.kind == inspect.Parameter.KEYWORD_ONLY
+            ):
+
+                def invoke(error):
+                    return fn(exception=error)
+            elif positional and (
+                param.name == "exception"
+                or (param.name == "error" and param.default is inspect.Parameter.empty)
+            ):
+                invoke = fn
+            else:
+                raise TypeError(guidance)
         for version in selected:
             table.setdefault(version, {}).update(
                 dict.fromkeys(errors, (status, invoke, excluded))

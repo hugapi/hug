@@ -2767,7 +2767,7 @@ def explicit()->int:return 2
                 """import hug
 events=[]
 @hug.exception(exceptions=[LookupError,ValueError], status="409 Conflict")
-def common(exception):
+def common(exception=None):
     events.append("common")
     return "common"
 @hug.exception(versions=range(1,3),status=400)
@@ -2883,6 +2883,13 @@ def other(request):return request.path
             lambda request, exception: None,
             lambda response, exception=None: None,
             lambda a, b: None,
+            lambda name="guest": None,
+            lambda api_version=None: None,
+            lambda name: None,
+            lambda error=None: None,
+            lambda *exception: None,
+            lambda exception, name="guest": None,
+            str,
         ):
             with self.assertRaisesRegex(TypeError, "exception"):
                 hug.exception(ValueError)(invalid)
