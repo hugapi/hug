@@ -91,6 +91,24 @@ class CollectionStore {
   // POSIX advisory locks are per process. Queue same-isolate writes too.
   static final _writers = <String, Future<void>>{};
 
+  /// Check before requesting a server effect. Release the lock before I/O
+  /// on the network. The eventual commit must still compare the baseline.
+  void checkWritable() {
+    if (!_opened) throw StateError('Open a valid collection before editing');
+    if (_writers.containsKey(file.absolute.path)) {
+      throw const FileSystemException('Journal is busy');
+    }
+    final lockFile = File('${file.path}.lock');
+    _regularOrAbsent(lockFile);
+    final handle = lockFile.openSync(mode: FileMode.append);
+    try {
+      handle.lockSync(FileLock.exclusive);
+      if (_read() != _baseline) throw const CollectionChanged();
+    } finally {
+      handle.closeSync();
+    }
+  }
+
   Future<void> commit(String next) async {
     if (!_opened) throw StateError('Open a valid collection before saving');
     final key = file.absolute.path;

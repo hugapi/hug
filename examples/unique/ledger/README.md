@@ -72,7 +72,7 @@ hug build . --platform linux --output journal --build-number 1 \
 python -I app.py
 ```
 
-Use the install instructions in journal/build.json. For an isolated
+Use the installer named in journal/build.json. For an isolated
 emulator substitute the Android flags above. Try a description of Glaze
 and an amount of 0. The projected balance rolls back. Correct it to
 1.25 and look for “Saved on this device”. Reopen and filter by Glaze.
@@ -86,3 +86,10 @@ change local rows only. They never invoke a server action. The saved list
 survives restart, while the fifty-step history is session-local. Without
 persist=True the list is session-local too. Keep fixture data fictional.
 There is no encryption or synchronization between installations.
+
+A successfully saved entry clears the native form. If the register has
+changed on disk before submission, reopen it and check for duplicates.
+If the server accepts an entry and the journal then fails to save, copy
+the confirmed row before closing. Do not submit it again. For a transient
+device error, Retry local save writes only the local snapshot. A conflict
+with another writer disables retry to protect that writer's changes.

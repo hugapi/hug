@@ -35,14 +35,22 @@ class _RegisterState extends State<Register> {
   CollectionStore? store;
   List rows = [];
   final undo = <List>[], redo = <List>[];
-  Node? preview;
+  final entry = GlobalKey<_FormState>();
+  Node? preview, confirmed;
+  bool stale = false, unreadable = false;
+  String? storageError;
   bool busy = false;
   String filter = '';
-  String? blocked;
+  bool get blocked => stale || confirmed != null || unreadable;
 
   @override
   void initState() {
     super.initState();
+    open();
+  }
+
+  void open() {
+    unreadable = false;
     final spec = widget.spec;
     if (spec['persist'] != true) {
       rows = spec['items'];
@@ -52,8 +60,7 @@ class _RegisterState extends State<Register> {
     try {
       rows = store!.open('register', spec['items']);
     } on Exception {
-      blocked =
-          'Cannot open this journal. Check the saved file before editing.';
+      unreadable = true;
     }
   }
 
@@ -64,16 +71,23 @@ class _RegisterState extends State<Register> {
   }) async {
     try {
       if (store != null) await store!.commit(jsonEncode(next));
-    } on Exception {
+    } on Exception catch (error) {
       if (mounted) {
         setState(() {
-          blocked = 'Journal changed or unavailable. Reopen before editing. Changes were not saved.';
+          stale = error is CollectionChanged;
+          storageError = stale
+              ? 'Journal changed. Reopen before editing.'
+              : confirmed == null
+              ? 'Local change failed. Try again.'
+              : 'Local save failed.';
         });
       }
       return false;
     }
     if (!mounted) return false;
     setState(() {
+      storageError = null;
+      confirmed = null;
       history.add(rows);
       if (history.length > 50) history.removeAt(0);
       if (reverse == null) {
@@ -87,15 +101,27 @@ class _RegisterState extends State<Register> {
   }
 
   Future<void> restore(List<List> source, List<List> target) async {
-    if (busy || source.isEmpty || blocked != null) return;
+    if (busy || source.isEmpty || blocked) return;
     setState(() => busy = true);
     await save(source.last, target, reverse: source);
     if (mounted) setState(() => busy = false);
   }
 
   Future<String> record(Uri uri, Node values) async {
-    if (busy || blocked != null) return 'Journal unavailable.';
+    if (busy || blocked) return 'Journal unavailable.';
+    try {
+      store?.checkWritable();
+    } on CollectionChanged {
+      setState(() {
+        stale = true;
+        storageError = 'Journal changed. Reopen before editing.';
+      });
+      return 'Entry not sent.';
+    } on Exception {
+      return 'Journal unavailable. Entry not sent. Try again.';
+    }
     setState(() {
+      storageError = null;
       busy = true;
       if (validTransaction(values)) preview = values;
     });
@@ -103,13 +129,18 @@ class _RegisterState extends State<Register> {
       final reply = await widget.post(uri, values);
       if (reply.code >= 400) return reply.message!;
       final row = reply.data;
-      if ((reply.code != 200 && reply.code != 201) || !validTransaction(row)) {
+      if ((reply.code != 200 && reply.code != 201) ||
+          row is! Node ||
+          !validTransaction(row)) {
         throw const FormatException('Expected one confirmed transaction');
       }
       if (!mounted) return 'Journal closed.';
-      if (!await save([row, ...rows], undo)) {
-        return 'Server accepted the entry. Local save failed.';
-      }
+      setState(() {
+        confirmed = row;
+        preview = null;
+      });
+      if (!await save([row, ...rows], undo)) return '';
+      entry.currentState?.form.currentState?.reset();
       return store == null
           ? 'Added for this session.'
           : 'Saved on this device.';
@@ -123,8 +154,34 @@ class _RegisterState extends State<Register> {
     }
   }
 
+  Future<void> retrySave() async {
+    final row = confirmed;
+    if (row == null || busy || stale) return;
+    setState(() => busy = true);
+    final saved = await save([row, ...rows], undo);
+    if (!mounted) return;
+    if (saved) entry.currentState?.form.currentState?.reset();
+    setState(() {
+      if (saved) storageError = 'Saved on this device.';
+      busy = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (unreadable) {
+      return Column(
+        children: [
+          const Text(
+            'Cannot open this journal. Check the saved file before editing.',
+          ),
+          OutlinedButton(
+            onPressed: () => setState(open),
+            child: const Text('Retry opening'),
+          ),
+        ],
+      );
+    }
     final accent = surfaceAccent(context, widget.tokens);
     final currency = widget.spec['currency'] as String? ?? 'USD';
     final pending = preview;
@@ -167,7 +224,7 @@ class _RegisterState extends State<Register> {
       );
     }
 
-    final locked = busy || blocked != null;
+    final locked = busy || blocked;
     return ResponsiveGroup(
       horizontal: true,
       breakpoint: 760,
@@ -227,13 +284,25 @@ class _RegisterState extends State<Register> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
-            if (blocked != null)
-              Semantics(liveRegion: true, child: Text(blocked!)),
+            if (storageError != null)
+              Semantics(liveRegion: true, child: Text(storageError!)),
+            if (confirmed != null && !busy) ...[
+              const Text(
+                'Server accepted this entry. Not saved on this device. Do not resubmit. Copy it before closing.',
+              ),
+              SelectableText(jsonEncode(confirmed)),
+              if (!stale)
+                OutlinedButton(
+                  onPressed: retrySave,
+                  child: const Text('Retry local save'),
+                ),
+            ],
             PreviewForm(
               widget.spec,
+              key: entry,
               endpoint: widget.endpoint,
               submit: record,
-              disabled: blocked != null || busy && preview == null,
+              disabled: blocked || busy,
             ),
           ],
         ),

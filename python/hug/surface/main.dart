@@ -422,7 +422,7 @@ class _FormState extends State<PreviewForm> {
           DropdownMenuItem(value: 'yes', child: Text('Yes')),
           DropdownMenuItem(value: 'no', child: Text('No')),
         ],
-        onChanged: pending ? null : (_) {},
+        onChanged: pending || widget.disabled ? null : (_) {},
       );
     }
     final rows = field['control'] == 'textarea'
@@ -435,7 +435,9 @@ class _FormState extends State<PreviewForm> {
       // Switching to readOnly dismisses and reopens Android's keyboard,
       // which can move feedback back under the keyboard after a fast reply.
       inputFormatters: [
-        TextInputFormatter.withFunction((old, next) => pending ? old : next),
+        TextInputFormatter.withFunction(
+          (old, next) => pending || widget.disabled ? old : next,
+        ),
       ],
       validator: validate,
       onSaved: save,

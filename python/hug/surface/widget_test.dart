@@ -12,6 +12,119 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  for (final mode in ['before', 'after', 'retry']) {
+    testWidgets('persistent journal protects confirmed entries ($mode)', (
+      tester,
+    ) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/records.json')
+        ..writeAsStringSync('broken');
+      const other = '[{"label":"Other","cents":400}]';
+      final lock = Directory('${file.path}.lock');
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Register(
+                {
+                  'persist': true,
+                  'items': [],
+                  'button': 'Record',
+                  'fields': [
+                    {
+                      'type': 'str',
+                      'name': 'label',
+                      'label': 'Description',
+                      'required': true,
+                    },
+                    {
+                      'type': 'int',
+                      'name': 'cents',
+                      'label': 'Cents',
+                      'required': true,
+                    },
+                  ],
+                },
+                Uri.parse('https://example.test/api/test'),
+                file,
+                tokens: {},
+                post: (uri, values) async {
+                  calls++;
+                  if (mode == 'after') file.writeAsStringSync(other);
+                  if (mode == 'retry') {
+                    File(lock.path).deleteSync();
+                    lock.createSync();
+                  }
+                  return (
+                    code: 200,
+                    message: null,
+                    data: {'label': 'Accepted', 'cents': 200},
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('BALANCE'), findsNothing);
+      expect(find.text('Record'), findsNothing);
+      file.writeAsStringSync('[]');
+      await tester.tap(find.text('Retry opening'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(1), 'Draft');
+      await tester.enterText(fields.last, '210');
+      if (mode == 'before') file.writeAsStringSync(other);
+      Future<void> clickAndWait(String action, String expected) async {
+        final target = find.text(action);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        for (
+          var i = 0;
+          i < 100 && find.textContaining(expected).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        expect(find.textContaining(expected), findsOneWidget);
+      }
+
+      if (mode == 'before') {
+        await clickAndWait('Record', 'Entry not sent');
+        expect(calls, 0);
+      } else {
+        await clickAndWait('Record', 'Do not resubmit');
+        expect(
+          tester.widget<SelectableText>(find.byType(SelectableText)).data,
+          contains('Accepted'),
+        );
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).enabled,
+          isFalse,
+        );
+        if (mode == 'retry') {
+          lock.deleteSync();
+          await clickAndWait('Retry local save', 'Saved on this device.');
+          expect(
+            CollectionStore(file).open('register', []).single['label'],
+            'Accepted',
+          );
+          expect(find.textContaining('Do not resubmit'), findsNothing);
+          expect(find.text('Draft'), findsNothing);
+        }
+        expect(calls, 1);
+      }
+      if (mode != 'retry') {
+        expect(file.readAsStringSync(), other);
+        expect(find.text('Retry local save'), findsNothing);
+      }
+    });
+  }
   test('register snapshots refuse unknown fields and keep exact cents', () {
     expect(decodeCollection('[]', 'register'), isEmpty);
     expect(
@@ -118,6 +231,11 @@ void main() {
       await click('Redo');
       expect(find.text('Confirmed'), findsOneWidget);
       expect(calls, 2);
+      await click('Record');
+      expect(calls, 2);
+      expect(find.text('Required'), findsNWidgets(2));
+      await tester.enterText(inputs.at(1), 'Draft');
+      await tester.enterText(inputs.last, '-1.25');
       await click('Record');
       expect(find.textContaining('Outcome unknown'), findsOneWidget);
       expect(find.text('Private'), findsNothing);

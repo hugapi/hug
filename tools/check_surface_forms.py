@@ -84,6 +84,13 @@ def main():
                     if journal:
                         wait(lambda: visible("Saved on this device"), "Save")
                         wait(lambda: visible("$1,178.75"), "Total")
+                        wait(
+                            lambda: (
+                                ui.value("Description") == ""
+                                and ui.value("Amount (USD)") == ""
+                            ),
+                            "Reset confirmed fields",
+                        )
                         ui.enter("Filter transactions", "Clay")
                         wait(
                             lambda: (

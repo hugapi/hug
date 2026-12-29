@@ -99,6 +99,8 @@ jobs:
           cd "$trial/ledger"
           python -I native.py
           hug build entry --platform linux --output release --trusted-action http://127.0.0.1:8731/api/record
+          hug build . --platform linux --output journal --trusted-action http://127.0.0.1:8731/api/record
+          test -s journal/ledger-1.tar.gz
           cd release/runner
           flutter analyze --no-pub
           flutter test --no-pub
