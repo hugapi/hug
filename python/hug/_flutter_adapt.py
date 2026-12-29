@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 
 from . import _adapt
+from ._example_suite import _SCALARS
 from ._examples import _literal, example
+from ._fixtures import _json
 from ._signatures import _hide_default
 
 
@@ -43,9 +45,11 @@ def _decode(text, label):
     # Parse the original field text here, before the usual public-literal checks.
     if type(text) is str:
         try:
-            return json.loads(text)
-        except ValueError:
+            return _json(text)
+        except json.JSONDecodeError:
             pass
+        except ValueError as exc:
+            raise ValueError(f"{label}: {exc}") from None
     raise ValueError(f"Enter valid JSON for {label}.")
 
 
@@ -88,6 +92,28 @@ def _parameters(form, omitted, defaults):
     return dict(form, parameters=fields)
 
 
+def _matches_input(annotation, value):
+    # Read the generated annotation, not the library's pre-conversion type.
+    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        return _matches_input(annotation.left, value) or _matches_input(
+            annotation.right, value
+        )
+    if isinstance(annotation, ast.Constant):
+        return annotation.value is None and value is None
+    if isinstance(annotation, ast.Name):
+        return type(value) in _SCALARS.get(annotation.id, ())
+    if (
+        isinstance(annotation, ast.Subscript)
+        and ast.unparse(annotation.value) == "Literal"
+    ):
+        choices = annotation.slice
+        options = choices.elts if isinstance(choices, ast.Tuple) else [choices]
+        return type(value) is str and any(
+            isinstance(item, ast.Constant) and item.value == value for item in options
+        )
+    return False
+
+
 def _with_example(source, inputs, expected):
     # Use the same public-literal restrictions as a handwritten example.
     example(**inputs).returns(expected)
@@ -104,6 +130,14 @@ def _with_example(source, inputs, expected):
         raise ValueError(
             "Use the generated Python input names and include every required input."
         )
+    for param in args.args + args.kwonlyargs:
+        if param.arg in inputs and not _matches_input(
+            param.annotation, inputs[param.arg]
+        ):
+            raise ValueError(
+                f"Example inputs: match {param.arg} to {ast.unparse(param.annotation)} "
+                "in the generated function."
+            )
     arguments = ", ".join(f"{key}={value!r}" for key, value in inputs.items())
     lines = source.splitlines(keepends=True)
     lines.insert(
