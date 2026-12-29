@@ -3,6 +3,11 @@
 import shlex
 import sys
 
+_TABLE_GUIDANCE = (
+    "Both records and columns omit the DataFrame index, even if named. "
+    "To include it, review its values and add .reset_index() before .to_dict() in Python."
+)
+
 
 def _ask(prompt):
     answer = input(prompt + " ").strip()
@@ -54,6 +59,7 @@ def _configure(form):
         print(
             "Choose only a conversion the library supports. It may run code and disclose data."
         )
+        print(_TABLE_GUIDANCE)
         conversion = list(choices.values())[_choose("Result [1]", choices)]
         if "field" in conversion:
             conversion["field"] = _ask("Public attribute name")

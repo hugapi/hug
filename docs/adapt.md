@@ -342,9 +342,25 @@ you want Python to supply every optional argument. A numeric default in a
 stub can have a different meaning when passed explicitly, as happens with
 `ndmax=0` in some NumPy array signatures.
 
-`--result array` calls `tolist()`. `--result columns` calls
-`to_dict(orient="list")`. Both can materialize a large result and call
-custom code. `--result items` consumes up to the first 100 items. Choose
+**Both table conversions omit the DataFrame index**, even if it has a
+name. For a frame with index `lot` set to `"lot-7"` and one column `count`
+set to `2`, **Table rows** (`--result records`) returns `[{"count": 2}]`.
+**Table columns** (`--result columns`) returns `{"count": [2]}`.
+
+If the lot belongs in the output, review its values before sharing them.
+Check that the index name does not conflict with a column. Then use one
+of these expressions after `return` in the generated Python.
+
+```python
+_result.reset_index().to_dict(orient="records")  # [{"lot": "lot-7", "count": 2}]
+_result.reset_index().to_dict(orient="list")     # {"lot": ["lot-7"], "count": [2]}
+```
+
+To keep the DataFrame in Python, choose **Keep the original result**
+(`--result raw`). Both table conversions and `--result array` (`tolist()`)
+can materialize a large result and call custom code.
+
+`--result items` consumes up to the first 100 items. Choose
 this only when a prefix is useful. Explicit `--bytes` applies even when a
 return type is missing. These are application decisions. Inspecting a
 draft never tries a conversion on the installed library.

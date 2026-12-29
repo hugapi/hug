@@ -45,6 +45,9 @@ class AdaptGuide(unittest.TestCase):
         output = self.interact("edit\nunknown\n1\n\n0\n2\nsave\n")
         self.assertIn("Cannot make this draft", output)
         self.assertIn("Choose a number", output)
+        self.assertLess(
+            output.index("omit the DataFrame index"), output.index("Result [1]")
+        )
         self.assertIn("--result text", output)
         draft = subprocess.check_output(
             [self.hug, "adapt", "math.sqrt", "--result", "text", "--preview"],

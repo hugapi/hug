@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from . import _stdlib_inputs
+from ._adapt_guide import _TABLE_GUIDANCE, review
 from ._explorer import Explorer
 from ._explorer_call import _hidden
 from ._signatures import _hide_default
@@ -402,6 +403,8 @@ def _result(hint, notes, byte_format, result, field):
             "",
             "({0}.mode, {0}.size, {0}.getpixel((0, 0)) if {0}.width and {0}.height else None)",
         )
+    if result in ("records", "columns"):
+        notes.append(_TABLE_GUIDANCE)
     if result == "records":
         notes.append(
             "Export all rows as records. Review size, column names and sensitive data."
@@ -570,7 +573,8 @@ def _render(
                 [
                     "The result passes through unchanged. For non-plain data, choose one option.",
                     "--result text for str() or --field PUBLIC_NAME for one public attribute.",
-                    "--result array for tolist() or --result columns for to_dict(orient='list').",
+                    "--result array calls tolist(). Both --result columns and --result records call to_dict().",
+                    _TABLE_GUIDANCE,
                     "--result items for the first 100 iterable items or --bytes hex for bytes.",
                     "Check the result type first. Conversions may run code or expose private data.",
                 ]
@@ -671,7 +675,7 @@ def main():
     conversions.add_argument(
         "--result",
         choices=["text", "array", "columns", "records", "image", "items", "raw"],
-        help="explicit result conversion",
+        help="explicit result conversion. " + _TABLE_GUIDANCE,
     )
     conversions.add_argument(
         "--field", metavar="PUBLIC_NAME", help="read one public result attribute"
@@ -699,8 +703,6 @@ def main():
             )
         tips = []
         if args.guide:
-            from ._adapt_guide import review
-
             if (
                 args.preview
                 or args.required_only

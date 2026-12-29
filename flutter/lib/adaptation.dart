@@ -554,6 +554,11 @@ class _AdaptationState extends State<_Adaptation> {
                       ),
                     ],
                     if (form['receiver_result'] == null) ...[
+                      if (conversions.contains('records'))
+                        const Text(
+                          'Table rows and Table columns both omit the DataFrame index, even if named. '
+                          'To include it, review its values and add .reset_index() before .to_dict() in Python.',
+                        ),
                       DropdownButtonFormField<String>(
                         key: ValueKey((revision, 'result')),
                         initialValue: conversion,
@@ -579,8 +584,8 @@ class _AdaptationState extends State<_Adaptation> {
                       if (conversion == 'columns' || conversion == 'records')
                         Text(
                           conversion == 'columns'
-                              ? 'Return all rows as lists keyed by column name. Omit the index.'
-                              : 'Return all rows as dictionaries keyed by column name. Omit the index.',
+                              ? 'Return all rows as lists keyed by column name.'
+                              : 'Return all rows as dictionaries keyed by column name.',
                         ),
                       const Text(
                         'Check that the result supports the conversion. Accessing attributes and converting values can run code or reveal data.',

@@ -16,6 +16,12 @@ from hug._local_result import local_result
 from hug._presentation_objects import present
 
 
+def inventory():
+    from pandas import DataFrame
+
+    return DataFrame({"lot": ["lot-7"], "count": [2]}).set_index("lot")
+
+
 class ResultAdapters(unittest.TestCase):
     def saved(self, source):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -85,6 +91,35 @@ class ResultAdapters(unittest.TestCase):
         )
         scope = self.saved(source)
         self.assertEqual(scope["DataFrame"](data='{"n":[2,3]}'), [{"n": 2}, {"n": 3}])
+
+    @unittest.skipUnless(find_spec("pandas"), "requires pandas")
+    def test_table_choices_omit_named_index_until_explicit_python_edit(self):
+        form = {
+            "name": "inventory",
+            "returns": "DataFrame",
+            "kind": "function",
+            "reason": "",
+            "signature": "() -> DataFrame",
+            "parameters": [],
+            "overloads": 0,
+            "doc": "",
+        }
+        for choice, expected, with_index in [
+            ("records", [{"count": 2}], [{"lot": "lot-7", "count": 2}]),
+            ("columns", {"count": [2]}, {"lot": ["lot-7"], "count": [2]}),
+        ]:
+            with self.subTest(choice=choice):
+                source = _render(__name__, form, result=choice)
+                self.assertIn("omit the DataFrame index", source)
+                self.assertIn(".reset_index()", source)
+                self.assertEqual(self.saved(source)["inventory"](), expected)
+                edited = source.replace(
+                    "_result.to_dict", "_result.reset_index().to_dict"
+                )
+                self.assertEqual(self.saved(edited)["inventory"](), with_index)
+        raw = self.saved(_render(__name__, form, result="raw"))["inventory"]()
+        self.assertEqual(raw.index.name, "lot")
+        self.assertEqual(raw.index.tolist(), ["lot-7"])
 
     @unittest.skipUnless(find_spec("numpy"), "requires numpy")
     def test_numeric_scalars_keep_value_without_custom_display_hooks(self):

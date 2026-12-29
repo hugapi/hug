@@ -42,6 +42,12 @@ class AdaptTests(unittest.TestCase):
             sys.executable, "-IB", "-m", "hug._adapt", *args, status=status
         )
 
+    def test_target_help_explains_table_index_loss(self):
+        help_text = self.command(self.hug, "adapt", "pandas.DataFrame", "--help")
+        self.assertIn("omit the DataFrame index", " ".join(help_text.split()))
+        self.assertIn(".reset_index()", help_text)
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_preview_is_exact_and_saves_never_replace(self):
         preview = self.adapt("math.sqrt", "--preview")
         self.assertIn("def sqrt(x: float) -> float:", preview)

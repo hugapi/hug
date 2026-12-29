@@ -106,6 +106,10 @@ void main() {
   ]) {
     testWidgets('Only relevant conversions for $hint', (tester) async {
       final calls = await open(tester, module, hint);
+      expect(
+        find.textContaining('omit the DataFrame index'),
+        hint == 'DataFrame' ? findsOneWidget : findsNothing,
+      );
       await tap(tester, 'Generated default');
       expect(find.text(label), findsWidgets);
       expect(
@@ -142,6 +146,8 @@ void main() {
         symbol: 'DataFrame.from_records',
         kind: 'classmethod',
       );
+      expect(find.textContaining('omit the DataFrame index'), findsOneWidget);
+      expect(find.textContaining('.reset_index()'), findsOneWidget);
       await tap(tester, 'Generated default');
       expect(find.text('Table columns · to_dict'), findsWidgets);
       await tap(tester, 'Table rows · records');
@@ -160,6 +166,7 @@ void main() {
     String kind,
   ) async {
     await open(tester, module, 'Self', symbol: symbol, kind: kind);
+    expect(find.textContaining('omit the DataFrame index'), findsNothing);
     await tap(tester, 'Generated default');
     expect(find.text('Table rows · records'), findsNothing);
   }
