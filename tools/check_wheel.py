@@ -220,6 +220,7 @@ SURFACE_ASSETS = (
     "notebook.dart",
     "story.dart",
     "feed.dart",
+    "local_service.dart",
     "register.dart",
     "temporal.dart",
     "style.dart",

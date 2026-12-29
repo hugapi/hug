@@ -63,7 +63,14 @@ def build(
     trusted_android=None,
     trusted_ios=None,
     unsigned=False,
+    service=None,
+    runtime=None,
+    wheels=(),
 ):
+    if service is not None and platform != "linux":
+        raise ValueError("Use --service only with Linux")
+    if service is None and (runtime or wheels):
+        raise ValueError("Select --service before supplying a native Python runtime")
     model = load(source / "surface.json")
     name = model["name"]
     output = (output or Path(f"{name}-{platform}")).absolute()
@@ -126,8 +133,17 @@ def build(
             check_native(child)
 
     check_native(model["root"])
-    endpoints = _form_endpoints(routes, trusted_actions)
-    samples = _form_endpoints(feeds, trusted_feeds, feed=True)
+    if service is not None:
+        from .service import review
+
+        local = review(
+            service, runtime, wheels, routes, feeds, trusted_actions, trusted_feeds
+        )
+        endpoints = {path: "hug-local:" + path for path in routes}
+        samples = {path: "hug-local:" + path for path in feeds}
+    else:
+        endpoints = _form_endpoints(routes, trusted_actions)
+        samples = _form_endpoints(feeds, trusted_feeds, feed=True)
     if set(trusted_widgets or {}) != set(widgets):
         raise ValueError("Widget was not declared for this target")
     if set(trusted_android or trusted_ios or {}) - (native_tags & set(widgets)):
@@ -188,6 +204,7 @@ def build(
         "notebook.dart",
         "story.dart",
         "feed.dart",
+        "local_service.dart",
         "register.dart",
         "temporal.dart",
         "style.dart",
@@ -324,7 +341,12 @@ def build(
     if platform in ("windows", "macos"):
         package = desktop_installer(platform, output, artifact, model, build_number)
     if platform == "linux":
-        package, verification = _linux_package(artifact, output, model, build_number)
+        if service is not None:
+            from .service import package as package_service
+
+            verification.update(package_service(artifact, runtime, wheels, local))
+        package, info = _linux_package(artifact, output, model, build_number)
+        verification.update(info)
     receipt = {
         "platform": platform,
         "name": name,

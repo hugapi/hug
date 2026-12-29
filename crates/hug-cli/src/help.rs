@@ -17,6 +17,8 @@ Add --runtime DIR for a movable Linux folder with a trusted python-build-standal
 Package a Python source file or named function and explicit supporting files.
 Use hug build . --platform linux --terminal APP_ID --runtime DIR --wheel FILE --output DIR
 for app.py with explicit --include JSON or TOML seed files. Review the runtime and wheels first.
+For Linux Flutter clients add --service FILE.py:GROUP --runtime DIR --wheel FILE and
+grant each local --trusted-action /api/path or --trusted-feed /api/path explicitly.
 Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
 For standalone archives, review --inspect before adding --accept-wheels with --to.

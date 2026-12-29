@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'local_service.dart';
+
 /// Only the two public numeric fields are retained.
 typedef Reading = ({double value, int? cpus});
 
@@ -34,8 +36,20 @@ void configureClient(HttpClient client, Uri endpoint) {
   }
 }
 
+void _checkStatus(int code) {
+  if (code >= 500) throw const HttpException('Service unavailable');
+  if (code == 401 || code == 403) throw const FeedStopped('Access denied');
+  if (code == 429) throw const FeedStopped('Rate limited');
+  if (code != 200) throw const FeedStopped('Check endpoint');
+}
+
 /// One GET with no redirects, cookie jar reuse or persistent connection.
 Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
+  if (endpoint.scheme == 'hug-local') {
+    final reply = await localService.request(endpoint);
+    _checkStatus(reply.code);
+    return decodeReading(jsonEncode(reply.data));
+  }
   configureClient(client, endpoint);
   final request = await client.getUrl(endpoint);
   request.followRedirects = false;
@@ -45,10 +59,7 @@ Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
   request.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
   final response = await request.close();
   final code = response.statusCode;
-  if (code >= 500) throw const HttpException('Service unavailable');
-  if (code == 401 || code == 403) throw const FeedStopped('Access denied');
-  if (code == 429) throw const FeedStopped('Rate limited');
-  if (code != 200) throw const FeedStopped('Check endpoint');
+  _checkStatus(code);
   if (response.headers.contentType?.mimeType != 'application/json') {
     throw const FormatException();
   }

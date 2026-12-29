@@ -9,6 +9,7 @@ import 'collection_store.dart';
 import 'notebook.dart';
 import 'story.dart';
 import 'feed.dart';
+import 'local_service.dart';
 import 'widgets.dart' as plugins;
 
 part 'register.dart';
@@ -260,8 +261,34 @@ Future<String> postForm(Uri endpoint, Node values) async {
   return reply.message ?? 'Result: ${jsonEncode(reply.data)}';
 }
 
+FormReply? _formStatus(int code) {
+  FormReply status(String text) => (message: text, data: null, code: code);
+  switch (code) {
+    case 400:
+    case 422:
+      return status('Entry rejected. Check the submitted values.');
+    case 401:
+      return status('Authentication required. This form sends no credentials.');
+    case 403:
+      return status('Access denied.');
+    case 409:
+      return status('Conflict. Refresh before editing again.');
+    case 204:
+      return status('Submitted.');
+  }
+  if (code < 200 || code >= 300) {
+    throw const FormatException('Unconfirmed response');
+  }
+  return null;
+}
+
 /// One explicit submission. Never follow redirects or retry a write.
 Future<FormReply> postEntry(Uri endpoint, Node values) async {
+  if (endpoint.scheme == 'hug-local') {
+    final reply = await localService.request(endpoint, values);
+    return _formStatus(reply.code) ??
+        (message: null, data: reply.data, code: reply.code);
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   configureClient(client, endpoint);
   Future<FormReply> send() async {
@@ -272,26 +299,9 @@ Future<FormReply> postEntry(Uri endpoint, Node values) async {
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     request.add(utf8.encode(jsonEncode(values)));
     final response = await request.close();
-    FormReply status(String text) =>
-        (message: text, data: null, code: response.statusCode);
-    switch (response.statusCode) {
-      case 400:
-      case 422:
-        return status('Entry rejected. Check the submitted values.');
-      case 401:
-        return status(
-          'Authentication required. This form sends no credentials.',
-        );
-      case 403:
-        return status('Access denied.');
-      case 409:
-        return status('Conflict. Refresh before editing again.');
-      case 204:
-        return status('Submitted.');
-    }
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        response.headers.contentType?.mimeType != 'application/json') {
+    final status = _formStatus(response.statusCode);
+    if (status != null) return status;
+    if (response.headers.contentType?.mimeType != 'application/json') {
       throw const FormatException('Unconfirmed response');
     }
     final bytes = <int>[];
@@ -649,7 +659,12 @@ class _FormState extends State<PreviewForm> {
           spacing: 18,
           children: [
             for (final field in widget.spec['fields']) input(field),
-            if (widget.endpoint != null) Text('Send to ${widget.endpoint}'),
+            if (widget.endpoint case final endpoint?)
+              Text(
+                endpoint.scheme == 'hug-local'
+                    ? 'On this device · ${endpoint.path}'
+                    : 'Send to $endpoint',
+              ),
             FilledButton(
               onPressed:
                   widget.disabled ||

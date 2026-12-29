@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .._bundle import _LIMIT, _read
-from .._portable import _copy_runtime, _install, _review_imports
+from .._portable import _app_runtime
 from .._standalone import _check
 from .distribution import _linux_package
 
@@ -46,18 +46,7 @@ def build(project, identifier, output, number, runtime, wheels, include):
     try:
         root = output / "bundle"
         root.mkdir()
-        interpreter = root.resolve() / "runtime"
-        _copy_runtime(runtime.resolve(), interpreter)
-        hashes, libraries = _install(interpreter, wheels)
-        missing = _review_imports(
-            interpreter, {"target": "app.py", "files": {"app.py": source}}
-        )
-        if missing:
-            raise ValueError(
-                "Check direct imports and trusted wheels before packaging app.py: "
-                + missing[:500]
-            )
-        (root / "app.py").write_bytes(source.encode())
+        hashes, libraries = _app_runtime(root, runtime, wheels, source)
         (root / "seeds").mkdir()
         for filename, data in seeds.items():
             (root / "seeds" / filename).write_bytes(data)

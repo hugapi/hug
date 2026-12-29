@@ -106,6 +106,10 @@ def _bindings(bindings, suffix):
 
 
 def _build(args):
+    if args.service is not None and (
+        args.platform != "linux" or args.terminal is not None
+    ):
+        raise ValueError("Use --service with a Linux Flutter app")
     if args.terminal is not None:
         from .surface.terminal import build
 
@@ -141,8 +145,7 @@ def _build(args):
             args.include
             or args.capability
             or args.standalone
-            or args.runtime
-            or args.wheel
+            or (args.service is None and (args.runtime or args.wheel))
         ):
             raise ValueError("Keep source bundle options separate from --platform")
         widgets = _bindings(
@@ -165,6 +168,9 @@ def _build(args):
             trusted_android=channels if args.platform == "android" else None,
             trusted_ios=channels if args.platform == "ios" else None,
             unsigned=args.unsigned,
+            service=args.service,
+            runtime=args.runtime,
+            wheels=args.wheel,
         )
     if (
         args.trusted_widget
@@ -440,6 +446,11 @@ def _build_options(commands):
         "--platform",
         choices=("web", "linux", "windows", "macos", "android", "ios"),
         help="build a public surface.json project directory",
+    )
+    build.add_argument(
+        "--service",
+        metavar="FILE.py:GROUP",
+        help="bundle a trusted Python group for Linux, granting local /api/ paths with --trusted-action or --trusted-feed",
     )
     build.add_argument(
         "--terminal",
