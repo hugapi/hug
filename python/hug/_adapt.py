@@ -17,7 +17,6 @@ from ._explorer import Explorer
 from ._explorer_call import _hidden
 from ._signatures import _hide_default
 
-
 _ARRAY_AND_COLUMNS = (
     "--result array for tolist() or --result columns for to_dict(orient='list')."
 )
