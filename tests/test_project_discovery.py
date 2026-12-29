@@ -266,6 +266,16 @@ def start():
                 reader.unlink()
                 (self.root / "imports").unlink()
 
+        self.write("pkg/sub/_other.py", "v=1")
+        self.write("pkg/a.py", "from .sub._other import v\ndef value():return v")
+        self.write("pkg/b.py", "import sub.db\ndef read():return str(sub.db.conn)")
+        with server(self.root, "pkg/", api=True) as host:
+            status, data = api_request(host, "/b/read", b"{}")
+            self.assertEqual((status, json.loads(data)), (200, "open"))
+            self.assertEqual((self.root / "imports").read_text(), "x")
+        self.write("pkg/a.py", "from .sub.db import start\ndef value():return 1")
+        self.assertIn("imported twice", self.cli("serve", "pkg/", success=False))
+
     def test_conflicts_before_import(self):
         self.write("billing/__init__.py", "def invoices(kind,n):pass")
         self.write("billing/invoices.py", "def create(n):pass")

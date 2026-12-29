@@ -39,6 +39,16 @@ def alias_module(source, destination, count, path):
     """Publish the same package chain under both local import spellings."""
     # Import normally links a child on its parent. A sys.modules cache hit
     # skips that step, so preserve it for each package as well as the leaf.
+    # Check the leaf even if a conflicting parent prevents alias publication.
+    prior = sys.modules.get(destination)
+    if (
+        prior
+        and prior is not sys.modules[source]
+        and Path(vars(prior).get("__file__") or "").resolve() == path
+    ):
+        raise ValueError(
+            f"{path.name} was imported twice. Use consistent package-relative imports."
+        )
     names = source.split(".")
     aliases = destination.split(".")
     parent = None
@@ -50,13 +60,18 @@ def alias_module(source, destination, count, path):
         module = sys.modules[original]
         existing = sys.modules.setdefault(alias, module)
         if existing is not module:
+            # A prior relative import and an absolute import may already
+            # have created distinct namespace objects for the same directory.
+            # Link only the shared descendant, leaving both parents intact.
             if (
-                existing
-                and Path(vars(existing).get("__file__") or "").resolve() == path
-            ):
-                raise ValueError(
-                    f"{path.name} was imported twice. Use consistent package-relative imports."
+                remaining
+                and existing
+                and set(vars(existing).get("__path__", ())).intersection(
+                    vars(module).get("__path__", ())
                 )
+            ):
+                parent = existing
+                continue
             # A previously imported package owns this name. Never graft
             # project children onto it or replace its attributes.
             return
