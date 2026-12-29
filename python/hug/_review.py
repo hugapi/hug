@@ -146,13 +146,19 @@ def _local(snapshot, tree):
             for index, (key, _, _, annotation) in enumerate(
                 _stubs.parameters(implementation[0])
             ):
-                if key.startswith("_") or annotation is not None:
+                if key.startswith("_"):
                     continue
                 types = {
                     ast.unparse(row[index][3]) if row[index][3] else None
                     for row in declarations
                 }
-                if len(types) == 1:
+                if annotation is not None:
+                    if types - {None, ast.unparse(annotation)}:
+                        diagnostics.append(
+                            f"{key}: inline annotation takes precedence. "
+                            f"The {source} stub spells the annotation differently."
+                        )
+                elif len(types) == 1:
                     hints[key] = types.pop()
                 else:
                     diagnostics.append(
@@ -214,6 +220,15 @@ def _local(snapshot, tree):
                 "example": any(key in case["inputs"] for case in cases),
             }
         )
+    if source == "override":
+        inputs = [field["name"] for field in fields if field["stub_type"]]
+        if inputs:
+            diagnostics.append(
+                f"HUG_STUB_PATH provides hints for {', '.join(inputs)}. "
+                "A trusted run may apply these types even when a static control "
+                "is unresolved. For disposable checks, unset HUG_STUB_PATH "
+                "and use an adjacent .pyi."
+            )
     return {
         **changes.declarations(tree, snapshot),
         "snapshot": snapshot,

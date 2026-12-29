@@ -130,6 +130,48 @@ class AdjacentConsistency(unittest.TestCase):
         self.stub.unlink()
         self.assert_stub_blocked()
 
+    def test_override_alias_explains_unresolved_control_before_trusted_run(self):
+        other = self.override_project()
+        (other / "file.pyi").write_text(
+            "Mass = float\n" + STUB.replace("float", "Mass")
+        )
+        _, review = self.inspect()
+        weight = review["fields"][0]
+        self.assertEqual(review["source"], "override")
+        self.assertEqual(weight["stub_type"], "Mass")
+        self.assertIsNone(weight["type_source"])
+        self.assertIsNone(weight["control"])
+        note = next(n for n in review["diagnostics"] if "HUG_STUB_PATH" in n)
+        self.assertIn("weight", note)
+        self.assertIn("trusted run", note)
+        self.assertIn("disposable checks", note)
+        self.assertIn(note, self.command("inspect", "quote", "--types", machine=False))
+        self.assert_stub_blocked()
+        result = self.command("run", "quote", "10.5", machine=False)
+        self.assertEqual(result.strip(), "13.125")
+        self.command("run", "quote", "oops", machine=False, status=2)
+        self.assertIn("invalid_float", self.stderr)
+
+    def test_differing_stub_annotation_keeps_inline_control(self):
+        self.source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def quote(weight: str): return type(weight).__name__\n"
+        )
+        for root in ("", str(self.root)):
+            self.stub_path = root
+            with self.subTest(root=root):
+                self.stub.write_text("def quote(weight: float): ...")
+                _, review = self.inspect()
+                field = review["fields"][0]
+                self.assertEqual(field["type_source"], "inline")
+                self.assertEqual(field["control"], "text")
+                self.assertIn(
+                    "weight: inline annotation takes precedence",
+                    str(review["diagnostics"]),
+                )
+                self.stub.write_text("def quote(weight: str): ...")
+                self.assertEqual(self.inspect()[1]["diagnostics"], [])
+
     def test_uncertain_override_never_supplies_adjacent_evidence(self):
         other = self.override_project()
         candidate = other / "file.pyi"
