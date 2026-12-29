@@ -148,7 +148,7 @@ def startup():
     namespace = sys._getframe(1).f_globals
 
     def declare(fn):
-        from ._compat import API
+        from ._compat import API, _starting
         from ._local import _supply
 
         if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
@@ -173,12 +173,20 @@ def startup():
         if inspect.iscoroutinefunction(fn):
 
             async def hook():
-                await fn(**initialize())
+                token = _starting.set(True)
+                try:
+                    await fn(**initialize())
+                finally:
+                    _starting.reset(token)
                 yield
         else:
 
             def hook():
-                _supply(fn, initialize())
+                token = _starting.set(True)
+                try:
+                    _supply(fn, initialize())
+                finally:
+                    _starting.reset(token)
                 yield
 
         register(hook, namespace)

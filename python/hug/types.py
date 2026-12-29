@@ -77,7 +77,7 @@ class Type:
 
 class Codec(Type):
     def __class_getitem__(cls, items):
-        return type(cls.__name__, (cls,), {"items": items})
+        return type(cls.__name__, (cls,), {"items": staticmethod(items)})
 
     items = None
 
@@ -108,12 +108,38 @@ def smart_boolean(value):
     raise KeyError("Invalid value passed in for true/false field")
 
 
-class DelimitedList(Codec):
+def uses_context(hint):
+    origin = get_origin(hint)
+    if origin is Annotated:
+        return uses_context(get_args(hint)[0])
+    if origin in (UnionType, Union):
+        return any(uses_context(part) for part in get_args(hint))
+    return getattr(hint, "__hug_context__", False) is True
+
+
+class _Composite(Codec):
+    __hug_codec__ = True
+
+    @property
+    def __hug_context__(self):
+        items = self.items if isinstance(self.items, tuple) else (self.items,)
+        return any(
+            uses_context(item)
+            for item in (
+                *items,
+                *getattr(self, "steps", ()),
+                *getattr(self, "types", ()),
+                getattr(self, "convert", None),
+            )
+        )
+
+
+class DelimitedList(_Composite):
     def __init__(self, using=",", split_repeated=False):
         self.__doc__ = f"Values separated by {using}"
         self.using, self.split_repeated = using, split_repeated
 
-    def __call__(self, value):
+    def __call__(self, value, context=None):
         if isinstance(value, str):
             value = value.split(self.using, 4096)
         elif self.split_repeated:
@@ -125,11 +151,15 @@ class DelimitedList(Codec):
             value = parts
         if len(value) > 4096:
             raise ValueError("Expected at most 4096 items")
-        return [self.items(item) for item in value] if self.items else value
+        return (
+            [convert(self.items, item, context) for item in value]
+            if self.items
+            else value
+        )
 
 
-class InlineDictionary(Codec):
-    def __call__(self, value):
+class InlineDictionary(_Composite):
+    def __call__(self, value, context=None):
         if isinstance(self.items, tuple) and len(self.items) != 2:
             raise ValueError("InlineDictionary expects a key type and a value type.")
         key, item = (
@@ -141,7 +171,7 @@ class InlineDictionary(Codec):
             raise ValueError("Expected at most 4096 entries")
         for pair in pairs:
             k, v = pair.split(":", 1)
-            result[key(k.strip())] = item(v.strip())
+            result[convert(key, k.strip(), context)] = convert(item, v.strip(), context)
         return result
 
 
@@ -167,28 +197,28 @@ class Mapping(OneOf):
         return self.mapping[super().__call__(value)]
 
 
-class Chain(Codec):
+class Chain(_Composite):
     def __init__(self, *steps):
         self.steps = steps
 
-    def __call__(self, value):
+    def __call__(self, value, context=None):
         for step in self.steps:
-            value = step(value)
+            value = convert(step, value, context)
         return value
 
 
 class Nullable(Chain):
-    def __call__(self, value):
-        return None if value is None else super().__call__(value)
+    def __call__(self, value, context=None):
+        return None if value is None else super().__call__(value, context)
 
 
-class InRange(Codec):
+class InRange(_Composite):
     def __init__(self, lower, upper, convert=number):
         self.__doc__ = f"At least {lower} and less than {upper}"
         self.lower, self.upper, self.convert = lower, upper, convert
 
-    def __call__(self, value):
-        value = self.convert(value)
+    def __call__(self, value, context=None):
+        value = convert(self.convert, value, context)
         if value < self.lower:
             raise ValueError(f"'{value}' is less than the lower limit {self.lower}")
         if value >= self.upper:
@@ -196,12 +226,16 @@ class InRange(Codec):
         return value
 
 
-class Multiple(Codec):
-    def __call__(self, value):
+class Multiple(_Composite):
+    def __call__(self, value, context=None):
         values = value if isinstance(value, list) else [value]
         if len(values) > 4096:
             raise ValueError("Expected at most 4096 items")
-        return [self.items(item) for item in values] if self.items else values
+        return (
+            [convert(self.items, item, context) for item in values]
+            if self.items
+            else values
+        )
 
 
 class JSON(Codec):
@@ -220,53 +254,53 @@ class JSON(Codec):
             raise ValueError("Incorrectly formatted JSON provided") from None
 
 
-class Multi(Codec):
+class Multi(_Composite):
     def __init__(self, *types):
         self.types = types
         self.__doc__ = "Accepts any of the following value types:\n" + "\n".join(
             t.__doc__ or "" for t in types
         )
 
-    def __call__(self, value):
+    def __call__(self, value, context=None):
         for cast in self.types:
             try:
-                return cast(value)
+                return convert(cast, value, context)
             except (ValueError, TypeError, LookupError, ArithmeticError):
                 continue
         raise ValueError(self.__doc__)
 
 
-class LessThan(Codec):
+class LessThan(_Composite):
     def __init__(self, limit, convert=number):
         self.limit, self.convert = limit, convert
         self.__doc__ = f"Less than {limit}"
 
-    def __call__(self, value):
-        value = self.convert(value)
+    def __call__(self, value, context=None):
+        value = convert(self.convert, value, context)
         if not value < self.limit:
             raise ValueError(f"'{value}' must be less than {self.limit}")
         return value
 
 
-class GreaterThan(Codec):
+class GreaterThan(_Composite):
     def __init__(self, minimum, convert=number):
         self.minimum, self.convert = minimum, convert
         self.__doc__ = f"Greater than {minimum}"
 
-    def __call__(self, value):
-        value = self.convert(value)
+    def __call__(self, value, context=None):
+        value = convert(self.convert, value, context)
         if not value > self.minimum:
             raise ValueError(f"'{value}' must be greater than {self.minimum}")
         return value
 
 
-class Length(Codec):
+class Length(_Composite):
     def __init__(self, lower, upper, convert=text):
         self.lower, self.upper, self.convert = lower, upper, convert
         self.__doc__ = f"Length at least {lower} and less than {upper}"
 
-    def __call__(self, value):
-        value = self.convert(value)
+    def __call__(self, value, context=None):
+        value = convert(self.convert, value, context)
         if len(value) < self.lower:
             raise ValueError(
                 f"'{value}' is shorter than the lower limit of {self.lower}"
@@ -283,25 +317,25 @@ class ShorterThan(Length):
         super().__init__(0, limit, convert)
 
 
-class LongerThan(Codec):
+class LongerThan(_Composite):
     def __init__(self, limit, convert=text):
         self.limit, self.convert = limit, convert
         self.__doc__ = f"Longer than {limit}"
 
-    def __call__(self, value):
-        value = self.convert(value)
+    def __call__(self, value, context=None):
+        value = convert(self.convert, value, context)
         if len(value) <= self.limit:
             raise ValueError(f"'{value}' must be longer than {self.limit}")
         return value
 
 
-class CutOff(Codec):
+class CutOff(_Composite):
     def __init__(self, limit, convert=text):
         self.limit, self.convert = limit, convert
         self.__doc__ = f"Keep the first {limit} characters"
 
-    def __call__(self, value):
-        return self.convert(value)[: self.limit]
+    def __call__(self, value, context=None):
+        return convert(self.convert, value, context)[: self.limit]
 
 
 class MarshmallowInputSchema(Codec):
@@ -338,6 +372,7 @@ class MarshmallowReturnSchema:
     def __init__(self, schema):
         from ._marshmallow import result
 
+        self.schema = schema
         self.project = result(schema)
         self.__doc__ = schema.__doc__ or type(schema).__name__
 
@@ -441,6 +476,8 @@ def convert(hint, value, context=None):
 
 def result_type(hint):
     """Legacy result names declare the same public scalar as their Python type."""
+    if isinstance(hint, MarshmallowReturnSchema):
+        return hint.schema
     for codec, kind in (
         (number, int),
         (text, str),

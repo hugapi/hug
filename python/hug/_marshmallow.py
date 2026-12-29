@@ -179,7 +179,7 @@ def plan(schema, *, output):
     return visit(schema, schema.many, 0)
 
 
-def request(schema, name):
+def request(schema, name, *, codec_context=None):
     from marshmallow import RAISE, ValidationError
 
     from ._projection import ProjectionError
@@ -189,7 +189,13 @@ def request(schema, name):
     def validate(encoded):
         value = json.loads(encoded)
         try:
-            return schema.load(check(value, name), unknown=RAISE)
+            loader = schema
+            if codec_context is not None:
+                from copy import deepcopy
+
+                loader = deepcopy(schema)
+                loader.context = codec_context.get()
+            return loader.load(check(value, name), unknown=RAISE)
         except (ValidationError, ProjectionError):
             raise InputError(name, f"Check the value at {name}.") from None
 

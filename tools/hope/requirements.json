@@ -581,7 +581,9 @@
       "tests/test_managed.py::Managed.test_parent_policy",
       "tests/test_managed.py::Managed.test_negotiation_middleware_and_wsgi",
       "tests/test_managed.py::Managed.test_legacy_context_and_challenges",
-      "tests/test_managed.py::Managed.test_codec_context"
+      "tests/test_managed.py::Managed.test_codec_context",
+      "tests/test_managed.py::Managed.test_context_denial_on_the_native_listener",
+      "tests/test_asgi.py::Bridge.test_module_context_denies_before_plain_http"
     ],
     "gap": ""
   },

@@ -86,6 +86,34 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_module_context_denies_before_plain_http(self):
+        import sys
+        from unittest.mock import patch
+
+        mod = ModuleType("context_denial")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - test module
+                """import hug
+events=[]
+@hug.context_factory()
+def context():
+    events.append("check")
+    raise PermissionError
+@hug.get("/sealed")
+def sealed():
+    events.append("run")
+    return "private"
+""",
+                vars(mod),
+            )
+            for legacy in (False, True):
+                with hug.TestClient(mod, legacy_http=legacy) as c:
+                    self.assertEqual(c.get("/sealed").status_code, 403)
+            app = Application(mod, host="testserver")
+            await self.start(app)
+            self.assertEqual((await http(app, path="/sealed"))[0]["status"], 403)
+            self.assertEqual(mod.events, ["check"] * 3)
+
     async def test_legacy_public_cors(self):
         routes = hug.Group()
         calls = []

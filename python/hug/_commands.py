@@ -104,12 +104,7 @@ def _plan(function, bridge, entry=None, sig=None):
     from ._worker import _handler
 
     if sig is None:
-        if entry and entry.command_version is not None:
-            from ._signatures import resolve
-
-            sig = resolve(function, command_help=True)[0]
-        else:
-            sig = signature(function)
+        sig = signature(function, entry)
     validate_metadata(sig)
     hints = {}
     paths = set()

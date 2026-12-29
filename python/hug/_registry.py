@@ -306,6 +306,13 @@ def _register(
         function = raw(function)
         if not callable(function):
             raise TypeError("Register a callable.")
+        if (
+            command_version is not None
+            and "version" in inspect.signature(function).parameters
+        ):
+            raise ValueError(
+                "Rename the version parameter or omit @hug.cli(version=...)."
+            )
         label = getattr(function, "__name__", None) if name is None else name
         if kind in _HTTP and name is None:
             label = "/" + label

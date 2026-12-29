@@ -231,7 +231,7 @@ def _inputs(fields, sensitive):
 
 
 def _describe(fn, entry, handler, sensitive):
-    signature = resolved_signature(fn)
+    signature = resolved_signature(fn, entry)
     _, _, _, fields = handler(fn, signature, entry.action, entry, None)
     inputs = _inputs(fields, sensitive)
     if entry.kind == "patch":

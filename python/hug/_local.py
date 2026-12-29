@@ -333,20 +333,21 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
     module = sys.modules.get(fn.__module__)
     hooks = ("__hug_context_factory__", "__hug_delete_context__")
     context_module = module
-    legacy_hooks = False
-    if owner is not None and binding and binding.kind in _HTTP:
+    http_hooks = False
+    if binding and binding.kind in _HTTP:
+        declaring = sys.modules.get(binding.declaring_namespace.get("__name__"))
         parents = (sys.modules.get(name) for name in binding.context_parents)
         owners = {
             m
-            for m in (module, *parents, owner)
+            for m in (module, declaring, *parents, owner)
             if m and any(name in vars(m) for name in hooks)
         }
         if len(owners) > 1:
             raise ValueError("Choose one context owner when extending an API.")
         if owners:
             context_module = owners.pop()
-            legacy_hooks = True
-    if not checks and not injections and not legacy_hooks and codec_context is None:
+            http_hooks = True
+    if not checks and not injections and not http_hooks and codec_context is None:
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (

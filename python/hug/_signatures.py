@@ -74,7 +74,11 @@ def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
         if name.startswith("_"):
             replacements[name] = inspect.Parameter.empty
         elif isinstance(param.annotation, str):
-            if command_help and _description(param.annotation):
+            if _description(param.annotation):
+                if not command_help:
+                    raise ValueError(
+                        f"{name}: use Annotated[str, hug.Argument(help=...)] for command help."
+                    )
                 from ._commands import Argument
 
                 replacements[name] = typing.Annotated[
@@ -494,6 +498,8 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     return sig, info
 
 
-def signature(fn) -> inspect.Signature:
+def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
-    return resolve(fn)[0]
+    return resolve(
+        fn, command_help=getattr(entry, "command_version", None) is not None
+    )[0]

@@ -153,6 +153,11 @@ def include():
                 rule(1)("1")
         app = hug.Group()
 
+        @app.get("/numbers")
+        @app.post("/numbers")
+        def numbers(value: types.Multiple[int]()):
+            return value
+
         @app.get("/tag")
         @hug.local()
         def tag(value: types.cut_off(3), count: types.greater_than(0)):
@@ -161,6 +166,15 @@ def include():
         self.assertEqual(tag("long", "2"), "lonlon")
         with hug.TestClient(app) as client:
             self.assertEqual(
+                client.get("/numbers", params={"value": ["1", "2"]}).json(), [1, 2]
+            )
+            self.assertEqual(
+                client.post("/numbers", json={"value": [1, 2]}).json(), [1, 2]
+            )
+            self.assertEqual(
+                client.post("/numbers", json={"value": [1] * 129}).status_code, 400
+            )
+            self.assertEqual(
                 client.get("/tag", params={"value": "long", "count": "2"}).json(),
                 "lonlon",
             )
@@ -168,6 +182,90 @@ def include():
                 client.get("/tag", params={"value": "long", "count": "0"}).status_code,
                 400,
             )
+
+    def test_startup_rejects_late_middleware(self):
+        mod = ModuleType("late_middleware")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - test module
+                """import hug
+@hug.startup()
+def initialize(api):
+    api.http.add_middleware(object())
+@hug.get("/ok")
+def ok():
+    return 42
+""",
+                vars(mod),
+            )
+            for _ in range(2):
+                with (
+                    self.assertRaisesRegex(ValueError, "before startup"),
+                    hug.TestClient(mod),
+                ):
+                    self.fail()
+                self.assertNotIn("__hug_middleware__", vars(mod))
+
+    def test_context_denial_on_the_native_listener(self):
+        import tempfile
+
+        from test_runtime import request, server
+
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root, "secure.py")
+            source.write_text("""import hug
+from pathlib import Path
+@hug.context_factory()
+def context():
+    raise PermissionError
+@hug.get("/sealed")
+def sealed():
+    Path("ran").touch()
+    return "private"
+""")
+            with server(Path(root), "secure.py", dev=True) as host:
+                status, _, body = request(host, path="/sealed")
+                self.assertEqual(status, 403)
+                self.assertNotIn("private", body)
+                self.assertFalse(Path(root, "ran").exists())
+
+    def test_legacy_runtime_help(self):
+        import os
+        import subprocess
+        import tempfile
+
+        from test_runtime import HUG
+
+        with self.assertRaisesRegex(ValueError, "version parameter"):
+
+            @hug.cli(version="1.0")
+            def collide(version: bool = False):
+                return version
+
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "sample.py").write_text("""import hug
+@hug.cli(version="9")
+def echo(name:"The name"):
+    return name
+@hug.cli()
+def later():
+    return "more"
+""")
+            for args, expected in (
+                (["inspect", "--runtime", "sample.py"], "later"),
+                (["run", "sample.py", "echo", "--version"], "9"),
+                (["run", "sample.py", "echo", "Joe"], "Joe"),
+            ):
+                result = subprocess.run(
+                    [HUG, *args],
+                    cwd=root,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
 
     def test_codec_context(self):
         module = ModuleType("converter_context")
@@ -190,6 +288,11 @@ def offset(value,context):
 @hug.local()
 def quantity(value:offset):
     return value
+from typing import Annotated
+@hug.get("/nested")
+@hug.local()
+def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nullable(offset), d:hug.types.multi(offset), e:hug.types.DelimitedList[offset]()):
+    return [a,b,c,d,e]
 """,
                 vars(module),
             )
@@ -204,6 +307,18 @@ def quantity(value:offset):
                 module.events,
                 ["start", ("end", 1), "start", ("end", 3), "start", ("end", 5)],
             )
+
+            module.events.clear()
+            self.assertEqual(
+                module.nested("1", "2", "3", "4", "5,6"), [2, 3, 4, 5, [6, 7]]
+            )
+            with hug.TestClient(module) as c:
+                result = c.get(
+                    "/nested",
+                    params={"a": "1", "b": "2", "c": "3", "d": "4", "e": "5,6"},
+                )
+                self.assertEqual(result.json(), [4, 5, 6, 7, [8, 9]])
+            self.assertEqual(module.events, ["start", ("end", 1), "start", ("end", 3)])
 
     def test_old_command_spelling(self):
         api = hug.API("shop")
@@ -462,6 +577,12 @@ def quantity(value:offset):
             calls.append("handler")
             return batch
 
+        @app.post("/wrapped")
+        def wrapped(
+            line: hug.types.MarshmallowInputSchema(Line()),
+        ) -> hug.types.MarshmallowReturnSchema(Line()):
+            return line
+
         @app.post("/named")
         def named(batch: Batch()) -> Batch():
             return batch
@@ -480,6 +601,16 @@ def quantity(value:offset):
         self.assertEqual(calls, [])
         with hug.TestClient(app) as client:
             row = {"name": "a", "count": 1}
+            self.assertEqual(
+                client.post(
+                    "/wrapped", json={"line": dict(row, internal="private")}
+                ).json(),
+                row,
+            )
+            self.assertEqual(
+                client.post("/wrapped", json={"line": dict(row, count=0)}).status_code,
+                400,
+            )
             reply = client.post(
                 "/check", json={"items": [dict(row, internal="hidden")]}
             )

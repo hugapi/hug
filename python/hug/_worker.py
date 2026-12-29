@@ -170,6 +170,8 @@ def _fields(
     cli=False,
     codec_context=None,
 ):
+    from .types import MarshmallowInputSchema, Multiple
+
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -233,12 +235,22 @@ def _fields(
                 nullable = True
                 if param.default is None:
                     param = param.replace(default=empty)
+        wrapped = isinstance(annotation, MarshmallowInputSchema)
+        if wrapped and records is not None:
+            annotation = annotation.schema
         if records is not None and (model := model_kind(annotation)):
             if param.default is not empty:
                 raise ValueError(
                     f"{name}: use a required model or a nullable model with default None"
                 )
-            schema, converters[name] = request_model(annotation, name, model)
+            if wrapped:
+                from ._marshmallow import request
+
+                schema, converters[name] = request(
+                    annotation, name, codec_context=codec_context
+                )
+            else:
+                schema, converters[name] = request_model(annotation, name, model)
             yield (
                 name,
                 model,
@@ -312,6 +324,15 @@ def _fields(
                 kind = "nonempty_textarea" if kind else "textarea"
         from .types import Mapping, OneOf, convert, number, wire_codec
 
+        if isinstance(annotation, Multiple) and annotation.items in (
+            int,
+            float,
+            str,
+            bool,
+            None,
+        ):
+            annotation = list[annotation.items or str]
+
         if (
             converters is not None
             and wire_codec(annotation)
@@ -341,7 +362,7 @@ def _fields(
                 param = param.replace(default=str(param.default))
             if param.default is not empty and type(param.default) is not str:
                 raise ValueError(f"{name}: use a text default or omit it")
-            annotation = str
+            annotation = list[str] if isinstance(annotation, Multiple) else str
         if cli and annotation is Path:
             # Transport paths as text. Only the command decides whether to
             # expand, resolve, authorize or open a path.
@@ -918,7 +939,9 @@ def _application(
                 # Resolve postponed annotations once, only for the selected
                 # command. Reuse the signature whichever parser handles it.
                 function = selected[0][0]
-                sig = signatures[id(function)] = resolved_signature(function)
+                sig = signatures[id(function)] = resolved_signature(
+                    function, selected[0][1]
+                )
                 if has_command_metadata(sig):
                     from ._registry import Registration
 
@@ -979,7 +1002,7 @@ def _application(
                         signatures[id(function)] = (
                             selected_signature(function, filename, name, text_review)
                             if text_review and registration is None
-                            else resolved_signature(function)
+                            else resolved_signature(function, registration)
                         )
                     plan = _handler(
                         function,
@@ -1247,7 +1270,9 @@ def _inspect(selected, app_path):
         print(function.__name__)
         if doc := inspect.getdoc(function):
             print("  " + doc.splitlines()[0])
-        signature = resolved_signature(function)
+        signature = resolved_signature(
+            function, next((e for e in entries if e.command_version is not None), None)
+        )
         for entry in entries:
             method = methods.get(entry.kind, entry.kind.upper())
             if entry.kind == "stream":
@@ -1493,12 +1518,11 @@ def _handler(
         )
     from contextvars import ContextVar
 
+    from .types import uses_context
+
     codec_context = (
         ContextVar("hug_codec_context", default=None)
-        if any(
-            getattr(p.annotation, "__hug_context__", False) is True
-            for p in signature.parameters.values()
-        )
+        if any(uses_context(p.annotation) for p in signature.parameters.values())
         else None
     )
     handler, name, doc, fields = _adapter(

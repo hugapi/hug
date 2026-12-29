@@ -148,7 +148,7 @@ def _validate(path, load, handler):
     for entry in entries:
         source = local_source(path, entry.module_file) or "<external>"
         try:
-            signature = resolved_signature(entry.function)
+            signature = resolved_signature(entry.function, entry)
             if entry.kind == "cli":
                 from ._commands import validate_metadata
 

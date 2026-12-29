@@ -71,17 +71,24 @@ input into a list. Use `DelimitedList[int](",")` to split one string.
 4,096 entries. `multi` tries conversions in order on ordinary input errors.
 Unexpected exceptions propagate. `json` accepts JSON text or comma-split
 fragments and enforces the same byte, depth and duplicate-key checks as the
-body decoder. Parsed Python objects passed directly are trusted inputs.
+body decoder. On the wire, `hug.types.json` is a text field containing JSON.
+Use a model for structured request bodies. `Multiple[int]()` accepts repeated
+query fields and JSON integer arrays, with the native limit of 128 entries. Parsed Python objects passed directly are trusted inputs.
 
 Use `hug.types.accept(converter)` for an existing callable. With
 `accept_context=True`, declare a parameter named `context`. Converters on
-the same operation share its invocation context. Keep application exceptions
+the same operation share its invocation context, including converters inside
+`Chain`, `Nullable`, `multi`, delimited lists and `Annotated`. Every ordinary
+HTTP operation runs the declaring module's context hooks, even without a
+directive. Use `requires=` or a provider for explicit authorization. Keep application exceptions
 private and use `error_text=` for public validation messages.
 
 ## Port a module
 
 `@hug.startup()` runs synchronous or asynchronous initializers in declaration
 order at each module worker startup. A callback can take `api` or no arguments.
+Register middleware at module scope before startup. Registering it from a
+startup callback is refused to avoid adding a copy on every lifespan.
 Use `@hug.lifespan` to release resources after serving. Reuse a test client
 to keep a single lifespan across several calls.
 
@@ -100,9 +107,10 @@ typed results, providers or combined formats. The helpers `hug.redirect.permanen
 `found`, `see_other` and `temporary` send 301, 302, 303 and 307 respectively.
 
 `output=hug.output_format.html` serves trusted HTML strings without escaping.
-The PNG formatter also accepts an unannotated handler returning a loaded
-Pillow Image in RGB, RGBA or L mode up to four megapixels. It encodes the
-pixels without copying image metadata. Downloads are capped at 16 MiB.
+The PNG formatter also accepts an unannotated handler returning a plain
+`PIL.Image.Image` in RGB, RGBA or L mode up to four megapixels. It encodes the
+pixels without copying image metadata. Call `.copy()` on an opened image to
+materialize pixels from a file-specific Pillow subclass. Downloads are capped at 16 MiB.
 
 ## Choose authority once
 
@@ -316,7 +324,9 @@ with hug.TestClient(orders) as client:
     assert client.post("/line", json={"sku": "A", "quantity": 0}).status_code == 400
 ```
 
-Omit `inputs=` to send the same object under the `line` key. Declare
+Omit `inputs=` to send the same object under the `line` key. The legacy
+`hug.types.MarshmallowInputSchema(Line())` and
+`hug.types.MarshmallowReturnSchema(Line())` wrappers use the same wire plan. Declare
 String, Integer, Float, Boolean or Nested fields with direct public names.
 Wire types are checked before load, so a quoted number is rejected for
 an integer field. A schema can expand to 512 fields and 16 nested levels.

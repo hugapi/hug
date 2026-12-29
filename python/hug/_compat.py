@@ -5,6 +5,7 @@ import json
 import mimetypes
 import re
 import sys
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import unquote, unquote_plus
 
@@ -12,6 +13,14 @@ from ._local import Request, call
 from ._projection import compile_result
 from ._registry import Group, _extend, bindings
 from ._response import FileResponse, _download
+
+_starting = ContextVar("hug_starting", default=False)
+
+
+def _middleware(namespace, hook):
+    if _starting.get():
+        raise ValueError("Register middleware at module scope before startup.")
+    namespace.setdefault("__hug_middleware__", []).append(hook)
 
 
 class API:
@@ -24,7 +33,7 @@ class API:
     def add_middleware(self, middleware):
         if self.module is None:
             raise ValueError("Build API(__name__) in the declaring module.")
-        vars(self.module).setdefault("__hug_middleware__", []).append(middleware)
+        _middleware(vars(self.module), middleware)
 
     def cli(self, argv=None):
         return self.group.main(argv)
@@ -96,7 +105,8 @@ def extend_api(*, prefix="", sub_command=None):
                 replace(
                     entry,
                     name=prefix + entry.name,
-                    context_parents=entry.context_parents + (m.__name__,),
+                    context_parents=entry.context_parents
+                    + (m.__name__, namespace["__name__"]),
                 )
                 if entry.http
                 else entry
@@ -271,9 +281,7 @@ def request_middleware():
     def register(fn):
         from types import SimpleNamespace
 
-        namespace.setdefault("__hug_middleware__", []).append(
-            SimpleNamespace(process_request=fn)
-        )
+        _middleware(namespace, SimpleNamespace(process_request=fn))
         return fn
 
     return register
@@ -285,9 +293,7 @@ def response_middleware():
     def register(fn):
         from types import SimpleNamespace
 
-        namespace.setdefault("__hug_middleware__", []).append(
-            SimpleNamespace(process_response=fn)
-        )
+        _middleware(namespace, SimpleNamespace(process_response=fn))
         return fn
 
     return register
