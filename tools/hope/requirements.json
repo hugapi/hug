@@ -10535,14 +10535,16 @@
     "section": "A useful default for every state",
     "area": "Flutter",
     "category": "normative",
-    "description": "Give a local JSON decoding hint for blank or malformed submitted text while retaining the uncertain outcome. Accept a corrected submission without replay. Keep unrelated failures and shared sessions generic.",
+    "description": "Offer a conditional blank-field hint for one matching required, nonnullable text input after local JSON decoding fails. Retain the uncertain outcome, allow correction without replay and withhold the hint for unrelated, shared or protected failures.",
     "source": [
       "flutter/runtime.py"
     ],
     "suite": "installed",
     "tests": [
       "flutter/test_form_json.py::FormJson.test_json_hint_preserves_uncertain_outcome_and_never_replays",
-      "flutter/test_form_json.py::FormJson.test_only_submitted_json_and_only_this_attempt"
+      "flutter/test_form_json.py::FormJson.test_only_submitted_json_and_only_this_attempt",
+      "flutter/test_form_json.py::FormJson.test_blank_hint_requires_one_matching_required_text_input",
+      "flutter/test_form_json.py::FormJson.test_protected_replies_keep_failures_private"
     ],
     "gap": "Local form session with short fixture inputs. No rendered error placement or saved long-document journey."
   },
@@ -10806,5 +10808,75 @@
       "flutter/test/object_workspace_test.dart::workspace validation exposes one selectable live error"
     ],
     "gap": "The widget runner checks the live value. Web label and selection assertions require a web run. No spoken announcement or field association check."
+  },
+  {
+    "id": "304-form-required-text",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Report an omitted required document before calling the handler. Pass an explicit empty string to the handler and allow a corrected submission.",
+    "source": [
+      "flutter/runtime.py",
+      "crates/hug-python/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_form_json.py::FormJson.test_omission_is_rejected_before_call_and_can_be_corrected",
+      "flutter/test_form_json.py::FormJson.test_json_hint_preserves_uncertain_outcome_and_never_replays"
+    ],
+    "gap": "One required string in a local form session."
+  },
+  {
+    "id": "311-blank-document",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Show the blank-document correction and focus the input while keeping the uncertain outcome visible. Clear the field hint on the next nonempty submission and reuse the same controller.",
+    "source": [
+      "flutter/runtime.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_workspace.py",
+      "flutter/lib/application.dart",
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/saved_document_test.dart::Saved long document recovers on the same form without replay"
+    ],
+    "gap": "Saved JSON function with an installed Python session. No screen reader or native focus check."
+  },
+  {
+    "id": "311-method-edit",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Accept a semantic text edit on the labeled value field immediately after a semantic tap gives it focus while the method form opens.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_focus_test.dart::the first focused method field accepts an immediate semantic edit"
+    ],
+    "gap": "Flutter semantics actions on one simulated list method. No platform accessibility service check."
+  },
+  {
+    "id": "interactive-python-objects-json-overflow",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Stop nested JSON overflow in positional and keyword arguments before review or dispatch. Show the corrected finite keyword value for review and dispatch one request on approval.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::nested JSON overflow stops before review or dispatch"
+    ],
+    "gap": "Simulated workspace in the Flutter widget runner. No browser or Python execution check."
   }
 ]
