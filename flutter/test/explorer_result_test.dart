@@ -69,6 +69,49 @@ void main() {
 
   final search = find.widgetWithText(TextField, 'Find a path or value');
 
+  testWidgets('Enter on a miss keeps the search input ready for typing', (
+    tester,
+  ) async {
+    await inspect(tester, List.generate(9, (i) => {'city': i}), width: 320);
+    await key(tester, LogicalKeyboardKey.tab);
+    final field = tester.widget<TextField>(search);
+    tester.testTextInput.enterText('x');
+    await tester.pumpAndSettle();
+    expect(find.text('No matches in the displayed values.'), findsOneWidget);
+    // An unhandled key can reach the browser and blur its native input.
+    expect(await tester.sendKeyDownEvent(LogicalKeyboardKey.enter), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasPrimaryFocus, isTrue);
+    tester.testTextInput.enterText('${field.controller!.text}x');
+    await tester.pumpAndSettle();
+    expect(field.controller!.text, 'xx');
+    expect(
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.numpadEnter),
+      isTrue,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.numpadEnter);
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(field.controller!.text, isEmpty);
+    expect(actions, ['open', 'describe', 'run']);
+  });
+
+  testWidgets('equal values keep distinct index and string key paths', (
+    tester,
+  ) async {
+    await inspect(tester, [
+      ['other', 'same'],
+      {'1': 'same', 'int:1': 'same'},
+      ...List.generate(5, (i) => i),
+    ]);
+    await tester.enterText(search, 'same');
+    await tester.pumpAndSettle();
+    for (final path in [r'$[0][1]', r'$[1]["1"]', r'$[1]["int:1"]']) {
+      expect(find.text('$path  ·  "same"'), findsOneWidget);
+    }
+    expect(actions, ['open', 'describe', 'run']);
+  });
+
   testWidgets(
     'keyboard search opens the exact nested value without another call',
     (tester) async {

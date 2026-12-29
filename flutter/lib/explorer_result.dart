@@ -366,6 +366,11 @@ class _ResultSearchState extends State<_ResultSearch> {
             bindings: {
               if (query.isNotEmpty)
                 const SingleActivator(LogicalKeyboardKey.escape): clear,
+              // A native web input can lose focus if Enter submits a miss.
+              if (query.isNotEmpty && matches.isEmpty) ...{
+                const SingleActivator(LogicalKeyboardKey.enter): () {},
+                const SingleActivator(LogicalKeyboardKey.numpadEnter): () {},
+              },
             },
             child: TextField(
               focusNode: focus,
