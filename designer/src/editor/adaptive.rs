@@ -592,8 +592,27 @@ impl Project {
             }
             _ => return Err("Open the project folder to change the application layout.".into()),
         };
+        // Keep every dependency in the transaction seal. Project discovery
+        // can omit private and ignored modules from the editable projection.
+        let discovered = if self.scope.recursive() {
+            Some(
+                adaptive::files(&self.root)?
+                    .into_iter()
+                    .collect::<BTreeSet<_>>(),
+            )
+        } else {
+            None
+        };
+        let visible = |path: &Path| {
+            discovered
+                .as_ref()
+                .is_none_or(|paths| paths.contains(&self.root.join(path)))
+        };
         let mut symbols = Vec::new();
         for (path, bytes) in &files {
+            if !visible(path) {
+                continue;
+            }
             if path.extension().is_some_and(|ext| ext == "py") {
                 let text =
                     std::str::from_utf8(bytes.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
@@ -655,7 +674,12 @@ impl Project {
             Some(_) => return Err("Choose a module to group or hide functions.".into()),
             None => settings::plan_scope(&symbols, text, scope, preference, &keys)?,
         };
-        let sources = picker::sources(files.iter().map(|(p, _)| p.as_path()));
+        let sources = picker::sources(
+            files
+                .iter()
+                .map(|(p, _)| p.as_path())
+                .filter(|p| visible(p)),
+        );
         let selection_only = edit.module_selection.is_some() && candidate == text;
         let candidate = if let Some(selection) = &edit.module_selection {
             let known = self.overview.lock().map_err(|_| STALE)?;
