@@ -5,12 +5,15 @@ import inspect
 import math
 import re
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
 
 from ._registry import _HTTP, bindings
 from ._signatures import _hide_default
+from .types import local_iso
 
 _TYPES = {"int": int, "bool": bool, "str": str, "float": float}
 _JSON = {
@@ -20,9 +23,52 @@ _JSON = {
     float: "number",
     UUID: "string",
     Decimal: "string",
+    date: "string",
+    time: "string",
+    datetime: "string",
 }
 _FORMATS = {UUID: "uuid", Decimal: "decimal"}
 P = inspect.Parameter
+
+
+_CALENDAR = (date, time, datetime)
+
+
+@lru_cache(maxsize=3)
+def _calendar_input(kind):
+    """Use the native field schema so accepted precision matches the host."""
+    import json
+
+    from . import _native
+
+    field = ("value", kind.__name__, [], None, False, False, True)
+    plan = (None, "calendar", "", [field])
+    operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
+    return operation["requestBody"]["content"]["application/json"]["schema"][
+        "properties"
+    ]["value"]
+
+
+def _wire(kind, value, name):
+    _check(kind, value, name)
+    if kind in _CALENDAR:
+        return local_iso(value, name)
+    return str(value) if kind in _FORMATS else value
+
+
+def _matches(kind, spec, *, result=False):
+    if kind in _CALENDAR:
+        from ._snapshot import _SCALARS
+
+        expected = _SCALARS[kind] if result else _calendar_input(kind)
+        return all(spec.get(k) == v for k, v in expected.items()) and not set(
+            spec
+        ) - expected.keys() - {"title", "examples", "default"}
+    if spec.get("type") != _JSON[kind]:
+        return False
+    if kind in _FORMATS or kind is str:
+        return spec.get("format") == _FORMATS.get(kind)
+    return True
 
 
 @dataclass(frozen=True)
@@ -38,38 +84,31 @@ class Operation:
         bound.apply_defaults()
         for key, value in bound.arguments.items():
             kind = self.sig.parameters[key].annotation
-            _check(kind, value, key)
-            if kind in _FORMATS:
-                bound.arguments[key] = str(value)
+            bound.arguments[key] = _wire(kind, value, key)
         return bound.arguments
 
     def verify(self, schema, result):
         properties = schema.get("properties", {})
-        if (
-            properties.keys() != self.sig.parameters.keys()
-            or result.get("type") != _JSON[self.sig.return_annotation]
-            or self.sig.return_annotation in _FORMATS
-            and result.get("format") != _FORMATS[self.sig.return_annotation]
-            or self.sig.return_annotation is str
-            and result.get("format") is not None
+        if properties.keys() != self.sig.parameters.keys() or not _matches(
+            self.sig.return_annotation, result, result=True
         ):
             raise ValueError(f"{self.name}: destination contract changed")
         required = set(schema.get("required", ()))
         for key, p in self.sig.parameters.items():
             spec = properties[key]
+            default = (
+                P.empty if p.default is P.empty else _wire(p.annotation, p.default, key)
+            )
             if (
-                spec.get("type") != _JSON[p.annotation]
-                or p.annotation in _FORMATS
-                and spec.get("format") != _FORMATS[p.annotation]
-                or p.annotation is str
-                and spec.get("format") is not None
+                not _matches(p.annotation, spec)
                 or (key in required) != (p.default is P.empty)
                 or p.default is not P.empty
                 and (
-                    type(spec.get("default")) is not type(p.default)
-                    or spec["default"] != p.default
+                    type(spec.get("default")) is not type(default)
+                    or spec["default"] != default
                 )
-                or set(spec)
+                or p.annotation not in _CALENDAR
+                and set(spec)
                 - {"type", "format", "default", "description", "title", "examples"}
             ):
                 raise ValueError(f"{self.name}: incompatible field {key}")
@@ -161,14 +200,20 @@ def _stub(path):
         raise ValueError("Select a .pyi file up to 64 KiB.")
     types = _TYPES.copy()
     for node in ast.parse(path.read_bytes()).body:
-        if isinstance(node, ast.ImportFrom) and not node.level and len(node.names) == 1:
-            imported = node.names[0]
-            kind = {("uuid", "UUID"): UUID, ("decimal", "Decimal"): Decimal}.get(
-                (node.module, imported.name)
-            )
-            if kind and imported.asname is None:
+        if isinstance(node, ast.ImportFrom) and not node.level:
+            permitted = {
+                ("uuid", "UUID"): UUID,
+                ("decimal", "Decimal"): Decimal,
+                **{("datetime", t.__name__): t for t in _CALENDAR},
+            }
+            for imported in node.names:
+                kind = permitted.get((node.module, imported.name))
+                if kind is None or imported.asname is not None:
+                    raise ValueError(
+                        "Use unaliased UUID, Decimal, date, time or datetime imports in client stubs."
+                    )
                 types[imported.name] = kind
-                continue
+            continue
         if (
             isinstance(node, ast.Expr)
             and isinstance(node.value, ast.Constant)
@@ -350,12 +395,22 @@ def _method(client, op):
             raise ServiceError(response)
         try:
             result = response.data
-            if op.sig.return_annotation in _FORMATS:
+            if (
+                op.sig.return_annotation in _FORMATS
+                or op.sig.return_annotation in _CALENDAR
+            ):
                 from .types import convert
 
                 if type(result) is not str:
                     raise TypeError("Expected a textual result.")
                 result = convert(op.sig.return_annotation, result)
+                if (
+                    type(result) is datetime
+                    and result.utcoffset() is None
+                    or type(result) is time
+                    and result.tzinfo is not None
+                ):
+                    raise TypeError("Expected an aware timestamp or a local time.")
             _check(op.sig.return_annotation, result, "result")
         except (TypeError, ValueError, ArithmeticError) as exc:
             raise TypeError(

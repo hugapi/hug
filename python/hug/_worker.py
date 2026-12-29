@@ -404,21 +404,9 @@ def _fields(
                 value = param.default
                 if type(value) is not annotation:
                     raise ValueError(f"{name}: expected a {kind} default")
-                if annotation is date:
-                    text = value.isoformat()
-                else:
-                    if (
-                        value.tzinfo is not None
-                        or value.microsecond % 1000
-                        or value.fold
-                    ):
-                        raise ValueError(
-                            f"{name}: use a local {kind} with millisecond precision"
-                        )
-                    text = value.isoformat(
-                        timespec="milliseconds" if value.microsecond else "seconds"
-                    )
-                param = param.replace(default=text)
+                from .types import local_iso
+
+                param = param.replace(default=local_iso(value, name))
             annotation = str
         if get_origin(annotation) is Literal:
             choices = list(get_args(annotation))

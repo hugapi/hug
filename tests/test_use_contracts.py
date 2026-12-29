@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import UTC
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -219,6 +220,69 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(ValueError):
             Local(app, interface=self.stub).price("bad")
 
+    def calendar(self):
+        from datetime import date, datetime, time
+
+        self.stub.write_text(
+            "from datetime import date, time, datetime\ndef booking(day:date,start:time,*,entered:datetime)->datetime: ...\n"
+        )
+        app = hug.Group()
+
+        @app.post("/booking")
+        def booking(day: date, start: time, *, entered: datetime) -> datetime:
+            if entered.tzinfo is not None or entered.date() != day:
+                raise ValueError
+            return datetime.combine(day, start, tzinfo=UTC)
+
+        return app
+
+    def check_calendar(self, client):
+        from datetime import date, datetime, time
+
+        day = date(2024, 2, 29)
+        entered = datetime(2024, 2, 29, 8, 15)
+        expected = entered.replace(microsecond=120000, tzinfo=UTC)
+        self.assertEqual(
+            client.booking(day, time(8, 15, 0, 120000), entered=entered), expected
+        )
+        with self.assertRaises(TypeError):
+            client.booking(entered, time(8, 15), entered=entered)
+        for invalid in (
+            time(8, 15, 0, 1),
+            time(8, 15, fold=1),
+            time(8, 15, tzinfo=UTC),
+        ):
+            with self.assertRaises(ValueError):
+                client.booking(day, invalid, entered=entered)
+
+    def test_calendar(self):
+        from datetime import date, datetime, time
+
+        app = self.calendar()
+        self.check_calendar(Local(app, interface=self.stub))
+        document = hug.openapi(app)
+        field = document["paths"]["/booking"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]["properties"]["start"]
+        field["pattern"] = ".*"
+        client = use.HTTP("http://localhost", interface=self.stub, description=document)
+        with patch.object(client, "_send") as send:
+            with self.assertRaisesRegex(ValueError, "incompatible field start"):
+                client.booking(date(2024, 2, 29), time(), entered=datetime(2024, 2, 29))
+            send.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_calendar_mcp(self):
+        self.calendar()
+        (
+            self.root / "booking.py"
+        ).write_text("""from datetime import date,datetime,time,timezone
+def booking(day:date,start:time,*,entered:datetime)->datetime:
+    assert type(entered) is datetime and entered.date()==day
+    return datetime.combine(day,start,tzinfo=timezone.utc)
+""")
+        self.check_calendar(self.select("mcp", 'script="booking.py"'))
+
     def test_auth(self):
         app = hug.Group()
         calls = []
@@ -259,6 +323,12 @@ class Inventory(unittest.TestCase):
 
         from hug.asgi import Application
 
+        inventory_stub = self.stub.read_text()
+        calendar = self.calendar()
+        calendar_stub = self.root / "booking.pyi"
+        calendar_stub.write_text(self.stub.read_text())
+        self.stub.write_text(inventory_stub)
+        api.routes.include(calendar)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             host, port = listener.getsockname()
@@ -277,6 +347,7 @@ class Inventory(unittest.TestCase):
                     time.sleep(0.01)
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
+                self.check_calendar(use.HTTP(url, interface=calendar_stub))
                 self.exercise(self.select("http", f'url="{url}"'))
                 self.assertEqual(use.HTTP(url, interface=api.routes).get_product(42), 8)
                 self.assertEqual(

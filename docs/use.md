@@ -137,7 +137,13 @@ retain their fixed protocol and reject pool and timeout options.
   Local and HTTP also support
   `from uuid import UUID` and `from decimal import Decimal` in a stub.
   They encode these values as text and reconstruct typed results after
-  checking the schema format. Ordinary Python argument binding applies before transport. Richer clients
+  checking the schema format. Local, HTTP and named MCP calls can import
+  `date`, `time` and `datetime` from `datetime` in a stub. Inputs use calendar
+  dates or local wall clocks with millisecond precision. An offset or a fold
+  on a clock input is rejected before dispatch. Return timezone-aware
+  timestamps to identify instants. Contract comparison uses the native
+  calendar input schema, so a different pattern stops a write before submission.
+  Ordinary Python argument binding applies before transport. Richer clients
   need explicit adapters. Use distinct Python names and avoid service method
   names such as get and request.
 * Local compiles the live public description. HTTP reads /openapi.json before

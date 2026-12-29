@@ -492,6 +492,17 @@ def result_type(hint):
     return hint
 
 
+def local_iso(value, name):
+    """Encode the native calendar and local wall-clock input grammar."""
+    if type(value) is date:
+        return value.isoformat()
+    if value.tzinfo is not None or value.microsecond % 1000 or value.fold:
+        raise ValueError(
+            f"{name}: use a local {type(value).__name__} with millisecond precision"
+        )
+    return value.isoformat(timespec="milliseconds" if value.microsecond else "seconds")
+
+
 def schema_for(hint):
     if hint is UUID or hint is uuid:
         return {"format": "uuid"}
