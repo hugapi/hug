@@ -1,0 +1,174 @@
+"""Compare application documentation with actual protected native routes."""
+
+import json
+import unittest
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import hug
+
+
+@dataclass
+class Item:
+    stock: int
+    _editor: str
+
+
+@dataclass
+class Problem:
+    message: str
+    _trace: str
+
+
+class ApplicationOpenAPI(unittest.TestCase):
+    def test_names_locations_auth_and_response_projection(self):
+        calls = []
+
+        def identify(request):
+            calls.append("provider")
+            raise PermissionError
+
+        items = hug.Group(prefix="/items", tags=("Stock",))
+        auth = {"Staff": {"type": "http", "scheme": "bearer"}}
+
+        @items.get("/{sku}", provide={"_user": identify}, security=auth)
+        def read(sku: int, *, _user) -> Item:
+            calls.append("read")
+            return Item(5, _user)
+
+        @items.put(
+            "/{sku}",
+            inputs={
+                "trace": ("header", "X-Trace"),
+                "branch": ("cookie", "office"),
+                "quiet": ("query", "silent"),
+            },
+            operation_id="save_item",
+            status=201,
+            responses={404: Problem},
+        )
+        @hug.example(sku=7, stock=10, trace="a", branch="west", quiet=True)
+        def store(
+            sku: int, stock: int, trace: str, branch: str, quiet: bool
+        ) -> hug.Response[Item]:
+            """Save the inventory.
+            >>> never_publish()
+            """
+            calls.append((sku, stock, trace, branch, quiet))
+            if sku == 0:
+                return hug.Response(Problem("Missing", "internal"), status=404)
+            return hug.Response(Item(stock, "internal"), status=201)
+
+        @items.delete("/{sku}", status=204)
+        def remove(sku: int) -> None:
+            calls.append("delete")
+
+        @items.cli("inventory")
+        def command():
+            calls.append("command")
+
+        app = hug.Group(title="Warehouse", version="2")
+        app.include(items, prefix="/v1")
+        doc = hug.openapi(app)
+        self.assertEqual(doc["info"], {"title": "Warehouse", "version": "2"})
+        self.assertEqual(list(doc["paths"]), ["/v1/items/{sku}"])
+        ops = doc["paths"]["/v1/items/{sku}"]
+        self.assertEqual(list(ops), ["get", "put", "delete"])
+        self.assertEqual(ops["get"]["security"], [{"Staff": []}])
+        self.assertEqual(doc["components"]["securitySchemes"], auth)
+        self.assertNotIn("content", ops["delete"]["responses"]["204"])
+        put = ops["put"]
+        self.assertEqual(put["operationId"], "save_item")
+        self.assertEqual(put["tags"], ["Stock"])
+        self.assertEqual(
+            [(p["in"], p["name"]) for p in put["parameters"]],
+            [
+                ("path", "sku"),
+                ("header", "X-Trace"),
+                ("cookie", "office"),
+                ("query", "silent"),
+            ],
+        )
+        media = put["requestBody"]["content"]["application/json"]
+        self.assertEqual(media["schema"]["required"], ["stock"])
+        self.assertEqual(media["examples"]["case1"]["value"], {"stock": 10})
+        for private in ("_editor", "_user", "_trace", "never_publish", "internal"):
+            self.assertNotIn(private, json.dumps(doc))
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/openapi.json").json(), doc)
+            self.assertEqual(client.get("/docs").status_code, 200)
+            self.assertEqual(client.get("/redoc").status_code, 200)
+            self.assertEqual(calls, [])
+            self.assertEqual(client.get("/v1/items/7").status_code, 403)
+            for sku, code, field in [(7, 201, "stock"), (0, 404, "message")]:
+                reply = client.put(
+                    f"/v1/items/{sku}?silent=true",
+                    headers={"X-Trace": "a"},
+                    cookies={"office": "west"},
+                    json={"stock": 10},
+                )
+                self.assertEqual(reply.status_code, code, reply.text)
+                self.assertEqual(list(reply.json()), [field])
+                result = put["responses"][str(code)]["content"]["application/json"]
+                self.assertEqual(result["schema"]["required"], [field])
+                self.assertEqual(calls[-1], (sku, 10, "a", "west", True))
+
+    def test_configurable_static_documents_and_denial(self):
+        app = hug.Group(openapi_url="/spec", docs_url="/explore", redoc_url=None)
+
+        @app.stream("/rows")
+        def rows() -> Iterator[Item]:
+            raise AssertionError("never execute during discovery")
+            yield
+
+        with hug.TestClient(app) as client:
+            for path in ("/docs", "/redoc", "/openapi.json"):
+                self.assertEqual(client.get(path).status_code, 404)
+            result = client.get("/spec").json()["paths"]["/rows"]["get"]["responses"][
+                "200"
+            ]
+            media = result["content"]["application/x-ndjson"]
+            self.assertEqual(media["x-hug-item-schema"]["required"], ["stock"])
+            self.assertEqual(client.post("/spec").status_code, 405)
+            self.assertEqual(
+                client.get(
+                    "/explore", headers={"Origin": "https://example.invalid"}
+                ).status_code,
+                403,
+            )
+            page = client.get("/explore")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("/spec", page.text)
+            self.assertIn("connect-src 'self'", page.headers["Content-Security-Policy"])
+            self.assertNotEqual(page.text, client.get("/explore").text)
+
+        private = hug.Group(docs=False)
+        private.include(app)
+        with hug.TestClient(private) as client:
+            for path in ("/docs", "/redoc", "/openapi.json", "/spec", "/explore"):
+                self.assertEqual(client.get(path).status_code, 404)
+        self.assertIn("/rows", hug.openapi(private)["paths"])
+
+    def test_collisions_fail_before_execution(self):
+        app = hug.Group()
+
+        @app.get("/docs")
+        def custom():
+            raise AssertionError
+
+        with (
+            self.assertRaisesRegex(ValueError, "Documentation path /docs conflicts"),
+            hug.TestClient(app),
+        ):
+            self.fail("conflicting documentation was served")
+
+        app = hug.Group()
+
+        @app.get("/first", operation_id="get_second")
+        @app.get("/second")
+        def ambiguous():
+            raise AssertionError
+
+        with self.assertRaisesRegex(ValueError, "Duplicate operation ID"):
+            hug.openapi(app)

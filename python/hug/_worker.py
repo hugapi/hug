@@ -1439,6 +1439,7 @@ def _http_routes(target, plans, bridge):
     """Compile the identical route table for the listener and in-process client."""
     from functools import partial
 
+    from ._openapi import documentation_routes
     from ._providers import identify
 
     routes = []
@@ -1461,7 +1462,7 @@ def _http_routes(target, plans, bridge):
                 actor,
             )
         )
-    return routes
+    return routes + documentation_routes(target, plans)
 
 
 if __name__ == "__main__":

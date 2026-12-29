@@ -6,6 +6,7 @@ from http import HTTPStatus
 
 from ._examples import examples
 from ._projection import planning
+from ._response import body_annotation
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
 
@@ -28,7 +29,7 @@ def _inputs(entry, plan, result):
     # in the native generator. The registration only selects their locations.
     body = entry.kind in ("post", "put", "patch")
     op = _native_operation(entry, plan, "post" if body else "get", result)
-    locations = getattr(entry, "inputs", {})
+    locations = entry.inputs
     if body and locations:
         schema = op["requestBody"]["content"][_JSON]["schema"]
         for param in _native_operation(entry, plan, "get", {})["parameters"]:
@@ -66,10 +67,10 @@ def _inputs(entry, plan, result):
     return op
 
 
-def _responses(entry, op, result):
+def _responses(entry, op, result, annotation):
     responses = op["responses"]
     success = responses.pop("200")
-    status = getattr(entry, "status", 200)
+    status = entry.status
     if entry.kind == "stream":
         success = {
             "description": "One JSON value per line",
@@ -80,20 +81,31 @@ def _responses(entry, op, result):
                 }
             },
         }
+    elif body_annotation(annotation) is bytes:
+        success["content"] = {
+            "application/octet-stream": {
+                "schema": {"type": "string", "format": "binary"}
+            }
+        }
+    elif 300 <= status < 400 and result == {"type": "null"}:
+        success.pop("content", None)
     responses[str(status)] = success
     responses.setdefault("403", {"description": "Access denied"})
     responses.setdefault("500", {"description": "Operation failed"})
     if "requestBody" in op:
         responses.setdefault("413", {"description": "Request body too large"})
-    for code, annotation in getattr(entry, "responses", {}).items():
-        reason = (
-            HTTPStatus(code).phrase
-            if code in HTTPStatus._value2member_map_
-            else "Application response"
-        )
+    for code, response_type in entry.responses.items():
+        if type(code) is not int or not 200 <= code <= 599:
+            raise ValueError("Use integer response statuses from 200 to 599.")
+        try:
+            reason = HTTPStatus(code).phrase
+        except ValueError:
+            reason = "Application response"
         response = {"description": reason}
-        if annotation is not None:
-            response["content"] = {_JSON: {"schema": _shape(annotation, None)[2]}}
+        if response_type is not None:
+            response["content"] = {
+                _JSON: {"schema": _shape(body_annotation(response_type), None)[2]}
+            }
         responses[str(code)] = response
     for code, response in responses.items():
         if entry.kind == "head" or code in ("204", "205", "304"):
@@ -112,7 +124,7 @@ def _document(entries, title, version):
         methods = paths.setdefault(path, {})
         if method in methods:
             raise ValueError(f"Duplicate operation {method.upper()} {path}")
-        identifier = getattr(entry, "operation_id", None) or (
+        identifier = entry.operation_id or (
             method + "_" + (re.sub("[^a-zA-Z0-9]+", "_", path).strip("_") or "root")
         )
         if identifier in ids:
@@ -120,18 +132,19 @@ def _document(entries, title, version):
                 f"Duplicate operation ID {identifier!r}. Set operation_id explicitly."
             )
         ids.add(identifier)
-        result = output_shape(signature(entry.function), entry)[2]
+        sig = signature(entry.function)
+        result = output_shape(sig, entry)[2]
         op = _inputs(entry, plan, result)
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
-        if getattr(entry, "tags", None):
+        if entry.tags:
             op["tags"] = list(entry.tags)
-        if getattr(entry, "security", None):
+        if entry.security:
             for name, scheme in entry.security.items():
                 if schemes.setdefault(name, dict(scheme)) != scheme:
                     raise ValueError(f"Conflicting security scheme {name!r}")
             op["security"] = [{name: [] for name in entry.security}]
-        _responses(entry, op, result)
+        _responses(entry, op, result, sig.return_annotation)
         methods[method] = op
     document = {
         "openapi": "3.1.0",
@@ -164,3 +177,51 @@ def openapi(group, *, title=None, version=None):
         or getattr(group, "version", None)
         or "unversioned",
     )
+
+
+def documentation_routes(group, plans):
+    """Attach static documents to the same protected router as the operations."""
+    from . import _native
+
+    settings = vars(group).get("__hug_docs__")
+    if not settings:
+        return []
+    paths = [entry.name for entry, _ in plans if entry.kind != "cli"]
+    routes = []
+    selected = settings.get("bindings")
+    if selected is not None:
+        selection = {id(entry) for entry in selected}
+        plans = [(entry, plan) for entry, plan in plans if id(entry) in selection]
+    if not any(entry.kind in _HTTP for entry, _ in plans):
+        return []
+    document = _document(
+        plans,
+        settings.get("title") or "Hug API",
+        settings.get("version") or "unversioned",
+    )
+    for key in ("openapi_url", "docs_url", "redoc_url"):
+        path = settings.get(key)
+        if path is None:
+            continue
+        if not isinstance(path, str) or "{" in path:
+            raise ValueError(
+                f"Use a fixed local path for {key} or disable it with None."
+            )
+        _native.check_route(path, "get", None)
+        for existing in paths:
+            if _native.route_overlap(path, existing, False):
+                raise ValueError(
+                    f"Documentation path {path} conflicts with {existing}. Change {key}."
+                )
+        paths.append(path)
+        if key == "openapi_url":
+            kind, data = "schema", json.dumps(document, allow_nan=False)
+        else:
+            from ._api_docs import render
+
+            kind = "docs"
+            data = render(document, settings.get("openapi_url"), key == "docs_url")
+        # Static content travels in the plan's document slot. Native handlers
+        # only read this string and never call into Python.
+        routes.append((kind, path, (None, key, data, []), None, None, None, None))
+    return routes

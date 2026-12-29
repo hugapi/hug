@@ -4,6 +4,7 @@ pub(crate) mod assets;
 mod cancel;
 #[cfg_attr(windows, path = "web/windows_control.rs")]
 mod control;
+mod docs;
 mod drain;
 pub(super) mod fields;
 pub(crate) use cancel::cancelled;
@@ -905,6 +906,8 @@ async fn json_response(
 fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Shared>)> {
     Ok(match kind {
         "template" => (&["GET"], get(template)),
+        "docs" => (&["GET"], get(docs::page)),
+        "schema" => (&["GET"], get(docs::schema)),
         "stream" => (&["GET"], get(stream::serve)),
         "page" => (&["GET", "POST"], get(pages::get).post(pages::post)),
         "ui" => (&["GET", "POST"], get(show).post(submit)),

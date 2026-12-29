@@ -125,7 +125,9 @@ def openapi(path, name, load, select, handler):
 
 
 def output_shape(signature, entry):
-    annotation = signature.return_annotation
+    from ._response import body_annotation
+
+    annotation = body_annotation(signature.return_annotation)
     if entry.kind == "stream":
         from ._streams import item_type
 
