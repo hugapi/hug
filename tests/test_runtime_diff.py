@@ -174,6 +174,31 @@ def book(shelf: Literal["art", "science"], item: int) -> int:
                 snapshot, snapshot | {"assets": [[prefix, "public"]]}, status=2
             )
 
+    def test_composed_method_and_command_contracts(self):
+        source = """
+import hug
+group = hug.Group()
+@group.put("/items/{sku}", status=201, inputs={"region": ("header","X-Region")})
+def replace(sku: int, region: str) -> int:
+    raise AssertionError
+users = hug.Group("users")
+@users.cli("list",aliases=["ls"])
+def listing() -> int:
+    raise AssertionError
+group.include(users)
+hug.mount(group)
+"""
+        before = self.export(source)
+        after = self.export(
+            source.replace("X-Region", "Region")
+            .replace("201", "202")
+            .replace('"ls"', '"all"')
+        )
+        changes = self.compare(before, after, status=1)["changes"]
+        self.assertEqual(
+            {c["kind"] for c in changes}, {"aliases", "locations", "statuses"}
+        )
+
     def test_order_line_moves_and_method_identity(self):
         old = self.export(APP)
         moved = self.export("\n\n" + APP)

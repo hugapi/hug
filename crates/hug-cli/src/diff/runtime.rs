@@ -48,6 +48,14 @@ struct Binding {
     #[serde(default, deserialize_with = "declaration")]
     cli_output: Option<String>,
     timeout_ms: Option<i32>,
+    #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
+    locations: BTreeMap<String, (String, String)>,
+    #[serde(default)]
+    statuses: Vec<u16>,
+    #[serde(default)]
+    security_schemes: Vec<String>,
 }
 
 fn declaration<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -86,6 +94,10 @@ fn safe_label(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || c.is_ascii_graphic())
+}
+
+fn command_name(name: &str) -> bool {
+    name.split(' ').all(safe_label)
 }
 
 fn unique<T: Ord>(items: &[T]) -> bool {
@@ -129,6 +141,11 @@ fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
         let methods: &[&str] = match kind.as_str() {
             "get" | "stream" => &["GET"],
             "post" => &["POST"],
+            "put" => &["PUT"],
+            "patch" => &["PATCH"],
+            "delete" => &["DELETE"],
+            "head" => &["HEAD"],
+            "options" => &["OPTIONS"],
             "page" | "ui" => &["GET", "POST"],
             _ => continue,
         };
@@ -268,23 +285,35 @@ impl Binding {
 
     fn valid(&self) -> bool {
         let target = match self.kind.as_str() {
-            "get" | "stream" | "post" | "page" => {
-                route::parameters(&self.name).is_ok_and(|names| {
-                    names.into_iter().all(|name| {
-                        self.inputs
-                            .iter()
-                            .any(|input| input.name == name && input.path_scalar())
-                    })
+            "get" | "stream" | "post" | "page" | "put" | "patch" | "delete" | "head"
+            | "options" => route::parameters(&self.name).is_ok_and(|names| {
+                names.into_iter().all(|name| {
+                    self.inputs
+                        .iter()
+                        .any(|input| input.name == name && input.path_scalar())
                 })
-            }
+            }),
             "ui" => {
                 literal_route(&self.name)
                     && (self.providers == 0 || (self.providers == 1 && self.actor != Some(false)))
             }
-            "cli" => safe_label(&self.name) && self.providers == 0,
+            "cli" => command_name(&self.name),
             _ => false,
         };
         if !target
+            || (!self.aliases.is_empty() && self.kind != "cli")
+            || !unique(&self.aliases)
+            || self
+                .aliases
+                .iter()
+                .any(|a| a == &self.name || !command_name(a))
+            || self.locations.iter().any(|(key, (source, wire))| {
+                !self.inputs.iter().any(|i| i.name == *key)
+                    || !matches!(source.as_str(), "header" | "cookie" | "query")
+                    || !safe_label(wire)
+            })
+            || self.statuses.iter().any(|code| !(200..=599).contains(code))
+            || self.security_schemes.iter().any(|label| !safe_label(label))
             || self.cli_output.as_deref().is_some_and(|mode| {
                 self.kind != "cli" || !matches!(mode, "auto" | "json" | "custom")
             })
@@ -294,10 +323,13 @@ impl Binding {
         {
             return false;
         }
-        if self
-            .timeout_ms
-            .is_some_and(|ms| ms <= 0 || !matches!(self.kind.as_str(), "get" | "post"))
-        {
+        if self.timeout_ms.is_some_and(|ms| {
+            ms <= 0
+                || !matches!(
+                    self.kind.as_str(),
+                    "get" | "post" | "put" | "patch" | "delete" | "head" | "options"
+                )
+        }) {
             return false;
         }
         let mut names = BTreeSet::new();
@@ -393,6 +425,33 @@ impl Binding {
             }
             if self.function != old.function {
                 report.add("function", None, "registered function name changed", true);
+            }
+            if self.locations != old.locations {
+                report.add(
+                    "locations",
+                    None,
+                    "HTTP input source or wire name changed",
+                    true,
+                );
+            }
+            if self.statuses != old.statuses {
+                report.add(
+                    "statuses",
+                    None,
+                    "declared HTTP response statuses changed",
+                    true,
+                );
+            }
+            if self.aliases != old.aliases {
+                report.add("aliases", None, "command aliases changed", true);
+            }
+            if self.security_schemes != old.security_schemes {
+                report.add(
+                    "security_schemes",
+                    None,
+                    "documented authentication schemes changed",
+                    true,
+                );
             }
             if self.timeout_ms != old.timeout_ms {
                 let label = |ms: Option<i32>| {

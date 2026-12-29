@@ -201,6 +201,14 @@ def _describe(fn, entry, handler, sensitive):
         binding["postconditions"] = [["result", *names] for _, names in rules]
     if entry.kind == "cli":
         binding["cli_output"] = entry.cli_output
+        if entry.aliases:
+            binding["aliases"] = sorted(entry.aliases)
+    if entry.inputs:
+        binding["locations"] = dict(entry.inputs)
+    if entry.status != 200 or entry.responses:
+        binding["statuses"] = [entry.status, *sorted(entry.responses)]
+    if entry.security:
+        binding["security_schemes"] = sorted(entry.security)
     if types:
         binding["output_types"] = types
     if entry.timeout_ms is not None:
