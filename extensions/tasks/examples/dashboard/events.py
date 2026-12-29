@@ -24,7 +24,15 @@ class Update:
 @hug.stream("/events", format="sse", provide={"_actor": _observer})
 def events(job: str, offset: int = 0, *, _actor) -> Iterator[Update]:
     """Follow one authorized job after the last complete event."""
-    for event in _controls().follow(_actor, job, offset=offset):
+    stream = _controls().follow(_actor, job, offset=offset)
+    try:
+        first = next(stream, None)
+    except ValueError:
+        raise hug.InputError("offset", "Use zero or an offset from this job.") from None
+    if first is None:
+        return
+    yield Update(first["offset"], first["kind"], first["fraction"])
+    for event in stream:
         yield Update(event["offset"], event["kind"], event["fraction"])
 
 

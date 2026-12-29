@@ -357,12 +357,17 @@ to `/events?job=ID&offset=0` with the header
 `Authorization: synthetic-observer` returns server-sent events. Use an ID
 printed by jobs.py. Keep the offset of the last **complete** event for
 that job. Heartbeats leave the offset unchanged. To reconnect, supply
-that offset and the same job ID. An interrupted stream does not establish
+that offset and the same job ID. Negative offsets and offsets beyond
+the job history return HTTP 400. An interrupted stream does not establish
 the job's outcome. A successful connection conveys no authority to retry.
 
 For an MCP client, run `hug mcp events.py` and call `watch` with the job ID
 in the `job` argument. Subscribe to progress to receive increasing
 fractions during work. The returned string is the last observed state.
+Each stdio server runs one tool call at a time. A watch on a queued job
+can wait indefinitely. Cancel it or use a separate server process to run
+other tools concurrently.
+
 The tool and HTTP stream share the same scoped controls and durable history.
 Changing `.hug-tasks/scope.json` takes effect at the next authorization
 check, even for an open observer with buffered events. Access loss ends

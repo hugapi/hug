@@ -67,7 +67,8 @@ class Terminal(unittest.TestCase):
             if delay <= 0 or not select.select([self.master], [], [], delay)[0]:
                 self.fail(f"Missing {text!r} in {self.pending[-900:]!r}")
             self.pending += os.read(self.master, 65536)
-        self.pending = self.pending.partition(text.encode())[2]
+        before, match, self.pending = self.pending.partition(text.encode())
+        return before + match
 
     @unittest.skipUnless(
         importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"

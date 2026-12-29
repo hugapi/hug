@@ -16,6 +16,7 @@ import hug
 
 BLOCK = 8 * 1024 * 1024
 COUNT = 64
+LEASE = 12
 
 
 def data(part, index):
@@ -67,7 +68,9 @@ def workers():
     try:
         for _ in range(2):
             processes.append(
-                subprocess.Popen(["hug", "worker", ".", "--once", "--lease", "4"])
+                subprocess.Popen(
+                    ["hug", "worker", ".", "--once", "--lease", str(LEASE)]
+                )
             )
         yield processes
     finally:
@@ -99,14 +102,15 @@ def exercise():
             time.sleep(0.01)
     assert all(p.returncode == -signal.SIGKILL for p in interrupted)
     assert not Path("published").exists()
-    time.sleep(4.2)
+    time.sleep(LEASE + 0.2)
     with workers() as replacements:
         for process in replacements:
             if process.wait(timeout=240):
                 raise RuntimeError("Replacement worker failed")
     for part in range(2):
         assert 0 < int(Path(f"resumed-{part}").read_text()) <= COUNT
-        assert queue.get(parts[part].id)["attempt"] == 2
+    attempts = [queue.get(p.id)["attempt"] for p in parts]
+    assert attempts == [2, 2, 1, 1], (queue.list(), [p.progress()[-4:] for p in parts])
     if result.status() != "done":
         print(queue.list(), [p.progress()[-4:] for p in parts])
     assert result.result(2) == 2147483648

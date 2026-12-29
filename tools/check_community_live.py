@@ -52,7 +52,20 @@ async def cli_lines(reader):
         yield line.decode()
 
 
+async def observe(future, updates):
+    events = future.follow()
+    while (event := await asyncio.to_thread(next, events, None)) is not None:
+        if event["kind"] == "progress":
+            updates.put_nowait((event["fraction"], event["offset"]))
+
+
 async def exercise(terminal, root):
+    transcript = bytearray()
+
+    async def expect(text):
+        transcript.extend(await asyncio.to_thread(terminal.expect, text))
+        public((transcript + terminal.pending).decode(errors="replace"))
+
     scope = root / ".hug-tasks/scope.json"
     async with (
         process(root, sys.executable, "-I", WORKER) as worker,
@@ -60,7 +73,7 @@ async def exercise(terminal, root):
     ):
         origin = (await server.stdout.readline()).decode().strip().rstrip("/")
         assert urlsplit(origin).hostname == "127.0.0.1", origin
-        await asyncio.to_thread(terminal.expect, "partition")
+        await expect("partition")
         allowed = scope.read_bytes()
         (job,) = json.loads(allowed)
         future = Future(Queue(scope.parent / "jobs.sqlite3"), job)
@@ -98,18 +111,16 @@ async def exercise(terminal, root):
                 watched = group.create_task(
                     client.call_tool("watch", {"job": job}, progress_callback=receive)
                 )
+                updates = asyncio.Queue()
+                group.create_task(observe(future, updates))
                 for percent in (27, 63):
                     target = percent / 100
                     offset = await progress(events, target)
                     assert await progress(output, target) == offset
                     assert await notifications.get() == (target, 1, None)
-                    await asyncio.to_thread(
-                        terminal.expect, "27%" if percent == 27 else "63"
-                    )
-                    assert (
-                        future.status() == "running"
-                        and future.progress()[-1]["fraction"] == target
-                    )
+                    await expect("27%" if percent == 27 else "63")
+                    assert await updates.get() == (target, offset)
+                    assert future.status() == "running"
                     assert worker.returncode is None and not watched.done()
                     print("Live Python, CLI, TUI, SSE and MCP", percent, "percent")
                     if percent == 27:
@@ -118,7 +129,7 @@ async def exercise(terminal, root):
 
                 # Revoke while idle. Local owner CLI continues to observe.
                 scope.unlink()
-                await asyncio.to_thread(terminal.expect, "No entries on this page.")
+                await expect("No entries on this page.")
                 result = await watched
                 assert result.isError and notifications.empty()
                 public(str(result))
@@ -134,6 +145,10 @@ async def exercise(terminal, root):
                     pass
                 else:
                     raise AssertionError("Revoked stream reported clean completion")
+                worker.stdin.write(b"\n")
+                await worker.stdin.drain()
+                assert await worker.wait() == 0
+                assert await updates.get() == (1, offset + 1)
             denied = await http.get(url, headers=headers)
             assert denied.status_code == 403
             public(denied.text)
@@ -141,13 +156,14 @@ async def exercise(terminal, root):
                 "watch", {"job": job}, progress_callback=receive
             )
             assert rejected.isError and notifications.empty()
-            worker.stdin.write(b"\n")
-            await worker.stdin.drain()
-            assert await worker.wait() == 0
             assert await progress(output, 1) > offset
             assert await logs.wait() == 0
             assert future.status() == "done"
             scope.write_bytes(allowed)
+            for invalid in (-1, 999):
+                bad = await http.get(url + f"&offset={invalid}", headers=headers)
+                assert bad.status_code == 400, public(bad.text)
+                assert "offset" in public(bad.text)
             resumed = await http.get(url + "&offset=" + str(offset), headers=headers)
             resumed.raise_for_status()
             tail = [
@@ -167,7 +183,7 @@ async def exercise(terminal, root):
                 (value, 1, None) for value in (0.27, 0.63, 1)
             ]
             assert notifications.empty()
-            await asyncio.to_thread(terminal.expect, "100%")
+            await expect("100%")
             print("Revoked observers stopped. Authorized SSE replay resumed at", offset)
 
 

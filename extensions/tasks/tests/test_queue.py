@@ -295,13 +295,16 @@ class Jobs(unittest.TestCase):
 
     def test_transient_heartbeat_lock(self):
         import sqlite3
+        from threading import Event
         from unittest.mock import patch
 
-        self.q.lease = 0.6
+        renewed = Event()
+        self.q.lease = 6
 
         @hug.task()
         def slow():
-            time.sleep(0.85)
+            if not renewed.wait(10):
+                raise TimeoutError("Heartbeat did not recover")
             return 1
 
         write = self.q.update
@@ -311,7 +314,10 @@ class Jobs(unittest.TestCase):
             if "expires" in changes and not failed:
                 failed.append(True)
                 raise sqlite3.OperationalError("database is locked")
-            return write(row, **changes)
+            result = write(row, **changes)
+            if "expires" in changes:
+                renewed.set()
+            return result
 
         future = self.q.submit(slow)
         with patch.object(self.q, "update", flaky):
