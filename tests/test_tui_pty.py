@@ -1,6 +1,7 @@
 """Exercise the installed Linux CLI in a real terminal with no graphical client."""
 
 import importlib.util
+import json
 import os
 import select
 import signal
@@ -67,6 +68,41 @@ class Terminal(unittest.TestCase):
                 self.fail(f"Missing {text!r} in {self.pending[-900:]!r}")
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
+    )
+    def test_task_board(self):
+        sample = (
+            Path(__file__).resolve().parents[1] / "extensions/tasks/examples/dashboard"
+        )
+        files = {
+            name: (sample / name).read_text()
+            for name in ("board.py", "jobs.py", "pyproject.toml")
+        }
+        with self.launch("board.py:board", files=files):
+            self.expect("Command")
+            ids = json.loads(
+                subprocess.check_output(
+                    [sys.executable, "-I", "jobs.py"], cwd=self.project, timeout=8
+                )
+            )
+            self.send("\t\rcancel " + ids["publish"] + "\r\r")
+            self.expect("Cancellation requested")
+            row = json.loads(
+                subprocess.check_output(
+                    [
+                        Path(sys.executable).with_name("hug"),
+                        "tasks",
+                        "inspect",
+                        ids["publish"],
+                    ],
+                    cwd=self.project,
+                    timeout=8,
+                )
+            )
+            self.assertEqual(row["state"], "cancelled")
+            self.send("q")
 
     @unittest.skipUnless(
         importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"

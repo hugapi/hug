@@ -1,5 +1,8 @@
 """Explicit application-owned access to one queue via ordinary Hug functions."""
 
+import json
+from datetime import UTC, datetime
+
 from .queue import Future
 
 
@@ -68,6 +71,57 @@ class Controls:
             return self.queue.cancel(job)
         self.queue.retry(job)
         return True
+
+    def dashboard(self, actor, command: str = "list") -> str:
+        """Render one authorized command for an ordinary text or form adapter."""
+        words = command.split()
+        if not words or words == ["list"]:
+            return self._rows(self.list(actor)) or "No visible jobs"
+        if len(words) != 2 or words[0] not in {
+            "inspect",
+            "logs",
+            "result",
+            "dependencies",
+            "schedule",
+            "cancel",
+            "retry",
+            "resume",
+        }:
+            raise ValueError(
+                "Use list or inspect, logs, result, dependencies, schedule, cancel, retry or resume followed by a job ID"
+            )
+        action, job = words
+        value = self.request(actor, "events" if action == "logs" else action, job)
+        if action == "inspect":
+            return self._rows([value])
+        if action == "dependencies":
+            return self._rows(value) or "No visible dependencies"
+        if action == "logs":
+            lines = []
+            for event in value:
+                fraction = event["fraction"]
+                progress = "" if fraction is None else f" {fraction:.0%}"
+                stamp = datetime.fromtimestamp(event["stamp"], UTC).isoformat()
+                lines.append(f"{stamp} {event['kind']}{progress}")
+            return "\n".join(lines)
+        if action == "schedule":
+            return (
+                "Unscheduled"
+                if value is None
+                else datetime.fromtimestamp(value, UTC).isoformat()
+            )
+        if action == "result":
+            return json.dumps(value, allow_nan=False, ensure_ascii=True)
+        if action == "cancel":
+            return "Cancellation requested" if value else "No cancellation requested"
+        return "Retry queued" if action == "retry" else "Resume queued"
+
+    @staticmethod
+    def _rows(jobs):
+        return "\n".join(
+            f"{job['name']} · {job['state']} · attempt {job['attempt']} · {job['id']}"
+            for job in jobs
+        )
 
     def follow(self, actor, job, *, offset=0, interval=0.2):
         """Replay and follow redacted history. Recheck access before each event."""

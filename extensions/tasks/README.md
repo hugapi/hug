@@ -140,3 +140,37 @@ The scheduler also checks nested descendants before the next occurrence.
 Review each uncertain outcome separately. A parent receipt cannot settle
 a child's write. Synchronous workers must run outside an event loop.
 In an async adapter use `await asyncio.to_thread(controls.run, actor, job)`.
+
+## Share a dashboard across local clients
+
+Use `controls.dashboard(actor, command)` as a text view in an ordinary
+Hug function. Bind the actor from a trusted session. The input is either
+`list` or an action and a full ID. Row numbers are local to a terminal
+refresh and may change. Use `inspect`, `logs`, `dependencies`, `schedule`
+or `result` for inspection and `cancel`, `retry` or `resume` for changes.
+Logs contain UTC timestamps, event kinds and fractions. The result needs
+a separate permission and a projection. No command grants worker access.
+
+Copy [dashboard](examples/dashboard) to an empty private directory. This
+synthetic example grants the local session operator access to two IDs in
+one database. The local board assumes its caller owns the project. Never
+expose it as a public service. For HTTP, use an authenticated provider as
+in [the adapter test](tests/test_dashboard.py). Replace its synthetic
+identities with the application's trusted actors.
+
+```sh
+python -I jobs.py
+hug run board.py:board list
+hug tui board.py:board
+hug worker jobs.py --once
+hug ui --flutter board.py:board
+hug worker jobs.py --once
+hug run board.py:board "result $PUBLISH_ID"
+```
+
+Use the two IDs printed by jobs.py. Set PUBLISH_ID to the publish ID.
+In the terminal submit `retry FETCH_ID` and exit. In the Flutter form
+submit `resume PUBLISH_ID` and exit. The second worker runs publication
+once. You can use the same command field in `hug web --flutter --no-open
+board.py:board` or the board tool in `hug mcp board.py`. Every request
+reopens the same durable queue. The worker stays separate from these clients.

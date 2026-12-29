@@ -1,0 +1,2 @@
+[tool.hug.extensions]
+enabled = ["hug-tasks"]

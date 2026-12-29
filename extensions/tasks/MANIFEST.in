@@ -1,2 +1,2 @@
 recursive-include tests *.py
-recursive-include examples *.py *.json
+recursive-include examples *.py *.json *.toml

@@ -137,7 +137,9 @@ jobs:
           python -m build "$RUNNER_TEMP/tasks" -o "$RUNNER_TEMP/task-dist"
           python -m pip install --no-index --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
           hug extensions check
-          python -I -m unittest discover -s extensions/tasks/tests
+          mkdir "$RUNNER_TEMP/task-source"
+          tar -xzf "$RUNNER_TEMP"/task-dist/hug_tasks-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/task-source"
+          python -I -m unittest discover -s "$RUNNER_TEMP/task-source/tests"
           python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task
           python -m pip uninstall -y hug-tasks
           python -I -c 'import hug; assert not hasattr(hug, "task")'
