@@ -58,7 +58,9 @@ def workshop():
 
 
 @contextmanager
-def session(browser, command, folder, target="logbook.py", width=375):
+def session(
+    browser, command, folder, target="logbook.py", width=375, *, check_startup=False
+):
     actions = []
     unexpected = []
 
@@ -88,6 +90,15 @@ def session(browser, command, folder, target="logbook.py", width=375):
                 service_workers="block", viewport={"width": width, "height": 812}
             )
             page.route("**/*", restrict)
+            if check_startup:
+                # Capture before Flutter's first frame removes the temporary status.
+                page.add_init_script("""
+                    window.addEventListener("flutter-first-frame", () => {
+                      const status = document.querySelector('[role="status"]');
+                      window.openingVisible = status?.checkVisibility()
+                        && status.textContent === "Opening application…";
+                    }, {capture: true, once: true});
+                """)
             page.goto(url)
             yield page, actions
             page.close()
@@ -130,10 +141,13 @@ def exercise(browser, command, folder):
             )
         )
 
-    with session(browser, command, folder) as (page, actions):
+    with session(browser, command, folder, check_startup=True) as (page, actions):
         expect(
             page.get_by_role("group", name="History No entries yet.")
         ).to_be_attached()
+        if not page.evaluate("window.openingVisible"):
+            raise AssertionError("Missing startup status before the first frame")
+        expect(page.get_by_text("Opening application…", exact=True)).to_have_count(0)
         type_in(page, "Notes", "Loose grip")
         click(page, "Event Return")
         page.get_by_role("menuitem", name="Repair").dispatch_event("click")

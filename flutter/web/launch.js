@@ -12,6 +12,16 @@
       delete window.takeLaunchKey;
       return key;
     };
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.textContent = "Opening application…";
+    status.style.cssText =
+      "display:grid;place-items:center;min-height:80vh;font:1rem system-ui,sans-serif";
+    document.body.append(status);
+    window.addEventListener("flutter-first-frame", () => status.remove(), {
+      once: true,
+    });
+
     const script = document.createElement("script");
     script.src = "/flutter_bootstrap.js";
     script.onerror = () => {
