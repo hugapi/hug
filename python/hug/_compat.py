@@ -310,13 +310,19 @@ def error_boundary(function, binding):
     from ._registry import _HTTP
     from ._response import compile_response
 
-    if not binding or binding.kind not in _HTTP:
+    stream = binding and binding.kind == "stream"
+    if not binding or (not stream and binding.kind not in _HTTP):
         return None, None
     table = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})
     code = getattr(function, "__code__", None)
 
     def propagate(error):
-        if not any(cls in table for cls in type(error).__mro__):
+        if stream:
+            from ._errors import InputError
+
+            if type(error) is not InputError:
+                return False
+        elif not any(cls in table for cls in type(error).__mro__):
             return False
         frame = error.__traceback__
         while frame:
@@ -340,7 +346,7 @@ def error_boundary(function, binding):
 
         return respond
 
-    return propagate, wrap
+    return propagate, None if stream else wrap
 
 
 def default_output_format(

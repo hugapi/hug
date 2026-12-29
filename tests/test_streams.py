@@ -28,6 +28,8 @@ def log(message):
 @contextmanager
 def identify(request):
     log("check")
+    if request.authorization == "invalid":
+        raise hug.InputError("mode", "sensitive")
     if request.authorization == "broken":
         raise RuntimeError("sensitive")
     if request.authorization not in ("test a", "test b"):
@@ -55,9 +57,15 @@ def events(mode: str = "normal", *, _actor) -> Iterator[Event]:
             raise PermissionError("sensitive")
         if mode == "fail":
             raise RuntimeError("sensitive")
+        if mode == "invalid":
+            raise hug.InputError("mode", "Choose a supported mode.")
+        if mode == "private":
+            raise hug.InputError("_actor", "sensitive")
         if mode == "empty":
             return
         yield Event(_actor, "sensitive", "private")
+        if mode == "late":
+            raise hug.InputError("mode", "Already started.")
         if mode == "follow":
             for _ in range(1024):
                 yield Event("x" * 60000, "sensitive", "private")
@@ -268,6 +276,27 @@ async def cleanup(*, _value) -> AsyncIterator[int]:
         with self.stream(self.start(), "/events?mode=empty") as response:
             self.assertEqual(response.read(), b"")
         self.assert_closed()
+
+    def test_stream_input_corrections(self):
+        host = self.start()
+        for route in ("/feed", "/events"):
+            status, body = api_request(
+                host, route + "?mode=invalid", Authorization="test a"
+            )
+            self.assertEqual(status, 400)
+            (issue,) = json.loads(body)["errors"]
+            self.assertEqual(issue["field"], "mode")
+            self.assertEqual(issue["message"], "Choose a supported mode.")
+            for auth, mode in [("invalid", "normal"), ("test a", "private")]:
+                status, body = api_request(
+                    host, route + "?mode=" + mode, Authorization=auth
+                )
+                self.assertEqual(status, 500)
+                self.assertNotIn(b"sensitive", body)
+        with self.stream(host, "/events?mode=late") as response:
+            self.assertEqual(json.loads(response.readline()), {"owner": "Ada"})
+            with self.assertRaises(IncompleteRead):
+                response.read()
 
     def test_failures_before_first_item(self):
         host = self.start()

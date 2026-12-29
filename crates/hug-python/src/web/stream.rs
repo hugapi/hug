@@ -112,19 +112,22 @@ struct Records {
     _guard: cancel::Disconnect,
     waiting: Option<super::profile::Awaiting>,
     rx: mpsc::Receiver<Bytes>,
-    task: JoinHandle<Result<(), StatusCode>>,
+    task: JoinHandle<Result<(), Response>>,
     first: Option<Bytes>,
-    end: Option<Result<(), StatusCode>>,
+    end: Option<Result<(), Response>>,
 }
 
 impl Records {
-    fn next_record(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Bytes>, StatusCode>> {
+    fn next_record(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Bytes>, Response>> {
         if let Some(first) = self.first.take() {
             return Poll::Ready(Ok(Some(first)));
         }
         if self.end.is_none() {
             if let Poll::Ready(done) = Pin::new(&mut self.task).poll(cx) {
-                self.end = Some(done.unwrap_or(Err(StatusCode::INTERNAL_SERVER_ERROR)));
+                self.end =
+                    Some(done.unwrap_or_else(|_| {
+                        Err(StatusCode::INTERNAL_SERVER_ERROR.into_response())
+                    }));
                 // Tracebacks may retain a sender. Drain only records sent before
                 // the task exited, without depending on Python garbage collection.
                 self.rx.close();
@@ -133,12 +136,12 @@ impl Records {
         match self.rx.poll_recv(cx) {
             Poll::Ready(Some(line)) => Poll::Ready(Ok(Some(line))),
             Poll::Pending => Poll::Pending,
-            Poll::Ready(None) => match self.end {
+            Poll::Ready(None) => match &mut self.end {
                 Some(result) => {
                     if let Some(observation) = self.waiting.take() {
                         observation.finish(false);
                     }
-                    Poll::Ready(result.map(|_| None))
+                    Poll::Ready(std::mem::replace(result, Ok(())).map(|_| None))
                 }
                 None => Poll::Pending,
             },
@@ -205,7 +208,10 @@ pub(super) async fn serve<const SSE: bool>(
                 });
                 result
                     .map(|_| ())
-                    .map_err(|e| application_error(py, e, site.quiet_errors()))
+                    .map_err(|e| match site.app.rejection(py, &e) {
+                        Some(issue) => super::input_error(issue),
+                        None => application_error(py, e, site.quiet_errors()).into_response(),
+                    })
             })
         })
     });
@@ -218,7 +224,10 @@ pub(super) async fn serve<const SSE: bool>(
         end: None,
     };
     // Resolve authorization and the first projection before committing status.
-    records.first = poll_fn(|cx| records.next_record(cx)).await?;
+    records.first = match poll_fn(|cx| records.next_record(cx)).await {
+        Ok(first) => first,
+        Err(response) => return Ok(response),
+    };
     let media = if SSE {
         "text/event-stream"
     } else {

@@ -99,6 +99,9 @@ during a long stream. Never put credentials in query strings.
   cancelled at an await. Synchronous work must return control, so use
   bounded waits and yield regularly.
 - Invalid query inputs fail before iteration. Before the first record,
+  a generator may raise `hug.InputError("start", "Choose a valid offset.")`
+  for a declared public input to return HTTP 400. Keep corrections safe
+  to display. Provider failures stay private.
   `PermissionError` from a provider or handler gives 403 and unexpected
   failures give 500. After headers have gone out the status cannot change.
   A failure interrupts the body. Treat an interrupted response as incomplete
