@@ -169,6 +169,9 @@ object. A later mutation can affect that object. Histories with replay stops
 or uncertain failures require script review. **Effects unknown** marks calls
 whose side effects Hug cannot predict.
 
+For an example that completes a coroutine before calling a method, see
+[Async workflows](async-workflows.md).
+
 ## Check a saved function
 
 To test a scalar result in the graphical workspace, construct
