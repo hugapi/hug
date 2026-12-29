@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `c39be86985a307b608f7cea77877f3b6277d990e`. Both remain drafts.
+at HOPE revision `c9098e91cac4bace4c552830e1c2302de9abab6f`. Both remain drafts.
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
@@ -25,7 +25,10 @@ with an extracted task sdist as DIR and the SDK installed. The
 and MCP all observe it. The [event sample](extensions/tasks/examples/dashboard/events.py)
 uses synthetic loopback identities. Revoke observer access while idle,
 check that local ownership continues, then restore scope and test replay
-and invalid offsets. A watch occupies the stdio server until it ends.
+and invalid offsets. A watch occupies the stdio server until it ends. The
+MCP `history` tool returns one page using the same offset as HTTP,
+including a heartbeat at the live edge. The dashboard limits projected
+results to nonnegative row counts.
 For local Linux rendering replace `--base-only` with
 `--studio --desktop-python /usr/bin/python`. The [rendered trials](flutter/check_task_activity.py)
 use separate jobs for HTML, Flutter web and isolated native Linux.
