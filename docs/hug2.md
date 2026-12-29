@@ -341,7 +341,10 @@ Dynamic versions are unresolved until runtime review.
 
 On explicitly versioned routes, the unannotated names `api_version` and
 `hug_api_version` receive the selected version unless explicitly bound
-by `args=`, `inputs=` or a path capture. The caller does not supply an extra field. Use
+by `args=`, `inputs=` or a path capture. On numbered routes the
+`api_version` query parameter is reserved for selection. Use a different
+query name for application data. A JSON body can still contain an explicit
+`api_version` field. The caller does not supply an extra field. Use
 `version: hug.directives.api_version` for another spelling. For managed
 Python calls, `@hug.local(version=2)` supplies a missing `hug_api_version`.
 Ordinary Python calls retain the original signature.

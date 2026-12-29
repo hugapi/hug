@@ -193,3 +193,44 @@ fn unknown_or_excessive_versions_do_not_claim_the_unversioned_path() {
         assert!(!diagnostics[0].reason.contains("private-value"));
     }
 }
+
+#[test]
+fn independent_path_checks_survive_unknown_versions_and_expansion_limits() {
+    for (label, expected) in [
+        ("bad//path", "HUG-ROUTE-003"),
+        ("/x/{missing}", "HUG-ROUTE-004"),
+    ] {
+        let text = format!("@hug.get('{label}', versions=choose())\ndef show(): pass");
+        let diagnostics = check_text(Path::new("app.py"), &text);
+        assert!(diagnostics
+            .iter()
+            .any(|d| d.code == expected && d.severity == "error"));
+        assert!(diagnostics.iter().any(|d| d.code == "HUG-ROUTE-002"));
+    }
+    let aliases = (0..43)
+        .map(|n| format!("'/item{n}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let text = format!("hug.get(({aliases}, 'bad//path'), versions=range(100))(show)");
+    assert!(codes(&text).contains(&"HUG-ROUTE-003"));
+}
+
+#[test]
+fn path_aliases_use_literal_converter_evidence() {
+    let invalid = "@hug.get('/{i}', args=make_args())\ndef show(i:list[str]): pass";
+    let issues = check_text(Path::new("app.py"), invalid);
+    assert_eq!(issues[0].severity, "error");
+    for (args, severity) in [
+        ("{'i':int}", None),
+        ("{'i':list[str]}", Some("error")),
+        ("dynamic", Some("unresolved")),
+        ("{'i':int, **more}", Some("unresolved")),
+    ] {
+        let text = format!("@hug.get(('/u/{{i}}','/user/{{i}}'), args={args})\ndef show(i):pass");
+        let diagnostics = check_text(Path::new("app.py"), &text);
+        assert_eq!(diagnostics.len(), if severity.is_some() { 2 } else { 0 });
+        for d in diagnostics {
+            assert_eq!((d.code, Some(d.severity)), ("HUG-ROUTE-004", severity));
+        }
+    }
+}

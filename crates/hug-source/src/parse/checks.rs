@@ -342,8 +342,9 @@ impl<'a> Checks<'a> {
             "get" | "post" | "put" | "patch" | "delete" | "head" | "options"
         );
         let version = call.arguments.find_keyword("versions").filter(|_| http);
-        let Some(prefixes) = versions::prefixes(version.map(|kw| &kw.value)) else {
-            return self.report(
+        let mut prefixes = versions::prefixes(version.map(|kw| &kw.value)).unwrap_or_default();
+        if prefixes.is_empty() {
+            self.report(
                 "HUG-ROUTE-002",
                 "unresolved",
                 range,
@@ -391,9 +392,18 @@ impl<'a> Checks<'a> {
         // Charge only additional claims against the shared expansion budget.
         let extra = (prefixes.len() * paths.len()).saturating_sub(1);
         if extra > self.remaining_claims {
-            return self.unresolved_group(range);
+            self.unresolved_group(range);
+            prefixes.clear();
+        } else {
+            self.remaining_claims -= extra;
         }
-        self.remaining_claims -= extra;
+        // Unknown versions prevent duplicate claims only. Literal path
+        // syntax and parameter matching are independent of selection.
+        let converters = call
+            .arguments
+            .find_keyword("args")
+            .filter(|_| http)
+            .map(|kw| &kw.value);
         for (label, span) in paths {
             let patterned = !matches!(kind, "ui" | "assets");
             let names = route::parameters(label).ok().filter(|names| {
@@ -423,12 +433,13 @@ impl<'a> Checks<'a> {
             };
             let dynamic = !names.is_empty();
             if dynamic {
-                self.route_inputs(target, &names, span);
+                self.route_inputs(target, &names, span, converters);
             }
             if kind != "route" {
                 for prefix in &prefixes {
                     if prefix.len() + label.len() > self.remaining_bytes {
-                        return self.unresolved_group(range);
+                        self.unresolved_group(range);
+                        break;
                     }
                     if prefix.is_empty() {
                         self.claim_route(owner, label, range, methods, mount, kind);
@@ -447,7 +458,13 @@ impl<'a> Checks<'a> {
         }
     }
 
-    fn route_inputs(&mut self, target: Option<&StmtFunctionDef>, names: &[&str], span: TextRange) {
+    fn route_inputs(
+        &mut self,
+        target: Option<&StmtFunctionDef>,
+        names: &[&str],
+        span: TextRange,
+        converters: Option<&Expr>,
+    ) {
         let Some(function) = target else {
             self.report(
                 "HUG-ROUTE-004",
@@ -471,9 +488,31 @@ impl<'a> Checks<'a> {
                 if arg.default.is_some() {
                     return Some(false);
                 }
-                arg.parameter
-                    .annotation()
-                    .map_or(Some(false), |hint| self.path_scalar(hint))
+                // Literal entries in args= override ordinary scalar types.
+                // Never evaluate computed keys or converter expressions.
+                let mut hint = arg.parameter.annotation();
+                if let Some(previous) = hint {
+                    let declared = self.path_scalar(previous);
+                    if declared != Some(true) || converters.is_none() {
+                        return declared;
+                    }
+                }
+                match converters {
+                    None | Some(Expr::NoneLiteral(_)) => {}
+                    Some(Expr::Dict(mapping)) if mapping.items.len() <= 513 => {
+                        for pair in mapping.items.iter().rev() {
+                            let Expr::StringLiteral(key) = pair.key.as_ref()? else {
+                                return None;
+                            };
+                            if key.value.to_str() == *name {
+                                hint = Some(&pair.value);
+                                break;
+                            }
+                        }
+                    }
+                    _ => return None,
+                }
+                hint.map_or(Some(false), |value| self.path_scalar(value))
             });
             if supported != Some(true) {
                 self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},

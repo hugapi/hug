@@ -112,6 +112,22 @@ def numbered(): pass
         )
         self.assertEqual(unknown["severity"], "unresolved")
 
+        self.assertEqual(
+            self.check("""@hug.get(("/u/{i}", "/user/{i}"), args={"i":int})
+def read(i):return i"""),
+            [],
+        )
+        for bad, code in (
+            ("bad//path", "HUG-ROUTE-003"),
+            ("/x/{missing}", "HUG-ROUTE-004"),
+        ):
+            findings = self.check(
+                f"@hug.get('{bad}',versions=choose())\ndef show():pass", 1, strict=False
+            )
+            self.assertIn(
+                (code, "error"), [(item["code"], item["severity"]) for item in findings]
+            )
+
     def test_required_route_inputs_and_matching_method_pairs(self):
         self.assertEqual(
             self.check("""
