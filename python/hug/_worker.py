@@ -925,6 +925,9 @@ def _application(
             except ValueError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
+        if action == "command" and binding and args != ["--help"]:
+            code, text = _native.run_command(plan, args, binding.cli_output == "json")
+            return _print_command(await_result, code, text)
         return _native.execute(
             "run" if action == "command" else action,
             plan,
@@ -966,6 +969,14 @@ def _application(
             raise
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
+
+
+def _print_command(bridge, code, text, silent=False):
+    if not code and getattr(bridge, "command_status", 200) >= 400:
+        code = 1
+    if code or not silent:
+        print(text, file=sys.stderr if code else sys.stdout)
+    return code
 
 
 def _missing_import_line(function, error):
@@ -1403,7 +1414,8 @@ def _adapter(
 
     if action == "serve" or (
         binding
-        and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
+        and binding.kind
+        in ("get", "post", "put", "patch", "delete", "head", "options", "cli")
     ):
         # On Python 3.11/3.12 the first threading import identifies the main
         # thread. Do it here, before a native callback starts the lazy loop.

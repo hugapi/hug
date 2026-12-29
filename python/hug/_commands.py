@@ -404,10 +404,11 @@ def _select(paths, args, prog, flags):
 
 
 def _dispatch(group, args, overrides, simulated):
-    from ._registry import Group
+    from ._registry import Group, bindings
+    from ._worker import _print_command
 
     paths = {}
-    for entry in group.__hug_bindings__:
+    for entry in bindings(group):
         if entry.kind == "cli":
             for path in (entry.name, *entry.aliases):
                 parts = tuple(path.split())
@@ -502,9 +503,7 @@ def _dispatch(group, args, overrides, simulated):
             code, text = _native.run_command(
                 (call, *plan[1:]), tokens, entry.output == "json"
             )
-    if code or not silent:
-        print(text, file=sys.stderr if code else sys.stdout)
-    return code
+    return _print_command(bridge, code, text, silent)
 
 
 def _run(group, args, overrides, simulated):

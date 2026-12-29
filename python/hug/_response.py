@@ -118,8 +118,47 @@ def _download(file, status):
     )
 
 
+def command_bindings(entries):
+    """Copy only the body contract, before a CLI-only inclusion drops routes."""
+    from dataclasses import replace
+
+    contracts = {}
+    for entry in entries:
+        if entry.kind in ("get", "post", "put", "patch", "delete", "head", "options"):
+            contract = (entry.include, entry.status, entry.responses, entry.media_type)
+            contracts.setdefault(id(entry.function), []).append(contract)
+
+    def resolve(entry):
+        routes = contracts.get(id(entry.function))
+        if entry.kind != "cli" or not routes or entry.command_response == "ambiguous":
+            return entry
+        include, status, responses, media = routes[0]
+        if entry.command_response == "shared":
+            # A child may already have selected only its commands.
+            previous = (entry.include, entry.status, entry.responses, entry.media_type)
+            if previous != routes[0]:
+                return replace(entry, command_response="ambiguous")
+        if any(other != routes[0] for other in routes[1:]):
+            return replace(entry, command_response="ambiguous")
+        return replace(
+            entry,
+            command_response="shared",
+            include=include,
+            status=status,
+            responses=responses,
+            media_type=media,
+        )
+
+    return tuple(map(resolve, entries))
+
+
 def primary_annotation(annotation, binding):
     """Remove only explicitly mapped response envelopes from a return union."""
+    if getattr(binding, "command_response", None) == "ambiguous":
+        raise ProjectionError(
+            f"{binding.name}: conflicting HTTP response contracts. "
+            "Use a separate command wrapper or matching route declarations."
+        )
     if binding is None or get_origin(annotation) not in (UnionType, Union):
         return annotation
     choices = get_args(annotation)
@@ -283,7 +322,10 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         alternatives[code] = compile_result(
             body_annotation(other), include=response_include(annotation, other, include)
         )
+    command = getattr(binding, "kind", None) == "cli"
     binary = hint is bytes
+    if command and binary:
+        raise ProjectionError("Use a separate command for HTTP downloads or bytes.")
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
@@ -292,6 +334,8 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
     def finish(value, args, named):
         download = type(value) is FileResponse
         if download:
+            if command:
+                raise ProjectionError("HTTP downloads cannot be command results.")
             if not binary and not dynamic:
                 raise ProjectionError("Declare FileResponse for downloads.")
             response = _download(value, default)
@@ -329,6 +373,13 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
                 )
             media = media or declared_media
         encoding = _encoding(public, media, headers, empty=empty, download=download)
+        if command:
+            if encoding == "bytes":
+                raise ProjectionError("HTTP bytes cannot be command results.")
+            # One bridge per invocation. Never schedule HTTP background work or
+            # pass transport metadata to a command formatter.
+            bridge.command_status = status
+            return public
         # Ordinary projected tuples are lists. Only this HTTP adapter produces
         # a tuple, after validating both metadata and public data.
         envelope = status, headers, encoding, public

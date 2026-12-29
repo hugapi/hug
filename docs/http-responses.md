@@ -54,6 +54,27 @@ of `/items/7` and the JSON body `{"sku":"7","count":2}`. Repeating the
 POST returns 409 and `{"reason":"SKU already exists"}`. GET the location
 to see the item. DELETE it for an empty 204. A later GET returns 404.
 
+## Use the same function as a command
+
+Add `@hug.cli("show", output="json")` above `@hug.get("/items/{sku}", ...)`
+on `read`. Run `hug run app.py show 7`. Each process starts with an empty
+dictionary, so this command writes `{"reason":"Unknown SKU"}` to stderr and
+exits 1. For a persistent example, use the [inventory app](first-class.md).
+
+A command registered on the same function in a module or group uses the
+route's default status, alternate bodies, media type and `include` selection.
+These declarations survive a CLI-only inclusion. If routes disagree on
+them, give the command a separate wrapper. Select command providers
+separately. HTTP providers do not authorize a command.
+
+Only the projected body reaches the command formatter. A status from 400
+through 599 sends the result to stderr and exits 1. Other statuses use
+normal command output. An unannotated `Response` body follows the same
+dynamic projection as HTTP. Annotate records for an explicit field
+selection. Commands discard headers, never follow redirects and do not
+schedule HTTP background work. Use separate commands for downloads or
+binary bodies.
+
 ## Choose the public shape
 
 The type inside `Response[Item]` describes the usual body. Declare other
