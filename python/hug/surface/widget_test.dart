@@ -12,6 +12,39 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  test(
+    'Portable rules validate code points and numeric boundaries before sending',
+    () {
+      Node field(String type, Node limits) => {
+        'type': type,
+        'bounds': {
+          'scalar': type,
+          'limits': limits,
+          'requirement': 'within bounds',
+        },
+      };
+      final text = field('str', {'min': 2, 'max': 2});
+      expect(fieldValue(text, '🌿a'), '🌿a');
+      expect(fieldValue(text, 'e\u0301'), 'e\u0301');
+      expect(() => fieldValue(text, '🌿'), throwsFormatException);
+      expect(() => fieldValue(text, 'abc'), throwsFormatException);
+      final number = field('float', {'gt': 0.5, 'lt': 2});
+      expect(fieldValue(number, ''), isNull);
+      expect(fieldValue(number, '1.5'), 1.5);
+      for (final value in ['0.5', '2']) {
+        expect(() => fieldValue(number, value), throwsFormatException);
+      }
+      final cents = {
+        ...field('int', {'ge': 100, 'le': 250}),
+        'control': 'currency',
+      };
+      expect(fieldValue(cents, '1'), 100);
+      expect(fieldValue(cents, '2.50'), 250);
+      expect(() => fieldValue(cents, '0.99'), throwsFormatException);
+      expect(() => fieldValue(cents, '2.51'), throwsFormatException);
+    },
+  );
+
   testWidgets(
     'theme honors control geometry, interaction colors and reduced motion',
     (tester) async {

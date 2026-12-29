@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hug.surface import apply_style, from_inspection, inferred, save
+from hug.surface import apply_style, bounds, from_inspection, inferred, save
 from hug.surface.distribution import build
 
 CLI = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
@@ -39,6 +39,7 @@ def timer(minutes:int,alarm:bool=False): pass
 def order(rush:bool,reason:str=""): pass
 def timed(n:Annotated[int,hug.Duration("minutes")]): pass
 def counted(n:Annotated[int,hug.Range(ge=1,le=5)]): pass
+def limits(title:Annotated[str,hug.Length(min=2,max=18)], price:Annotated[float,hug.Range(gt=0.5,lt=20)], quantity:Annotated[int,hug.Range(ge=1,le=5)]=3): pass
 def nonempty(n:Annotated[str,hug.NonEmpty()]): pass
 def notes(n:Annotated[str,hug.TextArea(rows=5)]): pass
 '''
@@ -175,7 +176,7 @@ class FormProjection(unittest.TestCase):
             from_inspection(facts)
 
     def test_rules_are_preserved_or_refused_by_both_paths(self):
-        for name in ("hidden", "timed", "counted", "nonempty", "timer", "order"):
+        for name in ("hidden", "timed", "nonempty", "timer", "order"):
             with self.subTest(name=name):
                 self.assertNotEqual(self.inspect(name, "--surface").returncode, 0)
                 raw = self.inspect(name, "--json", "--presentation").stdout
@@ -184,6 +185,47 @@ class FormProjection(unittest.TestCase):
                     inferred(json.loads(raw), action="/api/sample")
         model = json.loads(self.inspect("notes", "--surface").stdout)
         self.assertEqual(model["root"]["children"][1]["fields"][0]["rows"], 5)
+
+    def test_bounds_share_the_binder_and_survive_layout_overrides(self):
+        explicit = [
+            bounds("str", min=2, max=18),
+            bounds("float", gt=0.5, lt=20),
+            bounds("int", ge=1, le=5),
+        ]
+        source = self.inspect("limits", "--surface")
+        self.assertEqual(source.returncode, 0, source.stderr)
+        model = json.loads(source.stdout)
+        facts = json.loads(self.inspect("limits", "--json", "--presentation").stdout)
+        self.assertEqual(from_inspection(facts), model)
+        fields = model["root"]["children"][1]["fields"]
+        self.assertEqual([field["bounds"] for field in fields], explicit)
+        self.assertEqual(fields[-1]["numericHint"], 3)
+        style = {
+            "version": model["version"],
+            "tokens": {},
+            "fields": {"limits.title": {"label": "Paper", "control": "textarea"}},
+        }
+        apply_style(model, style)
+        self.assertEqual(fields[0]["control"], "textarea")
+        self.assertEqual(fields[0]["bounds"], explicit[0])
+        style["fields"]["limits.title"]["bounds"] = {}
+        with self.assertRaises(ValueError):
+            apply_style(model, style)
+        for bad in [
+            {**explicit[0], "requirement": "anything"},
+            {**explicit[0], "limits": {"min": 8, "max": 1}},
+            {**explicit[0], "limits": {"min": True}},
+            explicit[1],
+        ]:
+            fields[0]["bounds"] = bad
+            with self.assertRaises(ValueError):
+                save(model, self.root / "bad.json")
+        for bad in [{"ge": 1, "lt": 1}, {"gt": 2**53}, {"ge": True}, {"lt": 1.5}]:
+            with self.assertRaises(ValueError):
+                bounds("int", **bad)
+        facts["fields"][0]["bounds"]["limits"]["max"] = 2**53
+        with self.assertRaises(ValueError):
+            from_inspection(facts)
 
     def test_native_grants_require_exact_reviewed_routes(self):
         from hug.surface.distribution import _form_endpoints

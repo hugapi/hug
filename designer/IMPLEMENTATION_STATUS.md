@@ -3,6 +3,14 @@
 The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested keyed layouts and stale-key warnings are covered. Linux Flutter Studio also edits explicit surfaces through its private pipe.
 Both editors support labels, hints and text control overrides on named forms from hug inspect --surface or explicit Python.
 The shared session checks review tickets and stale files for both hosts.
+The 876a16da history trial covered 13 session tests on each installed
+Studio wheel. The standalone browser saved a style, Flutter reviewed and
+undid it on an isolated Linux display, and a new browser process redid
+it byte for byte. The regression suite includes interrupted SQLite journal
+recovery, stale cursors and unavailable storage. A process interruption
+between file replacement and history commit may detach old revisions.
+The file is authoritative. Wait for the Saved confirmation before closing.
+See [the history settings](../docs/unique-apps.md) for retention and opt-out.
 See the [native rehearsal](../docs/unique-apps.md#native-studio-rehearsal)
 for scope and commands. The Qt package offers the browser path only for
 these documents.

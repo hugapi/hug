@@ -38,6 +38,30 @@ fn visible_choice(text: &str) -> bool {
         })
 }
 
+// Compile only public scalar bounds. Never forward arbitrary inspection
+// metadata or accept endpoints that lose integer precision on the web.
+fn project_bounds(name: &str, kind: &str, bounds: &Value) -> Result<Value, String> {
+    let invalid = "Choose portable public scalar bounds for this field.";
+    if crate::hide_default(name)
+        || bounds["scalar"] != kind
+        || bounds.as_object().is_none_or(|obj| obj.len() != 2)
+    {
+        return Err(invalid.into());
+    }
+    let limits: BTreeMap<String, serde_json::Number> =
+        serde_json::from_value(bounds["limits"].clone()).map_err(|_| invalid)?;
+    if limits
+        .values()
+        .any(|value| !value.is_f64() && value.as_i64().is_none_or(|n| n.unsigned_abs() >= 1 << 53))
+    {
+        return Err(invalid.into());
+    }
+    let rule = hug_core::Bounds::new(kind, limits)?;
+    let mut normalized = serde_json::to_value(&rule).map_err(|_| invalid)?;
+    normalized["requirement"] = rule.requirement().into();
+    Ok(normalized)
+}
+
 /// Project the same JSON evidence for the standalone CLI and hug.surface.
 pub fn project(facts: &Value) -> Result<Value, String> {
     if facts["version"] != 1 || facts["evidence"] != "source" || facts["public"] != true {
@@ -71,14 +95,13 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         if !field["requirement"].is_null()
             || !field["requires_positive"].is_null()
             || field["reference"] == true
-            || !field["bounds"].is_null()
             || !field["duration_unit"].is_null()
             || field["validation"]
                 .as_str()
                 .is_some_and(|rule| rule != "plain")
         {
             return Err(
-                "Use an explicit interface for dependencies, references, bounds, units or validation rules.".into(),
+                "Use an explicit interface for dependencies, references, units or validation rules.".into(),
             );
         }
         let required = field["required"].as_bool().ok_or(INVALID)?;
@@ -130,6 +153,9 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         };
         let mut item = json!({"name":name, "type":kind, "control":control,
             "label":caption(&style["label"])?, "required":required});
+        if !field["bounds"].is_null() {
+            item["bounds"] = project_bounds(name, kind, &field["bounds"])?;
+        }
         if kind == "choice" {
             item["choices"] = field["choices"].clone();
         }
@@ -193,6 +219,26 @@ mod tests {
         assert_eq!(form["action"], Value::Null);
         assert_eq!(form["fields"][0]["control"], "textarea");
         assert_eq!(form["fields"][0]["rows"], 4);
+    }
+
+    #[test]
+    fn scalar_bounds_are_recompiled_and_checked_before_projection() {
+        let mut input = facts();
+        input["fields"][0]["bounds"] = json!({"scalar":"str","limits":{"min":2,"max":8}});
+        let doc = project(&input).unwrap();
+        assert_eq!(
+            doc["root"]["children"][1]["fields"][0]["bounds"]["requirement"],
+            "at least 2 and at most 8 characters long"
+        );
+        for bad in [
+            json!({"scalar":"int","limits":{"lt":6}}),
+            json!({"scalar":"str","limits":{"min":9,"max":8}}),
+            json!({"scalar":"str","limits":{"max":9007199254740992_u64}}),
+            json!({"scalar":"str","limits":{"max":2},"private":"hidden"}),
+        ] {
+            input["fields"][0]["bounds"] = bad;
+            assert!(project(&input).is_err());
+        }
     }
 
     #[test]

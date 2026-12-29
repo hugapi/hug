@@ -96,6 +96,7 @@ def main():
             review("#234567")
             tap("Save")
             wait(sidecar.exists, "No second save")
+            wait(lambda: visible("Saved"), "Missing second save confirmation")
         wait(lambda: not list(ui.nodes()), "Close first editor")
         before = sidecar.read_bytes()
         assert source.read_bytes() == document

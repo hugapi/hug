@@ -254,7 +254,12 @@
             field.label +
             " · " +
             field.control +
-            (field.hint ? " · " + field.hint : "");
+            (field.hint ? " · " + field.hint : "") +
+            (field.bounds
+              ? " · " +
+                field.bounds.requirement +
+                (field.control === "currency" ? " cents" : "")
+              : "");
           box.append(row);
         }
         if (item.children.length) {

@@ -228,6 +228,8 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                 field['label'],
                 field['control'],
                 field['hint'],
+                if (field['bounds'] != null)
+                  "${field['bounds']['requirement']}${field['control'] == 'currency' ? ' cents' : ''}",
               ].whereType<String>().join(' · '),
               style: TextStyle(color: ink),
             ),

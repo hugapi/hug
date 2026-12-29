@@ -18,8 +18,8 @@ import hug
 from hug.surface import from_inspection, save
 from hug.surface.web import application, build
 
-SOURCE = """from typing import Literal
-def estimate(memo: str, taxable: bool, price: float, rush: bool=True, count: int=8, paper:Literal["Matte","Satin"]="Matte"):
+SOURCE = """from typing import Annotated, Literal
+def estimate(memo: Annotated[str, hug.Length(min=2, max=12)], taxable: bool, price: Annotated[float, hug.Range(gt=-2,lt=100)], rush: bool=True, count: Annotated[int,hug.Range(ge=1,le=80)]=8, paper:Literal["Matte","Satin"]="Matte"):
     if price == 0:
         return hug.Response(None, status=204)
     if price < 0:
@@ -145,6 +145,30 @@ def exercise(root, output):
             assert not posts
             page.get_by_label("Taxable").select_option("false")
             count = page.get_by_label("Count")
+            memo = page.get_by_label("Project")
+            price = page.get_by_label("Price")
+            for control, value, reason in [
+                (memo, "🌿", "at least 2"),
+                (memo, "abcdefghijkl🌿", "at most 12"),
+                (price, "-2", "greater than -2"),
+                (price, "100", "less than 100"),
+                (count, "0", "at least 1"),
+                (count, "81", "at most 80"),
+            ]:
+                previous = control.input_value()
+                control.fill(value)
+                button.click()
+                expect(page.locator('div[role="status"]')).to_contain_text(reason)
+                expect(control).to_be_focused()
+                assert not posts
+                control.fill(previous)
+            # A separate client cannot evade Python validation by skipping these controls.
+            response = page.request.post(
+                url + "/api/estimate",
+                data={"memo": "🌿", "price": 1.25, "taxable": False},
+                headers={"Origin": url},
+            )
+            assert response.status in (400, 422), response.status
             count.fill("9007199254740993")
             button.click()
             page.get_by_text("Enter a number within the supported range.").wait_for()

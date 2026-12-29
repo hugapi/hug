@@ -10,7 +10,10 @@ for (const [name, value] of Object.entries(model.tokens))
   document.documentElement.style.setProperty("--" + name, value);
 function accentText() {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  document.body.classList.toggle("dark-paper", dark && !!model.tokens.darkPaper);
+  document.body.classList.toggle(
+    "dark-paper",
+    dark && !!model.tokens.darkPaper,
+  );
   const hex =
     (dark && model.tokens.darkAccent) || model.tokens.accent || "#4140c9";
   const foreground = (color) => {
@@ -520,6 +523,21 @@ function notebook(spec, parent) {
   title.oninput = body.oninput = edit;
   draw();
 }
+function guidance(field) {
+  if (!field.bounds) return "";
+  const unit =
+    field.control === "currency" ? "In cents, the amount must be " : "Must be ";
+  return unit + field.bounds.requirement + ".";
+}
+
+function withinBounds(field, value) {
+  if (!field.bounds) return true;
+  // Python's len(str) counts Unicode code points, not UTF-16 code units.
+  const n = typeof value === "string" ? Array.from(value).length : value;
+  const { ge, gt, le, lt, min, max } = field.bounds.limits;
+  return !(n < ge || n <= gt || n > le || n >= lt || n < min || n > max);
+}
+
 function fields(spec, parent, submit) {
   const form = el("form", parent);
   if (!submit) form.classList.add("entry-form");
@@ -530,8 +548,9 @@ function fields(spec, parent, submit) {
       choice ? "select" : f.control === "textarea" ? "textarea" : "input",
       label,
     );
-    if (f.hint) {
-      const hint = el("small", label, f.hint);
+    const help = [f.hint, guidance(f)].filter(Boolean).join(" ");
+    if (help) {
+      const hint = el("small", label, help);
       hint.id = "guide-" + document.querySelectorAll("form small").length;
       input.setAttribute("aria-describedby", hint.id);
       input.setAttribute("aria-label", f.label);
@@ -597,6 +616,11 @@ function fields(spec, parent, submit) {
           field.control === "currency"
             ? "Use up to two decimal places within the supported range."
             : "Enter a number within the supported range.";
+        input.focus();
+        return;
+      }
+      if (!withinBounds(field, value)) {
+        result.textContent = field.label + " — " + guidance(field);
         input.focus();
         return;
       }

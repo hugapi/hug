@@ -12,6 +12,19 @@ from .._components import _Layout, _Text
 VERSION = "hug.surface/1"
 
 
+def bounds(scalar, **limits):
+    """Compile the same public int/float range or str length used by Hug."""
+    from .. import _native
+
+    if scalar not in ("int", "float", "str") or any(
+        type(value) not in (int, float) or (type(value) is int and abs(value) >= 2**53)
+        for value in limits.values()
+    ):
+        raise ValueError("Choose portable public scalar bounds for this field.")
+    rule = _native.ScalarRule(scalar, json.dumps(limits, allow_nan=False))
+    return {"scalar": scalar, "limits": limits, "requirement": rule.requirement()}
+
+
 def component(function):
     """Mark an ordinary factory. Slots are ordinary function arguments."""
     function.__hug_component__ = True
@@ -232,7 +245,7 @@ def _check_node(item):
             _public(
                 field,
                 {"name", "type", "required", "label", "control"},
-                {"numericHint", "hint", "rows", "choices"},
+                {"numericHint", "hint", "rows", "choices", "bounds"},
             )
             name = field["name"]
             if (
@@ -253,6 +266,13 @@ def _check_node(item):
                 ("choice", "select"),
             ):
                 raise ValueError("Unsupported input control")
+            if "bounds" in field:
+                rule = field["bounds"]
+                _public(rule, {"scalar", "limits", "requirement"})
+                if not isinstance(rule["limits"], dict) or rule != bounds(
+                    field["type"], **rule["limits"]
+                ):
+                    raise ValueError("Use matching scalar bounds and requirement text")
             if field["type"] == "choice":
                 options = field.get("choices")
                 if (

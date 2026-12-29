@@ -314,7 +314,35 @@ Future<FormReply> postEntry(Uri endpoint, Node values) async {
   }
 }
 
+String? guidance(Node field) {
+  final rule = field['bounds'];
+  if (rule == null) return null;
+  final prefix = field['control'] == 'currency'
+      ? 'In cents, the amount must be'
+      : 'Must be';
+  return "$prefix ${rule['requirement']}.";
+}
+
 Object? fieldValue(Node field, String raw) {
+  final value = _parseField(field, raw);
+  if (value == null || field['bounds'] == null) return value;
+  final n = value is String ? value.runes.length : value as num;
+  final Node limits = field['bounds']['limits'];
+  for (final entry in limits.entries) {
+    final num limit = entry.value;
+    final valid = switch (entry.key) {
+      'min' || 'ge' => n >= limit,
+      'max' || 'le' => n <= limit,
+      'gt' => n > limit,
+      'lt' => n < limit,
+      _ => false,
+    };
+    if (!valid) throw FormatException(guidance(field)!);
+  }
+  return value;
+}
+
+Object? _parseField(Node field, String raw) {
   if (raw.isEmpty) {
     if (field['required'] == true) throw const FormatException('Required');
     return null;
@@ -426,7 +454,8 @@ class _FormState extends State<PreviewForm> {
 
   Widget input(Node field) {
     final String label = field['label'], name = field['name'];
-    final String? hint = field['hint'];
+    final help = [field['hint'], guidance(field)].whereType<String>().join(' ');
+    final hint = help.isEmpty ? null : help;
     final optional = field['required'] == false;
 
     String? validate(String? raw) {

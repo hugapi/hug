@@ -12,6 +12,17 @@ Data document({String? ticket, bool saved = false}) => {
       'kind': 'column',
       'children': [
         {'kind': 'row', 'key': 'stats', 'children': []},
+        {
+          'kind': 'form',
+          'children': [],
+          'fields': [
+            {
+              'label': 'Copies',
+              'control': 'number',
+              'bounds': {'requirement': 'at least 1'},
+            },
+          ],
+        },
       ],
     },
   },
@@ -203,6 +214,7 @@ void main() {
     final input = find.byKey(const ValueKey('paper'));
     await tester.enterText(input, '#ff0000');
     await tester.pumpAndSettle();
+    expect(find.text('Copies · number · at least 1'), findsOneWidget);
     await tester.tap(find.text('Review redo'));
     expect(calls, ['project']);
     await tester.tap(find.text('Discard draft'));

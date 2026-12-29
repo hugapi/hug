@@ -139,7 +139,7 @@ Inspection needs no Python interpreter. It projects the named public
 function, title, button, field order, labels, hints and text rows. It
 supports text, integers, floats, booleans and public text choices. Both paths refuse required
 private inputs with current inspection evidence. Regenerate older inspection
-JSON before use. Bounds, duration units and non-plain validation
+JSON before use. Duration units and non-plain validation beyond Range and Length
 need an explicit interface. A TextArea annotation supplies the row count
 unless presentation settings override it. No route is inferred. Use
 `hug.surface.from_inspection(facts)` on the parsed output of
@@ -969,3 +969,32 @@ alias selection, including stale and unscoped review rejection.
 ```sh
 QT_QPA_PLATFORM=offscreen python -I -m unittest discover -s tests -p test_project_alias.py
 ```
+
+### Public scalar limits
+
+A form projected from source now carries numeric ranges and text lengths.
+The Python binder remains authoritative. Studio shows the requirement
+while you edit presentation, and both clients check it before submission.
+
+```python
+from typing import Annotated
+import hug
+
+
+def plan_run(
+    title: Annotated[str, hug.Length(min=2, max=40)],
+    copies: Annotated[int, hug.Range(ge=1, le=200)] = 8,
+):
+    return {"title": title, "copies": copies}
+```
+
+Use `hug inspect app.py:plan_run --surface` for the import-free document.
+To describe an explicit number field use
+`"bounds": hug.surface.bounds("int", ge=1, le=200)`. The helper returns
+the scalar, numeric limits and checked requirement text. Only the matching
+field type is allowed. Integer endpoints must be exact in JavaScript
+(absolute value below 2⁵³). Currency controls check integer cents after
+conversion. Length counts Unicode code points, including spaces and
+combining marks. Empty optional controls still omit the argument so
+Python supplies its default. A client can skip these controls entirely,
+so declare the rules on the Python handler as well.
