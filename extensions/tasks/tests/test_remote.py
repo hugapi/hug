@@ -168,6 +168,7 @@ class NamedService(unittest.TestCase):
         self.assertEqual(self.queue.get(self.due)["attempt"], 0)
 
     def test_interactive_correction(self):
+        from io import StringIO
         from unittest.mock import call, patch
 
         from hug_tasks import cli
@@ -180,7 +181,7 @@ class NamedService(unittest.TestCase):
             "q",
         ]
         with (
-            patch("builtins.input", side_effect=answers),
+            patch("sys.stdin", StringIO("\n".join(answers) + "\n")),
             patch("sys.stdin.isatty", return_value=True),
             patch.object(
                 cli, "_remote", side_effect=["visible", ValueError("denied"), "queued"]
