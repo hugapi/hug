@@ -75,7 +75,9 @@ def main():
         events = list(view.follow(actor, job.id))
         assert [e["fraction"] for e in events if e["kind"] == "progress"] == expected
         assert list(view.follow(actor, job.id, offset=1)) == events[1:]
-        assert "private" not in repr(events) and "withheld" not in repr(events)
+        assert "Processing a partition" not in repr(events) and "withheld" not in repr(
+            events
+        )
     print("Community task progress, cancellation and replay passed")
 
 

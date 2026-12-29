@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import importlib.metadata
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ def run(*args, error=None, keys=None):
         capture_output=True,
         timeout=150,
     )
+    if "Processing a partition" in result.stdout + result.stderr:
+        raise AssertionError("Private progress message reached subprocess output")
     if (result.returncode == 0) != (error is None) or (
         error and error not in result.stderr
     ):
@@ -76,14 +79,14 @@ def check_tasks():
     # A fresh worker must discover the same decorator and record the
     # progress of an implicitly submitted application function.
     config = root / "pyproject.toml"
-    config.write_text('[tool.hug.extensions]\nenabled=["hug-tasks"]')
+    config.write_text(task_settings)
     try:
         job = run("hug", "task", "double", "21", "--enqueue").strip()
         run("hug", "worker", ".", "--once")
         state = json.loads(run("hug", "tasks", "inspect", job))
         assert state["state"] == "done" and state["attempt"] == 1
         history = run("hug", "tasks", "logs", job)
-        assert "private" not in history
+        assert "Processing a partition" not in history
         assert [
             e["fraction"] for e in json.loads(history) if e["kind"] == "progress"
         ] == [0.5, 1]
@@ -118,6 +121,14 @@ if sys.prefix == sys.base_prefix or any(
     d.name == "meter-demo" for d in importlib.metadata.distributions()
 ):
     raise SystemExit("Use a disposable venv without meter-demo installed.")
+# Reuse the trusted guide's code in the external build so changes to the
+# walkthrough are checked by the same installed-wheel CI job.
+guide = (Path(__file__).resolve().parents[1] / "docs/extensions.md").read_text("utf8")
+decorator, application = re.findall(
+    r"^```python\n(.*?)^```", guide, re.MULTILINE | re.DOTALL
+)
+(declaration,) = re.findall(r"^```json\n(.*?)^```", guide, re.MULTILINE | re.DOTALL)
+(task_settings,) = re.findall(r"^```toml\n(.*?)^```", guide, re.MULTILINE | re.DOTALL)
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     run("hug", "extensions", "new", "meter_demo")
@@ -139,19 +150,11 @@ def report(args):
         raise ValueError("Choose summary")
     print("Meter summary")
 
-def measure(completed, total):
-    fraction = completed / total
-    hug.progress(fraction, "private partition")
-    return format(fraction, ".0%")
-
-def decorate():
-    def mark(function):
-        function.measure = measure
-        return function
-    return mark
+{decorator}
 """)
     manifest = package / "hug-extension.json"
     data = json.loads(manifest.read_text())
+    assert data == json.loads(declaration)
     data["hooks"].extend(
         [
             {
@@ -267,17 +270,10 @@ def unlisted() -> int:
         assert marker.exists()
         marker.unlink()
         config_path.unlink()
-        (root / "app.py").write_text("""import hug
-@hug.example(number=2).named("Double").returns("50% 100% = 4")
-@hug.meter_demo()
-def double(number: int) -> str:
-    history = []
-    result = 0
-    for step in range(1, 3):
-        result += number
-        history.append(double.measure(step, 2))
-    return " ".join(history) + " = " + str(result)
-""")
+        example = '@hug.example(number=2).named("Double").returns("50% 100% = 4")'
+        (root / "app.py").write_text(
+            application.replace("@hug.meter_demo()", example + "\n@hug.meter_demo()")
+        )
         (root / "app.double.hug.json").write_text(
             json.dumps(
                 {
@@ -409,8 +405,12 @@ events = []
 with execution(events.append):
     assert app.double(2) == "50% 100% = 4"
 assert [event.fraction for event in events] == [0.5, 1]
+assert all(event.message == "Processing a partition" for event in events)
 """,
         )
+        assert marker.exists()
+        marker.unlink()
+        assert run("hug", "run", "double", "21").strip() == "50% 100% = 42"
         assert marker.exists()
         marker.unlink()
         if options.tasks:
@@ -450,6 +450,15 @@ def double(number: int) -> int:
         assert "PASS Observed" in run(
             "hug", "example", "app.py:double", keys="Three\n3\n6\nRUN\nAPPROVE\nSAVE\n"
         )
+        assert not marker.exists()
+        # Disabling fails closed for an app still referencing the alias.
+        (root / "app.py").write_text(application)
+        run(sys.executable, "-I", "app.py", error="disabled in pyproject.toml")
+        retired = application.replace("@hug.meter_demo()\n", "").replace(
+            "double.measure(step, 2)", 'format(step / 2, ".0%")'
+        )
+        (root / "app.py").write_text(retired)
+        assert run("hug", "run", "double", "21").strip() == "50% 100% = 42"
         assert not marker.exists()
         run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
         run(*mcp, error="No mcp hooks")

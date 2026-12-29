@@ -147,12 +147,15 @@ to repeat interrupted work. Investigate uncertain writes before retrying.
 - `hug extensions stubs` prints alias imports for editors. Regenerate
   shell suggestions with `hug extensions completion bash` after changing
   the selection. Review generated shell code before sourcing it.
-- Add `disabled = ["meter-demo"]` to the same table to suppress the
-  decorator on the next run. Disable wins over enable. A changed selection
+- Before disabling the wheel, remove `@hug.meter_demo()` and replace
+  `double.measure(step, 2)` with `format(step / 2, ".0%")` in the example.
+  This keeps the labels but stops sending progress to the host.
+- Add `disabled = ["meter-demo"]` to the same table. Disable wins over
+  enable. On the next run, `hug.meter_demo` is unavailable. An app that
+  still references it at import time will fail to load. A changed selection
   invalidates reviewed disposable test cases. An explicit Python import
   still runs ordinary trusted code.
-- Remove the decorator and replace uses of its helper before retiring the
-  package. Run `python -m pip uninstall meter-demo` and remove obsolete
+- To retire the package, run `python -m pip uninstall meter-demo` and remove obsolete
   configuration entries. Restart long-running processes to release loaded
   code. If a distribution is missing, check that pip and Hug use the same
   environment.

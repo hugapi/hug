@@ -54,10 +54,13 @@ class Contract(unittest.TestCase):
             self.write("measure", api=(2, 3))
             with self.assertRaisesRegex(ValueError, "incompatible"):
                 extensions.discover()
+            self.write("measure")
             with patch.object(
                 extensions, "_settings", return_value=({"demo"}, {"demo"})
             ):
                 self.assertFalse(extensions.discover())
+                with self.assertRaisesRegex(AttributeError, "disabled.*pyproject.toml"):
+                    _ = hug.measure
 
     def test_completion_metadata(self):
         spec = {

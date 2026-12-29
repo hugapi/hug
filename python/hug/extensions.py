@@ -389,7 +389,8 @@ def alias(name):
         if issues:
             raise AttributeError(f"No hug.{name}. " + "\n".join(issues))
     raise AttributeError(
-        f"No hug.{name}. Install its extension and check hug extensions list."
+        f"No hug.{name}. Check [tool.hug.extensions].disabled in pyproject.toml "
+        "and run hug extensions list to verify the installation."
     )
 
 
