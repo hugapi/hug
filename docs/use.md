@@ -210,7 +210,13 @@ before retrying. Execution sockets and AWS still require scalar operations.
   Local, HTTP and named MCP also support
   `from uuid import UUID` and `from decimal import Decimal` in a stub.
   They encode these values as text and reconstruct typed results after
-  checking the schema format. Local, HTTP and named MCP calls can import
+  checking the schema format. Constructor calls such as `Decimal("1.20")`
+  cannot be parameter defaults in these import-free stubs. For top-level
+  native defaults, use the registered routes as the interface, for example
+  `hug.use.HTTP(url, interface=routes)`. For defaulted fields inside a
+  record, use `NotRequired` as shown above.
+
+  Local, HTTP and named MCP calls can import
   `date`, `time` and `datetime` from `datetime` in a stub. Inputs use calendar
   dates or local wall clocks with millisecond precision. An offset or a fold
   on a clock input is rejected before dispatch. Return timezone-aware

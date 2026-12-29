@@ -129,9 +129,10 @@ lose a business transaction.
 
 ## Choose portable fields
 
-Use a string for a UUID and parse it in the application. For a price, choose
-integer minor units or validate decimal text with an explicit scale. Direct
-UUID and Decimal annotations are unsupported as command or HTTP parameters.
+Annotate command and HTTP parameters with `uuid.UUID` and
+`decimal.Decimal`. Hug parses text into native values and publishes the
+`uuid` and `decimal` formats. Use [native defaults](hug2.md) in Python.
+Keep decimal values finite and choose an explicit scale for money.
 An optional Pydantic input model can parse these fields. Convert them to
 supported public fields before returning a result. A model serializer alone
 does not extend Hug's output projection.
