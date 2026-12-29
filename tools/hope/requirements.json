@@ -165,6 +165,32 @@
     "gap": ""
   },
   {
+    "id": "317-stream-items",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Both NDJSON and server-sent events expose only projected items, with denial before the first record and bounded frames.",
+    "source": [
+      "python/hug/_registry.py",
+      "python/hug/_worker.py",
+      "python/hug/_streams.py",
+      "python/hug/_openapi.py",
+      "crates/hug-python/src/web/stream.rs",
+      "crates/hug-python/src/web.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_streams.py::Streams.test_binding_identity_and_projection_per_request",
+      "tests/test_streams.py::Streams.test_sse_projection_and_denial",
+      "tests/test_streams.py::Streams.test_sse_limit_includes_framing",
+      "tests/test_streams.py::Streams.test_sse_late_error_interrupts_after_complete_event",
+      "tests/test_streams.py::Streams.test_sse_disconnect_cancels_async_generator",
+      "tests/test_application_openapi.py::ApplicationOpenAPI.test_sse_item_schema_and_framing"
+    ],
+    "gap": ""
+  },
+  {
     "id": "317-include",
     "hope": "317",
     "section": "Field selection",

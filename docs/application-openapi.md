@@ -65,8 +65,9 @@ correction. It does not run validators to generate these suggestions.
 The schema describes declared statuses, typed bodies, known HTTP failures
 and timeouts. It cannot predict undeclared dynamic status codes, response
 headers, media-type changes or arbitrary dictionary keys. File responses
-default to binary downloads. Streams use `application/x-ndjson` with an
-`x-hug-item-schema` for each line. Client support for this extension varies.
+default to binary downloads. [Streams](streams.md) use `application/x-ndjson`
+or `text/event-stream` with an `x-hug-item-schema` for each projected
+JSON value. Client support for this extension varies.
 
 ## Generate and exercise clients
 

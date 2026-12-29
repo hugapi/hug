@@ -37,6 +37,41 @@ Expect three lines with steps 4, 5 and 6. Each contains the label
 `application/x-ndjson`. Parse each complete line separately, even if a
 network read contains several lines or only part of one.
 
+## Send server-sent events
+
+Change the decorator above to `@hug.stream("/events", format="sse")`
+and repeat the curl request. Each update is now a UTF-8 message with a
+single JSON `data` field followed by a blank line. The first event looks
+like this.
+
+```text
+data: {"label":"ready","step":4}
+
+```
+
+The response type is `text/event-stream`. A browser on the same origin
+can read this public example with `EventSource`.
+
+```js
+const feed = new EventSource("/events?start=4");
+feed.onmessage = ({data}) => {
+    const update = JSON.parse(data);
+    console.log(update.label, update.step);
+    if (update.step === 6) feed.close();
+};
+feed.onerror = () => feed.close();
+```
+
+EventSource can reconnect automatically, even when a finite feed ends.
+Close it when done. Hug sends unnamed messages without IDs, replay,
+heartbeats or retry directives. A reconnect starts a fresh request and
+may repeat items. Use a client that supports request headers if the feed
+requires a bearer token.
+
+`@group.stream("/events", format="sse")` works the same on a `hug.Group`.
+Omit `format` or specify `format="ndjson"` for the original line format.
+The route selects one format regardless of the client's Accept header.
+
 ## Choose what leaves the process
 
 Register a GET route explicitly with `@hug.stream`. A synchronous generator
@@ -54,7 +89,8 @@ during a long stream. Never put credentials in query strings.
 
 ## Bound work and handle interruption
 
-- Each encoded line, including its newline, must fit in 64 KiB. Hug queues
+- Each encoded record must fit in 64 KiB, including the NDJSON newline
+  or the SSE `data: ` prefix and both terminating newlines. Hug queues
   up to two records between producer and response. Transport buffers can
   hold additional bytes. Fetch incrementally to keep application memory bounded.
 - Put cleanup in `finally` or a provider context manager. Providers remain

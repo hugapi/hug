@@ -864,6 +864,15 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 
 ### Streaming responses
 
+- M4/302/317. Explicit `format="sse"` on standalone and grouped streams
+  sends one projected JSON value per event. NDJSON remains the default.
+  Native loopback tests cover denial, the 64 KiB limit including framing,
+  cancellation, provider cleanup and an interrupted body on late failure.
+  The in-process client checks OpenAPI and escaping of embedded newlines.
+  Runtime inspection records the format and strict diff flags changes.
+  See docs/streams.md and evidence mapping `317-stream-items`. Browser
+  reconnect behavior and replay are outside these tests.
+
 - M4/302/317. docs/streams.md and ARCHITECTURE.md describe explicit
   GET generators, the two-record channel, item projection and cancellation.
   tests/test_streams.py and tests/test_stream_diff.py passed 17 cases.

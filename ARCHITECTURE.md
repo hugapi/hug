@@ -254,11 +254,11 @@ plan](research/windows-reload.md) for what remains unverified.
 
 ### Incremental JSON responses
 
-Only an explicit [stream route](docs/streams.md) opts into NDJSON.
+Only an explicit [stream route](docs/streams.md) opts into NDJSON or SSE.
 The application owns query policy, row selection and generator lifetime.
 The adapter projects each annotated item before sending it to Rust. A
 two-record channel separates Python production from HTTP body polling.
-The 64 KiB encoded line limit includes the newline. Application objects,
+The 64 KiB record limit includes wire framing. Application objects,
 projection temporaries, the first prefetched record and transport buffers
 are separate from this queue.
 
