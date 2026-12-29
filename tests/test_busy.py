@@ -265,7 +265,7 @@ def send(title: str):
                 payload = json.dumps({"failure": failure})
                 if failure == "projection":
                     with patch(
-                        "hug._worker.compile_result", return_value=reject_result
+                        "hug._response.compile_result", return_value=reject_result
                     ):
                         status, _, body = fixture_http(save, payload)
                 else:

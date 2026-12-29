@@ -328,9 +328,7 @@ def _dispatch(group, args, overrides, simulated):
             _help(plan, options, prog)
             return 0
         tokens = _arguments(args, plan[3], options, shorts, simulated)
-        from ._lifespan import resources
-
-        with redirect_stdout(sys.stderr), resources((), bridge):
+        with redirect_stdout(sys.stderr):
             code, text = _native.run_command(plan, tokens, entry.output == "json")
     print(text, file=sys.stderr if code else sys.stdout)
     return code
