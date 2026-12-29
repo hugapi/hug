@@ -41,6 +41,13 @@ def check(page, root):
                 page.goto(url, timeout=3000)
                 page.get_by_label("gap", exact=True).wait_for(timeout=3000)
             page.get_by_role("combobox", name="Layout", exact=True).select_option("row")
+            page.get_by_label("label · record.label", exact=True).fill("Line item")
+            page.get_by_label("hint · record.label", exact=True).fill(
+                "Include the client"
+            )
+            page.get_by_label("control · record.label", exact=True).select_option(
+                "textarea"
+            )
             page.get_by_label("icon", exact=True).fill("leaf")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_label("gap", exact=True).press("Enter")
@@ -52,6 +59,12 @@ def check(page, root):
             page.get_by_text("Saved", exact=True).wait_for()
             assert load(root / "surface.json")["root"]["kind"] == "row"
             assert load(root / "surface.json")["tokens"]["icon"] == "leaf"
+            field = load(path)["root"]["children"][1]["fields"][0]
+            assert (
+                field["label"] == "Line item"
+                and field["control"] == "textarea"
+                and field["hint"] == "Include the client"
+            )
             page.get_by_text("Review undo").click()
             page.get_by_text("Save", exact=True).click()
             page.get_by_text("Saved", exact=True).wait_for()

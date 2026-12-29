@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from hug.surface import VERSION, apply_style, named_layouts, validate
+from hug.surface import VERSION, apply_style, named_fields, named_layouts, validate
 
 
 class Session:
@@ -82,10 +82,20 @@ class Session:
             else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
         )
         inherited = {key: item["kind"] for key, item in named_layouts(model).items()}
+        field_defaults = {
+            key: {name: field.get(name) for name in ("label", "hint", "control")}
+            for key, field in named_fields(model).items()
+        }
         inherited_tokens = model["tokens"].copy()
         apply_style(model, settings)
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = []
+        stale_fields = sorted(set(settings.get("fields", {})) - set(field_defaults))
+        if stale_fields:
+            warnings.append(
+                "Missing fields ignored. Clear their overrides to remove: "
+                + ", ".join(stale_fields)
+            )
         if settings.get("base", base) != base:
             warnings.append("Base document changed. Review inherited settings.")
         if stale:
@@ -105,6 +115,7 @@ class Session:
             ticket = secrets.token_hex(16)
             self.accepted = (ticket, next_bytes, undo)
         return {
+            "fieldDefaults": field_defaults,
             "tokenNames": [
                 "paper",
                 "ink",

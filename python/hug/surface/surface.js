@@ -384,20 +384,39 @@ function notebook(spec, parent) {
 }
 function fields(spec, parent, submit) {
   const form = el("form", parent);
+  if (!submit) form.classList.add("entry-form");
   const entries = spec.fields.map((f) => {
     const label = el("label", form, f.label);
-    const input = el(f.control === "textarea" ? "textarea" : "input", label);
+    const choice = f.type === "bool";
+    const input = el(
+      choice ? "select" : f.control === "textarea" ? "textarea" : "input",
+      label,
+    );
+    if (f.hint) {
+      const hint = el("small", label, f.hint);
+      hint.id = "guide-" + document.querySelectorAll("form small").length;
+      input.setAttribute("aria-describedby", hint.id);
+      input.setAttribute("aria-label", f.label);
+    }
+    if (f.rows) input.rows = f.rows;
     input.name = f.name;
     input.required = f.required;
-    if (f.type === "int") {
+    if (choice) {
+      for (const [name, value] of [
+        [f.required ? "Choose yes or no" : "Use Python default", ""],
+        ["Yes", "true"],
+        ["No", "false"],
+      ])
+        el("option", input, name).value = value;
+    } else if (f.type === "int" || f.type === "float") {
       input.type = "number";
-      input.step = "1";
+      input.step = f.type === "int" ? "1" : "any";
     }
     if (f.control === "currency") {
       input.step = "0.01";
       input.placeholder = "0.00";
     }
-    if (!f.required)
+    if (!f.required && !choice)
       input.placeholder =
         f.numericHint === undefined
           ? "Use Python default"
@@ -406,11 +425,12 @@ function fields(spec, parent, submit) {
   });
   const send = el("button", form, spec.button);
   send.disabled = !spec.action;
+  if (!spec.action) el("small", form, "Preview only. No action connected.");
   const result = el("div", parent);
   result.setAttribute("role", "status");
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (send.disabled) return;
+    if (!spec.action || send.disabled) return;
     const values = Object.fromEntries(
       entries
         .filter(([f, i]) => f.required || i.value !== "")
@@ -418,9 +438,11 @@ function fields(spec, parent, submit) {
           f.name,
           f.control === "currency"
             ? Math.round(Number(i.value) * 100)
-            : f.type === "int"
-              ? Number(i.value)
-              : i.value,
+            : f.type === "bool"
+              ? i.value === "true"
+              : f.type === "int" || f.type === "float"
+                ? Number(i.value)
+                : i.value,
         ]),
     );
     send.disabled = true;

@@ -52,11 +52,14 @@ def build(
                 native_tags.add(tag)
             if tag in (trusted_widgets or {}):
                 widgets[tag] = trusted_widgets[tag]
+        if item["kind"] == "form" and item["action"] is not None:
+            raise ValueError("A connected form requires the web renderer")
         if item["kind"] == "album":
             for row in item["items"]:
                 photos[row["photo"]] = token_asset(source, row["photo"])
         if item["kind"] not in (
             "calculation",
+            "form",
             "album",
             "column",
             "row",

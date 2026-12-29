@@ -1,0 +1,136 @@
+"""The installed CLI and Python API project the same public form."""
+
+import json
+import os
+import subprocess
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+
+from hug.surface import apply_style, from_inspection, inferred, save
+from hug.surface.distribution import build
+
+CLI = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
+SOURCE = '''from pathlib import Path
+Path("imported").touch()
+raise AssertionError("Never import")
+def print_run(memo: str, taxable: bool, cost: float, count: int=25, rush:bool=False, note: str="HIDDEN"):
+    """Do not copy this docstring."""
+    raise AssertionError("Never call")
+def plain(message): pass
+def hidden(item:str, _private:str): pass
+def secret(password:str="HIDDEN"): pass
+def unsafe(value:bytes): pass
+'''
+SETTINGS = """[print_run]
+title = "Estimate"
+button = "Review"
+order = ["count", "cost", "taxable", "rush", "memo", "note"]
+[print_run.fields.memo]
+label = "Print instructions"
+hint = "Paper or ink"
+rows = 5
+"""
+
+
+class FormProjection(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.root / "sample.py").write_text(SOURCE)
+        (self.root / "sample.hug.toml").write_text(SETTINGS)
+
+    def inspect(self, name, *options):
+        result = subprocess.run(
+            [CLI, "inspect", f"sample.py:{name}", *options],
+            check=False,
+            cwd=self.root,
+            env={**os.environ, "HUG_PYTHON": str(self.root / "missing")},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertFalse((self.root / "imported").exists())
+        return result
+
+    def test_same_inert_controls(self):
+        for name in ("plain", "print_run"):
+            raw = self.inspect(name, "--surface")
+            self.assertEqual(raw.returncode, 0, raw.stderr)
+            facts = json.loads(self.inspect(name, "--presentation", "--json").stdout)
+            doc = from_inspection(facts)
+            self.assertEqual(doc, json.loads(raw.stdout))
+            self.assertNotIn("HIDDEN", raw.stdout)
+            self.assertNotIn("docstring", raw.stdout)
+            self.assertNotIn("sample.py", raw.stdout)
+            form = doc["root"]["children"][1]
+            self.assertIsNone(form["action"])
+            self.assertEqual(inferred(facts), form)
+            save(doc, self.root / "surface.json")
+        self.assertEqual(doc["title"], "Estimate")
+        self.assertEqual(form["button"], "Review")
+        self.assertEqual(
+            [f["control"] for f in form["fields"]],
+            ["number", "number", "select", "select", "textarea", "text"],
+        )
+        self.assertEqual(form["fields"][0]["numericHint"], 25)
+        self.assertEqual(form["fields"][4]["hint"], "Paper or ink")
+        self.assertEqual(form["fields"][4]["rows"], 5)
+        self.assertEqual(form["fields"][4]["label"], "Print instructions")
+        with self.assertRaisesRegex(ValueError, "same-origin"):
+            inferred(facts, action="https://elsewhere.invalid/post")
+        form["action"] = "/api/print"
+        save(doc, self.root / "surface.json")
+        with self.assertRaisesRegex(ValueError, "connected form"):
+            build(self.root, "linux", self.root / "out")
+        self.assertFalse((self.root / "out").exists())
+
+    def test_denials_without_source_values(self):
+        for name, flags in (
+            ("hidden", []),
+            ("secret", []),
+            ("unsafe", []),
+            ("plain", ["--examples"]),
+            ("plain", ["--data"]),
+        ):
+            with self.subTest(name=name, flags=flags):
+                result = self.inspect(name, "--surface", *flags)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("HIDDEN", result.stderr)
+                self.assertNotIn("_private", result.stderr)
+        facts = json.loads(self.inspect("print_run", "--json", "--presentation").stdout)
+        facts["presentation"]["order"]["value"].pop()
+        with self.assertRaises(ValueError):
+            from_inspection(facts)
+
+    def test_overrides_cannot_change_binding_or_route(self):
+        base = json.loads(self.inspect("print_run", "--surface").stdout)
+
+        def style(options):
+            return {
+                "version": base["version"],
+                "tokens": {},
+                "fields": {"print_run.memo": options},
+            }
+
+        for options in (
+            {"action": "/api/other"},
+            {"control": "currency"},
+            {"type": "int"},
+            {"required": False},
+            {"name": "password"},
+            {"label": " "},
+        ):
+            with self.assertRaises(ValueError):
+                apply_style(base, style(options))
+        updated = apply_style(
+            base, style({"label": "Note", "hint": "Paper", "control": "text"})
+        )
+        form = updated["root"]["children"][1]
+        self.assertIsNone(form["action"])
+        memo = form["fields"][4]
+        self.assertNotIn("rows", memo)
+        self.assertEqual(
+            (memo["label"], memo["control"], memo["type"]), ("Note", "text", "str")
+        )

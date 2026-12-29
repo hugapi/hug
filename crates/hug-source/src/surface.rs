@@ -1,0 +1,153 @@
+//! A public, inert projection of named source inspection. Never pass through
+//! source objects: even apparently harmless metadata can contain private values.
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+const INVALID: &str = "Select a public source function with presentation evidence.";
+
+fn identifier(value: &Value) -> Result<&str, String> {
+    value
+        .as_str()
+        .filter(|s| {
+            s.starts_with(|c: char| c.is_ascii_alphabetic())
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        })
+        .ok_or_else(|| "Choose public ASCII function and field names for a portable form.".into())
+}
+
+fn caption(setting: &Value) -> Result<&str, String> {
+    setting["value"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| INVALID.into())
+}
+
+/// Project the same JSON evidence for the standalone CLI and hug.surface.
+pub fn project(facts: &Value) -> Result<Value, String> {
+    if facts["version"] != 1 || facts["evidence"] != "source" || facts["public"] != true {
+        return Err(INVALID.into());
+    }
+    let function = identifier(&facts["name"])?;
+    let presentation = &facts["presentation"];
+    let button = caption(&presentation["button"])?;
+    let title = if presentation["title"].is_null() {
+        button
+    } else {
+        caption(&presentation["title"])?
+    };
+    let mut fields = BTreeMap::new();
+    for field in facts["fields"].as_array().ok_or(INVALID)? {
+        if fields.insert(identifier(&field["name"])?, field).is_some() {
+            return Err("Choose distinct field names.".into());
+        }
+    }
+    if fields.is_empty() {
+        return Err("Choose a form with at least one public input.".into());
+    }
+    let mut controls = vec![];
+    for name in presentation["order"]["value"].as_array().ok_or(INVALID)? {
+        let name = identifier(name)?;
+        let field = fields.remove(name).ok_or(INVALID)?;
+        let style = &presentation["fields"][name];
+        let required = field["required"].as_bool().ok_or(INVALID)?;
+        let rows = &style["rows"]["value"];
+        let (kind, control) = match (field["type"].as_str(), field["control"].as_str()) {
+            (Some("str"), Some("text")) if !rows.is_null() => ("str", "textarea"),
+            (Some("str"), Some(control @ ("text" | "textarea"))) => ("str", control),
+            (Some("int"), Some("number")) => ("int", "number"),
+            (Some("float"), Some("number")) => ("float", "number"),
+            (Some("bool"), Some("select" | "checkbox")) => ("bool", "select"),
+            (None, None)
+                if field["type"].is_null()
+                    && field["control"].is_null()
+                    && facts["selected_text"]
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(|v| v == name)) =>
+            {
+                ("str", if rows.is_null() { "text" } else { "textarea" })
+            }
+            _ => {
+                return Err(concat!(
+                    "Portable forms require public text, integer, float or boolean controls. ",
+                    "Use an explicit interface for other inputs."
+                )
+                .into());
+            }
+        };
+        let mut item = json!({"name":name, "type":kind, "control":control,
+            "label":caption(&style["label"])?, "required":required});
+        if !rows.is_null() {
+            if control != "textarea" || !rows.as_u64().is_some_and(|n| (2..=40).contains(&n)) {
+                return Err("Use two to forty rows on a text area.".into());
+            }
+            item["rows"] = rows.clone();
+        }
+        if let Some(hint) = style["hint"]["value"].as_str() {
+            item["hint"] = hint.into();
+        }
+        if kind == "int" && !required && !crate::hide_default(name) {
+            if let Some(default) = field["default"]
+                .as_str()
+                .and_then(|raw| raw.parse::<i64>().ok())
+                .filter(|n| n.unsigned_abs() < 1 << 53)
+            {
+                item["numericHint"] = default.into();
+            }
+        }
+        controls.push(item);
+    }
+    if !fields.is_empty() {
+        return Err("Include each public field once in presentation order.".into());
+    }
+    let app = function.replace('_', "-").to_ascii_lowercase();
+    if app.len() > 63 {
+        return Err("Choose a name of up to 63 characters for a portable form.".into());
+    }
+    Ok(json!({
+        "version":"hug.surface/1", "name":app, "title":title, "description":"", "tokens":{},
+        "root":{"kind":"column","key":null,"children":[
+            {"kind":"heading","level":1,"value":title,"children":[]},
+            {"kind":"form","key":function,"fields":controls,"button":button,"action":null,"children":[]}
+        ]}
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts() -> Value {
+        json!({
+            "name":"print_run","public":true,"version":1,"evidence":"source",
+            "doc":"hidden","target":"/private/source.py",
+            "fields":[{"name":"text","type":"str","control":"text","required":false,"default":"hidden"}],
+            "presentation":{"button":{"value":"Review"},"order":{"value":["text"]},
+                "fields":{"text":{"label":{"value":"Notes"},"rows":{"value":4}}}}
+        })
+    }
+
+    #[test]
+    fn projects_only_public_display_facts() {
+        let doc = project(&facts()).unwrap();
+        assert_eq!(doc["name"], "print-run");
+        assert!(!doc.to_string().contains("hidden"));
+        assert!(!doc.to_string().contains("source.py"));
+        let form = &doc["root"]["children"][1];
+        assert_eq!(form["action"], Value::Null);
+        assert_eq!(form["fields"][0]["control"], "textarea");
+        assert_eq!(form["fields"][0]["rows"], 4);
+    }
+
+    #[test]
+    fn incomplete_order_secret_control_and_runtime_are_rejected() {
+        let mut input = facts();
+        input["presentation"]["order"]["value"] = json!([]);
+        assert!(project(&input).is_err());
+        let mut input = facts();
+        input["fields"][0]["control"] = Value::Null;
+        assert!(project(&input).is_err());
+        let mut input = facts();
+        input["evidence"] = json!("runtime");
+        assert!(project(&input).is_err());
+    }
+}

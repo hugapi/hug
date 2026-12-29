@@ -57,6 +57,7 @@ def main():
             wait(lambda: visible("Popup menu"), "Missing layout menu")
             tap("Column")
             wait(lambda: visible("proof_footer\nColumn"), "Nested selection failed")
+            ui.enter("label · record.label", "Line item")
             review("#123456")
             wait(lambda: visible("column · proof_footer"), "Missing nested preview")
             if screenshot:
@@ -69,6 +70,7 @@ def main():
             wait(sidecar.exists, "No sidecar")
             saved = json.loads(sidecar.read_bytes())
             assert saved["tokens"]["paper"] == "#123456"
+            assert saved["fields"]["record.label"] == {"label": "Line item"}
             assert saved["layouts"]["proof_footer"] == "column"
             wait(lambda: visible("Saved"), "Missing save confirmation")
             tap("Review undo")

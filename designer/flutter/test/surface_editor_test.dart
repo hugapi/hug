@@ -21,6 +21,9 @@ Data document({String? ticket, bool saved = false}) => {
   },
   'inherited': {'stats': 'row'},
   'inheritedTokens': {},
+  'fieldDefaults': {
+    'stats.notes': {'label': 'Notes', 'control': 'text'},
+  },
   'tokenNames': ['paper'],
   'ticket': ticket,
   'diff': ticket == null ? '' : '+paper',
@@ -83,6 +86,41 @@ void main() {
         expect(reviewed?['layouts'], {'stats': 'column'});
     });
   }
+  testWidgets('Field overrides use stable names and preserve the binding', (
+    tester,
+  ) async {
+    Data? review;
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          if (request['op'] == 'project')
+            return {
+              'ok': true,
+              'result': {'surface': document()},
+            };
+          review = request['style'];
+          return {
+            'ok': true,
+            'result': {...document(ticket: 'edit'), 'style': review},
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('field:stats.notes:label')),
+      'Paper stock',
+    );
+    await tester.tap(find.byKey(const ValueKey('field:stats.notes:control')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Text area').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review changes'));
+    await tester.pumpAndSettle();
+    expect(review?['fields'], {
+      'stats.notes': {'label': 'Paper stock', 'control': 'textarea'},
+    });
+  });
   testWidgets('Review with keyboard, invalidate, save and undo', (
     tester,
   ) async {

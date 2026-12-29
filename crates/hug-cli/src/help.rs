@@ -104,12 +104,14 @@ Use hug run TARGET --help for the live options. This imports the module."
         "inspect" => {
             "Usage: hug inspect DIRECTORY --discovery [--json] [--explicit] [--depth N | --no-recursive] [--exclude GLOB]...
        hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+       hug inspect FUNCTION --surface [--json]
        hug inspect FUNCTION --effects [--json]
        hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
        hug inspect TARGET --data [--json]
        hug inspect --runtime FILE.py FUNCTION --data [--json]
        hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]
+Use --surface for a portable, inert JSON form without importing the application.
 Use --data on a file or function for inputs, field rules and record displays.
 Add --runtime only for a trusted file and a named local function. Imports can run code.
 Use --layout to explain automatic forms, groups and exclusions without running code.

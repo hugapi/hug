@@ -209,7 +209,9 @@ def _check_node(item):
         seen = {}
         for field in item["fields"]:
             _public(
-                field, {"name", "type", "required", "label", "control"}, {"numericHint"}
+                field,
+                {"name", "type", "required", "label", "control"},
+                {"numericHint", "hint", "rows"},
             )
             name = field["name"]
             if (
@@ -225,8 +227,18 @@ def _check_node(item):
                 ("str", "textarea"),
                 ("int", "number"),
                 ("int", "currency"),
+                ("float", "number"),
+                ("bool", "select"),
             ):
                 raise ValueError("Unsupported input control")
+            if "rows" in field and (
+                field["control"] != "textarea"
+                or type(field["rows"]) is not int
+                or not 2 <= field["rows"] <= 40
+            ):
+                raise ValueError("Use two to forty rows on a text area")
+            if "hint" in field and not isinstance(field["hint"], str):
+                raise TypeError("Expected a public field hint")
             if "numericHint" in field and (
                 field["type"] != "int" or type(field["numericHint"]) is not int
             ):
@@ -374,12 +386,59 @@ def named_layouts(model):
     return layouts
 
 
+def named_fields(model):
+    """Index public controls by stable form key and parameter name."""
+    fields = {}
+
+    def visit(item):
+        if item["kind"] in {"form", "register"} and item.get("key"):
+            for field in item["fields"]:
+                fields[f"{item['key']}.{field['name']}"] = field
+        for child in item["children"]:
+            visit(child)
+
+    visit(model["root"])
+    return fields
+
+
+def _style_fields(model, changes):
+    if not isinstance(changes, dict):
+        raise TypeError("Use a mapping of named field settings")
+    fields = named_fields(model)
+    for key, options in changes.items():
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_-]+\.[a-zA-Z][a-zA-Z0-9_]*", key)
+            or not isinstance(options, dict)
+            or not set(options) <= {"label", "hint", "control"}
+            or any(
+                not isinstance(v, str)
+                or not v.strip()
+                or len(v) > 256
+                or not v.isprintable()
+                for v in options.values()
+            )
+        ):
+            raise ValueError("Use a label, hint or text control for each named field")
+        control = options.get("control")
+        if control is not None and control not in ("text", "textarea"):
+            raise ValueError("Only text and textarea are interchangeable")
+        if key not in fields:
+            continue
+        field = fields[key]
+        if control and field["type"] != "str":
+            raise ValueError("Only text fields may switch to a text area")
+        if control == "text":
+            field.pop("rows", None)
+        field.update(options)
+
+
 def apply_style(model, style):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}
         <= set(style)
-        <= {"tokens", "layout", "version", "base", "layouts"}
+        <= {"tokens", "layout", "version", "base", "layouts", "fields"}
         or style["version"] != VERSION
     ):
         raise ValueError("Expected versioned layout and tokens")
@@ -400,6 +459,7 @@ def apply_style(model, style):
     for key, item in named_layouts(model).items():
         if key in overrides:
             item["kind"] = overrides[key]
+    _style_fields(model, style.get("fields", {}))
     model["root"]["kind"] = layout
     if not isinstance(style["tokens"], dict):
         raise TypeError("Expected design tokens")
@@ -414,41 +474,23 @@ def save(model, path):
     )
 
 
-def inferred(facts, *, action=None):
-    """Project hug inspect TARGET --json --presentation without importing TARGET."""
-    if (
-        facts.get("version") != 1
-        or facts.get("public") is not True
-        or facts.get("evidence") != "source"
-    ):
-        raise ValueError("Select a public source function with presentation evidence")
-    presentation = facts["presentation"]
-    fields = {f["name"]: f for f in facts["fields"]}
-    controls = []
-    for name in presentation["order"]["value"]:
-        entry = fields[name]
-        if name.startswith("_") or entry["type"] not in ("int", "str"):
-            raise ValueError("Choose public text or integer fields")
-        style = presentation["fields"][name]
-        controls.append(
-            {
-                "name": name,
-                "label": style["label"]["value"],
-                "control": entry["control"],
-                "type": entry["type"],
-                "required": entry["required"],
-            }
-        )
-        if (
-            entry["type"] == "int"
-            and not entry["required"]
-            and re.fullmatch(r"-?[0-9]+", str(entry.get("default")))
-        ):
-            controls[-1]["numericHint"] = int(entry["default"])
-    return node(
-        "form",
-        key=facts["name"],
-        fields=controls,
-        button=presentation["button"]["value"],
-        action=action,
+def from_inspection(facts):
+    """Build the inert document printed by hug inspect FUNCTION --surface.
+
+    Pass public source evidence from --json --presentation. No target import
+    or handler call is necessary. This function never assigns an API route.
+    """
+    from .. import _native
+
+    return validate(
+        json.loads(_native.surface_document(json.dumps(facts, allow_nan=False)))
     )
+
+
+def inferred(facts, *, action=None):
+    """Compose the projected form with an explicitly chosen same-origin route."""
+    model = from_inspection(facts)
+    form = model["root"]["children"][1]
+    form["action"] = action
+    validate(model)
+    return form

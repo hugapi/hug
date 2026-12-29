@@ -95,4 +95,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Margin · 54'), findsOneWidget);
   });
+
+  testWidgets('projected inputs are editable without granting a submission', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PreviewForm({
+            'fields': [
+              {
+                'name': 'memo',
+                'type': 'str',
+                'control': 'textarea',
+                'label': 'Notes',
+                'hint': 'No personal data',
+                'rows': 3,
+                'required': true,
+              },
+              {
+                'name': 'rush',
+                'type': 'bool',
+                'control': 'select',
+                'label': 'Rush order',
+                'required': true,
+              },
+              {
+                'name': 'box',
+                'type': 'bool',
+                'control': 'select',
+                'label': 'Package',
+                'required': false,
+              },
+            ],
+            'button': 'Send',
+            'action': null,
+          }),
+        ),
+      ),
+    );
+    final notes = find.byKey(const ValueKey('memo'));
+    await tester.enterText(notes, 'Paper');
+    await tester.tap(find.text('Choose yes or no'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Paper'), findsOneWidget);
+    expect(find.text('No personal data'), findsOneWidget);
+    expect(find.text('Yes'), findsOneWidget);
+    expect(find.text('Use Python default'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+  });
 }

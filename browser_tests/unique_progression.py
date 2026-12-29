@@ -8,8 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-import hug
-from hug.surface import document, inferred, load, save
+from hug.surface import from_inspection, load, save
 from unique_plugin import main as plugin_and_client
 from unique_studio import check
 
@@ -52,15 +51,17 @@ def run(source):
                 cwd=root,
             )
         )
-        form = inferred(facts, action="/api/record")
-        assert form["fields"][1]["label"] == "Amount in cents"
-        form["fields"][1].update(control="currency", label="Amount (USD)")
-        save(
-            document(
-                "ledger", "Ledger", hug.column(hug.heading("Studio ledger"), form)
-            ),
-            root / "surface.json",
+        projected = json.loads(
+            subprocess.check_output(
+                ["hug", "inspect", "app.py:record", "--surface"], cwd=root
+            )
         )
+        assert projected == from_inspection(facts)
+        form = projected["root"]["children"][1]
+        assert (
+            form["action"] is None and form["fields"][1]["label"] == "Amount in cents"
+        )
+        save(projected, root / "surface.json")
         check(page, root)
         assert app.read_text() == "import hug\n\n" + function
     assert function in full

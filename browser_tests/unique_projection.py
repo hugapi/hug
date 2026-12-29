@@ -1,0 +1,151 @@
+"""Bridge an import-free form and its explicitly bound ASGI application."""
+
+import json
+import os
+import runpy
+import subprocess
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+import hug
+from hug.surface import from_inspection, save
+from hug.surface.web import application, build
+
+SOURCE = """def estimate(memo: str, taxable: bool, price: float, rush: bool=True, count: int=8):
+    if price < 0:
+        return hug.Response({"error":"Invalid price"}, status=400)
+    return {"total": price * count, "rush": rush, "taxable":taxable,"memo":memo}
+"""
+PRESENTATION = """[estimate]
+title = "Print estimate"
+button = "Calculate"
+[estimate.fields.memo]
+label="Project"
+hint="Include the stock"
+rows=3
+"""
+
+
+@contextmanager
+def serve(routes, site):
+    config = uvicorn.Config(
+        application(routes, site, host="127.0.0.1:0"),
+        host="127.0.0.1",
+        port=0,
+        log_level="error",
+    )
+    with config.bind_socket() as sock:
+        host = f"127.0.0.1:{sock.getsockname()[1]}"
+        config.app = application(routes, site, host=host)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
+        thread.start()
+        try:
+            for _ in range(150):
+                if server.started:
+                    break
+                if not thread.is_alive():
+                    raise RuntimeError("ASGI server exited")
+                time.sleep(0.03)
+            assert server.started
+            yield "http://" + host
+        finally:
+            server.should_exit = True
+            thread.join(timeout=8)
+            assert not thread.is_alive()
+
+
+def exercise(root, output):
+    app = root / "quote.py"
+    app.write_text(
+        'import hug\nfrom pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
+        + SOURCE
+    )
+    (root / "quote.hug.toml").write_text(PRESENTATION)
+
+    def inspect(*args):
+        return json.loads(
+            subprocess.check_output(
+                ["hug", "inspect", "quote.py:estimate", *args],
+                cwd=root,
+                env={**os.environ, "HUG_PYTHON": str(root / "missing")},
+            )
+        )
+
+    model = inspect("--surface")
+    assert from_inspection(inspect("--json", "--presentation")) == model
+    assert not (root / "imported").exists()
+    doc = root / "surface.json"
+    save(model, doc)
+    site = root / "site"
+    build(root, site)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(
+            viewport={"width": 390, "height": 844}, service_workers="block"
+        )
+        page.set_default_timeout(5000)
+        posts = []
+        page.on(
+            "request",
+            lambda req: (
+                posts.append(req.post_data_json) if req.method == "POST" else None
+            ),
+        )
+        with serve(hug.Group(), site) as url:
+            page.goto(url)
+            page.get_by_text("Preview only.", exact=False).wait_for()
+            assert page.get_by_role("button", name="Calculate").is_disabled()
+            page.get_by_label("Project").fill("Paper")
+            page.get_by_label("Price").fill("1.25")
+            page.get_by_label("Price").press("Enter")
+            assert not posts
+            assert page.get_by_label("Project").get_attribute("rows") == "3"
+            page.screenshot(path=output / "preview.png", full_page=True)
+        # Only this explicit step binds the handler. The source function is unchanged.
+        routes = hug.Group()
+        namespace = runpy.run_path(str(app))
+        assert (root / "imported").exists()
+        routes.post("/api/estimate")(namespace["estimate"])
+        model["root"]["children"][1]["action"] = "/api/estimate"
+        save(model, doc)
+        build(root, root / "connected")
+        with serve(routes, root / "connected") as url:
+            page.goto(url)
+            page.get_by_label("Project").fill("Etching")
+            page.get_by_label("Price").fill("1.25")
+            button = page.get_by_role("button", name="Calculate")
+            button.click()
+            assert not posts
+            page.get_by_label("Taxable").select_option("false")
+            button.click()
+            page.get_by_text('"total":10', exact=False).wait_for()
+            assert posts == [{"memo": "Etching", "taxable": False, "price": 1.25}]
+            assert '"rush":true' in page.locator('div[role="status"]').inner_text()
+            page.get_by_label("Rush").select_option("false")
+            page.get_by_label("Price").fill("-1")
+            button.click()
+            page.get_by_text("Entry rejected.").wait_for()
+            assert posts[-1]["rush"] is False
+            page.screenshot(path=output / "denied.png", full_page=True)
+        browser.close()
+    print(
+        "Source-only inference, disconnected form, typed submissions, default omission and Python rejection passed"
+    )
+
+
+if __name__ == "__main__":
+    import sys
+
+    dest = Path(sys.argv[1])
+    dest.mkdir()
+    with tempfile.TemporaryDirectory() as tmp:
+        exercise(Path(tmp), dest)

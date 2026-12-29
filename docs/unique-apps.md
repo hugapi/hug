@@ -9,7 +9,7 @@ activate a beta, publish a package or sign with personal keys.
 | --- | --- | --- |
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
-| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
+| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
@@ -123,6 +123,34 @@ The trusted design script runs separately. Review surface.json before
 sharing. Every string, photo, font, prop and fixture in the projection is
 public. Do not use production records. Blank optional fields are omitted.
 A string default stays private. The numeric hint comes from source facts.
+
+To try a plain function, copy app.py and its optional app.hug.toml into
+a fresh directory. Keep existing designs in their own files.
+
+```sh
+set -C
+hug inspect app.py:record --surface > surface.json
+hug design surface.json
+hug build . --platform web --output ../preview
+```
+
+Inspection needs no Python interpreter. It projects the named public
+function, title, button, field order, labels, hints and text rows. It
+supports text, integers, floats and booleans. The CLI refuses required
+private inputs. No route is inferred. Use
+`hug.surface.from_inspection(facts)` on the parsed output of
+`hug inspect app.py:record --presentation --json` for the same document.
+To compose just the form in Python, call
+`hug.surface.inferred(facts, action="/api/record")` only after defining the
+same-origin endpoint and its validation and authorization. Native builds
+require a separate appId and accept disconnected forms for preview only.
+Run `python -I browser_tests/unique_projection.py "$TMPDIR/projection-images"`
+to check field values, omission of blanks and server rejection over ASGI.
+
+Studio field overrides use the form key and parameter, such as
+`record.label`. Edit a label or hint and switch text to multiline input.
+Changing a field's binding, type, required flag or action requires editing
+the base. Keep keys stable when regenerating a document.
 
 For a row or column root run `hug design surface.json` from its directory
 with the matching Linux Flutter Studio wheel. Ctrl+S reviews the draft.

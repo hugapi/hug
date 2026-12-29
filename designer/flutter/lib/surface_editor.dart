@@ -143,6 +143,62 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     );
   }
 
+  void setField(String id, String property, String value) => edit(() {
+    final overrides = draft['fields'] ??= <String, dynamic>{};
+    final changes = overrides[id] ??= <String, dynamic>{};
+    if (value.trim().isEmpty) {
+      changes.remove(property);
+      if (changes.isEmpty) overrides.remove(id);
+    } else {
+      changes[property] = value.trim();
+    }
+  });
+
+  Iterable<Widget> fieldEditors() sync* {
+    final defaults = result['fieldDefaults'] as Data? ?? {};
+    for (final id in <String>{...defaults.keys, ...?draft['fields']?.keys}) {
+      final original = defaults[id] as Data? ?? {};
+      final settings = draft['fields']?[id] as Data? ?? {};
+      yield Text(id, style: Theme.of(context).textTheme.titleMedium);
+      for (final prop in ['label', 'hint']) {
+        final key = 'field:$id:$prop';
+        yield TextFormField(
+          key: ValueKey(key),
+          focusNode: fields.putIfAbsent(key, () => FocusNode()),
+          readOnly: busy,
+          initialValue: settings[prop] ?? '',
+          decoration: InputDecoration(
+            labelText: '$prop · $id',
+            hintText: original[prop] ?? 'Inherited',
+          ),
+          onChanged: (value) => setField(id, prop, value),
+        );
+      }
+      if (settings['control'] != null ||
+          ['text', 'textarea'].contains(original['control'])) {
+        final key = 'field:$id:control';
+        yield DropdownButtonFormField<String>(
+          key: ValueKey(key),
+          focusNode: fields.putIfAbsent(key, () => FocusNode()),
+          initialValue: settings['control'] ?? '',
+          isExpanded: true,
+          decoration: InputDecoration(labelText: 'control · $id'),
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text('Inherit (${original["control"] ?? "missing"})'),
+            ),
+            const DropdownMenuItem(value: 'text', child: Text('Text')),
+            const DropdownMenuItem(value: 'textarea', child: Text('Text area')),
+          ],
+          onChanged: busy
+              ? null
+              : (value) => setField(id, 'control', value ?? ''),
+        );
+      }
+    }
+  }
+
   Widget preview(Data node, Color ink) {
     final children = (node['children'] as List).cast<Data>();
     final row = node['kind'] == 'row';
@@ -159,6 +215,15 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
             [node['kind'], node['key']].whereType<String>().join(' · '),
             style: TextStyle(color: ink, fontWeight: FontWeight.bold),
           ),
+          for (final field in node['fields'] ?? [])
+            Text(
+              [
+                field['label'],
+                field['control'],
+                field['hint'],
+              ].whereType<String>().join(' · '),
+              style: TextStyle(color: ink),
+            ),
           if (children.isNotEmpty)
             Wrap(
               direction: row ? Axis.horizontal : Axis.vertical,
@@ -186,6 +251,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         children: [
           layout(),
           for (final name in names) layout(name),
+          ...fieldEditors(),
           const Text('Clear a token to inherit its value from surface.json.'),
           for (final name in result['tokenNames']) token(name),
         ],

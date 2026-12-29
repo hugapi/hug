@@ -23,6 +23,16 @@
       padding: 1.5em;
       border-radius: 16px;
     }
+    fieldset {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      margin: 0 0 16px;
+      border: 1px solid #c3cbdd;
+      border-radius: 8px;
+    }
+    legend {
+      font-weight: bold;
+    }
     label {
       display: flex;
       justify-content: space-between;
@@ -76,6 +86,7 @@
         </select></label
       >
       <div id="layouts"></div>
+      <div id="fields"></div>
       <div id="tokens"></div>
       <button>Review</button>
       <button type="button" id="save" disabled>Save</button>
@@ -109,6 +120,8 @@
       } finally {
         form.inert = false;
         if (active?.name) form.elements.namedItem(active.name)?.focus();
+        else if (active?.id && active.id.startsWith("field-"))
+          document.getElementById(active.id)?.focus();
         else if (active?.dataset.key)
           q("#layouts select[data-key='" + active.dataset.key + "']")?.focus();
         else if (active?.isConnected && !active.disabled) active.focus();
@@ -154,6 +167,52 @@
         label.append(input);
         layouts.append(label);
       }
+      const fieldList = q("#fields");
+      fieldList.replaceChildren();
+      for (const id of new Set([
+        ...Object.keys(result.fieldDefaults),
+        ...Object.keys(style.fields || {}),
+      ])) {
+        const defaults = result.fieldDefaults[id] || {};
+        const saved = style.fields?.[id] || {};
+        const group = document.createElement("fieldset");
+        group.dataset.field = id;
+        const legend = document.createElement("legend");
+        legend.textContent = id;
+        group.append(legend);
+        for (const property of ["label", "hint", "control"]) {
+          if (
+            property === "control" &&
+            !saved.control &&
+            !["text", "textarea"].includes(defaults.control)
+          )
+            continue;
+          const label = document.createElement("label");
+          label.textContent = property + " · " + id;
+          const input = document.createElement(
+            property === "control" ? "select" : "input",
+          );
+          if (property === "control") {
+            input.add(
+              new Option(
+                "Inherit (" + (defaults.control || "missing") + ")",
+                "",
+              ),
+            );
+            for (const kind of ["text", "textarea"])
+              input.add(new Option(kind, kind));
+          } else {
+            input.maxLength = 256;
+            input.placeholder = defaults[property] || "Inherited";
+          }
+          input.id = "field-" + property + "-" + id;
+          input.dataset.property = property;
+          input.value = saved[property] || "";
+          label.append(input);
+          group.append(label);
+        }
+        fieldList.append(group);
+      }
       q("#tokens").replaceChildren();
       for (const name of result.tokenNames) {
         const label = document.createElement("label"),
@@ -178,6 +237,15 @@
         const box = document.createElement("div");
         box.textContent = item.value || item.kind;
         parent.append(box);
+        for (const field of item.fields || []) {
+          const row = document.createElement("p");
+          row.textContent =
+            field.label +
+            " · " +
+            field.control +
+            (field.hint ? " · " + field.hint : "");
+          box.append(row);
+        }
         if (item.children.length) {
           const group = document.createElement("div");
           group.style.display = "flex";
@@ -199,9 +267,20 @@
     };
     form.onsubmit = (e) => {
       e.preventDefault();
+      const fields = {};
+      for (const group of q("#fields").children) {
+        const overrides = Object.fromEntries(
+          [...group.querySelectorAll("[data-property]")]
+            .filter((e) => e.value.trim())
+            .map((e) => [e.dataset.property, e.value.trim()]),
+        );
+        if (Object.keys(overrides).length)
+          fields[group.dataset.field] = overrides;
+      }
       send({
         style: {
           ...style,
+          fields,
           layout: q("#layout").value,
           layouts: Object.fromEntries(
             [...q("#layouts").querySelectorAll("select")]

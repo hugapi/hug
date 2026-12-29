@@ -752,6 +752,15 @@ fn check_plan(py: Python<'_>, handler: Handler, cli: bool) -> PyResult<Option<St
 }
 
 #[pyfunction]
+fn surface_document(facts: &str) -> PyResult<String> {
+    let facts = serde_json::from_str(facts)
+        .map_err(|_| PyValueError::new_err("Expected JSON inspection evidence."))?;
+    hug_source::surface::project(&facts)
+        .map(|doc| doc.to_string())
+        .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
 fn presentation_source(
     py: Python<'_>,
     source: std::path::PathBuf,
@@ -1027,6 +1036,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(fixture_routes, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_page, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
+    module.add_function(wrap_pyfunction!(surface_document, module)?)?;
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
     module.add_function(wrap_pyfunction!(completion_script, module)?)?;

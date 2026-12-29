@@ -157,7 +157,7 @@ article > input {
   border: none;
   padding-left: 0;
 }
-textarea {
+.notebook textarea {
   min-height: 24vh;
   resize: vertical;
   background: transparent;
@@ -180,7 +180,7 @@ textarea {
   form {
     margin: 0;
   }
-  form input {
+  form:not(.entry-form) input {
     width: 63%;
   }
   .tools {
@@ -505,4 +505,27 @@ nav button:not([aria-current="true"]):enabled:hover {
   font-weight: 650;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+form.entry-form {
+  margin: 0;
+  max-width: 38rem;
+  display: grid;
+  gap: var(--gap, 18px);
+}
+.entry-form label {
+  display: grid;
+  gap: 0.375rem;
+}
+.entry-form select {
+  font: inherit;
+  color: inherit;
+  background: var(--paper, #fafafa);
+  padding: 10px 14px;
+}
+.entry-form :is(input, select, textarea) {
+  width: 100%;
+}
+.entry-form button {
+  justify-self: start;
 }

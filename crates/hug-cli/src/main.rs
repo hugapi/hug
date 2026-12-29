@@ -1089,6 +1089,7 @@ fn dispatch() -> Result<u8, String> {
     let mut layout = false;
     let mut data = false;
     let mut presentation = false;
+    let mut surface = false;
     let mut examples = false;
     let mut form_drafts = false;
     if action == "inspect" {
@@ -1099,6 +1100,7 @@ fn dispatch() -> Result<u8, String> {
                 "--form-examples" if !form_drafts => form_drafts = true,
                 "--data" if !data => data = true,
                 "--layout" if !layout => layout = true,
+                "--surface" if !surface => surface = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
@@ -1106,6 +1108,22 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if surface {
+            if data
+                || layout
+                || examples
+                || form_drafts
+                || strict
+                || against.is_some()
+                || presentation
+                || target == "."
+                || target.ends_with(".py")
+            {
+                return Err("Use hug inspect FUNCTION --surface [--json].".into());
+            }
+            presentation = true;
+            json = true;
         }
         if data
             && (target == "."
@@ -1285,6 +1303,15 @@ fn dispatch() -> Result<u8, String> {
         }
         output["target"] = label.into();
         output["version"] = 1.into();
+        if surface {
+            if s.requires_private_input {
+                return Err(source::PRIVATE_INPUT_GUIDANCE.into());
+            }
+            let doc = source::surface::project(&output)?;
+            writeln!(io::stdout().lock(), "{doc:#}")
+                .map_err(|err| format!("Cannot write the surface document: {err}"))?;
+            return Ok(0);
+        }
         if let Some(before) = against {
             return diff::against(Path::new(&before), &output, strict, json);
         }

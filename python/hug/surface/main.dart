@@ -86,6 +86,13 @@ class Surface extends StatelessWidget {
           spec['value'],
           style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 2),
         );
+      case 'form':
+        if (spec['action'] != null) {
+          throw const FormatException(
+            'A connected form requires the web renderer',
+          );
+        }
+        return PreviewForm(spec);
       case 'calculation':
         return Calculation(spec);
       case 'board':
@@ -147,6 +154,76 @@ class Surface extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Local controls only. No Python call, saved input or inferred route.
+class PreviewForm extends StatelessWidget {
+  const PreviewForm(this.spec, {super.key});
+  final Node spec;
+  Widget input(Node field) {
+    final String label = field['label'], name = field['name'];
+    final String? hint = field['hint'];
+    final optional = field['required'] == false;
+    if (field['type'] == 'bool') {
+      return DropdownButtonFormField<String>(
+        key: ValueKey(name),
+        initialValue: 'default',
+        decoration: InputDecoration(labelText: label, helperText: hint),
+        items: [
+          DropdownMenuItem(
+            value: 'default',
+            child: Text(optional ? 'Use Python default' : 'Choose yes or no'),
+          ),
+          DropdownMenuItem(value: 'yes', child: Text('Yes')),
+          DropdownMenuItem(value: 'no', child: Text('No')),
+        ],
+        onChanged: (_) {},
+      );
+    }
+    final rows = field['control'] == 'textarea'
+        ? (field['rows'] as int? ?? 4)
+        : 1;
+    final numeric = field['type'] == 'int' || field['type'] == 'float';
+    return TextFormField(
+      key: ValueKey(name),
+      maxLines: rows,
+      keyboardType: numeric
+          ? TextInputType.numberWithOptions(
+              signed: true,
+              decimal:
+                  field['type'] == 'float' || field['control'] == 'currency',
+            )
+          : null,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: hint,
+        helperMaxLines: 4,
+        border: const OutlineInputBorder(),
+        hintText: optional
+            ? (field['numericHint'] == null
+                  ? 'Use Python default'
+                  : 'Default: ${field['numericHint']}')
+            : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topLeft,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 600),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 18,
+        children: [
+          for (final field in spec['fields']) input(field),
+          FilledButton(onPressed: null, child: Text(spec['button'])),
+          const Text('Preview only. No action connected.'),
+        ],
+      ),
+    ),
+  );
 }
 
 class Collection extends StatefulWidget {
