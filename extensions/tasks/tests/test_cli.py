@@ -26,6 +26,45 @@ class Commands(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result)
         return result.stdout.strip()
 
+    def test_composed_worker_and_plan(self):
+        (self.root / "app.py").write_text("""from dataclasses import dataclass
+from pathlib import Path
+import hug
+
+@dataclass
+class Article:
+    number: int
+
+def load(article_id: int, edition: int) -> Article:
+    Path("loaded").touch()
+    hug.progress(0.5, "private")
+    return Article(article_id * 10 + edition)
+
+@hug.task()
+@hug.inject(article=load)
+def comments(article: Article) -> int:
+    return article.number
+""")
+        self.config.write_text(
+            self.config.read_text()
+            + """
+[tool.hug.commands.task.issue]
+function="comments"
+args=[4, 2]
+"""
+        )
+        self.cli("task", "@issue", "--dry-run")
+        job = self.cli("task", "comments", "4", "2", "--enqueue")
+        self.assertFalse((self.root / "loaded").exists())
+        self.cli("worker", ".", "--once")
+        self.assertEqual(json.loads(self.cli("tasks", "inspect", job))["state"], "done")
+        self.assertTrue((self.root / "loaded").exists())
+        self.assertNotIn("private", self.cli("tasks", "logs", job))
+        self.assertEqual(self.cli("task", "@issue"), "42")
+        self.assertEqual(self.cli("task", "comments", "7", "3"), "73")
+        self.cli("task", "comments", "4", ok=False)
+        self.assertEqual(len(json.loads(self.cli("tasks"))), 3)
+
     def test_preview_policy_and_process(self):
         folder = self.root / "sub"
         folder.mkdir()

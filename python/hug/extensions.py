@@ -511,6 +511,34 @@ def load_application(path: Path):
     return _load(path.resolve())
 
 
+def bind_inputs(
+    function: Callable, values: tuple[object, ...]
+) -> tuple[tuple[object, ...], dict[str, object]]:
+    """Bind ordered adapter inputs without running a loader or handler.
+
+    Ordinary calls retain positional binding. Composed calls carry the
+    expanded public field names through to invoke(), including across a
+    process boundary. Conversion and policy checks still run at invocation.
+    """
+    from ._local import raw
+    from ._signatures import signature
+
+    sig = signature(raw(function))
+    if hasattr(sig, "plan"):
+        names = tuple(sig.parameters)
+        if any(name.startswith("_") for name in names):
+            raise PermissionError("Use the registered adapter for private providers.")
+        if len(values) > len(names):
+            raise TypeError("Too many inputs for the composed signature")
+        named = dict(zip(names, values))
+        sig.bind(**named)
+        return (), named
+    bound = sig.bind(*values)
+    if any(name.startswith("_") for name in bound.arguments):
+        raise PermissionError("Private inputs cannot be supplied by an adapter.")
+    return values, {}
+
+
 def invoke(function, /, *args, **kwargs):
     """Run a trusted local binding, refusing unsatisfied adapter policy."""
     import inspect

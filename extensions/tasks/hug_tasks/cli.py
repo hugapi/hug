@@ -52,8 +52,8 @@ def task(args):
         queue = project(path or ".")
         if name not in queue.functions:
             raise ValueError("Choose a task in app.py or specify FILE.py:NAME")
-        future = queue.submit(
-            queue.functions[name], *options.inputs, idempotency_key=options.key
+        future = queue.submit_inputs(
+            queue.functions[name], options.inputs, idempotency_key=options.key
         )
     if options.enqueue:
         print(future.id)

@@ -105,6 +105,21 @@ free under TMPDIR and a POSIX host. It kills two worker processes, restarts
 from committed blocks and validates four partitions before publishing
 one local manifest. Both examples clean up their temporary projects.
 
+## Composed signatures
+
+For a function decorated with `@hug.inject(article=load_article)`, the
+worker accepts the loader inputs in their public signature order. If
+`load_article(article_id: int, edition: int)` constructs the article,
+`hug task comments 4 2 --enqueue` stores the expanded names and values.
+The worker converts the fields and runs the loader. A named project call
+uses the same ordering for `args=[4, 2]`. Binding runs on trusted source
+after command selection. Static dry runs do not import the project.
+
+Use `queue.submit(comments, article_id=4, edition=2)` from Python.
+Direct Python calls still accept an existing article. The [installed
+test](tests/test_cli.py) checks that the loader waits for a separate
+worker and that an incomplete call leaves no partial job.
+
 ## Project plans
 
 Name a plan in the project's pyproject.toml. Use the public task names

@@ -186,6 +186,14 @@ class Contract(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "demo: invalid Python"):
                         extensions.documentation("demo")
 
+    def test_ordered_inputs_preserve_private_defaults(self):
+        def example(number: int, _actor=None):
+            raise AssertionError("binding must never run the handler")
+
+        self.assertEqual(extensions.bind_inputs(example, ("3",)), (("3",), {}))
+        with self.assertRaisesRegex(PermissionError, "Private"):
+            extensions.bind_inputs(example, ("3", "admin"))
+
     def test_reject_raw_clients(self):
         group = hug.Group()
 

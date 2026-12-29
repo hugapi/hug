@@ -19,7 +19,13 @@ from typing import TypeVar
 from uuid import uuid4
 
 import hug
-from hug.extensions import before_effect, check_cancelled, execution, invoke
+from hug.extensions import (
+    before_effect,
+    bind_inputs,
+    check_cancelled,
+    execution,
+    invoke,
+)
 
 from .outbox import Outbox, _pending
 
@@ -263,6 +269,16 @@ class Queue:
     def submit(self, fn, /, *args, idempotency_key=None, **kwargs):
         return self._submit(fn, {fn: (args, kwargs)}, {}, idempotency_key)
 
+    def submit_inputs(self, fn, values, *, idempotency_key=None):
+        """Submit ordered CLI inputs using the public Hug signature."""
+        try:
+            inputs = bind_inputs(fn, tuple(values))
+        except TypeError as error:
+            raise ValueError(
+                f"Invalid arguments for {fn.__hug_task__.name}: {error}"
+            ) from None
+        return self._submit(fn, {fn: inputs}, {}, idempotency_key)
+
     def submit_plan(self, plan, *, idempotency_key=None):
         """Submit a named project DAG, sharing each registered function once."""
         calls = {}
@@ -307,9 +323,9 @@ class Queue:
             for parent in parents:
                 visit(parent, (*trail, node))
             if project:
-                args, kwargs = inputs.get(node, ((), {}))
+                args, _ = inputs.get(node, ((), {}))
                 try:
-                    inspect.signature(node).bind(*args, **kwargs)
+                    inputs[node] = bind_inputs(node, args)
                 except TypeError as error:
                     raise ValueError(
                         f"Invalid arguments for {node.__hug_task__.name}: {error}"
