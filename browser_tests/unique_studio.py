@@ -16,14 +16,15 @@ from hug.surface import load
 
 
 def launch(root, history="on"):
+    (root.resolve().parent / "profile").mkdir(mode=0o700, exist_ok=True)
     return subprocess.Popen(
         ["hug", "design", "--web", "--no-open", "surface.json"],
         cwd=root,
         env={
             **os.environ,
             "HUG_STUDIO_HISTORY": history,
-            "HOME": str(root.parent / "profile"),
-            "USERPROFILE": str(root.parent / "profile"),
+            "HOME": str(root.resolve().parent / "profile"),
+            "USERPROFILE": str(root.resolve().parent / "profile"),
         },
         stdout=subprocess.PIPE,
         text=True,
@@ -47,6 +48,11 @@ def check(page, root, capture=None):
             with socket.create_connection(("127.0.0.1", urlsplit(url).port)):
                 page.goto(url, timeout=3000)
                 page.get_by_label("gap", exact=True).wait_for(timeout=3000)
+            for field in model["root"]["children"][1]["fields"]:
+                if "bounds" in field:
+                    page.locator("#preview").get_by_text(
+                        field["bounds"]["requirement"], exact=False
+                    ).wait_for()
             page.get_by_role("combobox", name="Layout", exact=True).select_option("row")
             page.get_by_label("label · record.label", exact=True).fill("Line item")
             page.get_by_label("hint · record.label", exact=True).fill(
@@ -153,7 +159,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         root = Path(tmp) / "project"
         root.mkdir()
-        (root.parent / "profile").mkdir()
         shutil.copyfile(sys.argv[1], root / "surface.json")
         code = b"# Keep this comment\nraise RuntimeError('Never import')\n"
         (root / "app.py").write_bytes(code)

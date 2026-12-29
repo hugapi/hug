@@ -10,7 +10,11 @@ String formatAmount(BigInt cents, String currency) {
     whole.write(digits[i]);
   }
   final sign = cents.isNegative ? '-' : '';
-  final prefix = currency == 'USD' ? r'$' : '$currency ';
+  final prefix = currency.isEmpty
+      ? ''
+      : currency == 'USD'
+      ? r'$'
+      : '$currency ';
   return '$sign$prefix$whole.${digits.substring(split)}';
 }
 

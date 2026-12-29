@@ -317,6 +317,13 @@ Future<FormReply> postEntry(Uri endpoint, Node values) async {
 String? guidance(Node field) {
   final rule = field['bounds'];
   if (rule == null) return null;
+  final Node limits = rule['limits'];
+  if (field['control'] == 'currency' &&
+      limits['ge'] != null &&
+      limits['le'] != null) {
+    String amount(String key) => formatAmount(BigInt.from(limits[key]), '');
+    return "Enter ${amount('ge')} to ${amount('le')}.";
+  }
   final prefix = field['control'] == 'currency'
       ? 'In cents, the amount must be'
       : 'Must be';
@@ -337,7 +344,7 @@ Object? fieldValue(Node field, String raw) {
       'lt' => n < limit,
       _ => false,
     };
-    if (!valid) throw FormatException(guidance(field)!);
+    if (!valid) throw FormatException('Outside limits. ${guidance(field)!}');
   }
   return value;
 }

@@ -70,6 +70,15 @@ def main():
                 wait(lambda: server.poll() is None and ready(), "No ASGI server")
                 with running(binary):
                     ui.enter("Description", "Clay" if journal else "Paper")
+                    if journal:
+                        ui.enter("Amount (USD)", "1000000.01")
+                        submit()
+                        wait(
+                            lambda: visible("Outside limits."),
+                            "Missing dollar limits",
+                        )
+                        assert ui.value("Amount (USD)") == "1000000.01"
+                        snap("limit")
                     ui.enter("Amount (USD)", "0")
                     assert (
                         "POST /api/record HTTP"

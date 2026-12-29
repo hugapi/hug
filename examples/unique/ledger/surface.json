@@ -40,6 +40,14 @@
             "type": "str"
           },
           {
+            "bounds": {
+              "limits": {
+                "ge": -100000000,
+                "le": 100000000
+              },
+              "requirement": "at least -100000000 and at most 100000000",
+              "scalar": "int"
+            },
             "control": "currency",
             "label": "Amount (USD)",
             "name": "cents",

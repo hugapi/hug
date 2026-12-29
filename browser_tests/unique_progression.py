@@ -38,7 +38,7 @@ def run(source):
     full = (source / "app.py").read_text()
     function = "def record" + full.split("def record", 1)[1].split("if __name__", 1)[0]
     app = root / "app.py"
-    app.write_text("import hug\n\n" + function)
+    app.write_text("from typing import Annotated\nimport hug\n\n" + function)
     with sync_playwright() as pw:
         page = pw.chromium.launch().new_page()
         page.set_default_timeout(6000)
@@ -63,7 +63,9 @@ def run(source):
         )
         save(projected, root / "surface.json")
         check(page, root)
-        assert app.read_text() == "import hug\n\n" + function
+        assert (
+            app.read_text() == "from typing import Annotated\nimport hug\n\n" + function
+        )
     assert function in full
     app.write_text(full)
     for filename in ("design.py", "plugin_build.py", "client.html", "client.js"):

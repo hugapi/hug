@@ -104,6 +104,12 @@ def workflows(page, output):
         assert margin.inner_text() == "720" and not calls
         page.get_by_label("Description").fill("Print")
         amount = page.get_by_label("Amount (USD)")
+        amount.fill("1000000.01")
+        page.get_by_text("Record entry").click()
+        page.locator('div[role="status"]').filter(
+            has_text="Enter -1,000,000.00 to 1,000,000.00."
+        ).wait_for()
+        assert not calls and amount.evaluate("e=>e===document.activeElement")
         amount.fill("1.25")
         page.get_by_text("Record entry").click()
         page.get_by_text("Recorded", exact=True).wait_for()

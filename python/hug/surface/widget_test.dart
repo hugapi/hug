@@ -38,6 +38,7 @@ void main() {
         ...field('int', {'ge': 100, 'le': 250}),
         'control': 'currency',
       };
+      expect(guidance(cents), 'Enter 1.00 to 2.50.');
       expect(fieldValue(cents, '1'), 100);
       expect(fieldValue(cents, '2.50'), 250);
       expect(() => fieldValue(cents, '0.99'), throwsFormatException);

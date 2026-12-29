@@ -525,6 +525,16 @@ function notebook(spec, parent) {
 }
 function guidance(field) {
   if (!field.bounds) return "";
+  const { ge, le } = field.bounds.limits;
+  if (field.control === "currency" && ge !== undefined && le !== undefined) {
+    // Format exact hundredths without converting large cents through a float.
+    const amount = (n) => {
+      const digits = Math.abs(n).toString().padStart(3, "0");
+      const whole = Number(digits.slice(0, -2)).toLocaleString("en-US");
+      return (n < 0 ? "-" : "") + whole + "." + digits.slice(-2);
+    };
+    return "Enter " + amount(ge) + " to " + amount(le) + ".";
+  }
   const unit =
     field.control === "currency" ? "In cents, the amount must be " : "Must be ";
   return unit + field.bounds.requirement + ".";
