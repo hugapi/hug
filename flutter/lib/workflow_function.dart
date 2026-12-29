@@ -22,6 +22,8 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
     'hex': 'Bytes as hexadecimal',
     'utf-8': 'Decode bytes as UTF-8',
     'ascii': 'Decode bytes as ASCII',
+    'float': 'Finite float · may round',
+    'integer': 'Exact integer · no rounding',
   };
   final parameters = <String, String>{};
   String name = 'my_workflow';

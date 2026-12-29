@@ -731,6 +731,8 @@ class Objects:
             "hex": "Bytes as hexadecimal",
             "utf-8": "Decode bytes as UTF-8",
             "ascii": "Decode bytes as ASCII",
+            "float": "Finite float · may round",
+            "integer": "Exact integer · no rounding",
         }
         formats = options["projections"]
         index = s.choose("Return format", [titles.get(key, key) for key in formats])

@@ -149,6 +149,14 @@ Python value instead gives Python callers the live image. Inspect the
 returned data before sharing it through a service. A conversion can execute
 code or expose fields, and a format intended for a different type can fail.
 
+For a numeric result from a scientific library, choose **Finite float**
+for a real measurement such as a mean, or **Exact integer** for a whole
+count. These options convert the result on each run. Float conversion
+can round large values and rejects infinity and NaN. Integer conversion
+requires an integral value and never truncates a fraction. Both reject
+booleans and complex numbers. Conversion can run library code. Keep
+**Original Python value** when the caller needs the library's own type.
+
 The editor offers the first 100 eligible strings, numbers and booleans, including
 values inside a list or dictionary. Name up to 32 to make them optional
 parameters. For long text such as a JSON document, name the input and
