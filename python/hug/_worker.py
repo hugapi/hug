@@ -1240,6 +1240,16 @@ def _select(target, action, name):
             raise ValueError(
                 f"No matching registration for {name or action}. Try hug --help."
             )
+        from ._local import raw
+        from ._surfaces import reconcile, scan
+
+        source = None
+        for item in entries:
+            operation = raw(item.function)
+            if getattr(operation, "__hug_inject__", None):
+                if source is None:
+                    source = scan(Path(target.__file__))
+                reconcile(target, operation, source.reviews.get(operation.__name__))
         return [(item.function, item) for item in entries]
 
     from ._local import raw
@@ -1424,8 +1434,11 @@ def _handler(
         if binding and binding.kind in ("page", "stream"):
             raise ValueError("Compose eager operations only.")
         removed = composition.fields.keys() - signature.parameters.keys()
-        if (signature.parameters.keys() - composition.fields.keys() or
-            removed and (action != "form" or any(not k.startswith("_") for k in removed))):
+        if (
+            signature.parameters.keys() - composition.fields.keys()
+            or removed
+            and (action != "form" or any(not k.startswith("_") for k in removed))
+        ):
             raise ValueError(
                 "Composition inputs changed. Review the loader declarations."
             )
@@ -1433,7 +1446,9 @@ def _handler(
         def composed(**kwargs):
             # A scoped async provider already owns the current task. Otherwise
             # keep sync steps on the callback thread beside sync resources.
-            return composition.invoke(kwargs, bridge=None if asynchronous else await_result)
+            return composition.invoke(
+                kwargs, bridge=None if asynchronous else await_result
+            )
     else:
         composed = function
     status_field = False

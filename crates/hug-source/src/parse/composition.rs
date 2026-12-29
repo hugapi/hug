@@ -48,17 +48,47 @@ fn link(expr: &Expr) -> Option<Link<'_>> {
     Some(link)
 }
 
-fn calls(f: &StmtFunctionDef) -> impl Iterator<Item = &ruff_python_ast::ExprCall> {
+fn calls<'a>(
+    f: &'a StmtFunctionDef,
+    body: &'a [Stmt],
+) -> impl Iterator<Item = &'a ruff_python_ast::ExprCall> {
     f.decorator_list
         .iter()
         .filter_map(|d| d.expression.as_call_expr())
-        .filter(|call| member(call) == Some("inject"))
+        .filter(move |call| {
+            member(call) == Some("inject")
+                || body.iter().any(|stmt| {
+                    let local = |alias: &ruff_python_ast::Alias| {
+                        alias.asname.as_ref().unwrap_or(&alias.name).to_string()
+                    };
+                    match (stmt, call.func.as_ref()) {
+                        (Stmt::ImportFrom(import), Expr::Name(name))
+                            if import.level == 0
+                                && import.module.as_ref().is_some_and(|m| m.as_str() == "hug") =>
+                        {
+                            import.names.iter().any(|alias| {
+                                alias.name.as_str() == "inject" && local(alias) == name.id.as_str()
+                            })
+                        }
+                        (Stmt::Import(import), Expr::Attribute(attr))
+                            if attr.attr.as_str() == "inject" =>
+                        {
+                            attr.value.as_name_expr().is_some_and(|name| {
+                                import.names.iter().any(|alias| {
+                                    alias.name.as_str() == "hug" && local(alias) == name.id.as_str()
+                                })
+                            })
+                        }
+                        _ => false,
+                    }
+                })
+        })
 }
 
 pub(super) fn helpers(body: &[Stmt]) -> std::collections::BTreeSet<&str> {
     body.iter()
         .filter_map(Stmt::as_function_def_stmt)
-        .flat_map(calls)
+        .flat_map(|f| calls(f, body))
         .flat_map(|call| &call.arguments.keywords)
         .filter_map(|kw| link(&kw.value).map(|l| l.name))
         .collect()
@@ -70,7 +100,7 @@ pub(super) fn expand(
     hints: &Aliases<'_>,
     fields: &mut Vec<StaticField>,
 ) -> Option<Composition> {
-    calls(f).next()?;
+    calls(f, body).next()?;
     let mut review = Composition {
         local: f
             .decorator_list
@@ -86,7 +116,10 @@ pub(super) fn expand(
         review: &mut review,
         fields: vec![],
         origins: BTreeMap::new(),
-        targets: calls(f).flat_map(|call| &call.arguments.keywords).filter_map(|kw| kw.arg.as_ref().map(|id| id.to_string())).collect(),
+        targets: calls(f, body)
+            .flat_map(|call| &call.arguments.keywords)
+            .filter_map(|kw| kw.arg.as_ref().map(|id| id.to_string()))
+            .collect(),
     };
     let result = tree.visit(f, f.name.as_str(), "", &Link::default(), 0);
     if let Err(reason) = result {
@@ -141,7 +174,12 @@ impl Tree<'_, '_> {
             return Err("Simplify the loader tree".into());
         }
         let mut links = BTreeMap::new();
-        for call in calls(f) {
+        for call in calls(f, self.body) {
+            if member(call) != Some("inject") {
+                return Err(format!(
+                    "{path}: spell the decorator as hug.inject for static review"
+                ));
+            }
             if !call.arguments.args.is_empty() || call.arguments.keywords.is_empty() {
                 return Err(format!("{path}: name each lookup"));
             }
@@ -193,7 +231,10 @@ impl Tree<'_, '_> {
                 if matches.next().is_some() || loader.start() >= f.start() {
                     return Err(format!("{origin}: cycle or ambiguous loader declaration"));
                 }
-                if !matches!(loader.returns.as_deref(), Some(Expr::Name(_) | Expr::Attribute(_))) {
+                if !matches!(
+                    loader.returns.as_deref(),
+                    Some(Expr::Name(_) | Expr::Attribute(_))
+                ) {
                     return Err(format!("{origin}: declare a concrete loader return class"));
                 }
                 if let (Some(want), Some(actual)) = (
@@ -228,7 +269,9 @@ impl Tree<'_, '_> {
                     binding.aliases.get(name).copied().unwrap_or(name)
                 );
                 if self.targets.contains(&public) {
-                    return Err(format!("{origin}: choose a distinct public name for {public}"));
+                    return Err(format!(
+                        "{origin}: choose a distinct public name for {public}"
+                    ));
                 }
                 if !crate::library::public_identifier(&public)
                     || public != name && (redaction(name).1 || redaction(&public).1)

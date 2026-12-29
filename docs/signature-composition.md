@@ -112,6 +112,10 @@ The effect scope includes the loaders. Ordinary I/O remains trusted.
 Use same-module loader names, named parameters and concrete return classes.
 Cycles, conflicting names, generator loaders, opaque wrappers, hidden loader
 policies and unsupported streams or page factories need an explicit adapter.
+Spell the decorator as `@hug.inject` for import-free review. Direct
+managed Python and in-process registries use trusted live declarations.
+Use ordinary tests for expanded inputs because `@hug.example` binds the
+raw names. Result checks that require a skipped input refuse shortcuts.
 Static checks cannot prove arbitrary Python behavior. Keep the ordinary
 function when another caller needs a different trust boundary.
 

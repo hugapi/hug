@@ -236,6 +236,69 @@ def read(article: str) -> str:
         asyncio.run(cancel())
         self.assertEqual(events[-2:], [3, "closed"])
 
+    def test_async_provider_projection(self):
+        m = ModuleType("compose_demo")
+        with patch.dict(sys.modules, compose_demo=m):
+            exec(
+                """from contextlib import asynccontextmanager
+import hug
+from dataclasses import dataclass
+events=[]
+@dataclass
+class View:
+    name:str
+    _private:str
+@asynccontextmanager
+async def owner(request):
+    events.append('enter')
+    try:
+        yield 'private-canary'
+    finally:
+        events.append('exit')
+async def load(article_id:int, *, _actor) -> str:
+    events.append('load')
+    if article_id==0:raise ValueError(_actor)
+    return str(article_id)
+@hug.post('/view',provide={'_actor':owner})
+@hug.inject(article=load)
+async def view(article:str, *, _actor)->View:
+    events.append('view')
+    return View(article,_actor)
+""",
+                vars(m),
+            )
+            with hug.TestClient(m) as client:
+                response = client.post("/view", json={"article_id": 1})
+                self.assertEqual(response.json(), {"name": "1"})
+                self.assertEqual(m.events, ["enter", "load", "view", "exit"])
+                m.events.clear()
+                response = client.post("/view", json={"article_id": 0})
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn(b"private-canary", response.content)
+                self.assertEqual(m.events, ["enter", "load", "exit"])
+
+    def test_shortcut_cannot_skip_postcondition_input(self):
+        @hug.ensure(lambda result, article_id: result == article_id)
+        @hug.inject(article=article_lookup)
+        def show(article: Article) -> int:
+            return article.number
+
+        self.assertEqual(hug.call(show, article_id=1), 1)
+        with self.assertRaisesRegex(ValueError, "result check"):
+            hug.call(show, Article(1))
+
+    def test_dotted_correction(self):
+        def lookup(addr: str) -> str:
+            raise hug.InputError("addr.n", "Check the number.")
+
+        @hug.inject(item=hug.bind(lookup, prefix="from_"))
+        def use(item: str):
+            return item
+
+        with self.assertRaises(hug.InputError) as caught:
+            hug.call(use, from_addr="here")
+        self.assertEqual(caught.exception.field, "from_addr.n")
+
     def test_effect_scope(self):
         events = []
 

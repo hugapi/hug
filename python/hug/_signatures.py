@@ -558,4 +558,4 @@ def signature(fn, entry=None) -> inspect.Signature:
         from ._composition import Plan
 
         sig = Plan(target, sig).signature
-    return sig
+    return operation_signature(sig, entry)

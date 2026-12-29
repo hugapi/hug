@@ -997,9 +997,9 @@
     "title": "Function Signature Composition",
     "status": "Draft",
     "type": "Standards Track",
-    "revision": "c61afe7d25fa8dcdccbc58d77221ecf87a9a2078",
+    "revision": "568dfbb7a97871f63a520cdef70fe77c62917200",
     "path": "drafts/HOPE-9999--Function-Signature-Composition.md",
-    "sha256": "2d0465f20b21e0c05096d6c810243fd5ac13b3d141954b45e431d924826a2abe",
+    "sha256": "5d341703718fc9858ab2bf7b81a755d6a2dd00be01973cae1514ad7704e222db",
     "sections": [
       "An article already in memory",
       "Two signatures",

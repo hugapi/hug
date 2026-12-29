@@ -1,10 +1,12 @@
 """Exercise bounded file descriptors against the real local Flutter bridge."""
 
 import base64
+import io
 import runpy
 import unittest
 from pathlib import Path
 
+examples = Path(__file__).resolve().parents[1] / "examples/composition"
 bridge = runpy.run_path(str(Path(__file__).with_name("test_runtime.py")))
 OPEN = bridge["OPEN"]
 UPLOAD = """from typing import Annotated
@@ -35,6 +37,50 @@ class Upload(unittest.TestCase):
 
     def submit(self, **values):
         return self.send({"action": "submit", "id": "length", "values": values})
+
+    def test_resize(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("requires Pillow")
+        self.source.write_text((examples / "resize.py").read_text())
+        self.start("resize")
+        root = self.send(OPEN)["root"]
+        self.assertEqual(root["fields"][0]["kind"], "file")
+        data = io.BytesIO()
+        Image.new("RGB", (2, 2), "blue").save(data, "PNG")
+        result = self.send(
+            {
+                "action": "submit",
+                "id": "resize",
+                "values": {
+                    "png": {"base64": base64.b64encode(data.getvalue()).decode()},
+                    "size": "10",
+                },
+            }
+        )
+        self.assertIn("10 × 10", str(result))
+
+    def test_groups(self):
+        self.source.write_text((examples / "journey.py").read_text())
+        self.start("journey")
+        root = self.send(OPEN)["root"]
+        self.assertEqual(
+            [v["group"] for v in root["fields"]],
+            ["Origin", "Origin", "Destination", "Destination"],
+        )
+        self.assertIn(
+            "Portland, US to Vancouver, US",
+            str(
+                self.send(
+                    {
+                        "action": "submit",
+                        "id": "journey",
+                        "values": {"from_code": "1", "to_code": "2"},
+                    }
+                )
+            ),
+        )
 
     def test_opaque_snapshot_and_full_bound(self):
         self.start("length")

@@ -254,8 +254,15 @@ class Plan:
                 supplied[name] = value
         if supplied:
             from ._postconditions import guarantees
-            if any(self.groups.get(key) in supplied for _, names in guarantees(self.function) for key in names):
-                raise ValueError("The result check needs loader inputs. Supply them instead of the existing object.")
+
+            if any(
+                self.groups.get(key) in supplied
+                for _, names in guarantees(self.function)
+                for key in names
+            ):
+                raise ValueError(
+                    "The result check needs loader inputs. Supply them instead of the existing object."
+                )
         sig = self.signature.replace(
             parameters=[
                 p for k, p in self.fields.items() if self.groups.get(k) not in supplied
@@ -291,7 +298,9 @@ class Plan:
             with scope():
                 for step in steps:
                     try:
-                        value = await _call_async(step.function, step.arguments(values, results))
+                        value = await _call_async(
+                            step.function, step.arguments(values, results)
+                        )
                     except InputError as error:
                         step.correction(error)
                     results[step.path] = step.accept(value)
@@ -303,8 +312,10 @@ class Plan:
         def call(function, arguments):
             if bridge is not None:
                 from . import _native
+
                 if _native.cancelled():
                     from concurrent.futures import CancelledError
+
                     raise CancelledError
             value = function(**arguments)
             if inspect.iscoroutinefunction(function):
@@ -342,6 +353,8 @@ async def _call_async(function, arguments):
                 await asyncio.shield(work)
             except asyncio.CancelledError:
                 continue
+            except Exception:
+                break
         if not work.cancelled():
             work.exception()
         raise

@@ -116,7 +116,9 @@ class FormJson(unittest.TestCase):
         self.submit(document="")
         self.assertEqual(
             self.submit(document="denied"),
-            {"error": "Permission denied. Check earlier operations before trying again."},
+            {
+                "error": "Permission denied. Check earlier operations before trying again."
+            },
         )
         for value in ("internal", "plain", "{}"):
             self.assertEqual(self.submit(document=value), UNKNOWN)

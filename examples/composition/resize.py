@@ -11,14 +11,15 @@ import hug
 def read_file(
     png: Annotated[bytes, hug.File(max_bytes=24000, accept="image/png")],
 ) -> bytes:
+    with Image.open(BytesIO(png), formats=["PNG"]) as image:
+        if image.width * image.height > 1_000_000:
+            raise hug.InputError("png", "Choose a smaller PNG.")
     return png
 
 
 @hug.inject(data=read_file)
 def decode(data: bytes) -> Image.Image:
     with Image.open(BytesIO(data), formats=["PNG"]) as image:
-        if image.width * image.height > 1_000_000:
-            raise hug.InputError("png", "Choose a smaller PNG.")
         return image.convert("RGB")
 
 

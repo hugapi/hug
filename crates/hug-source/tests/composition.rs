@@ -36,3 +36,27 @@ def comments(article: str) -> str: pass
         .iter()
         .any(|d| d.code == "HUG-ROUTE-004"));
 }
+
+#[test]
+fn unresolved_bindings_never_advertise_the_object() {
+    let path = Path::new("app.py");
+    for (import, decorator, arg, result) in [
+        ("from hug import inject", "inject", "x", " -> str"),
+        ("import hug as h", "h.inject", "x", " -> str"),
+        ("import hug", "hug.inject", "article", " -> str"),
+        ("import hug", "hug.inject", "x", ""),
+        ("import hug", "hug.inject", "x", " -> list[str]"),
+    ] {
+        let code = format!("{import}\ndef load({arg}: int){result}: pass\n@{decorator}(article=load)\ndef comments(article: str): pass\n");
+        let symbols = symbols_from_text(path, &code).unwrap();
+        assert_eq!(symbols.len(), 1);
+        assert!(symbols[0]
+            .composition
+            .as_ref()
+            .unwrap()
+            .unresolved
+            .is_some());
+        assert!(symbols[0].fields.is_empty());
+        assert!(!check_text(path, &code).is_empty());
+    }
+}
