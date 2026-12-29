@@ -437,10 +437,20 @@ When stdin carries authorization, only the controlling terminal can supply
 dashboard commands. Discard pending input after a watch so a control
 cannot run after the view changes.
 
-The foreground scheduler checks overlap, inserts the dependency graph
-and advances the timer in one SQLite write transaction. An older worker
-could leave a committed occurrence with a stale timer. The scheduler
-recognizes that occurrence across actor changes to avoid reissuing it.
+The foreground scheduler stores the interval or cron fields and zone
+together with the next instant and a revision. It checks every registered
+rule, computes due targets outside the write lock and checks the rules
+again inside one SQLite write transaction. Overlap checks, graph insertion
+and timer advancement commit together. An obsolete update that changes
+the instant without advancing the revision rolls back the whole transaction.
+Previously committed occurrence keys survive worker identity changes.
+
+Each job scheduled this way records the root task name and rule alongside
+its own execution policy. Claims require the matching root registration
+even for a prerequisite. A worker that lacks it leaves the job queued.
+The rule cannot detect a change in the handler implementation. Stop all
+pollers before an upgrade. The [timer review procedure](extensions/tasks/README.md#review-stored-timers)
+covers older stores and deliberate schedule changes.
 
 Use `hug mcp --extension DIST --preview` to review a distribution's MCP
 hooks. A `mcp` target names a top-level function in a wheel-owned module.

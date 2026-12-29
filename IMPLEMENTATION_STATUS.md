@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `1196d5bb02dbdb01348cbdeb5ad6f95992a8386a`. Both remain drafts.
+at HOPE revision `a5600f128d55114c5df590f1c18b31731ae14b07`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -63,7 +63,12 @@ exercise two private stores behind one loopback service, reject misrouted
 requests and abort timer advancement after enqueue. A replacement poller
 must observe either the entire transaction or none of it. The [kill test](extensions/tasks/tests/test_scheduler_crash.py)
 interrupts a scheduler with a dependency graph in flight and starts six
-replacements. Each step runs once. The [composed task tests](extensions/tasks/tests/test_composed_jobs.py)
+replacements. Each step runs once. The [recurrence tests](extensions/tasks/tests/test_recurrence.py)
+cover an obsolete timer write, competing operator reviews, a zone change
+and claims by workers with stale or incomplete registrations. A missing
+or changed rule on a registered timer stops the whole foreground worker
+before it drains the queue. [Review existing timers](extensions/tasks/README.md#review-stored-timers)
+before upgrading. The [composed task tests](extensions/tasks/tests/test_composed_jobs.py)
 stop dispatch between loaders on cancellation, timeout or lease loss and
 still drain an independent job. The [CLI tests](extensions/tasks/tests/test_cli.py)
 cover public loader inputs, runtime timers, Ctrl+C and EOF. The MCP suite
