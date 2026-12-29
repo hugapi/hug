@@ -80,7 +80,10 @@ pub fn project(facts: &Value) -> Result<Value, String> {
                 || field["type"] == "bool"
                 || choices.iter().any(|v| {
                     !v.as_str().is_some_and(|s| {
-                        !s.trim().is_empty() && !s.chars().any(char::is_control) && seen.insert(s)
+                        !s.trim().is_empty()
+                            && !s.contains(char::REPLACEMENT_CHARACTER)
+                            && crate::printable(s)
+                            && seen.insert(s)
                     })
                 })
             {

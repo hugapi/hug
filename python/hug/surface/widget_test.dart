@@ -63,7 +63,7 @@ void main() {
       {'paper': 'true'},
     ]);
   });
-  for (final mode in ['before', 'after', 'retry']) {
+  for (final mode in ['before', 'after', 'retry', 'retryConflict']) {
     testWidgets('persistent journal protects confirmed entries ($mode)', (
       tester,
     ) async {
@@ -104,7 +104,7 @@ void main() {
                 post: (uri, values) async {
                   calls++;
                   if (mode == 'after') file.writeAsStringSync(other);
-                  if (mode == 'retry') {
+                  if (mode.startsWith('retry')) {
                     File(lock.path).deleteSync();
                     lock.createSync();
                   }
@@ -158,8 +158,28 @@ void main() {
           tester.widget<FilledButton>(find.byType(FilledButton)).enabled,
           isFalse,
         );
-        if (mode == 'retry') {
+        if (mode.startsWith('retry')) {
+          await tester.tap(find.text('Retry local save'));
+          await tester.pump();
+          for (
+            var i = 0;
+            i < 100 && find.text('Retry local save').evaluate().isEmpty;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await tester.pump(const Duration(milliseconds: 25));
+          }
+          expect(find.textContaining('Do not resubmit'), findsOneWidget);
           lock.deleteSync();
+        }
+        if (mode == 'retryConflict') {
+          file.writeAsStringSync(other);
+          await clickAndWait('Retry local save', 'Journal changed');
+          expect(find.textContaining('Do not resubmit'), findsOneWidget);
+        }
+        if (mode == 'retry') {
           await clickAndWait('Retry local save', 'Saved on this device.');
           expect(
             CollectionStore(file).open('register', []).single['label'],
@@ -285,6 +305,7 @@ void main() {
       await click('Record');
       expect(calls, 2);
       expect(find.text('Required'), findsNWidgets(2));
+      expect(find.text('Added for this session.'), findsNothing);
       await tester.enterText(inputs.at(1), 'Draft');
       await tester.enterText(inputs.last, '-1.25');
       await click('Record');

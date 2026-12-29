@@ -29,6 +29,7 @@ class Finish(Enum):
     satin="Satin"
 def paper(stock:Literal["Recycled","Gloss"], finish:Finish=Finish.matte): pass
 def nullable(stock:Literal["yes","no"]|None=None): pass
+def altered(stock:Literal["\\ud800","b"]): pass
 def empty(stock:Literal["","plain"]): pass
 def restricted(api_key:Literal["HIDDEN"]="HIDDEN"): pass
 import hug
@@ -122,14 +123,24 @@ class FormProjection(unittest.TestCase):
         style["fields"]["paper.finish"]["control"] = "textarea"
         with self.assertRaises(ValueError):
             apply_style(model, style)
-        for options in [None, [], ["", "a"], ["a", "a"], [1], ["a\n"]]:
+        for options in [
+            None,
+            [],
+            ["", "a"],
+            ["a", "a"],
+            [1],
+            ["a\n"],
+            ["\u200b"],
+            ["\u202eabc"],
+            ["\ufffd"],
+        ]:
             fields[0]["choices"] = options
             raw["fields"][0]["choices"] = options
             with self.assertRaises(ValueError):
                 save(model, self.root / "bad.json")
             with self.assertRaises(ValueError):
                 from_inspection(raw)
-        for name in ("nullable", "empty", "restricted"):
+        for name in ("nullable", "empty", "restricted", "altered"):
             with self.subTest(name=name):
                 result = self.inspect(name, "--surface")
                 self.assertNotEqual(result.returncode, 0)

@@ -103,6 +103,7 @@ class _RegisterState extends State<Register> {
   Future<void> restore(List<List> source, List<List> target) async {
     if (busy || source.isEmpty || blocked) return;
     setState(() => busy = true);
+    entry.currentState?.clearFeedback();
     await save(source.last, target, reverse: source);
     if (mounted) setState(() => busy = false);
   }
@@ -160,11 +161,8 @@ class _RegisterState extends State<Register> {
     setState(() => busy = true);
     final saved = await save([row, ...rows], undo);
     if (!mounted) return;
-    if (saved) entry.currentState?.form.currentState?.reset();
-    setState(() {
-      if (saved) storageError = 'Saved on this device.';
-      busy = false;
-    });
+    if (saved) entry.currentState?.savedLocally();
+    setState(() => busy = false);
   }
 
   @override

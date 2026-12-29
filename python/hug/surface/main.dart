@@ -350,13 +350,22 @@ class _FormState extends State<PreviewForm> {
   bool pending = false, uncertain = false;
   String status = '';
 
+  void clearFeedback() {
+    if (!pending && !uncertain && status.isNotEmpty) {
+      setState(() => status = '');
+    }
+  }
+
+  void savedLocally() {
+    form.currentState?.reset();
+    setState(() => status = 'Saved on this device.');
+  }
+
   Future<void> send() async {
     final endpoint = widget.endpoint;
-    if (pending ||
-        widget.disabled ||
-        uncertain ||
-        endpoint == null ||
-        !form.currentState!.validate()) {
+    if (pending || widget.disabled || uncertain || endpoint == null) return;
+    if (!form.currentState!.validate()) {
+      clearFeedback();
       return;
     }
     values.clear();
@@ -488,6 +497,7 @@ class _FormState extends State<PreviewForm> {
       constraints: const BoxConstraints(maxWidth: 600),
       child: Form(
         key: form,
+        onChanged: widget.spec['kind'] == 'register' ? clearFeedback : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 18,

@@ -246,7 +246,8 @@ def _check_node(item):
                     or any(
                         not isinstance(token, str)
                         or not token.strip()
-                        or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in token)
+                        or not token.isprintable()
+                        or "\ufffd" in token
                         for token in options
                     )
                     or len(set(options)) != len(options)
