@@ -143,6 +143,10 @@ class Service:
         query = method in ("get", "delete")
 
         def input_type(spec):
+            if type(spec) is not dict or (
+                spec.get("type") == "array" and type(spec.get("items")) is not dict
+            ):
+                raise ValueError("Expected a described field with a supported schema.")
             if type(spec.get("type")) is list:
                 raise ValueError("Use an explicit client for nullable or union inputs.")
             if not query and (

@@ -112,6 +112,14 @@ def described_record(spec, *, result=False):
             for k, v in node.items()
             if k not in ("title", "examples", "description")
         }
+        # The published local-time schema distinguishes a wall clock
+        # from plain text with a description rather than a format.
+        if (
+            result
+            and clean == {"type": "string"}
+            and node.get("description") == _SCALARS[time]["description"]
+        ):
+            return time
         if clean.get("type") == "object":
             props = clean.get("properties")
             required = clean.get("required")
@@ -166,8 +174,8 @@ def _value(kind, value, name, *, result=False, budget=None):
         if type(value) is not list or len(value) > limit:
             raise TypeError(f"{name}: expected up to {limit} rows")
         return [
-            _value(get_args(kind)[0], v, name, result=result, budget=budget)
-            for v in value
+            _value(get_args(kind)[0], v, f"{name}[{i}]", result=result, budget=budget)
+            for i, v in enumerate(value)
         ]
     if is_typeddict(kind):
         fields = kind.__annotations__

@@ -376,6 +376,15 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
         app.post("/quote")(receipts.quote)
         client = Local(app, interface=self.root / "receipts.pyi")
         self.check_quote(client)
+        execution = use.Socket(
+            self.root / "unavailable.sock", interface=self.root / "receipts.pyi"
+        )
+        with (
+            patch.object(use, "Execution") as connect,
+            self.assertRaisesRegex(ValueError, "scalar contracts"),
+        ):
+            execution.quote([self.line()])
+        connect.assert_not_called()
         line = self.line()
         with patch.object(client, "_describe") as discover:
             for values in [
@@ -387,7 +396,15 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
             ]:
                 with self.assertRaises(TypeError):
                     client.quote(values)
+            with self.assertRaisesRegex(TypeError, r"lines\[1\]\.price"):
+                client.quote([line, line | {"price": 0}])
             discover.assert_not_called()
+        malformed = hug.openapi(app)
+        malformed["paths"]["/quote"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]["properties"]["lines"]["items"] = True
+        with self.assertRaisesRegex(ValueError, "supported schema"):
+            client.operation(malformed, "post_quote")
         doc = hug.openapi(app)
         submit = client.operation(doc, "post_quote")
         self.assertEqual(
@@ -438,6 +455,78 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
                     client.quote([line])
                 invoke.assert_called_once()
 
+    def slots(self, *, result_clock="time"):
+        fields = """    label: str
+    count: int
+    ready: bool
+    score: float
+    price: Decimal
+    item: UUID
+    day: date
+    at: time
+    entered: datetime
+"""
+        imports = "from datetime import date, datetime, time\nfrom decimal import Decimal\nfrom uuid import UUID\n"
+        (self.root / "slots.py").write_text(
+            imports
+            + "from dataclasses import dataclass\nfrom datetime import UTC\n@dataclass\nclass Slot:\n"
+            + fields
+            + "def schedule(slot:Slot)->Slot:\n    slot.entered=slot.entered.replace(tzinfo=UTC)\n    return slot\n"
+        )
+        stub = self.root / "slots.pyi"
+        stub.write_text(
+            imports
+            + "from typing import TypedDict\nclass Slot(TypedDict):\n"
+            + fields
+            + "class Result(TypedDict):\n"
+            + fields.replace("at: time", f"at: {result_clock}")
+            + "def schedule(slot:Slot)->Result: ...\n"
+        )
+        return stub
+
+    def check_slot(self, client):
+        from datetime import date, datetime, time
+
+        slot = self.line()
+        slot.update(
+            label="Tea",
+            count=slot.pop("quantity"),
+            ready=True,
+            score=1.5,
+            day=date(2026, 5, 1),
+            at=time(9, 30),
+            entered=datetime(2026, 5, 1, 9, 30),
+        )
+        self.assertEqual(
+            client.schedule(slot),
+            slot | {"entered": slot["entered"].replace(tzinfo=UTC)},
+        )
+
+    def test_record_scalars(self):
+        stub = self.slots()
+        import slots
+
+        app = hug.Group()
+        app.post("/schedule")(slots.schedule)
+        self.check_slot(Local(app, interface=stub))
+        self.slots(result_clock="str")
+        client = Local(app, interface=stub)
+        with (
+            patch.object(client, "_submit") as send,
+            self.assertRaisesRegex(ValueError, "contract changed"),
+        ):
+            self.check_slot(client)
+        send.assert_not_called()
+
+        @app.get("/lookup")
+        def lookup(x: slots.Slot) -> str:
+            return x.label
+
+        params = hug.openapi(app)["paths"]["/lookup"]["get"]["parameters"]
+        formats = {field["name"]: field["schema"].get("format") for field in params}
+        self.assertEqual(formats["x.price"], "decimal")
+        self.assertEqual(formats["x.item"], "uuid")
+
     def test_record_stub_restrictions(self):
         for body in (
             "_hidden: int",
@@ -470,6 +559,8 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
     def test_record_mcp(self):
         self.stub.write_text((self.root / "receipts.pyi").read_text())
         self.check_quote(self.select("mcp", 'script="receipts.py"'))
+        self.stub.write_text(self.slots().read_text())
+        self.check_slot(self.select("mcp", 'script="slots.py"'))
 
     def test_auth(self):
         app = hug.Group()
@@ -528,7 +619,11 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
             endpoint = f"{host}:{port}"
             import receipts
 
+            slot_stub = self.slots()
+            import slots
+
             combined = hug.Group()
+            combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)
             combined.post("/quote")(receipts.quote)
             app = Application(combined, host=endpoint)
@@ -545,6 +640,7 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
                     time.sleep(0.01)
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
+                self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))
                 self.check_calendar(use.HTTP(url, interface=calendar_stub))
                 self.assertEqual(
