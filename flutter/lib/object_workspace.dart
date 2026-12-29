@@ -360,7 +360,11 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       if (key.currentContext case final BuildContext anchor) {
         Scrollable.ensureVisible(
           anchor,
-          duration: const Duration(milliseconds: 200),
+          // An animated scroll blocks semantic edits after the new field
+          // has already accepted focus. Reveal editable forms immediately.
+          duration: key == formStart
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
         );
       }
     });
