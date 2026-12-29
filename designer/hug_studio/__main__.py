@@ -58,6 +58,8 @@ def main():
 
         return launch("--no-open" in args)
     if mode == "native":
+        if args[:1] == ["--surface"]:
+            sys.exit("Use the Flutter Studio wheel or hug design surface.json --web.")
         check_native(binary, args)
         try:
             from hug._desktop import form_widget, page_widget

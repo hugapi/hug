@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
+import 'surface_editor.dart';
 import 'reset_button.dart';
 import 'pages.dart';
 import 'explorer.dart';
@@ -281,6 +282,10 @@ class _EditorState extends State<Editor> {
       final first = project.isEmpty;
       final result = await call({'op': refresh ? 'rescan' : 'project'});
       project = result;
+      if (project['surface'] != null) {
+        watch.cancel();
+        return;
+      }
       canCreate = result['can_create'] == true;
       targets = (result['targets'] as List).cast<Data>();
       if ((result['recovery'] as List?)?.isNotEmpty == true) {
@@ -952,7 +957,9 @@ class _EditorState extends State<Editor> {
   );
 
   @override
-  Widget build(BuildContext context) => project['library'] == true
+  Widget build(BuildContext context) => project['surface'] != null
+      ? SurfaceEditor(initial: project['surface'], request: call)
+      : project['library'] == true
       ? LibraryExplorer(request: call)
       : CallbackShortcuts(
           bindings: {

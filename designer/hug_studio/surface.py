@@ -1,4 +1,4 @@
-"""Loopback Studio editor for explicit surface documents. No project imports."""
+"""Studio editor for explicit surface documents. No project imports."""
 
 import difflib
 import hashlib
@@ -21,6 +21,27 @@ class Session:
         self.before = self.snapshot()
         self.accepted = None
         self.history = []
+
+    def request(self, op, **args):
+        """Handle only surface operations on the native Studio pipe."""
+        from .session import StudioError
+
+        try:
+            if op == "project" and not args:
+                return {"surface": self.review()}
+            if op == "surface_review" and set(args) == {"style"}:
+                return self.review(args["style"])
+            if op == "surface_undo" and not args:
+                return self.review(undo=True)
+            if op == "surface_save" and set(args) == {"ticket"}:
+                return self.save(args["ticket"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise StudioError(str(exc)) from None
+        except OSError:
+            raise StudioError(
+                "Check workspace permissions and reopen Studio."
+            ) from None
+        raise StudioError("Unknown surface operation.")
 
     def snapshot(self):
         for p in (self.source, self.path):
@@ -53,12 +74,15 @@ class Session:
             ).encode()
         else:
             next_bytes = old
+        if next_bytes is not None and len(next_bytes) > 1024 * 1024:
+            raise ValueError("Keep the style document within one MiB")
         settings = (
             json.loads(next_bytes)
             if next_bytes is not None
             else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
         )
         inherited = {key: item["kind"] for key, item in named_layouts(model).items()}
+        inherited_tokens = model["tokens"].copy()
         apply_style(model, settings)
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = []
@@ -81,11 +105,32 @@ class Session:
             ticket = secrets.token_hex(16)
             self.accepted = (ticket, next_bytes, undo)
         return {
+            "tokenNames": [
+                "paper",
+                "ink",
+                "accent",
+                "font",
+                "fontFile",
+                "backgroundImage",
+                "gap",
+                "radius",
+                "breakpoint",
+                "darkPaper",
+                "darkInk",
+                "darkAccent",
+                "gradient",
+                "shadow",
+                "border",
+                "hover",
+                "focus",
+                "duration",
+            ],
             "diff": diff,
             "ticket": ticket,
             "model": model,
             "style": {**settings, "layout": model["root"]["kind"]},
             "inherited": inherited,
+            "inheritedTokens": inherited_tokens,
             "warning": " ".join(warnings),
             "undo": bool(self.history),
         }

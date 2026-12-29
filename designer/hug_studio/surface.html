@@ -137,26 +137,7 @@
         layouts.append(label);
       }
       q("#tokens").replaceChildren();
-      for (const name of [
-        "paper",
-        "ink",
-        "accent",
-        "font",
-        "fontFile",
-        "backgroundImage",
-        "gap",
-        "radius",
-        "breakpoint",
-        "darkPaper",
-        "darkInk",
-        "darkAccent",
-        "gradient",
-        "shadow",
-        "border",
-        "hover",
-        "focus",
-        "duration",
-      ]) {
+      for (const name of result.tokenNames) {
         const label = document.createElement("label"),
           input = document.createElement("input");
         label.textContent = name;

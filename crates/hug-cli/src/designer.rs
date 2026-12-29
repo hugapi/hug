@@ -111,7 +111,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             return Err("Choose a library module or function.".into())
         }
         None | Some(".") => Target::Project,
-        Some("surface.json") if native == Some(false) => Target::Surface,
+        Some("surface.json") => Target::Surface,
         Some(file) if file.ends_with(".py") => Target::File(project_file(&root, file)?),
         Some(name) => {
             if let Some((file, _)) = name.rsplit_once(':') {
