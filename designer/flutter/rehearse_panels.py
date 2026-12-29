@@ -16,15 +16,20 @@ def browser(cli, project, expected):
     from playwright.sync_api import expect, sync_playwright
 
     sys.path.insert(0, str(HERE))
-    from rehearse import button, visit
+    from rehearse import button, focus, visit
 
     with sync_playwright() as driver:
         chrome = driver.chromium.launch()
         with visit(chrome, project, [cli, "design", "--web", "--no-open", "."]) as page:
+            button(page, "Close canvas").click()
+            expect(button(page, "Close canvas")).to_have_count(0)
             expect(button(page, "Extension panels (F8)")).to_be_visible()
             page.keyboard.press("F8")
             text = page.locator("flt-semantics").get_by_text(expected, exact=True)
             expect(text).to_be_visible()
+            expect(button(page, "Close")).to_be_visible()
+            focus(page, button(page, "Close"))
+            expect(button(page, "Close")).to_be_focused()
             page.keyboard.press("Escape")
             expect(text).to_have_count(0)
         chrome.close()
@@ -41,6 +46,7 @@ def desktop(cli, project, expected):
         os.environ.update(TMPDIR=str(scratch), HUG_PYTHON=str(cli.with_name("python")))
         ui = controls("com.example.hug_studio_flutter")
         with running(cli, "design", "."):
+            ui.tap("button", "Close canvas")
             ui.tap("button", "Extension panels (F8)")
             wait(
                 lambda: any(expected in (n.get_name() or "") for n in ui.nodes()),

@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show FocusManager;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/main.dart' show Studio;
 
@@ -49,5 +50,11 @@ void main() {
       expect(find.text('Extension panels'), findsNothing);
     }
     expect(reads, 3);
+    for (var index = 0; index < 6; index++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pumpAndSettle();
+      final focus = FocusManager.instance.primaryFocus!;
+      expect(focus.rect.width, lessThan(800));
+    }
   });
 }

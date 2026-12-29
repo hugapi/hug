@@ -28,6 +28,7 @@ earlier wheel. Check its revision before following this guide.
 
 ## Read extension panels
 
+If a canvas opens, choose **Close canvas** first.
 From the project editor toolbar choose **Extension panels** or press F8.
 Escape closes the dialog. Each opening reads installed documentation as
 plain text. It does not execute a panel, import the project or submit work.

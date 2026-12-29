@@ -1021,7 +1021,12 @@ class _EditorState extends State<Editor> {
       const SingleActivator(LogicalKeyboardKey.keyS, control: true): review,
       const SingleActivator(LogicalKeyboardKey.keyS, meta: true): review,
     },
-    child: Focus(autofocus: true, child: child),
+    child: Focus(
+      autofocus: true,
+      skipTraversal: true,
+      includeSemantics: false,
+      child: child,
+    ),
   );
 
   @override

@@ -112,7 +112,7 @@ class Panels(unittest.TestCase):
             for kind in (extensions.Kind.DOCS, extensions.Kind.PANEL)
         ]
         with patch.object(extensions, "inventory", return_value=(hooks, [])):
-            for source in ({"page": "bad \ud800"}, RecursionError()):
+            for source in ({"page": "bad \ud800"}, RecursionError(), MemoryError()):
                 with patch.object(extensions, "documentation", side_effect=[source]):
                     data = json.loads(snapshot())
                     self.assertIn("Panel unavailable", data["panels"][0][1])

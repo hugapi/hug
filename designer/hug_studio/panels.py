@@ -44,7 +44,14 @@ def catalog():
             )
             text = "\n\n".join(line for line in lines if line)
             text.encode("utf-8")
-        except (KeyError, OSError, SyntaxError, ValueError, RecursionError):
+        except (
+            KeyError,
+            OSError,
+            SyntaxError,
+            ValueError,
+            RecursionError,
+            MemoryError,
+        ):
             text = "Panel unavailable. Run hug extensions check."
         result.append((title, text))
     return result, bool(issues)
