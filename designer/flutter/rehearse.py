@@ -292,11 +292,13 @@ def board(browser, root, launcher, app_launcher):
         expect(el).to_have_value(value)
 
     with host(browser) as p:
-        # The module now opens directly on both inferred previews.
-        for label in ("Select Create Post", "Select Recent Posts"):
-            expect(button(p, label)).to_have_count(2)
-        for pane in (0, 1):
-            expect(button(p, "Create Post").nth(pane)).to_be_disabled()
+        # The default canvas contains both inferred actions in one preview.
+        for action in ("Create Post", "Recent Posts"):
+            preview = button(p, f"Select {action}")
+            expect(preview).to_have_count(1)
+            expect(
+                preview.get_by_role("button", name=action, exact=True)
+            ).to_be_disabled()
         assert set(root.iterdir()) == {actions}
         click("Close canvas")
         click("New page")
