@@ -98,6 +98,29 @@ class StringListTests(unittest.TestCase):
         self.assertEqual(report["fields"][0]["control"], "repeatable_text")
         self.assertEqual(report["fields"][0]["type"], "list[int]")
 
+    def test_tuple_flags_and_import_free_inspection(self):
+        self.source.write_text(
+            "def collect(tag:tuple[int,...])->tuple[int,...]:\n"
+            "    assert type(tag) is tuple\n"
+            "    return tag[::-1]\n"
+        )
+        self.assertEqual(json.loads(self.cli("--tag", "1", "--tag", "2")), [2, 1])
+        self.assertIn("invalid_integer", self.cli("--tag", "bad", code=2))
+        self.source.write_text(
+            "raise AssertionError('imported')\n"
+            "def collect(tag:tuple[int,...], flags:tuple[bool,...]|None=None):pass\n"
+        )
+        fields = json.loads(
+            subprocess.check_output(
+                [HUG, "inspect", "collect", "--json"], cwd=self.root
+            )
+        )["fields"]
+        self.assertEqual(
+            [f["control"] for f in fields],
+            ["repeatable_text", "nullable_repeatable_text"],
+        )
+        self.assertEqual(fields[0]["type"], "tuple[int, ...]")
+
     def test_mutable_list_default_is_unsupported(self):
         self.source.write_text(SOURCE.replace("tag: list[str]", "tag: list[str] = []"))
         self.assertIn("tag", self.cli(code=2))

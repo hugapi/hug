@@ -28,6 +28,9 @@ difference visible. ASGI concurrency is opt-in and bounded to eight calls.
 Version selection now covers bare-only routes, numeric zero, version
 injection and import-free path alias expansion. Eight additional calls
 match the frozen oracle. Wildcard version lists require migration.
+Homogeneous scalar tuples now share bounded array validation with lists.
+Explicit Local, HTTP and named MCP client contracts reconstruct tuples.
+Flutter and terminal editors submit repeated text for native item conversion.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

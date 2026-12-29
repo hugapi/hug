@@ -244,6 +244,11 @@ before retrying. Execution sockets and AWS still require scalar operations.
   Local, HTTP and named MCP also accept required `list[int]`, `list[str]`,
   `list[bool]` and `list[float]` parameters and results. For example, use
   `def adjust(values: list[int]) -> list[int]: ...` in a client stub.
+  An explicit stub can also declare a homogeneous tuple of those scalars,
+  such as `def reverse(values: tuple[int, ...]) -> tuple[int, ...]: ...`.
+  Call it with `client.reverse((1, 2))` to receive `(2, 1)`. The transport
+  carries an array. A client generated from OpenAPI alone uses lists because
+  the document cannot distinguish a tuple from a list.
   The typed client accepts at most 128 entries in either direction. It copies
   inputs before discovery and checks each element. An empty JSON array is
   valid. Repeated query fields need at least one element. A result beyond

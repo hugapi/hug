@@ -211,6 +211,15 @@ class Session:
                 choices = []
                 # Keep the usual scalar budget plus the bounded base64 payload.
                 self.request_limit += 4 * ((int(size) + 2) // 3)
+            if kind in ("integers", "floats", "booleans"):
+                rule_hint = {
+                    "integers": "Enter one integer per item.",
+                    "floats": "Enter one number per item.",
+                    "booleans": "Enter true or false for each item.",
+                }[kind]
+                # Use the existing repeated text editor. The original native
+                # field plan parses each item before calling the handler.
+                kind = "strings"
             if kind in ("range_int", "range_float", "length_str"):
                 from hug._invariants import control
 
@@ -237,7 +246,7 @@ class Session:
                 "file",
             ):
                 raise Unsupported(
-                    "Choose a scalar, Literal, list[str] or supported dataclass."
+                    "Choose a scalar, Literal, repeated scalar or supported dataclass."
                 )
             if kind == "bool" and required:
                 kind, choices = "str", ["true", "false"]

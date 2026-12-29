@@ -838,6 +838,46 @@ def reserve(event: Event, tags: list[str], notes: list[str] | None = None):
         )
         self.assertEqual(self.calls.read_text().splitlines(), ["called", "called"])
 
+    def test_repeated_scalar_controls_preserve_container_and_bind_once(self):
+        self.source.write_text(
+            """from pathlib import Path
+def measure(counts:tuple[int,...], sizes:list[float], flags:tuple[bool,...]):
+    with Path("calls").open("a") as out:
+        out.write("!")
+    assert type(counts) is tuple and type(sizes) is list and type(flags) is tuple
+    return [counts, sizes, flags]
+""",
+            encoding="utf-8",
+        )
+        self.start("measure")
+        fields = self.send(OPEN)["root"]["fields"]
+        for field in fields:
+            self.assertEqual((field["kind"], field["max_items"]), ("strings", 128))
+        self.assertIn("integer", fields[0]["hint"])
+
+        def submit(**changes):
+            values = {
+                "counts": ["3", "2", "3"],
+                "sizes": ["1.5"],
+                "flags": ["false", "true"],
+            }
+            return self.send(
+                {"action": "submit", "id": "measure", "values": values | changes}
+            )
+
+        for name, bad in (
+            ("counts", ["3.1"]),
+            ("counts", ["2"] * 129),
+            ("sizes", ["NaN"]),
+            ("flags", ["bad"]),
+        ):
+            self.assertIn(name, submit(**{name: bad})["errors"])
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(
+            json.loads(submit()["result"]), [[3, 2, 3], [1.5], [False, True]]
+        )
+        self.assertEqual(self.calls.read_text(), "!")
+
     def test_dotted_record_does_not_authorize_private_or_unknown_inputs(self):
         for case in ("_actor: str", "value: Unknown", "token: str"):
             source = f"""from dataclasses import dataclass
@@ -1618,13 +1658,18 @@ def private(number: int, _account='private-canary'): pass
 def placeholder(number: int): raise NotImplementedError()
 def computed(number: int = int("12")): pass
 def supported(numbers: list[str]): pass
-def unsupported(numbers: list[int]): pass
+def counts(numbers: list[int]): pass
+def coordinates(values: tuple[float, ...]): pass
+def unsupported(numbers: list[list[int]]): pass
 """,
             encoding="utf-8",
         )
         self.start(".")
         tools = self.send(OPEN)["root"]["children"]
-        self.assertEqual([tool["id"] for tool in tools], ["quote", "sum", "supported"])
+        self.assertEqual(
+            [tool["id"] for tool in tools],
+            ["quote", "sum", "supported", "counts", "coordinates"],
+        )
 
     def test_explicit_file_can_recover_from_ambiguous_project(self):
         (self.root / "_other.py").write_text("def unfinished(", encoding="utf-8")

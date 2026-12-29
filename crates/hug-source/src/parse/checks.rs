@@ -597,7 +597,8 @@ impl<'a> Checks<'a> {
         let ty = super::annotation(hint)?;
         match ty.as_str() {
             "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" => Some(true),
-            "bytes" | "None" | "list[str]" => Some(false),
+            "bytes" | "None" => Some(false),
+            sequence if super::scalar_sequence(sequence) => Some(false),
             other if other.ends_with(" | None") => Some(false),
             _ => None,
         }

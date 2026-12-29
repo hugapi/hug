@@ -539,6 +539,86 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         with self.assertRaisesRegex(ValueError, "nullable"):
             Local(app).operation(doc, "get_lookup")
 
+    def tuple_stub(self):
+        path = self.root / "tuples.pyi"
+        path.write_text("def reverse(values: tuple[int, ...]) -> tuple[int, ...]: ...")
+        return path
+
+    def test_scalar_tuples(self):
+        app = hug.Group()
+        calls = []
+
+        @app.post("/reverse")
+        @hug.local()
+        def reverse(values: tuple[int, ...]) -> tuple[int, ...]:
+            self.assertIs(type(values), tuple)
+            calls.append(values)
+            return values[::-1]
+
+        self.assertEqual(reverse(["1", "2"]), (2, 1))
+        self.assertEqual(reverse.raw(("1", "2")), ("2", "1"))
+        client = Local(app, interface=self.tuple_stub())
+        self.assertEqual(client.reverse(()), ())
+        self.assertEqual(client.reverse((1, 2)), (2, 1))
+        self.assertEqual(Local(app).reverse((3, 4)), (4, 3))
+        with patch.object(client, "_describe") as discover:
+            for bad in ([1, 2], (False,), (1,) * 129, ("2",)):
+                with self.assertRaises(TypeError):
+                    client.reverse(bad)
+            discover.assert_not_called()
+        for invalid in ([True], [1] * 129, ("1",)):
+            with (
+                patch.object(
+                    client, "_invoke", return_value=use.Response(invalid, 200, {})
+                ),
+                self.assertRaisesRegex(TypeError, "Check effects"),
+            ):
+                client.reverse((2,))
+        doc = hug.openapi(app)
+        operation = Local(app).operation(doc, "post_reverse")
+        self.assertEqual(operation(values=[4, 5]).data, [5, 4])
+        body = doc["paths"]["/reverse"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        body["properties"]["values"]["items"] = {"type": "boolean"}
+        with (
+            patch.object(client, "_describe", return_value=doc),
+            self.assertRaisesRegex(ValueError, "incompatible field"),
+        ):
+            client.reverse((2,))
+        with hug.TestClient(app) as http:
+            for bad in (["1"], [True], [1] * 129):
+                self.assertEqual(
+                    http.post("/reverse", json={"values": bad}).status_code, 400
+                )
+        self.assertEqual(calls, [(1, 2), ("1", "2"), (), (1, 2), (3, 4), (4, 5)])
+        self.stub.write_text("def reverse(values:tuple[int,str])->tuple[int,...]: ...")
+        with self.assertRaises(TypeError):
+            Local(app, interface=self.stub)
+        with (
+            patch.object(use, "Execution") as connect,
+            self.assertRaisesRegex(ValueError, "scalar contracts"),
+        ):
+            use.Socket(self.root / "missing.sock", interface=self.tuple_stub()).reverse(
+                (1,)
+            )
+        connect.assert_not_called()
+
+    def test_optional_tuple(self):
+        app = hug.Group()
+
+        @app.post("/labels")
+        def labels(names: tuple[str, ...] | None = None) -> tuple[str, ...] | None:
+            return names
+
+        self.stub.write_text(
+            "def labels(names:tuple[str,...]|None=None)->tuple[str,...]|None: ..."
+        )
+        client = Local(app, interface=self.stub)
+        self.assertIsNone(client.labels())
+        self.assertEqual(client.labels(()), ())
+        self.assertEqual(client.labels(("x",)), ("x",))
+
     def test_scalar_lists(self):
         app = hug.Group()
         calls = []
@@ -588,6 +668,18 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
             self.assertRaisesRegex(TypeError, "Check effects"),
         ):
             client.adjust([2])
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_tuples_mcp(self):
+        self.stub.write_text(self.tuple_stub().read_text())
+        (self.root / "tuples.py").write_text(
+            "def reverse(values: tuple[int,...]) -> tuple[int,...]:\n"
+            "    assert type(values) is tuple\n"
+            "    return values[::-1]\n"
+        )
+        self.assertEqual(
+            self.select("mcp", 'script="tuples.py"').reverse((1, 2)), (2, 1)
+        )
 
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
     def test_lists_mcp(self):
@@ -1103,6 +1195,10 @@ def order(items: list[Input]) -> list[Output]: ...
         self.stub.write_text(inventory_stub)
         api.routes.include(calendar)
 
+        @api.routes.post("/reverse")
+        def reverse(values: tuple[int, ...]) -> tuple[int, ...]:
+            return values[::-1]
+
         @api.routes.post("/amounts")
         def amounts(values: list[float]) -> list[float]:
             return values
@@ -1155,6 +1251,8 @@ def order(items: list[Input]) -> list[Output]: ...
                     time.sleep(0.01)
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
+                tuples = use.HTTP(url, interface=self.tuple_stub())
+                self.assertEqual(tuples.reverse((1, 2)), (2, 1))
                 versioned = use.HTTP(url, interface=mounted, version=2)
                 self.assertEqual(versioned.stock(6), 12)
                 schema = hug.openapi(combined)

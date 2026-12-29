@@ -75,6 +75,29 @@ body decoder. On the wire, `hug.types.json` is a text field containing JSON.
 Use a model for structured request bodies. `Multiple[int]()` accepts repeated
 query fields and JSON integer arrays, with the native limit of 128 entries. Parsed Python objects passed directly are trusted inputs.
 
+For an ordered, immutable input, declare a homogeneous tuple.
+
+```python
+import hug
+
+@hug.get("/total")
+@hug.cli()
+@hug.local()
+def total(values: tuple[int, ...]) -> int:
+    return sum(values)
+
+assert total(["1", "2"]) == 3
+```
+
+Save this as `totals.py`. Try `hug run totals.py total --values 1 --values 2`
+or request `/total?values=1&values=2`. CLI options and query fields preserve
+order and duplicates. A JSON POST accepts an array of typed items, including
+an empty array. Each wire input allows up to 128 items of one scalar type
+(`int`, `float`, `bool` or `str`). Flutter and terminal forms offer an item
+editor for both lists and tuples. Use a separate record for a fixed set of
+different input types. To keep tuples in a typed client, [declare the
+container in its stub](use.md).
+
 Use `hug.types.accept(converter)` for an existing callable. With
 `accept_context=True`, declare a parameter named `context`. Converters on
 the same operation share its invocation context, including converters inside
@@ -294,11 +317,11 @@ a timer explicitly with `hug.directives.Timer`.
 | --- | --- | --- |
 | Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | No wholesale Falcon API. Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
 | Injection | `@hug.directive()`, context factory, delete context, synchronous cleanup, user and api_version | No automatic injection by arbitrary public parameter name. Use Hug 3 providers for async resources. |
-| Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Scalar lists accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
+| Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Homogeneous scalar lists and tuples accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
 | Models | `args=`, `hug.types.Schema`, Pydantic v2, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
-| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Explicit stubs cover scalars, bounded lists and closed records on Local, HTTP and named MCP. |
+| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Explicit stubs cover scalars, bounded lists and tuples, and closed records on Local, HTTP and named MCP. |
 
 For a local WSGI host, pass `hug.wsgi.Application(routes, host="127.0.0.1:8080")`
 to a WSGI server after importing `hug.wsgi`. This opt-in adapter opens a legacy

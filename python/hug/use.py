@@ -572,17 +572,17 @@ class Execution:
 
 
 def _execute(op, values, **options):
-    from ._contracts import _LISTS, _nullable, _record
+    from ._contracts import _ARRAYS, _nullable, _record
     from ._execution import digest, encode
 
     if (
         _record(op.sig.return_annotation)
         or _nullable(op.sig.return_annotation) is not None
-        or op.sig.return_annotation in _LISTS
+        or op.sig.return_annotation in _ARRAYS
         or any(
             _record(p.annotation)
             or _nullable(p.annotation) is not None
-            or p.annotation in _LISTS
+            or p.annotation in _ARRAYS
             for p in op.sig.parameters.values()
         )
     ):

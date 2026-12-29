@@ -797,9 +797,7 @@ fn parameter(
     let control = if prefix.is_empty() && !blocked && (!file_hint || file.is_some()) {
         match kind.as_deref() {
             Some("bytes") if file.is_some() && required => Some("file"),
-            Some("list[str]" | "list[int]" | "list[float]" | "list[bool]") => {
-                Some("repeatable_text")
-            }
+            Some(t) if scalar_sequence(t) => Some("repeatable_text"),
             Some("date") => Some("date"),
             Some("time") => Some("time"),
             Some("datetime") => Some("datetime-local"),
@@ -812,10 +810,9 @@ fn parameter(
                 Some("textarea") => "nullable_textarea",
                 _ => "nullable_text",
             }),
-            Some(
-                "list[str] | None" | "list[int] | None" | "list[float] | None"
-                | "list[bool] | None",
-            ) => Some("nullable_repeatable_text"),
+            Some(t) if t.strip_suffix(" | None").is_some_and(scalar_sequence) => {
+                Some("nullable_repeatable_text")
+            }
             Some("int | None" | "float | None") => Some("nullable_number"),
             Some("bool | None") if required => Some("nullable_select"),
             Some("bool | None") => Some("nullable_checkbox"),
@@ -910,21 +907,26 @@ pub(crate) fn literal(expr: &Expr) -> Option<&'static str> {
     }
 }
 
-fn simple_type(name: &str) -> Option<&str> {
+fn scalar_sequence(name: &str) -> bool {
     matches!(
         name,
-        "str"
-            | "int"
-            | "float"
-            | "bool"
-            | "date"
-            | "time"
-            | "datetime"
-            | "list[str]"
+        "list[str]"
             | "list[int]"
             | "list[float]"
             | "list[bool]"
+            | "tuple[str, ...]"
+            | "tuple[int, ...]"
+            | "tuple[float, ...]"
+            | "tuple[bool, ...]"
     )
+}
+
+fn simple_type(name: &str) -> Option<&str> {
+    (scalar_sequence(name)
+        || matches!(
+            name,
+            "str" | "int" | "float" | "bool" | "date" | "time" | "datetime"
+        ))
     .then_some(name)
 }
 
@@ -989,6 +991,16 @@ fn base_annotation(expr: &Expr) -> Option<String> {
                 && matches!(attr.attr.as_str(), "date" | "time" | "datetime") =>
         {
             Some(attr.attr.to_string())
+        }
+        Expr::Subscript(sub) if matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="tuple") => {
+            let Expr::Tuple(parts) = sub.slice.as_ref() else {
+                return None;
+            };
+            let [Expr::Name(item), Expr::EllipsisLiteral(_)] = parts.elts.as_slice() else {
+                return None;
+            };
+            matches!(item.id.as_str(), "int" | "float" | "str" | "bool")
+                .then(|| format!("tuple[{}, ...]", item.id))
         }
         Expr::Subscript(sub) if matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="list") => {
             let Expr::Name(item) = sub.slice.as_ref() else {

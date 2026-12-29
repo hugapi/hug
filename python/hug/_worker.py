@@ -420,6 +420,24 @@ def _fields(
                     raise ValueError(f"{name}: expected a Path default")
                 param = param.replace(default=str(param.default))
             annotation = str
+        # A homogeneous tuple has the same wire representation as a list.
+        # The binder validates each item before we restore the Python container.
+        if converters is not None and get_origin(annotation) is tuple:
+            items = get_args(annotation)
+            if (
+                len(items) != 2
+                or items[1] is not Ellipsis
+                or items[0] not in (int, float, bool, str)
+            ):
+                raise ValueError(
+                    f"{name}: use tuple[T, ...] with int, float, bool or str items"
+                )
+            if param.default is not empty:
+                raise ValueError(
+                    f"{name}: omit the tuple default or use a nullable tuple with default None"
+                )
+            converters[name] = tuple
+            annotation = list[items[0]]
         if get_origin(annotation) is list and get_args(annotation) in (
             (int,),
             (float,),

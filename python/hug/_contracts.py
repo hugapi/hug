@@ -39,6 +39,7 @@ _JSON = {
     datetime: "string",
 }
 _LISTS = {list[t]: t for t in _TYPES.values()}
+_ARRAYS = _LISTS | {tuple[t, ...]: t for t in _TYPES.values()}
 _FORMATS = {UUID: "uuid", Decimal: "decimal"}
 P = inspect.Parameter
 
@@ -119,7 +120,9 @@ def _shape(kind, depth=0, budget=None):
             kind.__required_keys__,
             {k: _shape(_field_type(v), depth + 1, budget) for k, v in fields.items()},
         )
-    if kind in _JSON or kind in _LISTS:
+    if kind in _ARRAYS:
+        return list[_ARRAYS[kind]]
+    if kind in _JSON:
         return kind
     raise TypeError("Unsupported client record field.")
 
@@ -130,7 +133,7 @@ def _input_default(kind, value, name):
         if value is None:
             return
         kind = inner
-    if _rows(kind) or kind in _LISTS:
+    if _rows(kind) or kind in _ARRAYS:
         if type(value) is not list or value:
             raise ValueError(f"{name}: expected an empty list default")
         return
@@ -314,6 +317,9 @@ def _value(kind, value, name, *, result=False, budget=None):
             and value.tzinfo is not None
         ):
             raise TypeError("Expected an aware timestamp or a local time.")
+    if kind in _ARRAYS and get_origin(kind) is tuple:
+        _check(list[_ARRAYS[kind]], value, name)
+        return tuple(value)
     _check(kind, value, name)
     return value
 
@@ -321,12 +327,13 @@ def _value(kind, value, name, *, result=False, budget=None):
 def _wire(kind, value, name, *, query=False):
     if _record(kind) or _nullable(kind) is not None:
         return _value(kind, value, name)
-    if kind in _LISTS and type(value) is list:
+    if kind in _ARRAYS and type(value) is get_origin(kind):
         if len(value) > 128:
             raise TypeError(f"{name}: expected up to 128 items")
         if query and not value:
             raise ValueError(f"{name}: a repeated query requires at least one value")
-        value = value.copy()
+        value = list(value)
+        kind = list[_ARRAYS[kind]]
     _check(kind, value, name)
     if kind in _CALENDAR:
         return local_iso(value, name)
@@ -338,10 +345,10 @@ def _matches(kind, spec, *, result=False, query=False):
         return not query and _shape(kind) == _shape(
             described_type(spec, result=True) if result else described_input(spec)
         )
-    if kind in _LISTS:
+    if kind in _ARRAYS:
         from ._snapshot import _SCALARS
 
-        expected = {"type": "array", "items": _SCALARS[_LISTS[kind]]}
+        expected = {"type": "array", "items": _SCALARS[_ARRAYS[kind]]}
         if not result:
             expected["maxItems"] = 128
             if query:
@@ -408,7 +415,7 @@ class Operation:
                     or spec["default"] != default
                 )
                 or p.annotation not in _CALENDAR
-                and p.annotation not in _LISTS
+                and p.annotation not in _ARRAYS
                 and not _record(p.annotation)
                 and _nullable(p.annotation) is None
                 and set(spec)
@@ -500,11 +507,13 @@ def http_fields(method, path, op):
 
 
 def _check(kind, value, name):
-    if kind in _LISTS:
-        if type(value) is not list or len(value) > 128:
-            raise TypeError(f"{name}: expected a list of up to 128 items")
+    if kind in _ARRAYS:
+        if type(value) is not get_origin(kind) or len(value) > 128:
+            raise TypeError(
+                f"{name}: expected a {get_origin(kind).__name__} of up to 128 items"
+            )
         for item in value:
-            _check(_LISTS[kind], item, name)
+            _check(_ARRAYS[kind], item, name)
         return
     if (
         type(value) is not kind
@@ -535,6 +544,18 @@ def _annotation(node, types):
 
 
 def _plain_annotation(node, types):
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "tuple"
+        and isinstance(node.slice, ast.Tuple)
+        and len(node.slice.elts) == 2
+        and isinstance(item := node.slice.elts[0], ast.Name)
+        and item.id in _TYPES
+        and isinstance(end := node.slice.elts[1], ast.Constant)
+        and end.value is Ellipsis
+    ):
+        return tuple[_TYPES[item.id], ...]
     if (
         isinstance(node, ast.Subscript)
         and isinstance(node.value, ast.Name)
@@ -584,7 +605,7 @@ def _stub(path):
         if isinstance(node, ast.ClassDef):
             if (
                 node.name in types
-                or node.name == "list"
+                or node.name in ("list", "tuple")
                 or node.decorator_list
                 or len(node.keywords) > 1
                 or any(
@@ -777,7 +798,7 @@ def install(client, interface, version=None):
             if _record(hint) or _nullable(hint) is not None:
                 _shape(hint)
         result = _nullable(op.sig.return_annotation) or op.sig.return_annotation
-        if not _record(result) and result not in _JSON and result not in _LISTS:
+        if not _record(result) and result not in _JSON and result not in _ARRAYS:
             raise TypeError(f"{op.name}: unsupported return contract")
         for k, p in op.sig.parameters.items():
             inner = _nullable(p.annotation)
@@ -792,7 +813,7 @@ def install(client, interface, version=None):
                 )
                 or (
                     kind not in _JSON
-                    and kind not in _LISTS
+                    and kind not in _ARRAYS
                     and not (op.method == "post" and _record(kind))
                 )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)

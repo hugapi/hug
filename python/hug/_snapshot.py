@@ -76,6 +76,17 @@ def _shape(annotation, include, *, for_openapi=False):
                 if item
                 else (None, {})
             )
+        if (
+            not for_openapi
+            and origin is tuple
+            and len(args) == 2
+            and args[1] is Ellipsis
+            and args[0] in (int, float, bool, str)
+        ):
+            return f"tuple[{args[0].__name__}, ...]", {
+                "type": "array",
+                "items": _SCALARS[args[0]],
+            }
         if origin is list and len(args) == 1:
             item, schema = visit(args[0], selected, parents, prefix)
             return (
