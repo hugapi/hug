@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,72 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  testWidgets(
+    'Narrow screens show complete range and length diagnostics at larger text sizes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: PreviewForm(
+                  {
+                    'fields': [
+                      {
+                        'type': 'str',
+                        'name': 'label',
+                        'label': 'Name',
+                        'required': true,
+                        'bounds': {
+                          'limits': {'min': 2, 'max': 40},
+                          'requirement':
+                              'at least 2 and at most 40 characters long',
+                        },
+                      },
+                      {
+                        'type': 'int',
+                        'control': 'currency',
+                        'name': 'cents',
+                        'label': 'Amount',
+                        'required': true,
+                        'bounds': {
+                          'limits': {'ge': -100000000, 'le': 100000000},
+                          'requirement':
+                              'at least -100000000 and at most 100000000',
+                        },
+                      },
+                    ],
+                    'button': 'Save',
+                  },
+                  endpoint: Uri.parse('https://example.test/api/record'),
+                  submit: (url, values) async => fail('Invalid submission'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byKey(const ValueKey('label')), 'a');
+      await tester.enterText(find.byKey(const ValueKey('cents')), '1000000.01');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final errors = find.textContaining('Outside limits.');
+      expect(errors, findsNWidgets(2));
+      for (final error in tester.renderObjectList<RenderParagraph>(errors)) {
+        expect(
+          error.didExceedMaxLines,
+          isFalse,
+          reason: error.text.toPlainText(),
+        );
+      }
+    },
+  );
+
   test(
     'Portable rules validate code points and numeric boundaries before sending',
     () {

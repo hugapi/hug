@@ -542,6 +542,7 @@ class _FormState extends State<PreviewForm> {
         labelText: label,
         helperText: hint,
         helperMaxLines: 4,
+        errorMaxLines: 6,
         border: const OutlineInputBorder(),
         hintText: optional
             ? (field['numericHint'] == null
