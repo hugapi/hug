@@ -125,7 +125,10 @@ def trial(browser, root, app, evidence):
         new_example(page)
         enter(page, "Expected return", '["RGB",[37,53],[65,105,225]]')
         button(page, "Review example").click()
-        page.get_by_text("Enter one JSON value", exact=False).wait_for()
+        # The transient live announcement can repeat the visible dialog error.
+        page.get_by_role("region", name="Alert", exact=True).get_by_text(
+            "Enter one JSON value", exact=False
+        ).wait_for()
         capture(page, "structured-refused")
         button(page, "Cancel").click()
         assert not list(root.glob("*.json"))
@@ -165,7 +168,7 @@ def trial(browser, root, app, evidence):
         partial = saved[source] + b"\ndef crop_card(\n"
         source.write_bytes(partial)
         button(page, "Refresh from disk").click()
-        page.get_by_text("Could not refresh the project", exact=False).wait_for()
+        page.get_by_role("group", name="Could not refresh the project").wait_for()
         expect(button(page, "Resize card")).to_be_disabled()
         assert "Check Python syntax" in capture(page, "partial")
         assert source.read_bytes() == partial
@@ -185,8 +188,9 @@ def trial(browser, root, app, evidence):
         assert not calls.exists()
         capture(page, "app")
         button(page, "Resize card").click()
-        page.get_by_role("group").get_by_text(
-            "RGB 160x96 [65, 105, 225]", exact=False
+        result = page.get_by_role("group", name="RGB 160x96 [65, 105, 225]", exact=True)
+        result.get_by_role(
+            "heading", name="Mode, dimensions and pixel", level=2, exact=True
         ).wait_for()
         assert "Mode, dimensions and pixel" in capture(page, "result")
         button(page, "Load example").click()
@@ -197,7 +201,7 @@ def trial(browser, root, app, evidence):
         capture(page, "prefilled")
         assert calls.read_text().splitlines() == ["160"]
         button(page, "Resize card").click()
-        page.get_by_role("group").get_by_text(PORTRAIT, exact=False).wait_for()
+        page.get_by_role("group", name=PORTRAIT, exact=True).wait_for()
         capture(page, "portrait")
         assert calls.read_text().splitlines() == ["160", "37"]
     assert (root / "imported").exists()
