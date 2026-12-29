@@ -9702,5 +9702,574 @@
       "tests/test_builtin_method_description.py::BuiltinMethodTests.test_selected_declarations_match_catalog"
     ],
     "gap": "Five matching declarations in builtins. Does not measure catalog performance."
+  },
+  {
+    "id": "305-cli-enum",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "List string enum values in CLI help, reject a member name used in place of its value before dispatch and pass the selected member to Python.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_enums.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_enum.py::EnumTests.test_cli_uses_values_and_rejects_member_names_before_call",
+      "tests/test_enum.py::EnumTests.test_str_enum_positional_only_and_keyword_only"
+    ],
+    "gap": "CLI only. The Enum fixture defines a permissive _missing_ hook and the StrEnum fixture checks member identity."
+  },
+  {
+    "id": "305-cli-temporal",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Bind local ISO values to date, time and datetime objects without adding a time zone. Report invalid fields before calling the handler.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "crates/hug-core/src/temporal.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_temporal.py::TemporalTests.test_positional_only_and_keyword_only_cli"
+    ],
+    "gap": "CLI arguments and defaults through millisecond precision. No browser control check."
+  },
+  {
+    "id": "305-static-temporal",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Describe date, time and datetime as distinct local controls even when importing the module would raise.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_temporal.py::TemporalTests.test_static_controls_without_imports"
+    ],
+    "gap": "Inspect JSON only. Does not exercise conversion or rendering."
+  },
+  {
+    "id": "305-cli-string-list",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Preserve order, duplicates and empty strings in repeated text options. Reject a missing list, excess items and repeated scalar options before dispatch.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_string_lists.py::StringListTests.test_repeated_flags_preserve_order_duplicates_and_empty_strings"
+    ],
+    "gap": "CLI only. The handler checks both the list and element types."
+  },
+  {
+    "id": "305-cli-null",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Require a value or explicit null for required nullable arguments. Reject conflicting options before dispatch and distinguish omitted defaults, null, false, zero and empty text.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_nullable.py::NullableTests.test_required_cli_and_null_flags"
+    ],
+    "gap": "CLI only. Includes nullable positional-only parameters and repeated text options."
+  },
+  {
+    "id": "305-flag-collision",
+    "hope": "305",
+    "section": "Let Python describe the controls",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Identify a generated null flag that conflicts with another parameter. Keep a generated negative flag usable alongside a positional-only parameter with a similar name.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_nullable.py::NullableTests.test_reserved_null_flag_collision_has_an_actionable_error",
+      "tests/test_nullable.py::NullableTests.test_positional_name_does_not_hide_generated_negative_flag"
+    ],
+    "gap": "Checks CLI help diagnostics and successful negative and null flag binding."
+  },
+  {
+    "id": "305-cli-record",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Report dotted paths for invalid nested options before constructing the child record. Bind a valid record with repeated tags, a date, an enum and zero discount.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_records.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_record_inputs.py::RecordInputs.test_dotted_options_follow_leaf_types"
+    ],
+    "gap": "The child post-init marker detects construction. This does not check JSON or form submissions."
+  },
+  {
+    "id": "305-record-planning",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Expose nested public input paths during runtime inspection without constructing the child or exposing private and non-init fields.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_records.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_record_inputs.py::RecordInputs.test_runtime_reports_paths_without_construction"
+    ],
+    "gap": "Runtime inspection imports the application. Text and JSON reports are checked."
+  },
+  {
+    "id": "305-factory-planning",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Refuse arbitrary input factories and nested factories with missing defaults during CLI help. Report the field path without running the marker factory or handler.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_records.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_record_factories.py::Factories.test_no_arbitrary_factory_and_nested_requires_defaults"
+    ],
+    "gap": "Trusted runtime planning only. A marker detects execution of the custom list factory."
+  },
+  {
+    "id": "305-factory-construction",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Defer child construction through planning and invalid submission, then supply fresh nested records and lists on each successful submission.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_records.py",
+      "crates/hug-python/src/desktop.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_record_factories.py::Factories.test_no_instances_until_all_controls_validate"
+    ],
+    "gap": "Programmatic desktop form adapter with a child post-init counter. No graphical host or keyboard interaction."
+  },
+  {
+    "id": "305-record-expansion",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Limit total expansion when several dataclass fields repeatedly reuse the same nested type.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-core/src/lib.rs",
+      "python/hug/_records.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_record_inputs.py::RecordInputs.test_bound_total_expansion"
+    ],
+    "gap": "CLI help rejects the branching fixture with a 512 limit. No independent depth or timing assertion."
+  },
+  {
+    "id": "305-file-declaration",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Recognize a required bounded bytes file with an optional MIME hint. Withhold file controls for computed limits, shadowed names and incompatible declarations.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/parse/files.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/file_inputs.rs::required_file_is_bounded_and_the_hint_is_optional",
+      "crates/hug-source/tests/file_inputs.rs::avoid_computed_inconsistent_or_shadowed_file_controls"
+    ],
+    "gap": "Static control metadata only. No file transfer or runtime size enforcement."
+  },
+  {
+    "id": "305-reference-shape",
+    "hope": "305",
+    "section": "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep an integer reference alias and a nullable inline reference linked to their declared model. Leave the alias opaque when its collection is declared too late.",
+    "source": [
+      "crates/hug-source/src/modeling.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/modeling.rs::public_facts_only",
+      "crates/hug-source/tests/modeling.rs::references_require_an_earlier_collection_and_bound_expansion"
+    ],
+    "gap": "Static record descriptions only. No lookup, access check or write."
+  },
+  {
+    "id": "305-unique-text",
+    "hope": "305",
+    "section": "Collection uniqueness",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Describe literal Unique metadata on direct and aliased text, retaining nullability and case sensitivity. Keep computed options and non-text fields opaque.",
+    "source": [
+      "crates/hug-source/src/modeling.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/modeling.rs::unique_text_is_declaration_evidence_only"
+    ],
+    "gap": "Declaration evidence only. No control rendering or commit-time uniqueness check."
+  },
+  {
+    "id": "305-form-choices",
+    "hope": "305",
+    "section": "A second edit using only the standard library",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Select the declared shipping speed default, leave a required Boolean unselected initially and preserve explicit express and false selections on redisplay.",
+    "source": [
+      "crates/hug-render/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/forms.rs::explicit_required_selection_and_choice_defaults"
+    ],
+    "gap": "HTML generated from a supplied plan. Does not test annotation discovery or submission."
+  },
+  {
+    "id": "311-success-region",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Render a zero result in a labeled polite live region without adding autofocus.",
+    "source": [
+      "crates/hug-render/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/forms.rs::preserve_false_zero_and_empty_input_instead_of_reapplying_defaults"
+    ],
+    "gap": "Standalone HTML only. Actual focus and announcement frequency remain untested."
+  },
+  {
+    "id": "311-site-validation",
+    "hope": "311",
+    "section": "Application identity and navigation",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Reject missing or non-composed destinations, duplicate paths, indistinguishable labels and low-contrast accents during runtime inspection.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_registry.py",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-render/src/site.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_site_settings.py::SiteSettingsTests.test_settings_rejected_before_serving",
+      "tests/test_site_settings.py::SiteSettingsTests.test_links_cannot_target_template_routes"
+    ],
+    "gap": "Checks configuration diagnostics before serving. No browser navigation, authorization or measured contrast."
+  },
+  {
+    "id": "311-preview-notice",
+    "hope": "311",
+    "section": "Application identity and navigation",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Place the preview notice outside the main content and omit framework branding from the form title.",
+    "source": [
+      "crates/hug-render/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/forms.rs::preview_uses_saved_settings_without_an_endpoint_or_enabled_actions"
+    ],
+    "gap": "Standalone form HTML only. Does not compare composed page navigation or visual placement."
+  },
+  {
+    "id": "311-terminal-width",
+    "hope": "311",
+    "section": "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Preserve all wide characters when wrapping a review message in a narrow terminal dialog.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui.py::PointerTests.test_review_wraps_wide_input_in_terminal_cells"
+    ],
+    "gap": "Mocked 30-column window with Japanese text. No live terminal, contrast or monochrome check."
+  },
+  {
+    "id": "311-destructive-intent",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Show a text warning associated with the correct submit button only for explicit destructive intent. A delete-prefixed function name alone adds no warning.",
+    "source": [
+      "crates/hug-render/src/components.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/components.rs::destructive_cues_only_appear_by_request_and_describe_the_correct_submit_button"
+    ],
+    "gap": "Composed HTML only. The warning provides neither confirmation nor authorization."
+  },
+  {
+    "id": "311-error-summary",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Retain the invalid draft, suppress stale output and mark the linked error summary for focus. Distinguish nested fields that share a leaf name.",
+    "source": [
+      "crates/hug-render/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/forms.rs::invalid_weight_retains_input_and_focuses_linked_summary_without_stale_result",
+      "crates/hug-render/tests/forms.rs::nested_records_share_ancestors_and_link_each_error_to_its_own_field"
+    ],
+    "gap": "Checks HTML links, associations and autofocus markup. Actual focus and screen reader output require separate checks."
+  },
+  {
+    "id": "327-companion-conflict",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Reject duplicate input keys, incompatible values and stale companion fields. Retain the Python decorator case when a companion conflicts.",
+    "source": [
+      "crates/hug-source/src/catalog.rs",
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/example_catalog.rs::companions_match_the_current_signature_without_shadowing_python"
+    ],
+    "gap": "In-memory scalar catalog only. No filesystem or replay check."
+  },
+  {
+    "id": "327-companion-privacy",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Explain renamed inputs on a reviewed companion while withholding rejected names and literals from diagnostics. Exclude sensitive decorator results from serialized symbols.",
+    "source": [
+      "crates/hug-source/src/catalog.rs",
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/example_catalog.rs::explain_a_stale_input_only_after_the_companion_passes_review",
+      "crates/hug-source/tests/example_catalog.rs::reject_hidden_fields_and_sensitive_literals"
+    ],
+    "gap": "Checks selected private names, paths and token-like values in static metadata."
+  },
+  {
+    "id": "327-doctest-selection",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Reuse a direct literal doctest call with a positional-only argument. Exclude unrelated calls, nested expressions, invalid binding and extra output.",
+    "source": [
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/examples.rs::doctest_reader_only_recognizes_complete_direct_calls_and_scalar_output"
+    ],
+    "gap": "Static single-line scalar subset only. No trusted doctest execution."
+  },
+  {
+    "id": "327-help-recovery",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Keep the current parameter visible in help and documentation when a companion is stale or oversized. Point to example inspection without printing the rejected value.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/catalog.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_recovery.py::ExampleRecovery.test_bad_companion_preserves_help_and_single_function_docs"
+    ],
+    "gap": "Single-function CLI output only. Does not check repair or rendering."
+  },
+  {
+    "id": "327-inspect-stale",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Locate a stale companion case without importing the module, printing its rejected value or suggesting a test command.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/catalog.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_guidance.py::ExampleGuidance.test_stale_cases_withhold_commands_but_show_corrections"
+    ],
+    "gap": "Text inspection of one stale input. No repair or replay."
+  },
+  {
+    "id": "327-exact-selection",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Run exactly one selected decorator, doctest or companion assertion. Refuse ambiguous, input-only and stale selections before import.",
+    "source": [
+      "crates/hug-cli/src/test_example.rs",
+      "python/hug/_test_example.py",
+      "crates/hug-source/src/catalog.rs",
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_selected_example.py::SelectOneExample.test_selects_only_one_by_exact_name_or_id",
+      "tests/test_selected_example.py::SelectOneExample.test_input_only_unknown_mixed_and_ambiguous_selectors_never_import"
+    ],
+    "gap": "Standalone CLI selection with import and call markers. No cross-interface fixture execution."
+  },
+  {
+    "id": "327-doctest-replay",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Replay positional doctest inputs in signature order, preserve omitted defaults and fail a changed answer. Refuse a missing runtime default before another call.",
+    "source": [
+      "crates/hug-cli/src/test_example.rs",
+      "python/hug/_test_example.py",
+      "python/hug/_fixtures.py",
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_selected_example.py::SelectOneExample.test_positional_doctest_replays_in_signature_order_and_keeps_defaults"
+    ],
+    "gap": "One standalone function with positional-only and keyword-only parameters."
+  },
+  {
+    "id": "327-incomplete-replay",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Keep a failed import or early process exit from passing a selected assertion, even if the module prints PASS.",
+    "source": [
+      "crates/hug-cli/src/test_example.rs",
+      "python/hug/_test_example.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_selected_example.py::SelectOneExample.test_import_failures_and_early_exit_cannot_pass"
+    ],
+    "gap": "Trusted CLI worker receipt and call log only. No process isolation guarantee."
+  },
+  {
+    "id": "327-stale-write",
+    "hope": "327",
+    "section": "Acceptance",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Refuse to overwrite a fixture changed by the handler during an explicitly requested observation.",
+    "source": [
+      "python/hug/_save_example.py",
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_stale_fixture_after_run"
+    ],
+    "gap": "Checks CLI authoring and the intervening file contents. No Studio undo or recovery check."
+  },
+  {
+    "id": "327-save-preconditions",
+    "hope": "327",
+    "section": "Acceptance",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Cancel a scalar example save if the source changed or a companion appeared during trusted observation. Preserve the intervening contents.",
+    "source": [
+      "python/hug/_save_example.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_save_example.py::SaveExample.test_stale_source_or_companion_blocks_save"
+    ],
+    "gap": "Checks CLI save preconditions across a run. Does not cover simultaneous writes during replacement."
+  },
+  {
+    "id": "327-synthetic-result",
+    "hope": "327",
+    "section": "Compare synthetic states",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Label the synthetic form result as an example and disable submission, with no form endpoint or script in the preview.",
+    "source": [
+      "crates/hug-render/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-render/tests/forms.rs::preview_uses_saved_settings_without_an_endpoint_or_enabled_actions"
+    ],
+    "gap": "Generated HTML with supplied sample values only. No reviewed case selection, side-by-side comparison or simulated loading, denial, failure or offline states."
   }
 ]
