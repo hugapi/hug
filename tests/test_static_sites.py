@@ -196,6 +196,96 @@ def home():return "only at runtime"
             self.build(".", "--static", ok=False)
             self.assertFalse(self.out.exists())
 
+    def test_project_environment_is_not_source(self):
+        import sysconfig
+        import venv
+
+        shutil.copytree(ROOT / "examples/field_notes", self.root, dirs_exist_ok=True)
+        env = self.root / ".venv"
+        venv.EnvBuilder(with_pip=False).create(env)
+        # Mirror the installed environment without downloading any packages.
+        target = next((env / "lib").glob("python*/site-packages"))
+        target.rmdir()
+        target.symlink_to(sysconfig.get_path("purelib"), target_is_directory=True)
+        cli = env / "bin/hug"
+        shutil.copy2(shutil.which("hug"), cli)
+        for mode in ("--static", "--hybrid"):
+            subprocess.run(
+                [cli, "build", ".", mode], cwd=self.root, check=True, timeout=30
+            )
+            self.assertFalse(any(".venv" in path.parts for path in self.out.rglob("*")))
+        self.assertTrue((self.out / "public/posts/tides/index.html").exists())
+
+    def test_mutable_state_is_not_frozen(self):
+        (self.root / "settings.py").write_text(
+            'API_KEY="canary"\ndef load(rows):\n rows.append(API_KEY)\n return lambda fn:fn'
+        )
+        for prelude, expr in (
+            (
+                "from settings import load\nrows=[]\n@load(rows)\ndef other():pass",
+                "hug.text(rows[0])",
+            ),
+            (
+                "from settings import load\nrows=[]\ndef other(x=load(rows)):pass",
+                "hug.text(rows[0])",
+            ),
+            ("from settings import API_KEY", 'hug.link("Join", API_KEY)'),
+            (
+                'visits={"n":0}\n@hug.post("/visit")\ndef visit(): visits["n"]+=1',
+                'hug.text(str(visits["n"]))',
+            ),
+        ):
+            self.app.write_text(
+                f'import hug\n{prelude}\n@hug.page("/")\ndef home():return {expr}'
+            )
+            self.assertEqual(
+                json.loads(self.build(".", "--static", "--plan"))[-1]["mode"], "dynamic"
+            )
+            self.build(".", "--static", ok=False)
+        self.app.write_text("""import hug
+notes=[]
+@hug.page("/")
+def home(): return hug.column(hug.heading("Notes"), *[hug.text(n) for n in notes])
+@hug.post("/n")
+def add(text:str):
+    notes.append(text)
+    return "ok"
+""")
+        self.build(".", "--hybrid")
+        self.assertFalse((self.out / "public/index.html").exists())
+        with (
+            host(self.root, "serve", "dist") as url,
+            contextlib.closing(HTTPConnection(urlsplit(url).netloc, timeout=5)) as conn,
+        ):
+            conn.request(
+                "POST",
+                "/n",
+                "text=Moonrise",
+                {"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            self.assertEqual(conn.getresponse().status, 200)
+            conn.request("GET", "/")
+            self.assertIn(b"Moonrise", conn.getresponse().read())
+
+    def test_function_scope_and_callable_destination(self):
+        self.app.write_text("""import hug
+rows=["Sunrise"]
+@hug.page("/")
+def home():
+    out: list = []
+    for user in rows:
+        if user:
+            line = hug.text(user)
+            out = [*out, line]
+    return hug.column(*out, hug.link("About", about))
+@hug.page("/about")
+def about():return hug.text("Hello")
+""")
+        self.build(".", "--static")
+        page = (self.out / "index.html").read_text()
+        self.assertIn("Sunrise", page)
+        self.assertIn('href="/about/"', page)
+
     def test_local_modules_and_collections(self):
         for name in ("lib", "posts"):
             (self.root / name).mkdir()

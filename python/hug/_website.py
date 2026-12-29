@@ -226,6 +226,16 @@ def inputs(path, config, extra=()):
     return {key: file.read_bytes() for key, file in sorted(files.items())}
 
 
+def in_environment(path, root):
+    """Do not treat dependencies installed inside a project as app modules."""
+    for directory in path.parents:
+        if directory == root:
+            return False
+        if directory == Path(sys.prefix) or (directory / "pyvenv.cfg").is_file():
+            return True
+    return False
+
+
 def local_imports(root, entry, loaded):
     """Include project-local imports even when they are inside a lazy helper."""
     pending = [entry, *(root / name for name in loaded if name.endswith(".py"))]
@@ -257,6 +267,8 @@ def local_imports(root, entry, loaded):
                     if part == "*":
                         break
                     folder = folder / part
+                    if (folder / "pyvenv.cfg").is_file():
+                        break
                     if folder.is_symlink():
                         raise ValueError("Symlinked Python package")
                     init = folder / "__init__.py"
@@ -436,6 +448,7 @@ def build(args):
             isinstance(filename, str)
             and filename.endswith(".py")
             and Path(filename).is_relative_to(root)
+            and not in_environment(Path(filename), root)
         ):
             extra.add(Path(filename).relative_to(root).as_posix())
     extra.update(local_imports(root, path, extra))

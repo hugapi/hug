@@ -73,6 +73,28 @@ def local_references(parts, parameters):
     """Identify individual local reads, respecting expression scopes."""
     local = set()
 
+    def stores(node):
+        # Assignments anywhere in a function bind that function's names.
+        # Comprehensions and lambdas introduce their own scopes.
+        if isinstance(
+            node,
+            (
+                ast.Lambda,
+                ast.GeneratorExp,
+                ast.ListComp,
+                ast.SetComp,
+                ast.DictComp,
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.ClassDef,
+            ),
+        ):
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            parameters.add(node.id)
+        for child in ast.iter_child_nodes(node):
+            stores(child)
+
     def visit(node, names):
         if isinstance(node, ast.Name):
             if isinstance(node.ctx, ast.Store) or node.id in names:
@@ -82,7 +104,13 @@ def local_references(parts, parameters):
             visit(node.args, names)
             visit(
                 node.body,
-                names | {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)},
+                names
+                | {
+                    a.arg
+                    for a in node.args.posonlyargs
+                    + node.args.args
+                    + node.args.kwonlyargs
+                },
             )
             return
         if isinstance(
@@ -108,9 +136,9 @@ def local_references(parts, parameters):
             visit(child, names)
 
     for part in parts:
+        stores(part)
+    for part in parts:
         visit(part, parameters)
-        if isinstance(part, ast.Assign):
-            parameters.update(t.id for t in part.targets if isinstance(t, ast.Name))
     return local
 
 
@@ -163,7 +191,12 @@ def inspect_body(fn, explicit, globals_, seen):
     }
     for node in nodes:
         if node in destinations and isinstance(node, ast.Name):
-            continue
+            page = globals_.get(node.id)
+            if isinstance(page, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.page"
+                for d in page.decorator_list
+            ):
+                continue
         if isinstance(
             node,
             (
@@ -286,7 +319,32 @@ def declarations(body):
                     automatic[name] = None
         elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             bind(item.name, item)
-            if any(isinstance(n, ast.Global) for n in ast.walk(item)):
+            # Registration arguments, defaults and foreign decorators can
+            # execute before the first request and change module data.
+            if (
+                any(isinstance(n, ast.Global) for n in ast.walk(item))
+                or any(
+                    not isinstance(d, ast.Constant)
+                    for d in [*item.args.defaults, *item.args.kw_defaults]
+                    if d is not None
+                )
+                or any(
+                    not isinstance(d, ast.Call)
+                    or ast.unparse(d.func)
+                    not in {
+                        "hug.page",
+                        "hug.get",
+                        "hug.post",
+                        "hug.put",
+                        "hug.patch",
+                        "hug.delete",
+                        "hug.head",
+                        "hug.options",
+                    }
+                    or any(isinstance(n, ast.Call) and n is not d for n in ast.walk(d))
+                    for d in item.decorator_list
+                )
+            ):
                 declarative = False
         elif isinstance(item, ast.ClassDef):
             bind(item.name, item)
@@ -351,7 +409,60 @@ def declarations(body):
         ):
             if name not in known:
                 automatic[name] = None
+    # A callable destination is safe to reference, but not to call. The
+    # decorated-helper check still refuses other uses of a page function.
+    for name, fn in known.items():
+        if (
+            name not in duplicate
+            and isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and any(
+                isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.page"
+                for d in fn.decorator_list
+            )
+        ):
+            automatic[name] = fn
+    restrict_mutable_data(body, automatic)
     return known, automatic
+
+
+def restrict_mutable_data(body, automatic):
+    """Only infer mutable literals when every use is in a public read."""
+    mutable = {
+        name
+        for name, value in automatic.items()
+        if isinstance(value, ast.expr)
+        and any(isinstance(n, (ast.List, ast.Dict)) for n in ast.walk(value))
+    }
+    if not mutable:
+        return
+    for item in body:
+        reads = {
+            n
+            for n in ast.walk(item)
+            if isinstance(n, ast.Name)
+            and isinstance(n.ctx, ast.Load)
+            and n.id in mutable
+        }
+        if not reads:
+            continue
+        if (
+            isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and len(item.decorator_list) == 1
+        ):
+            dec = item.decorator_list[0]
+            if (
+                isinstance(dec, ast.Call)
+                and ast.unparse(dec.func) == "hug.page"
+                and dec.args
+                and isinstance(dec.args[0], ast.Constant)
+                and isinstance(dec.args[0].value, str)
+                and not any(k.arg in ("static", "generate") for k in dec.keywords)
+                and not reason(item, dec, dec.args[0].value, automatic)
+            ):
+                for statement in item.body:
+                    reads.difference_update(ast.walk(statement))
+        for ref in reads:
+            automatic.pop(ref.id, None)
 
 
 def plan(path):
@@ -372,6 +483,7 @@ def plan(path):
                 "delete",
                 "patch",
                 "head",
+                "options",
                 "stream",
                 "ui",
             ]:

@@ -3847,6 +3847,8 @@
     "tests": [
       "tests/test_static_sites.py::Sites.test_inert_plan_and_denials",
       "tests/test_static_sites.py::Sites.test_unresolved_values_stay_private",
+      "tests/test_static_sites.py::Sites.test_mutable_state_is_not_frozen",
+      "tests/test_static_sites.py::Sites.test_function_scope_and_callable_destination",
       "tests/test_static_sites.py::Sites.test_reviewed_helpers_do_not_override_effects"
     ],
     "gap": "Trusted Python and imported helpers require human review."
@@ -3871,6 +3873,7 @@
       "tests/test_static_sites.py::Sites.test_hybrid_http",
       "tests/test_static_sites.py::Sites.test_composed_navigation_and_image",
       "tests/test_static_sites.py::Sites.test_local_modules_and_collections",
+      "tests/test_static_sites.py::Sites.test_project_environment_is_not_source",
       "tests/test_static_sites.py::Sites.test_form_destinations_require_the_right_method",
       "tests/test_static_sites.py::Sites.test_dynamic_links_and_state"
     ],
