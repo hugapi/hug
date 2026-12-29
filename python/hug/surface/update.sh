@@ -126,9 +126,10 @@ prepare() {
 
 prepare "$version" "$archive" "$signature"
 held=no
-if [ -f "$cache/hold" ] && [ "$current" -gt 0 ] &&
-   printf '%s\n' "$current" | cmp -s - "$cache/hold"; then
-  held=yes
+if [ -f "$cache/hold" ] && [ "$current" -gt 0 ]; then
+  while IFS= read -r pinned; do
+    if [ "$pinned" = "$current" ]; then held=yes; fi
+  done < "$cache/hold"
 fi
 if [ ! -e "$cache/identity" ] && [ "$current" -gt 0 ] && [ "$current" -lt "$highest" ]; then
   held=yes
@@ -151,7 +152,9 @@ fi
 
 # Publish cache entries before activation. Keep the durable release pair
 # available for recovery even if the process stops before the final rename.
-if [ "$action" != switch ] && [ "$held" = yes ]; then
+# Preserve an inferred rollback before the identity makes it indistinguishable
+# from an interrupted upgrade, even during an explicit switch.
+if [ "$held" = yes ] && [ ! -f "$cache/identity" ]; then
   printf '%s\n' "$current" > "$stage/hold"
   sync "$stage/hold"
 fi
@@ -188,6 +191,11 @@ if [ ! -e "$root/$version" ]; then
 fi
 if [ "$action" = switch ] && [ "$version" -lt "$highest" ]; then
   printf '%s\n' "$version" > "$stage/hold"
+  # Either side of the atomic link change can be a held build. Keep both
+  # numbers until the next switch. Only the active number has any effect.
+  if [ "$held" = yes ] && [ "$current" != "$version" ]; then
+    printf '%s\n' "$current" >> "$stage/hold"
+  fi
   sync "$stage/hold"
   mv -Tf -- "$stage/hold" "$cache/hold"
   sync "$cache"

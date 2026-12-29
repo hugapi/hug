@@ -373,20 +373,44 @@ class UpdateTests(LinuxBundle):
         self.assertFalse((self.prefix / ".updates").exists())
 
     def test_process_death_before_atomic_activation(self):
-        import selectors
-        import signal
-
         self.publish(9)
         self.update()
         self.publish(10)
+        self.interrupt_activation("apply", self.feed)
+        self.update()
+        self.active(10)
+
+    def test_interrupted_legacy_resume_keeps_previous_hold(self):
+        for number in (9, 10, 11):
+            self.publish(number)
+            self.update()
+        self.update("switch", 9)
+        for path in ("identity", "hold"):
+            (self.prefix / ".updates" / path).unlink()
+        self.interrupt_activation("switch", "11")
+        self.update(error="held")
+        self.active(9)
+        self.interrupt_activation("switch", "10")
+        self.update(error="held")
+        self.active(9)
+        self.update("switch", 10)
+        self.update(error="held")
+        self.active(10)
+        self.update("switch", 11)
+        self.active(11)
+
+    def interrupt_activation(self, action, target):
+        import selectors
+        import signal
+
         # Pause just this subprocess's mv before the launcher rename. The
         # updater must leave a working launcher even without an EXIT trap.
         commands = self.root / "commands"
-        commands.mkdir()
+        commands.mkdir(exist_ok=True)
         wrapper = commands / "mv"
         wrapper.write_text(
             """#!/bin/sh
-if [ "$1" = -Tf ]; then
+if [ "$1" = -Tf ] && [ "$4" = "$CURRENT_LINK" ]; then
   printf 'before switch\\n'
   read -r answer
   exit 9
@@ -397,10 +421,11 @@ exec "$REAL_MV" "$@"
         wrapper.chmod(0o700)
         with (
             subprocess.Popen(
-                ["sh", self.updater, self.prefix, self.public, "apply", self.feed],
+                ["sh", self.updater, self.prefix, self.public, action, target],
                 cwd=self.root,
                 env={
                     **os.environ,
+                    "CURRENT_LINK": str(self.prefix / "current"),
                     "REAL_MV": shutil.which("mv"),
                     "PATH": f"{commands}:{os.environ['PATH']}",
                 },
@@ -422,8 +447,6 @@ exec "$REAL_MV" "$@"
             self.assertEqual(process.returncode, -signal.SIGKILL)
         self.active(9)
         self.assertTrue(list(self.prefix.glob(".hug-update-stage.*")))
-        self.update()
-        self.active(10)
 
     def test_held_cache_repair_and_missing_active_bundle(self):
         self.publish(9)
