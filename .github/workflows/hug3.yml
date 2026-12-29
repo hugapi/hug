@@ -144,6 +144,7 @@ jobs:
           tasks=("$RUNNER_TEMP"/task-dist/*.whl)
           python -m pip install --only-binary=:all: "${tasks[0]}[sqs]"
           python -I -c 'import mcp, boto3'
+          python -I tools/check_community.py --base-only --tasks
           python -I -m unittest discover -s tests -p test_mcp.py -v
           python -I -m unittest discover -s "$RUNNER_TEMP/task-source/tests"
           python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task

@@ -46,10 +46,49 @@ async def check_mcp():
         assert [tool.name for tool in (await client.list_tools()).tools] == [
             "meter_double"
         ]
-        response = await client.call_tool("meter_double", {"number": 21})
+        events = []
+
+        async def receive(fraction, total, message):
+            events.append((fraction, total, message))
+            if fraction == 0.5:
+                (root / "observed").touch()
+
+        response = await client.call_tool(
+            "meter_double", {"number": 21}, progress_callback=receive
+        )
+        assert events == [(0.25, 1, None), (0.5, 1, None), (1, 1, None)], events
         assert response.structuredContent == {"result": 42}
-        assert (await client.call_tool("meter_double", {"number": "bad"})).isError
+        events.clear()
+        assert (
+            await client.call_tool(
+                "meter_double", {"number": "bad"}, progress_callback=receive
+            )
+        ).isError
+        assert not events
         assert (await client.call_tool("meter_hidden", {})).isError
+
+
+def check_tasks():
+    """Use only installed public hooks to observe a community decorator on a job."""
+    script = Path(__file__).resolve().with_name("check_community_tasks.py")
+    run(sys.executable, "-I", str(script))
+
+    # A fresh worker must discover the same decorator and record the
+    # progress of an implicitly submitted application function.
+    config = root / "pyproject.toml"
+    config.write_text('[tool.hug.extensions]\nenabled=["hug-tasks"]')
+    try:
+        job = run("hug", "task", "double", "21", "--enqueue").strip()
+        run("hug", "worker", ".", "--once")
+        state = json.loads(run("hug", "tasks", "inspect", job))
+        assert state["state"] == "done" and state["attempt"] == 1
+        history = run("hug", "tasks", "logs", job)
+        assert "private" not in history
+        assert [
+            e["fraction"] for e in json.loads(history) if e["kind"] == "progress"
+        ] == [0.5, 1]
+    finally:
+        config.unlink()
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -58,16 +97,23 @@ parser.add_argument(
     action="store_true",
     help="Exercise CLI, HTTP and terminal in core-only CI.",
 )
-adapters = ["cli", "http", "tui"]
 parser.add_argument(
     "--studio",
     action="store_true",
     help="Check the installed browser editor before and after wheel removal.",
 )
+parser.add_argument(
+    "--tasks",
+    action="store_true",
+    help="Also check the installed task worker and MCP SDK.",
+)
 options = parser.parse_args()
 studio = Path(__file__).resolve().parents[1] / "designer/tests/test_extension_panels.py"
+adapters = ["python", "cli", "http", "tui"]
 if not options.base_only:
-    adapters.extend(["native", "browser", "mcp"])
+    adapters.extend(["native", "browser", "flutter", "flutter_web"])
+if not options.base_only or options.tasks:
+    adapters.append("mcp")
 if sys.prefix == sys.base_prefix or any(
     d.name == "meter-demo" for d in importlib.metadata.distributions()
 ):
@@ -82,7 +128,6 @@ with tempfile.TemporaryDirectory() as directory:
 from pathlib import Path
 from typing import Annotated
 import hug
-from hug.extensions import execution
 Units = Annotated[int, hug.Range(ge=1, le=10)]
 Path({str(marker)!r}).touch()
 def display(*, total):
@@ -94,9 +139,14 @@ def report(args):
         raise ValueError("Choose summary")
     print("Meter summary")
 
+def measure(completed, total):
+    fraction = completed / total
+    hug.progress(fraction, "private partition")
+    return format(fraction, ".0%")
+
 def decorate():
     def mark(function):
-        function.measure=execution
+        function.measure = measure
         return function
     return mark
 """)
@@ -170,9 +220,24 @@ def connect(*, multiplier):
     return hug.use.Local(app)
 """)
     (package / "tools.py").write_text("""
+from pathlib import Path
+import time
+import hug
+
+@hug.meter_demo()
 def double(number: int) -> int:
     'Double one number.'
-    return number * 2
+    double.measure(1, 4)
+    result = 0
+    for step in hug.progress(range(2), "private step"):
+        if step:
+            deadline = time.monotonic() + 5
+            while not Path("observed").exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                time.sleep(0.01)
+        result += number
+    return result
 
 def hidden() -> int:
     return 7
@@ -203,15 +268,15 @@ def unlisted() -> int:
         marker.unlink()
         config_path.unlink()
         (root / "app.py").write_text("""import hug
-@hug.example(number=2).named("Double").returns(4)
+@hug.example(number=2).named("Double").returns("50% 100% = 4")
 @hug.meter_demo()
-def double(number: int) -> int:
-    events=[]
-    with double.measure(events.append):
-        for value in hug.progress(range(2)):
-            pass
-    assert [event.fraction for event in events]==[0.5,1]
-    return number*2
+def double(number: int) -> str:
+    history = []
+    result = 0
+    for step in range(1, 3):
+        result += number
+        history.append(double.measure(step, 2))
+    return " ".join(history) + " = " + str(result)
 """)
         (root / "app.double.hug.json").write_text(
             json.dumps(
@@ -332,11 +397,31 @@ factor=3
         run(*client)
         assert marker.exists()
         marker.unlink()
+        run(
+            sys.executable,
+            "-I",
+            "-c",
+            """
+from pathlib import Path
+from hug.extensions import execution, load_application
+app = load_application(Path("app.py"))
+events = []
+with execution(events.append):
+    assert app.double(2) == "50% 100% = 4"
+assert [event.fraction for event in events] == [0.5, 1]
+""",
+        )
+        assert marker.exists()
+        marker.unlink()
+        if options.tasks:
+            check_tasks()
+            assert marker.exists()
+            marker.unlink()
         if "mcp" in adapters:
             asyncio.run(check_mcp())
             assert marker.exists()
             marker.unlink()
-        run(*command)
+        assert f"{len(adapters)} passed, 0 failed" in run(*command)
         assert marker.exists()
         marker.unlink()
         (root / "app.py").write_text("""import hug
@@ -360,7 +445,7 @@ def double(number: int) -> int:
             "--json",
             error="Review a fresh plan",
         )
-        run(*command)
+        assert f"{len(adapters)} passed, 0 failed" in run(*command)
         assert not marker.exists()
         assert "PASS Observed" in run(
             "hug", "example", "app.py:double", keys="Three\n3\n6\nRUN\nAPPROVE\nSAVE\n"
