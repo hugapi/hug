@@ -184,6 +184,24 @@ def read(article: str) -> str:
         with self.assertRaisesRegex(PermissionError, "registered adapter"):
             hug.call(show, Article(1))
 
+    def test_registered_http_constraints_survive_composition(self):
+        def load(code: str) -> str:
+            return code
+
+        @hug.post("/constrained", args={"code": int})
+        @hug.inject(item=load)
+        def show(item: str) -> str:
+            return item
+
+        with self.assertRaisesRegex(ValueError, "args="):
+            hug.call(show, code="invalid")
+        with self.assertRaisesRegex(ValueError, "args="):
+            hug.call(show, item="existing")
+
+        hug.post("/lookup", args={"code": int})(load)
+        with self.assertRaisesRegex(ValueError, "policy"):
+            hug.call(show, code="42")
+
     def test_invalid_graph(self):
         def pair(a: Article, b: Article):
             pass

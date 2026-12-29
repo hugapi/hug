@@ -134,6 +134,7 @@ class Plan:
                 "__hug_ensure__",
                 "__wrapped__",
                 "__hug_protected__",
+                "__hug_http_args__",
             )
         ):
             raise ValueError(
