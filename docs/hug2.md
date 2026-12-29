@@ -80,7 +80,9 @@ Use `hug.types.accept(converter)` for an existing callable. With
 the same operation share its invocation context, including converters inside
 `Chain`, `Nullable`, `multi`, delimited lists and `Annotated`. Every ordinary
 HTTP operation runs the declaring module's context hooks, even without a
-directive. Use `requires=` or a provider for explicit authorization. Keep application exceptions
+directive. A stream cannot share module context hooks. Declare it in a
+separate module with explicit stream providers so permission and cleanup
+cover iteration. Use `requires=` or a provider for explicit authorization. Keep application exceptions
 private and use `error_text=` for public validation messages.
 
 ## Port a module
@@ -115,7 +117,7 @@ materialize pixels from a file-specific Pillow subclass. Downloads are capped at
 An exact `io.BytesIO` may instead supply an already encoded PNG at its current
 cursor. Hug checks the signature and 16 MiB limit and preserves all bytes,
 including metadata. Only use this with trusted renderers. For indented JSON
-use `output=hug.output_format.pretty_json`. Projection precedes formatting.
+use `output=hug.output_format.pretty_json`. Projection precedes formatting. The same four-space UTF-8 output is available through Accept and suffix negotiation.
 
 HTTP decorators accept `status_code=201` or `status_code="201 Created"`.
 Choose one of `status=` and `status_code=`. Accessing `hug.falcon` imports

@@ -416,19 +416,17 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
                     "Return text, Response or FileResponse from output=."
                 )
             envelope = formatted_finish(formatted, args, named)
-            from .output_format import pretty_json
+            from .output_format import _pretty_bytes, pretty_json
 
             if formatter is pretty_json:
-                import json
-
                 status, headers, encoding, body = envelope
                 if encoding != "json":
                     raise ProjectionError("Pretty printing requires a JSON response.")
                 return (
                     status,
                     headers,
-                    "text",
-                    json.dumps(body, indent=4, allow_nan=False),
+                    "bytes",
+                    _pretty_bytes(body),
                 )
             return envelope
         download = type(value) is FileResponse

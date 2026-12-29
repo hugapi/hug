@@ -59,6 +59,12 @@ def json(value):
     return Response(value, media_type="application/json")
 
 
+def _pretty_bytes(value):
+    import json
+
+    return json.dumps(value, indent=4, ensure_ascii=False, allow_nan=False).encode()
+
+
 def pretty_json(value):
     """Request four-space indentation after HTTP projection and validation."""
     return Response(value, media_type="application/json; charset=utf-8")

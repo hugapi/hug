@@ -172,6 +172,91 @@ def include():
             with self.assertRaises(ValueError):
                 hug.post("/bad", **opts)
 
+    def test_alternative_status_phrases(self):
+        for phrase in (
+            "413 Content Too Large",
+            "414 URI Too Long",
+            "416 Range Not Satisfiable",
+            "418 I'm a teapot",
+            "422 Unprocessable Entity",
+            "422 Unprocessable Content",
+        ):
+            app = hug.Group()
+
+            @app.get("/example", status_code=phrase)
+            def example():
+                return "error"
+
+            with hug.TestClient(app) as c:
+                self.assertEqual(c.get("/example").status_code, int(phrase[:3]))
+
+    def test_pretty_selection_and_error_map(self):
+        app = hug.Group()
+        fmt = hug.output_format
+
+        @app.get("/data")
+        def data():
+            return {"title": "café", "_private": "hidden"}
+
+        @app.get("/errors", status=400, output=fmt.pretty_json)
+        def errors():
+            return {"errors": [{"code": "invalid", "field": "a", "message": "b"}]}
+
+        choices = fmt.Negotiation(
+            {"application/json": fmt.pretty_json}, suffixes={"json": "application/json"}
+        )
+        with hug.TestClient(app, negotiation=choices, legacy_http=True) as client:
+            for path in ("/data", "/data.json"):
+                self.assertEqual(
+                    client.get(path, headers={"Accept": "application/json"}).text,
+                    '{\n    "title": "café"\n}',
+                )
+            self.assertEqual(client.get("/errors").json(), {"errors": {"a": "b"}})
+
+    def test_stream_requires_explicit_context_policy(self):
+        mod = ModuleType("context_stream")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - isolated application module
+                """import hug
+from typing import Iterator
+@hug.context_factory()
+def deny():
+    raise PermissionError
+@hug.stream("/private")
+def private()->Iterator[int]:
+    yield 1
+""",
+                vars(mod),
+            )
+            with (
+                self.assertRaisesRegex(
+                    ValueError, "Streams cannot use module context hooks"
+                ),
+                hug.TestClient(mod),
+            ):
+                self.fail("Must fail before serving")
+
+    def test_converter_override(self):
+        app = hug.Group()
+
+        class Even(hug.types.InRange):
+            def __call__(self, value):
+                result = super().__call__(value)
+                if result % 2:
+                    raise ValueError("Even numbers only")
+                return result
+
+        even = Even(0, 10)
+
+        @app.get("/even")
+        def echo(value: even):
+            return value
+
+        self.assertEqual(hug.types.Chain(even)("4"), 4)
+        with hug.TestClient(app) as c:
+            self.assertEqual(c.get("/even?value=4").json(), 4)
+            self.assertEqual(c.get("/even?value=3").status_code, 400)
+
     def test_encoded_png_stream(self):
         from io import BytesIO
 
@@ -350,6 +435,13 @@ def offset(value,context):
 def quantity(value:offset):
     return value
 from typing import Annotated
+@hug.type(extend=Annotated[offset,"offset"])
+def increment(value):
+    return value+1
+@hug.get("/extended")
+@hug.local()
+def extended(value:increment):
+    return value
 @hug.get("/nested")
 @hug.local()
 def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nullable(offset), d:hug.types.multi(offset), e:hug.types.DelimitedList[offset]()):
@@ -380,6 +472,11 @@ def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nul
                 )
                 self.assertEqual(result.json(), [4, 5, 6, 7, [8, 9]])
             self.assertEqual(module.events, ["start", ("end", 1), "start", ("end", 3)])
+
+            module.events.clear()
+            self.assertEqual(module.extended("4"), 6)
+            with hug.TestClient(module) as client:
+                self.assertEqual(client.get("/extended?value=4").json(), 8)
 
     def test_old_command_spelling(self):
         api = hug.API("shop")

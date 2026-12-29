@@ -111,7 +111,10 @@ def _legacy_http(status, fields, body):
         and "content-type" not in fields
     ):
         fields["content-type"] = "application/json; charset=utf-8"
-    if fields.get("content-type") != "application/json":
+    if fields.get("content-type") not in (
+        "application/json",
+        "application/json; charset=utf-8",
+    ):
         return body
     fields.replace_header("content-type", "application/json; charset=utf-8")
     if status != 400 or not body or fields.get("content-encoding"):
@@ -452,7 +455,11 @@ class TestClient:
                 raise TypeError(
                     "Negotiated formatters must return a body and media type only."
                 )
-            if encoded.media_type == "application/json":
+            from .output_format import _pretty_bytes, pretty_json
+
+            if formatter is pretty_json:
+                payload = _pretty_bytes(encoded.body)
+            elif encoded.media_type == "application/json":
                 payload = _json.dumps(encoded.body, allow_nan=False).encode()
             elif type(encoded.body) is str:
                 payload = encoded.body.encode()

@@ -40,7 +40,7 @@ def create(
         cast.__doc__ = doc or fn.__doc__
         cast.__hug_codec__ = True
         cast.__hug_context__ = accept_context or (
-            chain and getattr(extend, "__hug_context__", False)
+            chain and extend is not None and uses_context(extend)
         )
         cast.__hug_error_text__ = error_text
         if isinstance(extend, type) and issubclass(extend, Codec):
@@ -462,7 +462,7 @@ def convert(hint, value, context=None):
     if hint is UUID and type(value) is UUID:
         return value
     if getattr(hint, "__hug_codec__", False):
-        return hint(value, context=context)
+        return hint(value, context=context) if uses_context(hint) else hint(value)
     if hasattr(hint, "from_string"):
         return hint.from_string(value)
     if hasattr(hint, "model_validate"):

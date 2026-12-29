@@ -465,12 +465,25 @@ def _operation(group, method, path, include, options):
         if type(status) is str:
             from http import HTTPStatus
 
+            # RFC 9110 changed several reason phrases. Keep both spellings
+            # across Python releases and Falcon versions.
+            phrases = {
+                "413": (
+                    "Request Entity Too Large",
+                    "Payload Too Large",
+                    "Content Too Large",
+                ),
+                "414": ("Request-URI Too Long", "URI Too Long"),
+                "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
+                "418": ("I'm a Teapot", "I'm a teapot"),
+                "422": ("Unprocessable Entity", "Unprocessable Content"),
+            }
             code, _, reason = status.partition(" ")
             if (
                 len(code) != 3
                 or not code.isascii()
                 or not code.isdecimal()
-                or HTTPStatus(int(code)).phrase != reason
+                or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
             ):
                 raise ValueError(
                     "Use an integer or a standard HTTP status such as '201 Created'."
