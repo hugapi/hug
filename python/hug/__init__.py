@@ -91,6 +91,7 @@ from ._response import FileResponse, Response, redirect, redirect_to
 from ._table_proof import preview_table
 from ._unique import Unique
 from .directives import directive
+from .extensions import progress as progress
 from .types import create as type
 
 redirect.to = redirect_to
@@ -168,6 +169,7 @@ __all__ = [
     "preview",
     "preview_image",
     "preview_table",
+    "progress",
     "provider",
     "put",
     "pwa",
@@ -255,7 +257,9 @@ else:
             from importlib import import_module
 
             return import_module("." + name, __name__)
-        raise AttributeError(name)
+        from .extensions import alias
+
+        return alias(name)
 
 
 def __dir__() -> list[str]:

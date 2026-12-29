@@ -221,6 +221,10 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     };
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
+    if action == "extensions" && target.is_none() {
+        add("list inspect check new");
+        return out;
+    }
     if action == "run"
         && target.is_some_and(|t| root.join(t).is_dir())
         && !context.iter().any(|s| s.starts_with("--"))

@@ -33,6 +33,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name | directory>
 Review a directory with hug inspect . --discovery [--json].
 Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.
 
+  extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
   completion Print shell suggestions for commands, targets and options
@@ -542,7 +543,11 @@ fn dispatch() -> Result<u8, String> {
         "check" | "list" => return static_tools::run(&action, args),
         "inspect" | "docs" | "run" | "ui" | "web" | "serve" | "test" | "dev" | "profile"
         | "start" => {}
-        _ => return Err(format!("Unknown command {action:?}. Try hug --help.")),
+        _ => {
+            let mut command = Command::new(interpreter()?);
+            command.args(["-I", "-B", "-m", "hug._extension_cli", &action]);
+            return launch(command, args);
+        }
     }
     let runtime = action == "inspect" && args.next_if(|a| a == "--runtime").is_some();
     let mut no_open = false;

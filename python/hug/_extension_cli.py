@@ -1,0 +1,90 @@
+"""Isolated CLI bridge for installed extensions."""
+
+import json
+import re
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from .extensions import _settings, discover, namespace
+
+
+def scaffold(name):
+    if not re.fullmatch("[a-z][a-z0-9_]*", name):
+        raise ValueError("Choose a lowercase Python package name")
+    root = Path(name)
+    root.mkdir()
+    package = root / name
+    package.mkdir()
+    dist = name.replace("_", "-")
+    (root / "pyproject.toml").write_text(f'''[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "{dist}"
+version = "0.1.0"
+dependencies = ["hug>=3.0.0a2,<4"]
+[project.entry-points."hug.extensions"]
+"{dist}" = "{name}"
+[tool.setuptools.package-data]
+{name} = ["hug-extension.json", "py.typed"]
+''')
+    (package / "hug-extension.json").write_text(
+        json.dumps(
+            {
+                "api": [1, 1],
+                "hooks": [
+                    {"kind": "decorator", "name": name, "target": name + ":decorate"}
+                ],
+            },
+            indent=2,
+        )
+    )
+    (package / "py.typed").touch()
+    (package / "__init__.py").write_text("""def decorate():
+    def mark(function):
+        return function
+    return mark
+""")
+
+
+def main(action, *args):
+    if action == "extensions":
+        verb, *rest = args or ("list",)
+        if verb == "new" and len(rest) == 1:
+            return scaffold(rest[0])
+        if (verb == "inspect" and len(rest) != 1) or (
+            verb != "inspect" and (rest or verb not in ("list", "check"))
+        ):
+            raise ValueError(
+                "Use hug extensions [list | check | inspect DIST | new PACKAGE]"
+            )
+        hooks = discover()
+        if verb == "check":
+            return
+        if rest:
+            hooks = [h for h in hooks if h.distribution == rest[0]]
+            if not hooks:
+                raise ValueError(
+                    f"Missing or disabled {rest[0]}. Check pip install {rest[0]}"
+                )
+        print(json.dumps([asdict(h) for h in hooks], indent=2))
+        return
+    for hook in discover():
+        if namespace(hook.kind) == "command" and action == hook.name:
+            if "--preview" in args or "--dry-run" in args:
+                print(json.dumps(asdict(hook)))
+                return
+            if hook.distribution not in _settings()[0]:
+                raise ValueError(
+                    f"Enable {hook.distribution} in [tool.hug.extensions].enabled"
+                )
+            return hook.load()(list(args))
+    raise ValueError(f'Unknown command "{action}". Try hug --help.')
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(*sys.argv[1:]))
+    except (ValueError, OSError, LookupError) as error:
+        sys.exit(f"hug: {error}")

@@ -18,6 +18,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+tasks = ["hug-tasks==0.1.0a1"]
+all = ["hug-tasks==0.1.0a1", "hug-flutter==0.1.0a1", "hug-studio==0.1.0a1", "boto3[crt]>=1.41,<2", "PySide6-Essentials>=6.8,<7", "packaging>=24.2", "Jinja2>=3.1.6", "playwright>=1.49", "mcp>=1.30,<2"]
 app = ["hug-flutter==0.1.0a1"]
 aws = ["boto3[crt]>=1.41,<2"]
 native = ["PySide6-Essentials>=6.8,<7"]
