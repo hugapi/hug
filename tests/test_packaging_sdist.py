@@ -118,6 +118,8 @@ class SourceExercises(unittest.TestCase):
             "tests/test_interruption.py",
             "tests/test_upgrade.py",
             "tools/check_upgrade.py",
+            "tools/check_first_minutes.py",
+            "flutter/native_smoke.py",
             "tests/test_packaging_sdist.py",
             "tests/test_generated_insert.py",
             "tests/test_runtime.py",
