@@ -20,43 +20,52 @@ class Examples(IsolatedAsyncioTestCase):
     async def test_workshop(self):
         app = runpy.run_path(str(DEMO))
         self.assertEqual(app["price"]("oak", 2), 1600)
-        for actor, approval, count in [
+        for actor, approval, available in [
             (True, True, 2),
             (False, True, 2),
             (True, False, 2),
-            (True, True, 3),
+            (True, True, 1),
         ]:
-            stock = {"oak": 5}
+            stock = {"oak": available}
             reply = '{"material":"oak","boards":2}'
             session = Session(
-                Script([reply], [reply.replace("2", str(count))]),
+                Script([reply]),
                 "test",
                 call_ceiling=0,
             )
             request = await app["interpret"]("private note", session)
 
-            async def attempt(
-                actor=actor,
-                approval=approval,
-                request=request,
-                session=session,
-                stock=stock,
-            ):
-                return await app["desk"](
-                    request, session, stock, lambda: actor, lambda summary: approval
-                )
-
-            if actor and approval and count == 2:
-                self.assertEqual(await attempt(), 3)
+            args = (
+                request,
+                session,
+                stock,
+                lambda actor=actor: actor,
+                lambda summary, approval=approval: approval,
+            )
+            if actor and approval and available >= 2:
+                self.assertEqual(app["desk"](*args), available - 2)
             else:
                 with self.assertRaises(PermissionError):
-                    await attempt()
-                self.assertEqual(stock["oak"], 5)
+                    app["desk"](*args)
+                self.assertEqual(stock["oak"], available)
+            self.assertEqual(session.history.count("request"), 1)
             self.assertNotIn("private", str(session.history))
+
+    async def test_read_tool(self):
+        quote = runpy.run_path(str(DEMO.with_name("lookup.py")))["quote"]
+        session = Session(
+            Script(['{"hours":3}'], ['{"hours":3,"rate":1}']), "demo", call_ceiling=0
+        )
+        self.assertEqual(await quote("three hours", session), 90)
+        with self.assertRaises(PermissionError):
+            await quote("discount", session)
 
     def test_offline(self):
         result = subprocess.run(
-            [sys.executable, "-I", DEMO], check=True, text=True, capture_output=True
+            [sys.executable, "-I", "-S", DEMO],
+            check=True,
+            text=True,
+            capture_output=True,
         )
         self.assertEqual(result.stdout.strip(), "Manual quote in cents 1600")
 

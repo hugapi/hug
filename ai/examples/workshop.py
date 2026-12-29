@@ -1,11 +1,13 @@
 """A fictional materials desk. Run with --ai for the local simulation."""
 
 import asyncio
+import json
 import sys
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Literal
 
-from hug_ai import Failure, Script, Session, Tool
+if TYPE_CHECKING:
+    from hug_ai import Session
 
 
 @dataclass
@@ -14,7 +16,7 @@ class Request:
     boards: int
 
 
-async def interpret(note: str, session: Session) -> Request:
+async def interpret(note: str, session: "Session") -> Request:
     return await session.ask(
         f"Extract the requested boards from this note: {note}", Request
     )
@@ -27,7 +29,9 @@ def price(material: str, boards: int) -> int:
     return {"oak": 800, "pine": 400}[material] * boards
 
 
-async def desk(request: Request, session: Session, stock: dict, can_reserve, review):
+def desk(request: Request, session: "Session", stock: dict, can_reserve, review):
+    from hug_ai import Tool
+
     total = price(request.material, request.boards)
 
     def reserve(material: Literal["oak", "pine"], boards: int) -> int:
@@ -46,12 +50,8 @@ async def desk(request: Request, session: Session, stock: dict, can_reserve, rev
             and boards <= stock[material]
         ),
     )
-    # Pass only the accepted request. No actor, inventory, notes or history.
-    args = await session.ask(
-        f"Prepare {tool.describe()['description']} for {request.boards} {request.material} boards",
-        tool.inputs,
-    )
-    perform = tool.propose(session, args.model_dump_json())
+    # Reuse the interpreted request. Pricing and permission need no model.
+    perform = tool.propose(session, json.dumps(asdict(request)))
     return perform(lambda name, data: review(f"{name} {data} for {total} cents"))
 
 
@@ -60,11 +60,13 @@ async def main():
     print("Manual quote in cents", price(request.material, request.boards))
     if "--ai" not in sys.argv:
         return
+    from hug_ai import Failure, Script, Session
+
     answer = '{"material":"oak","boards":2}'
-    session = Session(Script([answer], [answer]), "simulation", call_ceiling=0)
+    session = Session(Script([answer]), "simulation", call_ceiling=0, calls=1, steps=2)
     try:
         request = await interpret("Two boards of oak", session)
-        remaining = await desk(
+        remaining = desk(
             request,
             session,
             {"oak": 5, "pine": 4},
