@@ -303,7 +303,12 @@ def version_diff(app, before: int, after: int):
             if not entry.operation_id:
                 op.pop("operationId", None)
             op.pop("x-hug-version", None)
-            snapshot[f"{entry.kind.upper()} {route}"] = op
+            key = f"{entry.kind.upper()} {route}"
+            if key in snapshot:
+                raise ValueError(
+                    f"Ambiguous version diff for {key}. Compare each mounted group separately."
+                )
+            snapshot[key] = op
         if not snapshot:
             raise ValueError(f"No routes for version {version}.")
         return snapshot

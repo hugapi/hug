@@ -2220,6 +2220,94 @@ hug.mount(routes)
         with hug.TestClient(parent) as client:
             self.assertEqual(client.get("/private").json(), "verified")
 
+    def test_version_capture_priority(self):
+        from enum import IntEnum
+
+        class Release(IntEnum):
+            ONE = 1
+
+        root = hug.Group()
+        shop = hug.Group(prefix="/shop")
+        calls = []
+
+        @root.get("/{a}/{b}/{c}", versions=Release.ONE)
+        def broad(a: str, b: str, c: str) -> str:
+            calls.append("root")
+            return c
+
+        @shop.get("/{item}", versions=Release.ONE)
+        def product(item: str) -> str:
+            calls.append("product")
+            return item
+
+        @shop.get("/fixed", versions=1)
+        def literal() -> str:
+            calls.append("literal")
+            return "fixed"
+
+        root.include(shop)
+        with hug.TestClient(root, default_version=Release.ONE) as client:
+            self.assertEqual(client.get("/shop/v1/x").json(), "x")
+            self.assertEqual(client.get("/shop/v1/fixed").json(), "fixed")
+            self.assertEqual(client.get("/shop/v1/x?api_version=2").status_code, 400)
+            self.assertEqual(client.get("/shop/v3/x").status_code, 404)
+        service = hug.use.Local(root, version=Release.ONE)
+        self.assertEqual(service.literal(), "fixed")
+        self.assertEqual(service.product("x"), "x")
+        self.assertEqual(calls, ["product", "literal", "literal", "product"])
+
+    def test_version_rewrite_preserves_owner(self):
+        root = hug.Group()
+        calls = []
+
+        @root.get("/{kind}/{item}", versions=1)
+        def broad(kind: str, item: str):
+            calls.append("broad")
+            return item
+
+        @root.get("/users/{item}")
+        def original(item: str):
+            calls.append("original")
+            return item
+
+        @root.get("/v1/teams/{item}")
+        def other(item: str):
+            calls.append("other")
+            return item
+
+        with hug.TestClient(root, default_version=1) as client:
+            self.assertEqual(client.get("/users/3").json(), "3")
+            self.assertEqual(client.get("/users/4?api_version=1").json(), "4")
+            self.assertEqual(client.get("/teams/3?api_version=1").status_code, 404)
+            self.assertEqual(client.get("/v1/teams/6").json(), "6")
+            self.assertEqual(client.get("/items/4").json(), "4")
+        with hug.TestClient(root, default_version=2) as client:
+            self.assertEqual(client.get("/users/5").json(), "5")
+            self.assertEqual(client.get("/items/6").status_code, 404)
+        self.assertEqual(calls, ["original", "original", "other", "broad", "original"])
+
+    def test_version_diff_colliding_mounts(self):
+        root = hug.Group()
+        first = hug.Group(prefix="/a")
+        second = hug.Group(prefix="/a/b")
+
+        @first.get("/b/c", versions=range(1, 3))
+        def left():
+            return 1
+
+        @second.get("/c", versions=range(1, 3))
+        def right():
+            return 2
+
+        root.include(first)
+        root.include(second)
+        with self.assertRaisesRegex(ValueError, "Ambiguous version diff"):
+            hug.version_diff(root, 1, 2)
+        with hug.TestClient(root, default_version=1) as client:
+            self.assertEqual(client.get("/a/b/c").status_code, 400)
+            self.assertEqual(client.get("/a/v1/b/c").json(), 1)
+            self.assertEqual(client.get("/a/b/v1/c").json(), 2)
+
     def test_version_ownership(self):
         app = hug.Group()
         calls = []
@@ -2252,7 +2340,19 @@ hug.mount(routes)
 
         with hug.TestClient(app) as client:
             self.assertEqual(client.get("/shared").json(), "original")
+            self.assertEqual(
+                client.get("/shared", headers={"X-API-Version": "1"}).json(), "original"
+            )
+            self.assertEqual(client.get("/health?api_version=2").json(), "up")
+            self.assertEqual(
+                client.get(
+                    "/health?api_version=2", headers={"X-API-Version": "1"}
+                ).status_code,
+                400,
+            )
             self.assertEqual(client.get("/shared?api_version=2").json(), "revised")
+        with hug.TestClient(app, default_version=1) as client:
+            self.assertEqual(client.get("/shared").json(), "original")
         with hug.TestClient(app, default_version=2) as client:
             self.assertEqual(client.get("/shared").json(), "revised")
             self.assertEqual(client.get("/health").json(), "up")

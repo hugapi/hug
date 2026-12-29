@@ -179,8 +179,10 @@ def _selection(include):
 
 
 def _version_number(value):
-    if type(value) is int and 0 <= value <= 999_999_999:
-        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        number = int.__int__(value)
+        if 0 <= number <= 999_999_999:
+            return number
     if (
         type(value) is str
         and 1 <= len(value) <= 9

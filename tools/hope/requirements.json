@@ -11380,6 +11380,8 @@
     "suite": "installed",
     "tests": [
       "tests/test_managed.py::Managed.test_version_ownership",
+      "tests/test_managed.py::Managed.test_version_capture_priority",
+      "tests/test_managed.py::Managed.test_version_rewrite_preserves_owner",
       "tests/test_path_registration.py::RegisteredPaths.test_literal_wins_on_loopback_in_either_order",
       "tests/test_asgi.py::Bridge.test_encoded_literal_cannot_be_handled_as_a_capture"
     ],

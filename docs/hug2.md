@@ -299,8 +299,12 @@ Choose `default_version=` explicitly. A registration accepts up to 100
 versions, each a nonnegative integer of at most nine decimal digits.
 Version selectors follow the group prefix and precede the authored route.
 A default for GET leaves a POST-only sibling alone. A versioned capture
-cannot take over a fixed unversioned endpoint. When the same fixed route
-has both declarations, a selector chooses the versioned one.
+cannot take over a more specific unversioned endpoint. When the same fixed
+route has both declarations, a selector chooses the matching versioned
+one. The selector is consumed before binding the remaining query inputs.
+An explicit mounted URL wins over an implicit capture in another group.
+If two mounts have the same implicit path, use the explicit versioned URL
+and compare their groups separately with `version_diff`.
 Set `deprecated=True` for OpenAPI. Each versioned operation publishes
 `x-hug-version` for [mounted clients](use.md#select-a-mounted-version).
 `hug.version_diff(app, 1, 2)` compares published paths after removing the version

@@ -222,13 +222,13 @@ class TestClient:
             if self._versioned:
                 from ._registry import _METHODS
 
-                self._fixed = {
+                self._ordinary = {
                     (method.lower(), e.name)
                     for e in entries
-                    if e.http and e.version is None and "{" not in e.name
+                    if e.http and e.version is None
                     for method in _METHODS[e.kind]
                 }
-                self._fixed.update(
+                self._ordinary.update(
                     ("get", name)
                     for kind, name, *_ in routes
                     if kind in ("schema", "docs")
@@ -334,7 +334,7 @@ class TestClient:
                     self.default_version,
                     self._versioned,
                     selection,
-                    self._fixed,
+                    self._ordinary,
                 )
                 if path is None:
                     return TestResponse(404, Message(), b"")

@@ -35,13 +35,11 @@ class ServiceError(Exception):
 
 class Service:
     def __init__(self, *, version=None, headers=None, raise_on=(500,)):
-        if version is not None and (
-            type(version) is not int or not 0 <= version <= 999_999_999
-        ):
-            raise ValueError(
-                "Choose a nonnegative integer version of at most nine digits."
-            )
-        self.version = version
+        from ._registry import _version_number
+
+        if version is not None and not isinstance(version, int):
+            raise ValueError("Choose a nonnegative integer version.")
+        self.version = None if version is None else _version_number(version)
         self.headers = dict(headers or {})
         self.raise_on = (raise_on,) if type(raise_on) is int else tuple(raise_on)
 

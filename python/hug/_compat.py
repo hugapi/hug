@@ -202,7 +202,22 @@ def fallback(app, path, pairs):
     return None
 
 
-def version_path(target, pairs, default, entries, method, fixed):
+def _route_rank(template, path):
+    """Prefer a literal segment over a capture at the same position."""
+    parts = template.split("/")
+    segments = path.split("/")
+    if len(parts) != len(segments):
+        return None
+    rank = []
+    for part, segment in zip(parts, segments):
+        capture = part.startswith("{")
+        if (capture and not segment) or (not capture and part != segment):
+            return None
+        rank.append(not capture)
+    return tuple(rank)
+
+
+def version_path(target, pairs, default, entries, method, ordinary):
     path, _, query = target.partition("?")
     values = [v for k, v in pairs if k.lower() == "x-api-version"]
     keep = []
@@ -212,58 +227,80 @@ def version_path(target, pairs, default, entries, method, fixed):
             values.append(unquote_plus(value))
         else:
             keep.append(pair)
-    prefixes = set()
-    available = set()
-    explicit = False
-    literal = False
+    owner = "get" if method == "head" else method
+    explicit = []
+    implicit = []
     for entry in entries:
-        if entry.kind != method and not (method == "head" and entry.kind == "get"):
+        if entry.kind not in (method, owner):
             continue
         prefix = entry.version_prefix
-        tail = entry.version_route[1:]
-        pattern = "/".join(
-            "[^/]+" if part.startswith("{") else re.escape(part)
-            for part in tail.split("/")
-        )
-        match = re.fullmatch(re.escape(prefix) + r"(?:/v([0-9]+))?/" + pattern, path)
-        if match:
-            literal |= "{" not in tail
-            prefixes.add(prefix)
-            available.add(str(entry.version))
-            if match[1]:
-                explicit = True
-                values.append(match[1])
-    if not prefixes:
+        if not path.startswith(prefix + "/"):
+            continue
+        tail = path[len(prefix) :]
+        rank = _route_rank(prefix + entry.version_route, path)
+        if rank is not None:
+            implicit.append((entry, rank))
+        segment, slash, rest = tail[1:].partition("/")
+        if (
+            slash
+            and re.fullmatch(r"v[0-9]+", segment)
+            and _route_rank(entry.version_route, "/" + rest) is not None
+        ):
+            explicit.append((entry, segment[1:]))
+    if not explicit and not implicit:
         return target
-    # A versioned capture must not take over a fixed endpoint or its
-    # percent-encoded spelling, including the generated API documents.
-    owner = "get" if method == "head" else method
-    if not explicit and not literal and (owner, unquote(path)) in fixed:
-        if unquote(path) != path:
-            raise ValueError("Use the literal operation path.")
-        return target
-    if not values and default is not None:
+    # A concrete versioned registration owns its URL even if a broader
+    # capture in another group could consume it as an implicit spelling.
+    exact = [
+        (entry, number) for entry, number in explicit if str(entry.version) == number
+    ]
+    if explicit:
+        values.extend(number for _, number in exact or explicit)
+    elif not values and default is not None:
         values.append(str(default))
     if not values:
         return target
-    if (
-        len(prefixes) != 1
-        or len(set(values)) != 1
-        or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0])
-    ):
+    if len(set(values)) != 1 or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0]):
         raise ValueError("Conflicting or invalid API versions.")
-    prefix = prefixes.pop()
-    marker = prefix + "/v" + values[0]
-    if not explicit:
-        # A selector must never turn an unknown version into an unrelated
-        # literal operation at /vN/... or invoke a fallback on its behalf.
-        if values[0] not in available:
-            return None
-        path = marker + path[len(prefix) :]
-        if (owner, unquote(path)) in fixed:
-            return None
     query = "&".join(keep)
-    return path + ("?" + query if query else "")
+    suffix = "?" + query if query else ""
+    if explicit:
+        return path + suffix
+
+    def ordinary_rank(raw):
+        decoded = unquote(raw)
+        best = ()
+        for verb, template in ordinary:
+            if verb not in (method, owner):
+                continue
+            rank = _route_rank(template, decoded)
+            if rank and rank > best:
+                if _route_rank(template, raw) is None:
+                    raise ValueError("Use the literal operation path.")
+                best = rank
+        return best
+
+    selected = [
+        (entry, rank) for entry, rank in implicit if str(entry.version) == values[0]
+    ]
+    # The default can name a version with no matching capture. Keep
+    # more specific ordinary routes reachable even in that case.
+    best = max(rank for _, rank in selected or implicit)
+    if ordinary_rank(path) > best:
+        return path + suffix
+    if not selected:
+        return None
+    prefixes = {entry.version_prefix for entry, rank in selected if rank == best}
+    if len(prefixes) != 1:
+        raise ValueError("Ambiguous version mount. Use an explicit version path.")
+    prefix = prefixes.pop()
+    rewritten = prefix + "/v" + values[0] + path[len(prefix) :]
+    # Do not redirect to a more specific unversioned registration under
+    # the new URL. Only the native router dispatches the selected handler.
+    index = len(prefix.split("/"))
+    if ordinary_rank(rewritten) > best[:index] + (True,) + best[index:]:
+        return None
+    return rewritten + suffix
 
 
 def exception(error, *, status=500):
