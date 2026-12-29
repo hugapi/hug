@@ -664,7 +664,7 @@ def resolve(module, plan, *, defer_command_policy=False):
             check_policy(module, binding.function, binding)
             result.append((binding.function, binding))
             continue
-        fn = vars(module).get(e.source)
+        from ._local import raw
 
         fn = raw(vars(module).get(e.source))
         imported = (

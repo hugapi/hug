@@ -39,7 +39,10 @@ def hooks(value):
 
 def raw(fn):
     target = getattr(fn, "__func__", fn)
-    if getattr(target, "__hug_local__", None) is not target:
+    if (
+        not inspect.isfunction(target)
+        or getattr(target, "__hug_local__", None) is not target
+    ):
         return fn
     original = target.__wrapped__
     return original.__get__(fn.__self__) if inspect.ismethod(fn) else original
