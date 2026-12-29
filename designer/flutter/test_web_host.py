@@ -590,9 +590,28 @@ button = "sibling-canary"
         self.api("adaptive_run", trust=True, expected=409)
         self.api("adaptive_run_review", surface="web", expected=409)
 
+    def test_panel_catalog_requires_editor_authority(self):
+        self.server.session = Forms(self.pipe)
+        with patch(
+            "launch.snapshot", return_value=b'{"panels":[],"warning":false}'
+        ) as snapshot:
+            body = b'{"op":"extensionpanels"}'
+            for header in ("Origin", "X-GuiBuilder"):
+                self.assertEqual(
+                    self.send("POST", "/api", body, change={header: None})[0], 403
+                )
+            self.api("extensionpanels", expected=409, path="other")
+            snapshot.assert_not_called()
+            self.assertEqual(
+                self.api("extensionpanels"), {"panels": [], "warning": False}
+            )
+            snapshot.assert_called_once_with()
+        self.pipe.request.assert_not_called()
+
     def test_library_is_a_separate_scope(self):
         self.server.session = Forms(self.pipe, library=True)
         self.assertTrue(self.api("project")["library"])
+        self.api("extensionpanels", expected=403)
         self.api("stub", expected=403)
         self.api("sketch_signature", expected=403)
         self.api("sketch", expected=403)

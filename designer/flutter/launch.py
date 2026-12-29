@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from hug_studio import PROTOCOL_TAG
+from hug_studio.panels import snapshot
 from hug_studio.session import Session, StudioError
 
 HERE = Path(__file__).resolve().parent
@@ -182,11 +183,17 @@ class Forms:
         self.preview = None
         self.pending = False
         self.initial_tree = directory
-        self.operations = LIBRARY | {"project"} if library else PROJECT
+        self.operations = (
+            LIBRARY | {"project"} if library else PROJECT | {"extensionpanels"}
+        )
 
     def request(self, op, **payload):
         if not isinstance(op, str) or op not in self.operations:
             raise StudioError("This operation is unavailable in this workspace.")
+        if op == "extensionpanels":
+            if payload:
+                raise StudioError("Panel requests take no arguments.")
+            return json.loads(snapshot())
         if self.library and op == "project":
             return {"library": True, "targets": []}
         if self.preview and op in (

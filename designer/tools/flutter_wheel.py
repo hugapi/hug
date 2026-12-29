@@ -20,7 +20,7 @@ def assemble(commit, bundle, out):
         if (
             path.startswith("hug_studio/")
             and path.endswith(".py")
-            and path.split("/")[-1] not in ("__init__.py", "session.py")
+            and path.split("/")[-1] not in ("__init__.py", "session.py", "panels.py")
         ):
             del files[path]
 

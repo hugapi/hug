@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
 
-from hug_studio import PROTOCOL_TAG
+from hug_studio import PROTOCOL_TAG, panels
 from hug_studio.session import Session, StudioError
 
 HERE = Path(__file__).resolve().parent
@@ -119,6 +119,16 @@ class PageHost(unittest.TestCase):
             names.add("app.py")
             self.assertEqual(self.app.read_bytes(), app)
         self.assertEqual({f.name for f in self.root.iterdir()}, names)
+
+    def test_static_panels_have_no_project_arguments_or_side_effects(self):
+        for assets in (None, self.assets):
+            with self.subTest(assets=assets), bridge(self.root, assets) as request:
+                with self.assertRaises(StudioError):
+                    request("extensionpanels", target="posts.py")
+                self.assertEqual(
+                    request("extensionpanels"), json.loads(panels.snapshot())
+                )
+                self.check_project()
 
     def test_website_css_preview_is_single_use_and_only_the_companion_changes(self):
         source = b"""import hug

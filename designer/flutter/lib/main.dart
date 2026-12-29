@@ -790,6 +790,65 @@ class _EditorState extends State<Editor> {
         ),
       );
 
+  Future<void> showPanels() async {
+    if (busy || ModalRoute.of(context)?.isCurrent != true) return;
+    final catalog = call({'op': 'extensionpanels'}).catchError(
+      (Object _) => <String, dynamic>{'warning': true, 'panels': []},
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Extension panels'),
+        content: SizedBox(
+          width: 520,
+          child: FutureBuilder<Data>(
+            future: catalog,
+            builder: (context, result) {
+              if (result.connectionState != ConnectionState.done) {
+                return const LinearProgressIndicator();
+              }
+              const warning = Text(
+                'Some panels are unavailable. Run hug extensions check.',
+              );
+              final data = result.data;
+              if (data == null || data['panels'] is! List) return warning;
+              final panels = data['panels'] as List;
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (data['warning'] == true)
+                      warning
+                    else if (panels.isEmpty)
+                      const Text('No extension panels installed.'),
+                    for (final panel in panels)
+                      if (panel case [String title, String body]) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        SelectableText(body),
+                      ] else
+                        warning,
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget toolbar(double width) {
     const logo = Text.rich(
       TextSpan(
@@ -867,6 +926,11 @@ class _EditorState extends State<Editor> {
               label: const Text('New function'),
             ),
           ),
+        toolbarAction(
+          'Extension panels (F8)',
+          Icons.extension_outlined,
+          busy ? null : showPanels,
+        ),
         toolbarAction(
           'Refresh from disk',
           Icons.refresh,
@@ -951,15 +1015,19 @@ class _EditorState extends State<Editor> {
           },
   );
 
+  Widget editorShortcuts({required Widget child}) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.f8): showPanels,
+      const SingleActivator(LogicalKeyboardKey.keyS, control: true): review,
+      const SingleActivator(LogicalKeyboardKey.keyS, meta: true): review,
+    },
+    child: Focus(autofocus: true, child: child),
+  );
+
   @override
   Widget build(BuildContext context) => project['library'] == true
       ? LibraryExplorer(request: call)
-      : CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyS, control: true):
-                review,
-            const SingleActivator(LogicalKeyboardKey.keyS, meta: true): review,
-          },
+      : editorShortcuts(
           child: Scaffold(
             body: SafeArea(
               child: LayoutBuilder(

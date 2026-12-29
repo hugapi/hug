@@ -26,6 +26,14 @@ earlier wheel. Check its revision before following this guide.
    `hug ui file.py:double` or `hug web file.py:double`
    using your file and function name.
 
+## Read extension panels
+
+From the project editor toolbar choose **Extension panels** or press F8.
+Escape closes the dialog. Each opening reads installed documentation as
+plain text. It does not execute a panel, import the project or submit work.
+If a panel is unavailable, run `hug extensions check` in the same environment.
+The library browser has no project panel access.
+
 ## Find out where a style comes from
 
 Select a layer and open **Style sources** in each preview. The top line

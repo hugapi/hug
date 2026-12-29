@@ -99,6 +99,9 @@ def build(project, output, controls, platform):
     shutil.copyfile(
         controls.with_name("tool_browser.dart"), project / "lib/tool_browser.dart"
     )
+    shutil.copyfile(
+        controls.with_name("image_proof.dart"), project / "lib/image_proof.dart"
+    )
     shutil.copyfile(controls, project / "lib/controls.dart")
     shutil.copyfile(controls.with_name("pipe.dart"), project / "lib/pipe.dart")
     for image in ("logo.png", "icon.png"):
@@ -185,6 +188,7 @@ def main():
     if (
         not args.controls.is_file()
         or not args.controls.with_name("pipe.dart").is_file()
+        or not args.controls.with_name("image_proof.dart").is_file()
         or not args.controls.with_name("tool_browser.dart").is_file()
         or not args.controls.with_name("appearance.dart").is_file()
         or not args.controls.with_name("record_clock.dart").is_file()
@@ -192,7 +196,7 @@ def main():
         or not args.controls.with_name("visual_block.dart").is_file()
     ):
         parser.error(
-            "Provide Hug's controls.dart with pipe.dart, tool_browser.dart, appearance.dart, record_clock.dart, record_views.dart and visual_block.dart in the same directory."
+            "Provide Hug's controls.dart with pipe.dart, image_proof.dart, tool_browser.dart, appearance.dart, record_clock.dart, record_views.dart and visual_block.dart in the same directory."
         )
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
