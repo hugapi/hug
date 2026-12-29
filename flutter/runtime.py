@@ -1173,6 +1173,10 @@ def select(
                     and f["name"] in ("cursor", "limit")
                 )
             )
+            # CLI list codecs share the source hint for repeated text.
+            # The Flutter editor only implements lists of strings.
+            and (f.get("type") or "").removesuffix(" | None")
+            not in ("list[int]", "list[float]", "list[bool]")
             and (not selected_text or "." not in f["name"])
             for f in item["fields"]
         )

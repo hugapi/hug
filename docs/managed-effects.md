@@ -23,7 +23,11 @@ The first command reads syntax. The second returns a preview receipt.
 The third writes two rows. The fourth uses recorded results without adding
 rows. The last one rejects changed cents. For an existing application
 parameter named dry_run or record, use `hug run --local FUNCTION` to route
-its flags directly to Python. That command disables managed CLI modes. Look in `audit.jsonl` after each
+its flags directly to Python. That command disables managed CLI modes.
+For an ordinary remote command with a similarly named flag, put
+`--on SOCKET` before the function. A trailing destination combined with a
+managed flag is refused. Managed rehearsal is local only.
+Look in `audit.jsonl` after each
 step. The audit callback writes even during dry run and replay.
 
 **Only inspection avoids importing the application.** All execution modes

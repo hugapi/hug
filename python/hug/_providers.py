@@ -251,8 +251,11 @@ async def _scoped(handler, steps, roots, values, request, context, kwargs):
 
 
 def identify(provider, authorization):
+    from ._effects import reading
+
     try:
-        actor = provider(Request(authorization))
+        with reading():
+            actor = provider(Request(authorization))
     except PermissionError:
         raise
     except Exception:  # noqa: BLE001 - do not log credential-bearing failures

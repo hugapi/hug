@@ -448,7 +448,7 @@ def purchase(n:int)->int:
     def test_cli_option_and_child_guard(self):
         (self.root / "guard.py").write_text("""from pathlib import Path
 import sys, subprocess, hug
-def deploy(dry_run:bool=False)->bool:
+def deploy(dry_run:bool=False,record:bool=False)->bool:
     if not dry_run:
         Path("deployed").touch()
     return dry_run
@@ -475,6 +475,13 @@ def child()->bool:
             )
 
         self.assertEqual(dry("deploy").returncode, 0)
+        subprocess.run(
+            [HUG, "run", "deploy", "--dry-run", "--record"],
+            cwd=self.root,
+            timeout=10,
+            capture_output=True,
+            check=True,
+        )
         passed = subprocess.run(
             [HUG, "run", "--local", "deploy", "--dry-run"],
             cwd=self.root,
@@ -635,3 +642,24 @@ def child()->bool:
         with self.assertRaisesRegex(hug.EffectError, "eager"):
             asyncio.run(escape())
         self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_protected_form_identity_is_read_only(self):
+        (self.root / "protected.py").write_text("""import app
+import hug
+from pathlib import Path
+
+def who(request):
+    try:
+        app.send_email("no")
+    except hug.EffectError:
+        Path("refused").touch()
+    return "Ada"
+
+@hug.ui("/form",provide={"_actor":who})
+def submit(cents:int,*,_actor)->str:
+    return app.checkout(cents)
+""")
+        with server(self.root, "protected.py", dev=True) as host:
+            self.assertEqual(api_request(host, "/form", Authorization="demo")[0], 200)
+            self.assertTrue((self.root / "refused").exists())
+            self.assertFalse((self.root / "demo.sqlite3").exists())
