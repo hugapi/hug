@@ -29,6 +29,8 @@ Start with the community wheel in tools/check_community.py. Use the same
 hug.extensions manifest and public APIs for official wheels. Keep package
 dependencies, docs, build metadata and tests with the extension. Run
 tools/check_extension_boundaries.py and test from a copied source tree.
+Pass quoted wheel and sdist globs to the same checker to scan generated
+modules and stubs in each built distribution before installation.
 Keep Rust dispatch generic. Never import an extension to list, check,
 preview or complete it. Reject ambiguous aliases before loading code.
 Do not treat a lease, visibility or progress event as authority to retry.

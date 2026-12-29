@@ -13,6 +13,7 @@ on:
       - crates/hug-cli/src/designer.rs
       - crates/hug-render/**
       - crates/hug-source/**
+      - tools/check_extension_boundaries.py
       - tools/check_wheel.py
       - tools/check_notices.py
       - packaging/notices/**
@@ -86,6 +87,8 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/studio-target
           CARGO_NET_OFFLINE: "true"
         run: python -IB -m pip wheel --no-index --no-deps --no-build-isolation --no-cache-dir --pre --find-links designer/artifacts/source --no-binary=hug-studio --wheel-dir designer/wheelhouse hug-studio
+      - name: Check public imports in the packaged editor
+        run: python -I tools/check_extension_boundaries.py "designer/artifacts/source/hug_studio-*.tar.gz" "designer/wheelhouse/hug_studio-*.whl"
       - name: Verify separate offline installs, reinstall and remove the editor
         run: python -IB designer/tools/check_install.py designer/wheelhouse
       - name: Install shared libraries required by Qt on the headless runner

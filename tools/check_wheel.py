@@ -346,6 +346,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.hug.json",
             "examples/**/*.hug.toml",
             "examples/inventory/pyproject.toml",
+            "tools/check_extension_boundaries.py",
             "tools/check_openapi_clients.py",
             "browser_tests/test_application_docs.py",
             "benchmarks/first_class/**/*.py",
