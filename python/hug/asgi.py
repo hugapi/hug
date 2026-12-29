@@ -74,7 +74,7 @@ class Application:
                 raise ValueError("Map exact HTTP paths to ASGI applications.")
             if any(
                 route.http
-                and _native.route_conflict(path, route.kind, route.name, route.kind)
+                and _native.route_conflict(path, "protocol", route.name, route.kind)
                 for route in bindings(self._app)
             ):
                 raise ValueError(f"Duplicate protocol path {path}")

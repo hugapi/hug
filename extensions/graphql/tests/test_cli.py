@@ -45,6 +45,12 @@ class Commands(unittest.TestCase):
                 modules["danger.py"]["candidates"], {"ok": "read", "unclear": "unknown"}
             )
             self.assertEqual(len(modules["benefit.py"]["declarations"]), 2)
+        for args in (
+            ("schema", "inventory.py", "--preview"),
+            ("--port", "8000", "inventory.py", "--preview"),
+        ):
+            report = json.loads(self.command("graphql", *args))
+            self.assertEqual(len(report["modules"]), 1)
         self.assertIn("graphql", self.command("extensions", "completion", "bash"))
         self.assertIn("--explicit", self.command("graphql", "docs"))
         (self.root / "pyproject.toml").write_text(
@@ -58,7 +64,7 @@ class Commands(unittest.TestCase):
         pkg.mkdir()
         (pkg / "__init__.py").touch()
         (pkg / "read.py").write_text(
-            "def ping()->int:return 2\ndef write()->int:return save()\n"
+            "def ping():return 2\ndef write()->int:return save()\n"
         )
         (pkg / "read.pyi").write_text("def ping()->int: ...\n")
         self.assertIn("shop_read_ping", self.command("graphql", "schema", "."))

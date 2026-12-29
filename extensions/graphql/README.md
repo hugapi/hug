@@ -63,8 +63,11 @@ from hug.asgi import Application
 from hug_graphql import schema
 from hug_graphql.server import Endpoint, Limits
 
-app = Application(inventory, host="127.0.0.1:8000",
-    protocols={"/graphql": Endpoint(schema(inventory), limits=Limits(cost=200))})
+app = Application(
+    inventory,
+    host="127.0.0.1:8000",
+    protocols={"/graphql": Endpoint(schema(inventory), limits=Limits(cost=200))},
+)
 ```
 
 A file without registrations uses Hug's implicit local candidates, including

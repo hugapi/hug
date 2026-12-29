@@ -14,6 +14,9 @@ license = "MIT"
 [project.entry-points."hug.extensions"]
 hug-graphql = "hug_graphql"
 
+[tool.setuptools]
+packages = ["hug_graphql"]
+
 [tool.setuptools.package-data]
 hug_graphql = ["hug-extension.json", "py.typed"]
 

@@ -1,3 +1,4 @@
+import asyncio
 import dataclasses
 import enum
 import inspect
@@ -11,6 +12,28 @@ import graphql as g
 from hug import extensions as ext
 
 from . import ID, Binding
+
+
+def checked(kind, value):
+    """Never let a scalar serializer stringify an unexpected private record."""
+    if value is None:
+        return None
+    if g.is_non_null_type(kind):
+        return checked(kind.of_type, value)
+    if g.is_list_type(kind):
+        if type(value) not in (list, tuple, set):
+            raise TypeError("Expected a collection")
+        return [checked(kind.of_type, item) for item in value]
+    allowed = {
+        g.GraphQLID: (str, int),
+        g.GraphQLString: (str,),
+        g.GraphQLBoolean: (bool,),
+        g.GraphQLInt: (int,),
+        g.GraphQLFloat: (float, int),
+    }
+    if kind in allowed and type(value) not in allowed[kind]:
+        raise TypeError("Unexpected result type")
+    return value
 
 
 def registrations(module, explicit, prefix):
@@ -89,7 +112,9 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                 def read(obj, info):
                     if type(obj) is not hint:
                         raise TypeError("Unexpected record type")
-                    return ext.read_field(obj, info.field_name)
+                    return checked(
+                        info.return_type, ext.read_field(obj, info.field_name)
+                    )
 
                 extra = nested.get(hint, {})
                 if public.keys() & extra.keys():
@@ -106,7 +131,11 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                     out_type=lambda values: hint(**values),
                 )
                 if input
-                else g.GraphQLObjectType(hint.__name__, fields)
+                else g.GraphQLObjectType(
+                    hint.__name__,
+                    fields,
+                    is_type_of=lambda obj, info: type(obj) is hint,
+                )
             )
         return cache[key]
 
@@ -151,11 +180,22 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                 read_only=entry.kind != "mutation",
             )
 
-        async def resolve(obj, info, **values):
-            async with call(obj, info, values) as result:
-                return result
+        async def resolve(obj, info, /, **values):
+            context = info.context or {}
+            if context.get("closed"):
+                raise RuntimeError("Operation ended")
+            active = context.get("active")
+            task = asyncio.current_task()
+            if active is not None:
+                active.add(task)
+            try:
+                async with call(obj, info, values) as result:
+                    return checked(info.return_type, result)
+            finally:
+                if active is not None:
+                    active.discard(task)
 
-        async def subscribe(obj, info, **values):
+        async def subscribe(obj, info, /, **values):
             async with call(obj, info, values) as events:
                 async for event in events:
                     yield event
@@ -168,7 +208,9 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
             result = t.get_args(result)[0]
             options = {
                 "subscribe": subscribe,
-                "resolve": lambda event, info, **kw: event,
+                "resolve": lambda event, info, /, **kw: checked(
+                    info.return_type, event
+                ),
             }
         return g.GraphQLField(
             project(result),
@@ -188,6 +230,10 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
             if entry.name in target or entry.name.startswith("_"):
                 raise ValueError(f"Duplicate or private GraphQL field {entry.name}")
             target[entry.name] = operation(fn, entry)
+    if not roots["query"]:
+        raise ValueError(
+            "No GraphQL queries. Declare @hug.graphql.query() or check exports and effect classification."
+        )
     result = g.GraphQLSchema(
         **{
             kind: g.GraphQLObjectType(kind.title(), fields)

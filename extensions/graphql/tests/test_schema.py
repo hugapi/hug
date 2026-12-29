@@ -198,3 +198,66 @@ def tag(value:Tag)->Tag:return value
             variables={"tag": "coffee"},
         )
         self.assertEqual(response.json()["data"]["tag"], "COFFEE")
+
+    async def test_non_null_failure_cancels_siblings_before_request_exit(self):
+        module = self.module("""
+import asyncio
+from contextlib import asynccontextmanager
+events=[]
+started=asyncio.Event()
+@hug.provider(scope="request")
+@asynccontextmanager
+async def account(request):
+    try:
+        yield "account"
+    finally:
+        events.append("released")
+@query(provide={"_account":account})
+async def slow(_account)->int:
+    try:
+        started.set()
+        await asyncio.sleep(1)
+        events.append("late")
+        return 1
+    finally:
+        events.append("closed")
+@query()
+async def broken()->int:
+    await started.wait()
+    raise ValueError
+""")
+        result = await self.request(Endpoint(schema(module)), "{slow broken}")
+        self.assertIsNone(result.json()["data"])
+        self.assertEqual(module.events, ["closed", "released"])
+
+    async def test_bad_result_never_stringifies_private_records(self):
+        module = self.module("""
+from dataclasses import dataclass
+from hug_graphql import ID
+@dataclass
+class Secret:
+    _label:str="not for clients"
+@query()
+@hug.local()
+def broken()->str:return Secret()
+@query()
+def ids()->list[ID]:return [Secret()]
+""")
+        app = Endpoint(schema(module))
+        for query in ("{broken}", "{ids}"):
+            response = await self.request(app, query)
+            self.assertNotIn("not for clients", response.text)
+            self.assertIn("errors", response.json())
+
+    async def test_decorator_identity(self):
+        module = self.module("""
+def echo(info:str)->str:return info
+original=echo
+echo=hug.graphql.query()(echo)
+assert echo is original
+del original
+echo=hug.cli()(hug.mcp()(hug.get("/echo")(echo)))
+""")
+        self.assertEqual(module.echo("direct"), "direct")
+        result = await self.request(Endpoint(schema(module)), '{echo(info:"hi")}')
+        self.assertEqual(result.json(), {"data": {"echo": "hi"}})

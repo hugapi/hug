@@ -13,6 +13,59 @@ from . import _cache
 from .client import revision
 
 
+async def cancel(tasks):
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def connected(receive, work):
+    async def disconnect():
+        while (await receive())["type"] != "http.disconnect":
+            pass
+
+    operation = asyncio.create_task(work)
+    listener = asyncio.create_task(disconnect())
+    try:
+        await asyncio.wait((operation, listener), return_when=asyncio.FIRST_COMPLETED)
+        if operation.done():
+            return operation.result()
+    finally:
+        await cancel((operation, listener))
+
+
+async def execute(schema, doc, options, root=None):
+    # A non-null field failure can finish graphql-core execution while
+    # sibling resolver tasks are still using the request's providers.
+    active = set()
+    context = dict(options["context_value"], active=active)
+    cache = {}
+    token = _cache.set(cache)
+    try:
+        result = g.execute(
+            schema, doc, root_value=root, **(options | {"context_value": context})
+        )
+        if inspect.isawaitable(result):
+            result = await result
+        return encode(output(result))
+    finally:
+        context["closed"] = True
+        await cancel(tuple(active))
+        await cancel([task for _, _, group in cache.values() for task in group])
+        _cache.reset(token)
+
+
+def unique(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate JSON key")
+    return data
+
+
+def invalid_number(value):
+    raise ValueError("Expected a finite JSON number")
+
+
 @dataclass(frozen=True)
 class Limits:
     bytes: int = 65536
@@ -116,8 +169,6 @@ class Endpoint:
             return await fail(415)
         if sum(k == b"authorization" for k, v in scope["headers"]) > 1:
             return await fail(400)
-        cache = {}
-        token = _cache.set(cache)
         try:
             async with asyncio.timeout(self.limits.seconds):
                 raw = bytearray()
@@ -130,7 +181,9 @@ class Endpoint:
                         return await fail(413)
                     if not part.get("more_body"):
                         break
-                data = json.loads(raw)
+                data = json.loads(
+                    raw, object_pairs_hook=unique, parse_constant=invalid_number
+                )
                 if (
                     not isinstance(data, dict)
                     or not isinstance(data.get("query"), str)
@@ -164,69 +217,44 @@ class Endpoint:
                     "variable_values": data.get("variables"),
                     "operation_name": data.get("operationName"),
                 }
-                async with protocol_request(
-                    options["context_value"]["authorization"],
-                    read_only=op.operation != g.OperationType.MUTATION,
+                subscription = op.operation == g.OperationType.SUBSCRIPTION
+                if subscription and b"text/event-stream" not in headers.get(
+                    b"accept", b""
                 ):
-                    if op.operation == g.OperationType.SUBSCRIPTION:
-                        if b"text/event-stream" not in headers.get(b"accept", b""):
-                            return await fail(406)
+                    return await fail(406)
+
+                async def run():
+                    async with protocol_request(
+                        options["context_value"]["authorization"],
+                        read_only=op.operation != g.OperationType.MUTATION,
+                    ):
+                        if not subscription:
+                            return await execute(self.schema, doc, options)
                         stream = await g.create_source_event_stream(
                             self.schema, doc, **options
                         )
                         if isinstance(stream, g.ExecutionResult):
                             return await fail(400)
-                        await start(200, b"text/event-stream")
+                        async with aclosing(stream):
+                            await start(200, b"text/event-stream")
+                            async for event in stream:
+                                payload = await execute(
+                                    self.schema, doc, options, event
+                                )
+                                await body(
+                                    b"event: next\ndata: " + payload + b"\n\n", True
+                                )
+                    await body(b"event: complete\ndata: {}\n\n")
 
-                        async def pump():
-                            async with aclosing(stream):
-                                async for event in stream:
-                                    result = g.execute(
-                                        self.schema, doc, root_value=event, **options
-                                    )
-                                    if inspect.isawaitable(result):
-                                        result = await result
-                                    await body(
-                                        b"event: next\ndata: "
-                                        + encode(output(result))
-                                        + b"\n\n",
-                                        True,
-                                    )
-                                await body(b"event: complete\ndata: {}\n\n")
-
-                        async def disconnect():
-                            while (await receive())["type"] != "http.disconnect":
-                                pass
-
-                        tasks = [asyncio.create_task(f()) for f in (pump, disconnect)]
-                        try:
-                            done, _ = await asyncio.wait(
-                                tasks, return_when=asyncio.FIRST_COMPLETED
-                            )
-                            for task in done:
-                                task.result()
-                        finally:
-                            for task in tasks:
-                                task.cancel()
-                            await asyncio.gather(*tasks, return_exceptions=True)
-                        return
-                    result = g.execute(self.schema, doc, **options)
-                    if inspect.isawaitable(result):
-                        result = await result
-                    payload = encode(output(result))
+                payload = await connected(receive, run())
+                if payload is not None:
                     await start(200)
                     await body(payload)
         except Exception as error:  # noqa: BLE001 - mask resolver and loader failures
             if not started:
                 await fail(408 if isinstance(error, TimeoutError) else 400)
-            else:
+            elif subscription:
                 with suppress(OSError):
                     await body(
                         b'event: next\ndata: {"errors":[{"message":"Stream closed"}]}\n\nevent: complete\ndata: {}\n\n'
                     )
-        finally:
-            tasks = [task for _, _, group in cache.values() for task in group]
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            _cache.reset(token)

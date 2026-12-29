@@ -40,7 +40,10 @@ def main(args, *, mode="graphql"):
     for path, parts, load in extensions.application_sources(target):
         modules.append(load())
         prefixes.append("".join(p + "_" for p in parts))
-    built = schema(*modules, explicit=options.explicit, prefixes=prefixes)
+    try:
+        built = schema(*modules, explicit=options.explicit, prefixes=prefixes)
+    except (TypeError, g.GraphQLError) as error:
+        raise ValueError(f"Check your public GraphQL declarations: {error}") from None
     if mode == "schema":
         print(g.print_schema(g.lexicographic_sort_schema(built)))
         return

@@ -10,6 +10,19 @@ from ._invariants import evaluate, requirements
 from ._signatures import require_shared_args, signature
 from .types import convert
 
+_protocol_target = ContextVar("protocol projection owner", default=None)
+
+
+@contextmanager
+def protocol_projection(fn):
+    """Leave the selected handler's result intact for its protocol serializer."""
+    token = _protocol_target.set(fn)
+    try:
+        yield
+    finally:
+        _protocol_target.reset(token)
+
+
 _strict = ContextVar("strict local invocation", default=False)
 
 
@@ -114,7 +127,11 @@ def _invocation(
     sig = composed_signature or signature(fn)
     require_shared_args(fn, sig)
     result_hint = sig.return_annotation
-    if transform is None and result_hint is not sig.empty:
+    if (
+        transform is None
+        and result_hint is not sig.empty
+        and _protocol_target.get() is not fn
+    ):
         from typing import Any, get_origin
 
         from ._schema import is_schema

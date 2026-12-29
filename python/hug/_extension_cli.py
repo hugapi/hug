@@ -97,6 +97,47 @@ def _completion(shell):
     print(script)
 
 
+def _protocol_review(hook, args, hooks):
+    """Use only literal completion metadata to skip actions and flag values."""
+    command = next(
+        (
+            h
+            for h in hooks
+            if h.distribution == hook.distribution
+            and h.name == hook.name
+            and namespace(h.kind) == "command"
+        ),
+        hook,
+    )
+    hints = command.completion
+    flags = hints.flags if hints else {}
+    actions = hints.positional[0] if hints and hints.positional else ()
+    words = iter(args)
+    paths = []
+    for word in words:
+        if word.startswith("-"):
+            if flags.get(word) is not None:
+                next(words, None)
+        elif word not in actions or Path(word).exists():
+            paths.append(word)
+    target = paths[-1] if paths else "."
+    entries = []
+    for path, parts, _ in application_sources(target):
+        declarations = list(inspect_source(path, hook.distribution))
+        candidates = (
+            {} if declarations or "--explicit" in args else interface_review(path)
+        )
+        entries.append(
+            {
+                "path": str(path),
+                "prefix": parts,
+                "declarations": declarations,
+                "candidates": candidates,
+            }
+        )
+    print(json.dumps({"executed": False, "modules": entries}, indent=2))
+
+
 def main(action, *args):
     if action == "extensions":
         verb, *rest = args or ("list",)
@@ -204,26 +245,7 @@ def main(action, *args):
                 if args and args[0] == "docs":
                     print(documentation(hook.distribution)[action])
                     return
-                words = args[1:] if args and args[0] in ("inspect", "check") else args
-                target = next((w for w in words if not w.startswith("-")), ".")
-                entries = []
-                for path, parts, _ in application_sources(target):
-                    declarations = list(inspect_source(path, hook.distribution))
-                    candidates = (
-                        {}
-                        if declarations or "--explicit" in args
-                        else interface_review(path)
-                    )
-                    entries.append(
-                        {
-                            "path": str(path),
-                            "prefix": parts,
-                            "declarations": declarations,
-                            "candidates": candidates,
-                        }
-                    )
-                print(json.dumps({"executed": False, "modules": entries}, indent=2))
-                return
+                return _protocol_review(hook, args, hooks)
             if "--preview" in args or "--dry-run" in args:
                 selectors = [a for a in args if a.startswith("@")]
                 if len(selectors) > 1:

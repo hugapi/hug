@@ -922,7 +922,7 @@ async def invocation(
     from types import SimpleNamespace
 
     from ._effects import reading
-    from ._local import raw
+    from ._local import protocol_projection, raw
     from ._providers import Request, plan
     from ._surfaces import check_policy
 
@@ -967,9 +967,10 @@ async def invocation(
                     if shared:
                         scope.values[key] = acquired[step]
             private = {key: acquired[step] for key, step in roots.items()}
-            value = invoke(function, **values, **private)
-            if inspect.isawaitable(value):
-                value = await value
+            with protocol_projection(fn):
+                value = invoke(function, **values, **private)
+                if inspect.isawaitable(value):
+                    value = await value
             if hasattr(value, "aclose"):
                 resources.push_async_callback(value.aclose)
             yield value
