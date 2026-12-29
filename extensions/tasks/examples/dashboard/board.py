@@ -27,6 +27,13 @@ def _allowed():
     )
 
 
+def _row_count(actor, value):
+    rows = value.get("rows") if isinstance(value, dict) else value
+    if type(rows) is not int or rows < 0:
+        raise PermissionError("No public row count")
+    return rows
+
+
 def _controls():
     return Controls(
         _queue(),
@@ -39,9 +46,7 @@ def _controls():
                 and action in {"result", "cancel", "retry", "resume"}
             )
         ),
-        project_result=lambda actor, value: (
-            value["rows"] if isinstance(value, dict) else value
-        ),
+        project_result=_row_count,
     )
 
 
