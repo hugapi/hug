@@ -51,6 +51,13 @@ class Event:
 events = db.collection("events", Event)
 
 
+def _activity_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise hug.InputError("name", "Enter a name.")
+    return name
+
+
 def create_activity(
     name: str,
     icon: str = "★",
@@ -60,9 +67,8 @@ def create_activity(
     anchor: Anchor = "Start",
 ):
     """Leave unit blank to count logs. Zero minutes means stopwatch."""
-    if not name.strip():
-        raise hug.InputError("name", "Enter a name.")
-    activities.add(Activity(name.strip(), icon, unit.strip(), minutes, repeat, anchor))
+    name = _activity_name(name)
+    activities.add(Activity(name, icon, unit.strip(), minutes, repeat, anchor))
     return "Activity saved"
 
 
@@ -76,13 +82,12 @@ def change_activity(
     repeat: Minutes,
     anchor: Anchor,
 ):
-    if not name.strip():
-        raise hug.InputError("name", "Enter a name.")
+    name = _activity_name(name)
     try:
         activities.update(
             entry,
             revision,
-            name=name.strip(),
+            name=name,
             icon=icon,
             unit=unit.strip(),
             minutes=minutes,

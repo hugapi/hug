@@ -1,0 +1,19 @@
+{
+  "api": [
+    1,
+    1
+  ],
+  "hooks": [
+    {
+      "kind": "command",
+      "name": "ai_review",
+      "target": "hug_review:review",
+      "description": "Preview or confirm a minimized readability review."
+    },
+    {
+      "kind": "function",
+      "name": "offline_questions",
+      "target": "hug_review:fake"
+    }
+  ]
+}

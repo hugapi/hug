@@ -77,6 +77,23 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     };
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
+    if matches!(action, "init" | "agents") {
+        if action == "agents" && target.is_none() {
+            add("init check update instructions");
+        } else if context.last().is_some_and(|s| s == "--target") {
+            add("agents claude skill");
+        } else if target != Some("instructions") {
+            if action == "init" {
+                add("--agents");
+            }
+            add("--target --dry-run --diff");
+        }
+        return out;
+    }
+    if action == "mcp" && context.iter().any(|s| s == "--development") {
+        add("--allow");
+        return out;
+    }
     if action == "extensions" && target.is_none() {
         add("list inspect check new stubs docs completion");
         return out;
@@ -280,7 +297,9 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             add("--tui");
             add("--ui");
         }
-        ("mcp", None) if prefix.starts_with('-') => add("--extension --preview --explicit"),
+        ("mcp", None) if prefix.starts_with('-') => {
+            add("--development --extension --preview --explicit")
+        }
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
         ("adapt", Some(_)) => {
             let args = &context[2..];
@@ -481,7 +500,8 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("check", None) => add("--examples --json --stdin --strict --runtime"),
+        ("check", None) => add("--examples --json --stdin --strict --runtime --readability"),
+        ("check", Some(_)) => add("--readability --json"),
         ("list", None) => add("--json"),
         ("diff", _) => add("--json --strict"),
         _ => {}

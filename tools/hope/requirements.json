@@ -6012,6 +6012,30 @@
     "state": "Manual verification required"
   },
   {
+    "id": "301-authoring",
+    "hope": "301",
+    "section": "A review practice for humans and coding agents",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Offer project guidance and import-free questions while preserving local edits and access boundaries.",
+    "source": [
+      "python/hug/SKILL.md",
+      "python/hug/_authoring.py",
+      "python/hug/_readability.py",
+      "python/hug/_development.py",
+      "crates/hug-cli/src/main.rs",
+      "docs/authoring.md"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_authoring.py::Authoring.test_lifecycle",
+      "tests/test_authoring.py::Authoring.test_guide",
+      "tests/test_authoring.py::Authoring.test_rules",
+      "tests/test_authoring.py::Authoring.test_stdio"
+    ],
+    "gap": "Stdio needs the optional MCP SDK. Static heuristics cannot establish runtime authority or human comprehension."
+  },
+  {
     "id": "301-review",
     "hope": "301",
     "section": "Measure comprehension",
@@ -6019,7 +6043,9 @@
     "category": "guidance",
     "description": "A reviewer should be able to explain a rule change and its consequences.",
     "source": [
-      "CONTRIBUTING.md"
+      "CONTRIBUTING.md",
+      "ai/BENCHMARK.md",
+      "ai/trials.py"
     ],
     "suite": "manual",
     "tests": [],

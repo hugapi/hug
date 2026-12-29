@@ -330,6 +330,9 @@ signature without importing the file.
 
 ## Check a file offline
 
+For [human-first authoring](docs/authoring.md), try `hug agents instructions`
+and `hug check . --readability`. Both work offline without a model.
+
 ```sh
 hug list
 hug inspect file.py --json

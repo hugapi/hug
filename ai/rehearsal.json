@@ -1,0 +1,92 @@
+{
+  "evidence": "synthetic",
+  "python": "3.12.16",
+  "guide_sha256": "6e2cc64be65f6077313176e10c1f38ad02107cfb6121938735d4c3e8632ff529",
+  "note": "CLI behavior and harness time only. Identical handwritten Hug code. No agent, model usage or reviewer.",
+  "cells": [
+    {
+      "arm": "plain",
+      "edit": 0,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 7.97
+    },
+    {
+      "arm": "plain",
+      "edit": 2,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 8.17
+    },
+    {
+      "arm": "plain",
+      "edit": 5,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 8.22
+    },
+    {
+      "arm": "plain",
+      "edit": 10,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 8.48
+    },
+    {
+      "arm": "guided",
+      "edit": 0,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 9.34
+    },
+    {
+      "arm": "guided",
+      "edit": 2,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 9.39
+    },
+    {
+      "arm": "guided",
+      "edit": 5,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 9.21
+    },
+    {
+      "arm": "guided",
+      "edit": 10,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 9.1
+    },
+    {
+      "arm": "argparse",
+      "edit": 0,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 2.12
+    },
+    {
+      "arm": "argparse",
+      "edit": 2,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 2.06
+    },
+    {
+      "arm": "argparse",
+      "edit": 5,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 2.0
+    },
+    {
+      "arm": "argparse",
+      "edit": 10,
+      "attempts": 9,
+      "passed": 9,
+      "harness_seconds": 2.11
+    }
+  ]
+}

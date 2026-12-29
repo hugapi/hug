@@ -1,5 +1,17 @@
 # Implementation status
 
+**Human-first authoring · draft, local trials.** See the
+[guide](docs/authoring.md), [proposal](../HOPE/drafts/HOPE-9999--Human-First-AI-Assisted-Development.md)
+at HOPE revision `0eda5edc906a13c562b0d9a9df46f77f32133963` and
+[synthetic evaluation](ai/BENCHMARK.md). Check the installed wheel with
+`python -I -m unittest discover -s tests -p test_authoring.py` and the
+optional MCP SDK. The [provider rehearsal](extensions/review/README.md)
+uses a copied extension wheel and a fake. Test with
+`python -I -m unittest discover -s extensions/review/tests`.
+Run `python tools/hope_status.py --verify --requirement 301-authoring --wheel WHEEL`
+to associate the evidence with the installed package. Real human review,
+cross-model trials and independent integration review remain open.
+
 **Extensions and managed tasks · partial, local review.** The
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)

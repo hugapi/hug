@@ -54,6 +54,9 @@ Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recurs
   list       Find public functions and classes without importing the project
   adapt      Turn a library callable into an editable Python function
   library    Browse a Python module or package without importing it
+  init       Create a project with --agents or add local guidance
+  agents     Show instructions or init, check and update managed guidance
+  check . --readability    Ask offline maintenance questions without imports
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
   inspect    Read a signature or explain a file layout (--layout) without imports
   docs       Read --manual, print Markdown for a function or preview a project
@@ -292,6 +295,14 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "agents" | "init")
+        || (action == "check" && env::args().skip(2).any(|s| s == "--readability"))
+        || (action == "mcp" && env::args().skip(2).any(|s| s == "--development"))
+    {
+        let mut command = catalog(&catalog_python()?, "hug._authoring");
+        command.arg(action);
+        return launch(command, args);
+    }
     if let Some(result) = project::dispatch(&action, &env::args().skip(2).collect::<Vec<_>>()) {
         return result;
     }

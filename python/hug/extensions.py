@@ -17,6 +17,8 @@ from pathlib import Path
 
 API = 1
 _COMMANDS = {
+    "agents",
+    "init",
     "extensions",
     "build",
     "install",

@@ -54,8 +54,10 @@ dependencies = ["hug>=3.0.0a2,<4"]
     )
     (package / "py.typed").touch()
     (package / "__init__.py").write_text("""def decorate():
+    # This placeholder preserves direct calls. Add metadata here only when needed.
     def mark(function):
         return function
+
     return mark
 """)
 
