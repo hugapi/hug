@@ -40,9 +40,14 @@ _SCALARS = {
 
 def _shape(annotation, include, *, for_openapi=False):
     """Describe selected fields once for both diff and response schemas."""
+    from ._marshmallow import is_schema, plan
     from .types import result_type
 
     annotation = result_type(annotation)
+    if is_schema(annotation):
+        _selection(annotation, include)
+        schema, _ = plan(annotation, output=True)
+        return ("list[record]" if annotation.many else "record"), None, schema
     types = {}
     # Runtime diff has no vocabulary for positions or arbitrary mapping keys.
     # Only the public schema needs to descend into these containers.

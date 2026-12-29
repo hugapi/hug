@@ -271,6 +271,10 @@ def compile_result(annotation, include=None, *, local_datetime=False):
         }
 
     def build(hint, path, records, selection=None):
+        from ._marshmallow import is_schema, result
+
+        if is_schema(hint):
+            return result(hint)
         if hint is inspect.Signature.empty or hint is Any:
             return dynamic
         if hint is None:

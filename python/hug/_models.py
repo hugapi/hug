@@ -34,6 +34,10 @@ def public_fields(cls):
 
 
 def model_kind(annotation):
+    from ._marshmallow import is_schema
+
+    if is_schema(annotation):
+        return "models" if annotation.many else "model"
     if is_model(annotation):
         return "model"
     if (
@@ -130,6 +134,10 @@ def _correction(name, schema, error):
 
 
 def request_model(annotation, name, kind):
+    from ._marshmallow import is_schema, request
+
+    if is_schema(annotation):
+        return request(annotation, name)
     from pydantic import VERSION, TypeAdapter, ValidationError
 
     if not VERSION.startswith("2.") or int(VERSION.split(".")[1]) < 12:

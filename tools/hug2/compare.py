@@ -15,7 +15,18 @@ from unittest.mock import patch
 
 BASE = "c588961850408aa1956296125e0132acd9fd84d7"
 HERE = Path(__file__).resolve()
+ADDITIONAL = {
+    "authentication_login": "authentication",
+    "sqlalchemy_create": "sqlalchemy_example/demo/app",
+}
 CASES = {
+    "authentication_login": [
+        ("/token_generation", {"body": {"username": "sample", "password": "invalid"}})
+    ],
+    "sqlalchemy_create": [
+        ("/create_user", {"body": {}}),
+        ("/create_user2", {"body": {}}),
+    ],
     "quick_start/first_step_1": [],
     "quick_start/first_step_2": [("/happy_birthday", {"name": "HUG", "age": "1"})],
     "quick_start/first_step_3": [("/happy_birthday", {"name": "HUG", "age": "1"})],
@@ -61,7 +72,11 @@ CASES = {
     "sink_example": [("/all/hello", {})],
     "cli_object": [],
     "multiple_files/api": [("/part1", {})],
-    "sqlalchemy_example/demo/app": [("/hello", {}), ("/protected", {})],
+    "sqlalchemy_example/demo/app": [
+        ("/hello", {}),
+        ("/protected", {}),
+        ("/hello2", {}),
+    ],
     "marshmallow_example": [
         ("/dateadd", {"value": "2020-01-01T10:00:00", "addend": "1"})
     ],
@@ -204,13 +219,14 @@ def probe(key, old):
             return a + b
 
         return [add("1", "2"), add("x", "2"), add()]
-    path = Path("examples", key + ".py").resolve()
+    source = ADDITIONAL.get(key, key)
+    path = Path("examples", source + ".py").resolve()
     os.chdir(path.parent)
     sys.path.insert(
-        0, str(path.parent.parent if key.endswith("demo/app") else path.parent)
+        0, str(path.parent.parent if source.endswith("demo/app") else path.parent)
     )
     module = importlib.import_module(
-        "demo.app" if key.endswith("demo/app") else path.stem
+        "demo.app" if source.endswith("demo/app") else path.stem
     )
     if key == "test_happy_birthday":
         module.tests_happy_birthday()
@@ -269,7 +285,7 @@ def probe(key, old):
             )
         if key == "write_once":
             results.append(get.call_count)
-        if key == "sqlalchemy_example/demo/app":
+        if source == "sqlalchemy_example/demo/app":
             from demo.context import session_factory
             from demo.models import TestModel, TestUser
 
@@ -362,8 +378,11 @@ def gaps(report):
         if not entry["probe"]:
             entry["status"] = "inventory only"
             continue
-        case = report["cases"][key]
-        entry["status"] = "exact observation" if case["match"] else "difference"
+        related = [key, *(name for name, target in ADDITIONAL.items() if target == key)]
+        entry["observations"] = {k: report["cases"][k]["match"] for k in related}
+        entry["status"] = (
+            "exact observation" if all(entry["observations"].values()) else "difference"
+        )
         entry["source_line_delta"] = 0
         entry["client_change"] = "unchanged request"
         entry["added_interfaces"] = []

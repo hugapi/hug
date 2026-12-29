@@ -153,7 +153,7 @@ a timer explicitly with `hug.directives.Timer`.
 | Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Scalar lists accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
-| Models | Existing Pydantic v2 plan, Marshmallow field conversion and local schema load/dump | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
+| Models | Existing Pydantic v2 plan, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
 | UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Scalar clients support explicit stubs. |
 
 Supply `versions=1` or `versions=range(2,5)` for explicit /v1 or /v2 through /v4
@@ -232,17 +232,57 @@ providers commit. If cleanup fails, the redirect is withheld. Keep request
 middleware on the declaring module. Serving only a group with module
 middleware is refused, even for handlers imported from another module.
 
+## Use a Marshmallow schema on a JSON operation
+
+The optional runtime adapter uses the same native JSON model binding as
+Pydantic. This example uses Marshmallow 3.26.
+
+```python
+import hug
+from marshmallow import Schema, fields, validate
+
+class Line(Schema):
+    sku = fields.String(required=True)
+    quantity = fields.Integer(required=True, validate=validate.Range(min=1))
+
+orders = hug.Group()
+
+@orders.post("/line", inputs={"line": ("body", "")})
+def check(line: Line()) -> Line():
+    return line
+
+with hug.TestClient(orders) as client:
+    assert client.post("/line", json={"sku": "A", "quantity": 2}).status_code == 200
+    assert client.post("/line", json={"sku": "A", "quantity": 0}).status_code == 400
+```
+
+Omit `inputs=` to send the same object under the `line` key. Declare
+String, Integer, Float, Boolean or Nested fields with direct public names.
+Wire types are checked before load, so a quoted number is rejected for
+an integer field. A schema can expand to 512 fields and 16 nested levels.
+Each collection accepts up to 128 records. OpenAPI includes required fields,
+nullability, numeric Range and string Length. Application validators can
+add further checks at runtime.
+
+The output must supply every dump field. Load-only fields are omitted.
+Serialization receives a detached public dictionary and Hug checks the
+result again. For SQLAlchemy, load the selected columns before returning
+the record. Missing columns, lazy attributes and properties cannot trigger
+queries or getters during projection. Use separate public schemas for
+different views. Field aliases and arbitrary custom field classes need an
+explicit adapter. These schema instances require live declarations. Static
+inspection never instantiates them.
+
 ## Routes that require migration
 
 In legacy HTTP mode a fixed GET or POST with a public secret input or a
-Marshmallow schema instance is reserved and unavailable. The client emits
+Marshmallow input schema outside the supported subset is reserved and unavailable. The client emits
 a runtime warning and exposes `client.legacy_issues[(method, path)]` after
 startup. Requests to the exact route receive 501 without running the handler.
 This keeps sibling routes usable without publishing secret inputs or claiming
 the unsupported operation works. With generated HTTP docs enabled, startup
 fails instead of advertising an unavailable operation. Replace password
-parameters with explicit credential verification and schema objects with
-public fields. A mounted module can use its parent's legacy context factory
+parameters with explicit credential verification and use public schema fields. A mounted module can use its parent's legacy context factory
 and cleanup. Defining context hooks in both modules requires an explicit
 choice.
 
@@ -265,10 +305,14 @@ modules and examples without an independent probe.
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | Basic success, missing, invalid and malformed credentials, and missing and invalid API keys and tokens match. The separate login operation requires migration. |
 | Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
-| SQLAlchemy | The synchronous test matches the greeting, protected denial and committed rows in a fresh session. User creation and schema output require migration. |
+| SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes require migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 
-All 27 selected observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+27 of 29 observations match, including four local probes. The extra login
+and user creation probes intentionally record differences. The old invalid
+login returns 200 and the unauthenticated creation requests return 401.
+The compatibility client refuses these public password inputs with 501.
+The user count remains unchanged. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
 and uses the compatibility test helper. The selected dependency pins are
 fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
 They are optional to the installed Hug 3 framework. The managed tutorial

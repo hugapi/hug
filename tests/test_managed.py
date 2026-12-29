@@ -247,6 +247,112 @@ class Managed(unittest.TestCase):
             ]["application/json"]["schema"]
             self.assertEqual(schema["properties"]["values"]["items"]["type"], "integer")
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_schema_plan(self):
+        from marshmallow import Schema, fields, post_dump, validate
+
+        from hug._projection import ProjectionError, compile_result
+
+        calls = []
+
+        class Line(Schema):
+            name = fields.String(required=True, validate=validate.Length(min=1))
+            count = fields.Integer(required=True, validate=validate.Range(min=1))
+            internal = fields.String(load_only=True)
+
+        class Batch(Schema):
+            items = fields.Nested(Line, many=True, required=True)
+
+            @post_dump
+            def extra(self, data, **kwargs):
+                calls.append("serialize")
+                return dict(data, _private="not public")
+
+        app = hug.Group()
+
+        @app.post("/check", inputs={"batch": ("body", "")})
+        def check(batch: Batch()) -> Batch():
+            calls.append("handler")
+            return batch
+
+        @app.post("/named")
+        def named(batch: Batch()) -> Batch():
+            return batch
+
+        route = hug.openapi(app)["paths"]["/check"]["post"]
+        source = route["requestBody"]["content"]["application/json"]["schema"][
+            "properties"
+        ]["items"]
+        target = route["responses"]["200"]["content"]["application/json"]["schema"][
+            "properties"
+        ]["items"]
+        self.assertEqual(source["items"]["properties"]["count"]["minimum"], 1)
+        self.assertEqual(source["items"]["properties"]["name"]["minLength"], 1)
+        self.assertEqual(target["maxItems"], 128)
+        self.assertNotIn("internal", target["items"]["properties"])
+        self.assertEqual(calls, [])
+        with hug.TestClient(app) as client:
+            row = {"name": "a", "count": 1}
+            reply = client.post(
+                "/check", json={"items": [dict(row, internal="hidden")]}
+            )
+            self.assertEqual(reply.json(), {"items": [row]})
+            for items in (
+                [row] * 129,
+                [dict(row, count=0)],
+                [dict(row, count=True)],
+                [dict(row, count="2")],
+                [dict(row, _private="bad")],
+                [dict(row, name="")],
+            ):
+                failure = client.post("/check", json={"items": items})
+                self.assertEqual(failure.status_code, 400)
+                self.assertNotIn("_private", failure.text)
+            self.assertEqual(
+                client.post("/named", json={"batch": {"items": [row]}}).json(),
+                {"items": [row]},
+            )
+            self.assertEqual(
+                client.post(
+                    "/named", json={"batch": {"items": [dict(row, count=-1)]}}
+                ).status_code,
+                400,
+            )
+        self.assertEqual(calls, ["handler", "serialize", "serialize"])
+
+        class Accessor:
+            @property
+            def name(self):
+                calls.append("getter")
+                return "hidden"
+
+        with self.assertRaises(ProjectionError):
+            compile_result(Line())(Accessor())
+        self.assertNotIn("getter", calls)
+
+        class Secret(Schema):
+            password = fields.String(required=True)
+
+        rejected = hug.Group(docs=False)
+
+        @rejected.post("/secret")
+        def secret(data: Secret()):
+            calls.append("secret")
+
+        with (
+            self.assertRaisesRegex(ValueError, "nonsensitive"),
+            hug.TestClient(rejected),
+        ):
+            self.fail()
+        with (
+            self.assertWarnsRegex(RuntimeWarning, "nonsensitive"),
+            hug.TestClient(rejected, legacy_http=True) as c,
+        ):
+            self.assertEqual(c.post("/secret", json={}).status_code, 501)
+        self.assertNotIn("secret", calls)
+
     def test_legacy_refusal(self):
         app = hug.Group(docs=False)
         invoked = []

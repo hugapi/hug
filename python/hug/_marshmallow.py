@@ -1,0 +1,187 @@
+"""Optional Marshmallow adapters for live, explicitly declared wire schemas."""
+
+import inspect
+import json
+import sys
+from types import GetSetDescriptorType
+
+from ._errors import InputError
+from ._signatures import _sensitive
+
+
+class UnsupportedSchema(ValueError):
+    """A planning error with a developer-facing migration instruction."""
+
+
+def is_schema(hint):
+    module = sys.modules.get("marshmallow.schema")
+    base = vars(module).get("Schema") if module else None
+    return base is not None and any(t is base for t in type(hint).__mro__)
+
+
+def _read_field(value, key, path):
+    """Only read stored values. Never cause a lazy ORM load or call a getter."""
+    from ._projection import ProjectionError, _read
+
+    if type(value) is dict:
+        if key in value:
+            return value[key]
+        raise ProjectionError(f"{path}: missing field")
+    orm = sys.modules.get("sqlalchemy.orm.attributes")
+    attribute = vars(orm).get("InstrumentedAttribute") if orm else None
+    if attribute and type(inspect.getattr_static(value, key, None)) is attribute:
+        storage = inspect.getattr_static(value, "__dict__", None)
+        if type(storage) is GetSetDescriptorType and storage.__name__ == "__dict__":
+            values = storage.__get__(value)
+            if type(values) is dict and key in values:
+                return values[key]
+        raise ProjectionError(f"{path}: load the ORM field before returning it")
+    return _read(value, key, path)
+
+
+def plan(schema, *, output):
+    from marshmallow import fields, missing, validate
+
+    from ._projection import ProjectionError, _scalar
+
+    kinds = {
+        fields.String: (str, "string"),
+        fields.Integer: (int, "integer"),
+        fields.Boolean: (bool, "boolean"),
+        fields.Float: (float, "number"),
+    }
+    remaining = 512
+
+    def visit(model, many, depth):
+        nonlocal remaining
+        if depth > 16:
+            raise UnsupportedSchema(
+                "Use a nonrecursive Marshmallow schema up to 16 levels."
+            )
+        properties = {}
+        required = []
+        members = {}
+        for key, field in (model.dump_fields if output else model.load_fields).items():
+            remaining -= 1
+            if remaining < 0:
+                raise UnsupportedSchema("Use at most 512 expanded Marshmallow fields.")
+            if not key.isidentifier() or key.startswith("_") or _sensitive(key):
+                raise UnsupportedSchema("Use public nonsensitive Marshmallow fields.")
+            if field.attribute is not None or field.data_key is not None:
+                raise UnsupportedSchema(
+                    "Use direct Marshmallow field names without aliases."
+                )
+            if type(field) is fields.Nested:
+                spec, read = visit(
+                    field.schema, field.many or field.schema.many, depth + 1
+                )
+            elif type(field) in kinds:
+                kind, label = kinds[type(field)]
+                spec = {"type": label}
+                if not output:
+                    for validator in field.validators:
+                        if type(validator) is validate.Range and kind in (int, float):
+                            if type(validator.min) in (int, float):
+                                spec[
+                                    "minimum"
+                                    if validator.min_inclusive
+                                    else "exclusiveMinimum"
+                                ] = validator.min
+                            if type(validator.max) in (int, float):
+                                spec[
+                                    "maximum"
+                                    if validator.max_inclusive
+                                    else "exclusiveMaximum"
+                                ] = validator.max
+                        if type(validator) is validate.Length and kind is str:
+                            if validator.min is not None:
+                                spec["minLength"] = validator.min
+                            if validator.max is not None:
+                                spec["maxLength"] = validator.max
+                            if validator.equal is not None:
+                                spec["minLength"] = spec["maxLength"] = validator.equal
+
+                def read(value, path, kind=kind):
+                    if kind is float and type(value) is int and abs(value) <= 2**53:
+                        value = float(value)
+                    if type(value) is not kind:
+                        raise ProjectionError(f"{path}: expected {kind.__name__}")
+                    return _scalar(value, kind, path)
+            else:
+                raise UnsupportedSchema(
+                    f"{key}: use a scalar or nested Marshmallow field."
+                )
+            if field.allow_none:
+                spec = {"anyOf": [spec, {"type": "null"}]}
+            if output and field.dump_default is not missing:
+                raise UnsupportedSchema(
+                    f"{key}: return an explicit value instead of a dump default."
+                )
+            properties[key] = spec
+            if output or field.required:
+                required.append(key)
+            members[key] = read, field.allow_none
+        if not properties:
+            raise UnsupportedSchema("Use a Marshmallow schema with public fields.")
+        shape = {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": False,
+        }
+
+        def record(value, path):
+            if not output and (
+                type(value) is not dict or value.keys() - members.keys()
+            ):
+                raise ProjectionError(f"{path}: expected a closed JSON object")
+            result = {}
+            for key, (read, nullable) in members.items():
+                if not output and key not in value and key not in required:
+                    continue
+                location = path + "." + key
+                item = _read_field(value, key, location)
+                result[key] = (
+                    None if item is None and nullable else read(item, location)
+                )
+            return result
+
+        if not many:
+            return shape, record
+
+        def rows(value, path):
+            if type(value) not in (list, tuple) or len(value) > 128:
+                raise ProjectionError(f"{path}: expected up to 128 records")
+            return [record(item, f"{path}[{i}]") for i, item in enumerate(value)]
+
+        return {"type": "array", "items": shape, "maxItems": 128}, rows
+
+    return visit(schema, schema.many, 0)
+
+
+def request(schema, name):
+    from marshmallow import RAISE, ValidationError
+
+    from ._projection import ProjectionError
+
+    shape, check = plan(schema, output=False)
+
+    def validate(encoded):
+        value = json.loads(encoded)
+        try:
+            return schema.load(check(value, name), unknown=RAISE)
+        except (ValidationError, ProjectionError):
+            raise InputError(name, f"Check the value at {name}.") from None
+
+    return json.dumps(shape, allow_nan=False), validate
+
+
+def result(schema):
+    _, read = plan(schema, output=True)
+
+    def project(value, path, active):
+        # Serialization runs on a detached public copy, never on a live ORM
+        # entity. Recheck the result before allowing it onto any transport.
+        return read(schema.dump(read(value, path)), path)
+
+    return project

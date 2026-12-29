@@ -163,6 +163,86 @@
     ],
     "match": true
   },
+  "authentication_login": {
+    "oracle": [
+      [
+        200,
+        "Invalid username and/or password for user: sample",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        501,
+        {
+          "error": "This operation requires migration."
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "sqlalchemy_create": {
+    "oracle": [
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      {
+        "committed": [],
+        "users": 1
+      }
+    ],
+    "candidate": [
+      [
+        501,
+        {
+          "error": "This operation requires migration."
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        501,
+        {
+          "error": "This operation requires migration."
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      {
+        "committed": [],
+        "users": 1
+      }
+    ],
+    "match": false
+  },
   "quick_start/first_step_1": {
     "oracle": [
       {
@@ -841,8 +921,39 @@
           "www-authenticate": "basic realm=\"simple\""
         }
       ],
+      [
+        200,
+        {
+          "users": [
+            {
+              "name": "hello"
+            },
+            {
+              "name": "world"
+            },
+            {
+              "name": ":)"
+            },
+            {
+              "name": "hello"
+            },
+            {
+              "name": "world"
+            },
+            {
+              "name": ":)"
+            }
+          ]
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
       {
         "committed": [
+          "hello",
+          "world",
+          ":)",
           "hello",
           "world",
           ":)"
@@ -870,8 +981,39 @@
           "www-authenticate": "basic realm=\"simple\""
         }
       ],
+      [
+        200,
+        {
+          "users": [
+            {
+              "name": "hello"
+            },
+            {
+              "name": "world"
+            },
+            {
+              "name": ":)"
+            },
+            {
+              "name": "hello"
+            },
+            {
+              "name": "world"
+            },
+            {
+              "name": ":)"
+            }
+          ]
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
       {
         "committed": [
+          "hello",
+          "world",
+          ":)",
           "hello",
           "world",
           ":)"

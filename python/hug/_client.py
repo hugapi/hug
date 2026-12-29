@@ -44,16 +44,14 @@ def _migration_issue(entry, sig):
         for name, p in sig.parameters.items()
     ):
         return "Use an explicit credential verifier instead of public secret inputs."
-    if any(
-        any(
-            base.__module__ == "marshmallow.schema" and base.__name__ == "Schema"
-            for base in type(hint).__mro__
-        )
-        for hint in (*hints, sig.return_annotation)
-    ):
-        return (
-            "Convert Marshmallow schemas to public fields and explicit result records."
-        )
+    from ._marshmallow import UnsupportedSchema, is_schema, plan
+
+    for hint in hints:
+        if is_schema(hint):
+            try:
+                plan(hint, output=False)
+            except UnsupportedSchema as exc:
+                return str(exc)
     return None
 
 
