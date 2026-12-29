@@ -1,6 +1,7 @@
 """Trusted website compiler. Only source planning runs before the trust boundary."""
 
 import argparse
+import ast
 import ctypes
 import hashlib
 import importlib.metadata
@@ -224,6 +225,50 @@ def inputs(path, config, extra=()):
     return {key: file.read_bytes() for key, file in sorted(files.items())}
 
 
+def local_imports(root, entry, loaded):
+    """Include project-local imports even when they are inside a lazy helper."""
+    pending = [entry, *(root / name for name in loaded if name.endswith(".py"))]
+    found = set()
+    while pending:
+        file = pending.pop()
+        if file in found:
+            continue
+        if file.resolve() != file:
+            raise ValueError("Symlinked Python dependency")
+        found.add(file)
+        for node in ast.walk(ast.parse(file.read_bytes(), filename=str(file))):
+            if isinstance(node, ast.Import):
+                imports = [alias.name for alias in node.names]
+                base = root
+            elif isinstance(node, ast.ImportFrom):
+                base = root if not node.level else file.parents[node.level - 1]
+                if not base.is_relative_to(root):
+                    raise ValueError("Import outside the website project")
+                imports = [
+                    ".".join(filter(None, (node.module, alias.name)))
+                    for alias in node.names
+                ]
+            else:
+                continue
+            for name in imports:
+                folder = base
+                for part in name.split("."):
+                    if part == "*":
+                        break
+                    folder = folder / part
+                    if folder.is_symlink():
+                        raise ValueError("Symlinked Python package")
+                    init = folder / "__init__.py"
+                    if init.is_file():
+                        pending.append(init)
+                    elif folder.with_suffix(".py").is_file():
+                        pending.append(folder.with_suffix(".py"))
+                        break
+                    elif not folder.is_dir():
+                        break
+    return {file.relative_to(root).as_posix() for file in found}
+
+
 def dependency_keys(sources, table, assets, base, origin):
     # Invalidate all Python and collection consumers conservatively. Follow
     # literal Jinja inheritance/includes, falling back to the whole tree.
@@ -392,6 +437,7 @@ def build(args):
             and Path(filename).is_relative_to(root)
         ):
             extra.add(Path(filename).relative_to(root).as_posix())
+    extra.update(local_imports(root, path, extra))
     if any(not (root / item).exists() for item in config.get("include", [])):
         raise ValueError("Missing site.toml include dependency")
     sources = inputs(path, config, sorted(extra))

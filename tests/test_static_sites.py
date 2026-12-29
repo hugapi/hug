@@ -146,6 +146,29 @@ def home():return "only at runtime"
         (self.root / "priv.csv").write_text("canary")
         for prelude, expr in [
             ("import settings", "settings.API_KEY"),
+            (
+                "customers=[]\ntry:\n from settings import customers\nexcept ImportError: pass",
+                "customers[0]",
+            ),
+            ("customers=[]\nfrom settings import *", "customers[0]"),
+            ('rows=[];rows+=list(open("priv.csv"))', "rows[0]"),
+            ('rows=[];rows.extend(open("priv.csv"))', "rows[0]"),
+            ('info={};info["home"]=os.getenv("HOME")', 'info["home"]'),
+            ('label="";label,other=os.getenv("HOME"),1', "label"),
+            ('label=""\nif (label:=os.getenv("HOME")):pass', "label"),
+            (
+                'label=""\ndef load():\n global label\n label=os.getenv("HOME")\nload()',
+                "label",
+            ),
+            ('class Config: support:str=os.getenv("HOME")', "Config.support"),
+            (
+                'class Settings(dict): pass\ncfg=Settings(home=os.getenv("HOME"))',
+                'cfg["home"]',
+            ),
+            (
+                'def load(cls):return os.getenv("HOME")\n@load\nclass Settings:pass',
+                "Settings",
+            ),
             ("from settings import customers", "customers[0]"),
             ('with open("priv.csv") as f: rows=list(f)', "rows[0]"),
             ('if True: X=os.getenv("HOME")', "X"),
@@ -163,19 +186,22 @@ def home():return "only at runtime"
         for name in ("lib", "posts"):
             (self.root / name).mkdir()
         (self.root / "lib/__init__.py").touch()
+        (self.root / "lib/outer.py").write_text(
+            "def label():\n from .data import value\n return value"
+        )
         helper = self.root / "lib/data.py"
         helper.write_text('label="old"')
         post = self.root / "posts/test.md"
         post.write_text("first")
         self.app.write_text("""from pathlib import Path
-from lib.data import label
+from lib.outer import label
 import hug
 notes=hug.collection(Path(__file__).parent/"posts")
 @hug.page("/", static=True)
-def home():return hug.text(label+notes[0].body)
+def home():return hug.text(label()+notes[0].body)
 """)
         for label, text in (("old", "first"), ("new", "first"), ("new", "last")):
-            helper.write_text(f'label="{label}"')
+            helper.write_text(f'value="{label}"')
             post.write_text(text)
             self.build(".", "--hybrid")
             self.assertIn(label + text, (self.out / "public/index.html").read_text())
@@ -190,6 +216,8 @@ from pathlib import Path
 def home():return hug.html('<a href="/hello/bob">Open</a>')
 @hug.page("/hello/{name}",static=False)
 def greet(name:str):return hug.html('<a href="/">Home</a><form method="post" action="/send"></form>')
+@hug.delete("/")
+def remove():return "removed"
 @hug.post("/send")
 def submit(message:str):
     Path(__file__).with_name("saved.txt").write_text(message)
@@ -203,6 +231,8 @@ def submit(message:str):
                     HTTPConnection(urlsplit(url).netloc, timeout=5)
                 ) as conn,
             ):
+                conn.request("DELETE", "/repo/")
+                self.assertEqual(conn.getresponse().read(), b'"removed"')
                 conn.request("GET", "/repo/hello/two%20words")
                 response = conn.getresponse().read()
                 self.assertIn(b'href="/repo/"', response)

@@ -181,15 +181,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         prefix = "public/" if site.info["entry"] else ""
         name = prefix + path[1:]
-        if name.rstrip("/") + "/index.html" in site.info["files"] or path == "/":
+        read = self.command in ("GET", "HEAD")
+        if read and (
+            name.rstrip("/") + "/index.html" in site.info["files"] or path == "/"
+        ):
             if not path.endswith("/"):
                 return self.reply(
                     308, b"", "text/plain", [("Location", site.base + path + "/")]
                 )
             name += "index.html"
-        if name in site.info["files"]:
-            if self.command not in ("GET", "HEAD"):
-                return self.send_error(405)
+        if read and name in site.info["files"]:
             data = (site.out / name).read_bytes()
             if digest(data) != site.info["files"][name]:
                 return self.send_error(503)
@@ -202,7 +203,14 @@ class Handler(BaseHTTPRequestHandler):
             r["mode"] == "dynamic" and matches(r["pattern"], url)
             for r in site.info["routes"]
         ):
-            return self.send_error(404)
+            present = (
+                prefix + url.strip("/") + ("/" if url != "/" else "") + "index.html"
+            )
+            return self.send_error(
+                405
+                if present in site.info["files"] or name in site.info["files"]
+                else 404
+            )
         length = self.headers.get("Content-Length", "0")
         if (
             not length.isdecimal()

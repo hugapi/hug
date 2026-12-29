@@ -30,7 +30,8 @@ def model(path):
     decoded = source.decode(encoding)
     codec = "utf8" if encoding == "utf-8-sig" else encoding
     literals = {}
-    lines = source.splitlines(keepends=True)
+    lines = re.findall(rb"[^\r\n]*(?:\r\n|\r|\n|$)", source)
+    text_lines = re.split(r"\r\n|\r|\n", decoded)
     for fn in ast.parse(source).body:
         if not isinstance(fn, ast.FunctionDef):
             continue
@@ -84,7 +85,7 @@ def model(path):
                 ):
                     continue
                 start = sum(map(len, lines[: arg.lineno - 1]))
-                line = decoded.splitlines(keepends=True)[arg.lineno - 1].encode("utf8")
+                line = text_lines[arg.lineno - 1].encode("utf8")
 
                 def offset(column, line=line, start=start, first=arg.lineno == 1):
                     bom = 3 if first and encoding == "utf-8-sig" else 0

@@ -190,42 +190,116 @@ def inspect_body(fn, explicit, globals_, seen):
     return ""
 
 
-def plan(path):
-    rows = []
-    body = ast.parse(path.read_bytes(), filename=str(path)).body
-    globals_ = {
-        item.name: item
-        for item in body
-        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-    }
+def public_data(node, records):
+    """Recognize literal data and frozen records without calling constructors."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return all(public_data(v, records) for v in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(public_data(v, records) for v in node.keys + node.values)
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in records
+        and all(public_data(v, records) for v in node.args)
+        and all(k.arg and public_data(k.value, records) for k in node.keywords)
+    )
+
+
+def declarations(body):
+    """Separate explicit helper review from the much smaller automatic subset."""
+    known = {}
+    automatic = {}
+    records = set()
+    duplicate = set()
+    declarative = True
+
+    def bind(name, value):
+        if name in known:
+            duplicate.add(name)
+        known[name] = value
+
     for item in body:
         if isinstance(item, (ast.Import, ast.ImportFrom)):
             for alias in item.names:
                 name = alias.asname or alias.name.split(".")[0]
+                if name == "*":
+                    return {}, {}
                 trusted = (
-                    isinstance(item, ast.Import)
-                    and alias.name == "hug"
-                    and name == "hug"
+                    isinstance(item, ast.Import) and alias.name == name == "hug"
                 ) or (
                     isinstance(item, ast.ImportFrom)
-                    and item.module == "datetime"
-                    and item.level == 0
-                    and alias.name == name == "date"
+                    and not item.level
+                    and (item.module, alias.name, name)
+                    in {
+                        ("datetime", "date", "date"),
+                        ("dataclasses", "dataclass", "dataclass"),
+                    }
                 )
-                globals_[name] = None if trusted else alias
-        if isinstance(item, (ast.Assign, ast.AnnAssign)):
-            for target in (
-                item.targets if isinstance(item, ast.Assign) else [item.target]
+                bind(name, None if trusted else alias)
+                if trusted:
+                    automatic[name] = None
+        elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bind(item.name, item)
+            if any(isinstance(n, ast.Global) for n in ast.walk(item)):
+                declarative = False
+        elif isinstance(item, ast.ClassDef):
+            bind(item.name, item)
+            if (
+                not item.bases
+                and not item.keywords
+                and "dataclass" in automatic
+                and [ast.unparse(d) for d in item.decorator_list]
+                == ["dataclass(frozen=True)"]
+                and all(
+                    isinstance(n, ast.AnnAssign)
+                    and n.value is None
+                    and isinstance(n.target, ast.Name)
+                    and ast.unparse(n.annotation) in {"str", "int", "bool", "float"}
+                    for n in item.body
+                )
             ):
-                if isinstance(target, ast.Name) and item.value:
-                    globals_[target.id] = item.value
-    # A conditional assignment may replace a literal read earlier in the
-    # module. Do not use the first assignment to infer a public value.
-    for item in body:
-        if isinstance(item, (ast.If, ast.For, ast.With, ast.Try, ast.While, ast.Match)):
-            for node in ast.walk(item):
-                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                    globals_.pop(node.id, None)
+                records.add(item.name)
+                automatic[item.name] = item
+            else:
+                declarative = False
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)):
+            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+            if (
+                len(targets) == 1
+                and isinstance(targets[0], ast.Name)
+                and item.value is not None
+            ):
+                name = targets[0].id
+                bind(name, item.value)
+                if public_data(item.value, records):
+                    automatic[name] = item.value
+                else:
+                    declarative = False
+            else:
+                declarative = False
+        elif isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant) or (
+            isinstance(item, ast.Expr)
+            and isinstance(item.value, ast.Call)
+            and ast.unparse(item.value.func) in ("hug.site", "hug.assets")
+        ):
+            continue
+        else:
+            declarative = False
+    if not declarative or duplicate:
+        automatic = {
+            key: value
+            for key, value in automatic.items()
+            if value is None and key not in duplicate
+        }
+    return known, automatic
+
+
+def plan(path):
+    rows = []
+    body = ast.parse(path.read_bytes(), filename=str(path)).body
+    globals_, automatic = declarations(body)
     for fn in body:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -250,7 +324,12 @@ def plan(path):
                 if isinstance(route, ast.Constant) and type(route.value) is str
                 else ""
             )
-            why = reason(fn, dec, url, globals_) if url else "nonliteral route"
+            reviewed = any(k.arg in ("static", "generate") for k in dec.keywords)
+            why = (
+                reason(fn, dec, url, globals_ if reviewed else automatic)
+                if url
+                else "nonliteral route"
+            )
             for kw in dec.keywords:
                 if not why and kw.arg == "generate":
                     generator = globals_.get(ast.unparse(kw.value))

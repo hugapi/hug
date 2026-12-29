@@ -101,6 +101,9 @@ class Websites(unittest.TestCase):
     def test_studio(self):
         file = self.root / "app.py"
         source = b"""# A handwritten page\nfrom pathlib import Path\nimport hug\nPath("ran").touch()\n@hug.page("/")\ndef home(): return hug.heading("Coast")  # preserve\n"""
+        source = ("# A line separator \u2028 in a comment\n".encode() + source).replace(
+            b"\n", b"\r\n"
+        )
         file.write_bytes(source)
         page = self.browser.new_page()
         page.goto(self.launch("design", ".", "--site"))
