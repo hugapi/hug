@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from unittest import TestCase
 
 from hug_ai import Failure, Limit, Script, Session, Tool
@@ -75,3 +76,25 @@ class Tools(TestCase):
             Tool(private, allow=yes)
         with self.assertRaises(Failure):
             Tool(incorrect, allow=yes).propose(self.session, "{}")(yes)
+
+    def test_review_failure(self):
+        def unavailable(*args):
+            raise RuntimeError("private")
+
+        action = self.tool.propose(self.session, "{}")
+        with self.assertRaisesRegex(Failure, "before execution"):
+            action(unavailable)
+        self.assertEqual(self.events, [])
+
+    def test_dataclass_result(self):
+        @dataclass
+        class Receipt:
+            total: int
+
+        def quote(quantity: int) -> Receipt:
+            return Receipt(5 if quantity else "invalid")
+
+        tool = Tool(quote, allow=yes)
+        self.assertEqual(tool.propose(self.session, '{"quantity":1}')(yes), Receipt(5))
+        with self.assertRaises(Failure):
+            tool.propose(self.session, '{"quantity":0}')(yes)

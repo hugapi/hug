@@ -70,16 +70,31 @@ class Tool:
             if not lock.acquire(blocking=False):
                 raise Failure("Proposal already consumed")
             session.step(f"review {name}")
-            if (
-                review(name, values.model_dump_json()) is not True
-                or self.allow(**dict(values.model_copy(deep=True))) is not True
-            ):
+            try:
+                approved = review(name, values.model_dump_json()) is True
+                allowed = (
+                    approved
+                    and self.allow(**dict(values.model_copy(deep=True))) is True
+                )
+            except Exception:  # noqa: BLE001 - keep policy details private
+                session.history.append(f"review failed {name}")
+                raise Failure(
+                    "Review or authorization failed before execution"
+                ) from None
+            if not allowed:
                 session.history.append(f"denied {name}")
                 raise PermissionError("Tool execution denied")
             try:
                 result = self.function(**dict(values))
                 checked = self.result.validate_python(
                     result, strict=True, extra="forbid"
+                )
+                # Existing model/dataclass instances can bypass validation of their fields.
+                encoded = self.result.dump_json(checked, warnings="error")
+                if len(encoded) > session.max_bytes:
+                    raise ValueError
+                checked = self.result.validate_json(
+                    encoded, strict=True, extra="forbid"
                 )
             except Exception:  # noqa: BLE001 - redact untrusted exception details
                 session.history.append(f"failed {name}")

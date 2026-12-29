@@ -25,7 +25,7 @@ class Chat:
         self.url, self.token, self.transport = endpoint, token, transport
 
     async def __call__(self, model, prompt, max_tokens):
-        headers = {"Accept": "text/event-stream"}
+        headers = {"Accept": "text/event-stream", "Accept-Encoding": "identity"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         body = {
@@ -50,6 +50,8 @@ class Chat:
                 != "text/event-stream"
             ):
                 raise Failure("Expected an event stream")
+            if response.headers.get("content-encoding", "identity") != "identity":
+                raise Failure("Expected an uncompressed event stream")
             buffer = b""
             total = 0
             async for chunk in response.aiter_bytes():
