@@ -10391,5 +10391,40 @@
       "flutter/test_form_json.py::FormJson.test_only_submitted_json_and_only_this_attempt"
     ],
     "gap": "Local form session with short fixture inputs. No rendered error placement or saved long-document journey."
+  },
+  {
+    "id": "311-opening-status",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Show the opening status until Flutter signals its first frame and remove it by the time the logbook is ready.",
+    "source": [
+      "flutter/web/launch.js",
+      "flutter/test_browser.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_flutter_accessibility.py::FlutterAccessibility.test_opening_status_until_first_frame"
+    ],
+    "gap": "Installed Flutter renderer in Chromium. Checks DOM visibility at the frame event, without measuring first paint, elapsed time or spoken output."
+  },
+  {
+    "id": "311-draft-descriptions",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Describe populated Objects fields before focus and after cancelling review. Expose the transferred values on focus and remove stale hints on clearing and reset.",
+    "source": [
+      "flutter/lib/object_workspace.dart",
+      "flutter/test_browser.py",
+      "flutter/check_object_workspace_draft.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_flutter_accessibility.py::FlutterAccessibility.test_transferred_draft_descriptions"
+    ],
+    "gap": "Installed Flutter renderer and Pillow in Chromium. The description signals presence only. Literal values before focus and screen reader speech are unverified."
   }
 ]
