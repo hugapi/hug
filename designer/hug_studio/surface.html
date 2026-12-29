@@ -105,7 +105,7 @@
         })
       ).json();
       q("output").textContent =
-        result.error || ("save" in command ? "Saved" : "");
+        result.error || result.warning || ("save" in command ? "Saved" : "");
       if (result.error) return;
       style = result.style;
       ticket = result.ticket;
@@ -116,6 +116,8 @@
         "ink",
         "accent",
         "font",
+        "fontFile",
+        "backgroundImage",
         "gap",
         "radius",
         "breakpoint",

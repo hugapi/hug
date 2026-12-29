@@ -83,3 +83,72 @@ class SurfaceTests(unittest.TestCase):
             (root / "surface.style.json").write_text("{}")
             with self.assertRaises(ValueError):
                 load(root / "surface.json")
+
+    def test_unknown_fields_never_cross_build_boundary(self):
+        row = {"title": "Public", "body": "Draft"}
+        field = {
+            "name": "quantity",
+            "label": "Count",
+            "type": "int",
+            "control": "number",
+            "required": False,
+        }
+        model = document(
+            "demo",
+            "Title",
+            hug.column(
+                node("notebook", key="notes", items=[row]),
+                node("form", action=None, fields=[field], button="Check"),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for target, key in (
+                (model, "_actor"),
+                (model["root"], "_token"),
+                (row, "password_hash"),
+                (field, "default"),
+            ):
+                target[key] = "DO NOT PUBLISH"
+                (root / "surface.json").write_text(json.dumps(model))
+                for platform in ("linux", "web"):
+                    with self.assertRaisesRegex(ValueError, "undeclared"):
+                        build(root, platform, root / "output")
+                    self.assertFalse((root / "output").exists())
+                del target[key]
+
+    def test_install_repair(self):
+        import shutil
+        import subprocess
+
+        from hug.surface import distribution
+
+        if not shutil.which("flock") or not shutil.which("sh"):
+            self.skipTest("Linux installer")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "install.sh"
+            script.write_text(
+                Path(distribution.__file__)
+                .with_name("install.sh")
+                .read_text()
+                .replace("APP_NAME", "demo")
+                .replace("BUILD_NUMBER", "1")
+            )
+            dest = root / "dest"
+            (dest / ".install-lock").mkdir(parents=True)
+            (root / "bundle").mkdir()
+            exe = root / "bundle/demo"
+            exe.write_text("version one")
+            exe.chmod(0o700)
+            shutil.copytree(root / "bundle", dest / "1")
+            subprocess.run(["sh", script, dest], check=True, capture_output=True)
+            self.assertEqual((dest / "current/demo").read_text(), "version one")
+            exe.write_text("replacement")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["sh", script, dest], check=False, capture_output=True
+                ).returncode,
+                0,
+            )
+            self.assertEqual((dest / "current/demo").read_text(), "version one")

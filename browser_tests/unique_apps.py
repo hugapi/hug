@@ -69,6 +69,7 @@ def exercise(browser, base, profile, output, name, phone):
         search.fill("meadow")
         assert page.locator("nav button").count() == 1
         search.clear()
+    page.get_by_text("Saved on this device", exact=True).wait_for()
     assert not requests, requests
     context.close()
     context = browser.launch_persistent_context(profile, offline=True, **options)
@@ -83,6 +84,19 @@ def exercise(browser, base, profile, output, name, phone):
             page.locator(".preview strong").inner_text()
             == "Collect seed from the meadow."
         )
+        other = context.new_page()
+        other.goto(url)
+        stale = other.get_by_role("textbox", name="Note", exact=True)
+        stale.wait_for()
+        page.get_by_text("Write", exact=True).click()
+        page.get_by_role("textbox", name="Note", exact=True).fill("First tab wins")
+        other.get_by_text("Changed in another tab.", exact=False).wait_for()
+        stale.fill("Stale edit")
+        other.reload()
+        assert stale.input_value() == "First tab wins"
+        other.close()
+        page.get_by_text("Undo", exact=True).click()
+        page.get_by_text("Read", exact=True).click()
     label = name + ("-phone" if phone else "-desktop")
     page.screenshot(path=output / (label + ".png"), full_page=True)
     print(label, "offline restart passed", page.evaluate("performance.now()"), "ms")

@@ -20,6 +20,7 @@ save(
                 ],
             ),
         ),
+        app_id="org.hugtrial.bloom",
         tokens={
             "paper": "#e5eadb",
             "ink": "#233925",

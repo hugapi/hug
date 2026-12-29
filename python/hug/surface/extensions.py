@@ -55,8 +55,8 @@ class Extension:
         """Describe a custom element without loading the host implementation."""
         from . import node
 
-        if "web" not in self.targets or "-" not in self.name:
-            raise ValueError("Choose a web target and a custom element name")
+        if "-" not in self.name:
+            raise ValueError("Choose a custom element name")
         self.render("web", props, bindings={}, allowed=set())
         return node(
             "extension",

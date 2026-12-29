@@ -1,10 +1,13 @@
 """Exercise installed Studio in an isolated project copy."""
 
+import json
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -23,7 +26,10 @@ def launch(root):
 def check(page, root):
     with launch(root) as process:
         try:
-            page.goto(process.stdout.readline().strip())
+            url = process.stdout.readline().strip()
+            with socket.create_connection(("127.0.0.1", urlsplit(url).port)):
+                page.goto(url, timeout=3000)
+                page.get_by_label("gap", exact=True).wait_for(timeout=3000)
             page.get_by_role("combobox", name="Layout").select_option("row")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_text("Review", exact=True).press("Enter")
@@ -41,10 +47,17 @@ def check(page, root):
             page.get_by_text("Saved", exact=True).wait_for()
         finally:
             process.terminate()
+    assert "layout" not in json.loads((root / "surface.style.json").read_text())
+    path = root / "surface.json"
+    model = json.loads(path.read_text())
+    model["root"]["kind"] = "row"
+    path.write_text(json.dumps(model))
+    assert load(path)["root"]["kind"] == "row"
     with launch(root) as process:
         try:
             page.goto(process.stdout.readline().strip())
             page.get_by_label("gap", exact=True).wait_for()
+            page.get_by_text("Base document changed.", exact=False).wait_for()
             assert page.get_by_label("gap", exact=True).input_value() == "24px"
             page.get_by_label("gap", exact=True).fill("32px")
             page.get_by_text("Review", exact=True).click()

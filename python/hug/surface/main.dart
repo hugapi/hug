@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'widgets.dart' as plugins;
+
 typedef Node = Map<String, dynamic>;
 
 Future<void> main() async {
@@ -36,21 +38,37 @@ class Surface extends StatelessWidget {
   const Surface(this.model, this.directory, {super.key});
   final Node model;
   final Directory directory;
+  double pixels(String key, double fallback) =>
+      double.tryParse((model['tokens'][key] ?? '').replaceAll('px', '')) ??
+      fallback;
   Widget render(Node spec) {
     final kind = spec['kind'];
     switch (kind) {
       case 'column':
       case 'row':
         final children = [for (final item in spec['children']) render(item)];
-        return kind == 'row'
-            ? Wrap(spacing: 12, children: children)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: children,
+        final gap = pixels('gap', 12);
+        return LayoutBuilder(
+          builder: (context, size) {
+            if (kind == 'row' && size.maxWidth >= pixels('breakpoint', 600)) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: gap,
+                children: [for (final item in children) Expanded(child: item)],
               );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: gap,
+              children: children,
+            );
+          },
+        );
       case 'extension':
-        return Text(spec['fallback']);
+        return plugins.widgets[spec['tag']]?.call(
+              Map<String, dynamic>.unmodifiable(spec['props']),
+            ) ??
+            Text(spec['fallback']);
       case 'heading':
         return Semantics(
           header: true,
@@ -69,6 +87,7 @@ class Surface extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 2),
         );
       case 'board':
+      case 'album':
       case 'notebook':
         final key = spec['key'];
         if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(key)) {
@@ -87,13 +106,35 @@ class Surface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = model['tokens'];
+    ThemeData palette(bool dark) {
+      final paper = color(
+        dark ? tokens['darkPaper'] : tokens['paper'] ?? '#fafafa',
+      );
+      final ink = color(
+        dark ? tokens['darkInk'] ?? '#ffffff' : tokens['ink'] ?? '#202020',
+      );
+      final seed = color(
+        (dark ? tokens['darkAccent'] : null) ?? tokens['accent'] ?? '#4242cc',
+      );
+      final scheme = ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: ThemeData.estimateBrightnessForColor(paper),
+      ).copyWith(surface: paper, onSurface: ink);
+      final base = ThemeData(
+        colorScheme: scheme,
+        scaffoldBackgroundColor: paper,
+        fontFamily: tokens['fontFile'] != null ? 'Custom' : null,
+      );
+      return base.copyWith(
+        textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+      );
+    }
+
     return MaterialApp(
       title: model['title'],
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: color(tokens['accent'] ?? '#4242cc'),
-        scaffoldBackgroundColor: color(tokens['paper'] ?? '#fafafa'),
-      ),
+      theme: palette(false),
+      darkTheme: tokens['darkPaper'] == null ? null : palette(true),
       home: Scaffold(
         body: SafeArea(
           child: SingleChildScrollView(
@@ -156,7 +197,7 @@ class _CollectionState extends State<Collection> {
 
   void save({bool history = true}) {
     final next = jsonEncode(items);
-    if (next == saved) return;
+    if (next == saved && !message.startsWith('Could not save')) return;
     if (history) {
       past.add(saved);
       if (past.length > 60) past.removeAt(0);
@@ -174,7 +215,9 @@ class _CollectionState extends State<Collection> {
           setState(() => message = 'Saved on this device');
         }
       } on FileSystemException {
-        if (mounted) setState(() => message = 'Could not save. Check storage.');
+        if (mounted && next == saved) {
+          setState(() => message = 'Could not save. Check storage.');
+        }
       }
     });
   }
@@ -427,6 +470,7 @@ class _CollectionState extends State<Collection> {
   @override
   Widget build(BuildContext context) {
     final spatial = widget.spec['kind'] == 'board';
+    final garden = widget.spec['kind'] == 'album';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -440,16 +484,17 @@ class _CollectionState extends State<Collection> {
               onPressed: future.isEmpty ? null : () => move(future, past),
               child: const Text('Redo'),
             ),
-            FilledButton(
-              onPressed: spatial
-                  ? () => editCard(null)
-                  : () {
-                      items.insert(0, {'title': '', 'body': ''});
-                      select(0);
-                      save();
-                    },
-              child: Text(spatial ? 'Add card' : 'New note'),
-            ),
+            if (!garden)
+              FilledButton(
+                onPressed: spatial
+                    ? () => editCard(null)
+                    : () {
+                        items.insert(0, {'title': '', 'body': ''});
+                        select(0);
+                        save();
+                      },
+                child: Text(spatial ? 'Add card' : 'New note'),
+              ),
           ],
         ),
         if (spatial)
@@ -457,7 +502,65 @@ class _CollectionState extends State<Collection> {
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('Drag to move · Tap to edit · Arrow keys to nudge'),
           ),
-        if (spatial) board() else notebook(),
+        if (spatial)
+          board()
+        else if (garden) ...[
+          for (final plant in items) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: Image.asset(
+                plant['photo'],
+                height: 280,
+                fit: BoxFit.cover,
+                semanticLabel: plant['title'],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              plant['title'],
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            Text('Next care · ${plant["date"]}'),
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: () async {
+                    final date = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.parse(plant['date']),
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2200),
+                    );
+                    if (date != null && mounted) {
+                      plant['date'] = date.toIso8601String().substring(0, 10);
+                      save();
+                    }
+                  },
+                  child: const Text('Reschedule'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final today = DateTime.now();
+                    plant['date'] = DateTime(
+                      today.year,
+                      today.month,
+                      today.day + 7,
+                    ).toIso8601String().substring(0, 10);
+                    save();
+                  },
+                  child: const Text('Cared for · +7 days'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+          ],
+        ] else
+          notebook(),
+        if (message.startsWith('Could not save'))
+          TextButton(
+            onPressed: () => save(history: false),
+            child: const Text('Retry save'),
+          ),
         Semantics(liveRegion: true, child: Text(message)),
       ],
     );

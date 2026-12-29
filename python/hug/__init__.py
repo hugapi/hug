@@ -8,7 +8,6 @@ at the terminal for the offline guide.
 from typing import TYPE_CHECKING
 
 from . import authentication, directives, types
-from .surface import component
 from . import authentication as auth
 from ._compat import (
     API,
@@ -91,6 +90,7 @@ from ._response import FileResponse, Response, redirect, redirect_to
 from ._table_proof import preview_table
 from ._unique import Unique
 from .directives import directive
+from .surface import component
 from .types import create as type
 
 redirect.to = redirect_to

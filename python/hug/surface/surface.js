@@ -29,18 +29,68 @@ function button(parent, text, action) {
 }
 function store(spec, tools, render) {
   const key = "hug.surface/1/" + model.name + "/" + spec.key;
-  let items = JSON.parse(localStorage.getItem(key) ?? "null") ?? spec.items;
+  const persistent = spec.kind !== "register" || spec.persist === true;
+  let revision = null,
+    items = spec.items,
+    stale = false;
   const past = [],
     future = [];
-  function save(next) {
+  function conflict() {
+    stale = true;
+    statusLine.textContent =
+      "Changed in another tab. Copy unsaved edits, then reload.";
+    return false;
+  }
+  if (persistent) {
     try {
-      localStorage.setItem(key, JSON.stringify(next));
-      statusLine.textContent = "Saved on this device";
+      revision = localStorage.getItem(key);
+      const saved = JSON.parse(revision);
+      if (saved !== null) {
+        const rows = Array.isArray(saved) ? saved : saved.items;
+        if (!Array.isArray(rows)) throw Error();
+        items = rows;
+      }
     } catch {
-      statusLine.textContent = "Storage full or unavailable. Changes unsaved.";
-      return false;
+      stale = true;
+      statusLine.textContent =
+        "Cannot read device storage. No edits will be saved.";
     }
+    addEventListener("storage", (e) => {
+      if (
+        (e.key === null || e.key === key) &&
+        localStorage.getItem(key) !== revision
+      )
+        conflict();
+    });
+  }
+  let pending = Promise.resolve(true);
+  function save(next) {
+    if (!persistent) {
+      items = next;
+      return true;
+    }
+    if (stale) return false;
+    const write = () => {
+      if (stale || localStorage.getItem(key) !== revision) return conflict();
+      const encoded = JSON.stringify({
+        revision: crypto.randomUUID(),
+        items: next,
+      });
+      localStorage.setItem(key, encoded);
+      revision = encoded;
+      if (items === next) statusLine.textContent = "Saved on this device";
+      return true;
+    };
     items = next;
+    statusLine.textContent = "Saving…";
+    pending = pending
+      .then(() =>
+        navigator.locks ? navigator.locks.request(key, write) : write(),
+      )
+      .catch(() => {
+        statusLine.textContent = "Storage unavailable. Changes unsaved.";
+        return false;
+      });
     return true;
   }
   function move(from, to) {
@@ -60,6 +110,7 @@ function store(spec, tools, render) {
   }
   refresh();
   return {
+    flushed: () => pending,
     get items() {
       return items;
     },
@@ -314,6 +365,11 @@ function fields(spec, parent, submit) {
       input.step = "0.01";
       input.placeholder = "0.00";
     }
+    if (!f.required)
+      input.placeholder =
+        f.numericHint === undefined
+          ? "Use Python default"
+          : "Default: " + f.numericHint;
     return [f, input];
   });
   const send = el("button", form, spec.button);
@@ -324,14 +380,16 @@ function fields(spec, parent, submit) {
     e.preventDefault();
     if (send.disabled) return;
     const values = Object.fromEntries(
-      entries.map(([f, i]) => [
-        f.name,
-        f.control === "currency"
-          ? Math.round(Number(i.value) * 100)
-          : f.type === "int"
-            ? Number(i.value)
-            : i.value,
-      ]),
+      entries
+        .filter(([f, i]) => f.required || i.value !== "")
+        .map(([f, i]) => [
+          f.name,
+          f.control === "currency"
+            ? Math.round(Number(i.value) * 100)
+            : f.type === "int"
+              ? Number(i.value)
+              : i.value,
+        ]),
     );
     send.disabled = true;
     result.textContent = "Checking…";
@@ -342,10 +400,27 @@ function fields(spec, parent, submit) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
       });
-      if (!r.ok) throw Error("Rejected");
+      if (!r.ok) {
+        finish?.(null);
+        result.textContent =
+          {
+            400: "Entry rejected. Check the submitted values.",
+            422: "Entry rejected. Check the submitted values.",
+            401: "Sign in to continue.",
+            403: "Access denied.",
+            409: "Conflict. Refresh before editing again.",
+          }[r.status] ?? "Outcome unknown. Verify before retrying.";
+        return;
+      }
       const row = await r.json();
       if (finish) {
-        if (!finish(row)) {
+        if (
+          !row ||
+          typeof row.label !== "string" ||
+          !Number.isSafeInteger(row.cents)
+        )
+          throw Error("Unexpected response");
+        if (!(await finish({ label: row.label, cents: row.cents }))) {
           result.textContent = "Storage unavailable. Draft retained.";
           return;
         }
@@ -353,12 +428,9 @@ function fields(spec, parent, submit) {
         form.reset();
         entries[0][1].focus();
       } else result.textContent = JSON.stringify(row);
-    } catch (err) {
+    } catch {
       finish?.(null);
-      result.textContent =
-        err.message === "Rejected"
-          ? "Entry rejected. Enter a description and a non-zero amount within the allowed range."
-          : "Connection lost. Check the result before retrying.";
+      result.textContent = "Outcome unknown. Verify before retrying.";
     } finally {
       send.disabled = false;
     }
@@ -378,7 +450,7 @@ function register(spec, parent) {
   const money = (n) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency: "USD",
+      currency: spec.currency || "USD",
     }).format(n / 100);
   function draw() {
     const rows = (pending ? [pending, ...data.items] : data.items).filter((r) =>
@@ -404,7 +476,7 @@ function register(spec, parent) {
       pending = null;
       const ok = row && data.change((items) => items.unshift(row));
       draw();
-      return ok;
+      return ok && data.flushed();
     };
   });
   draw();
@@ -562,7 +634,7 @@ function mount(spec, parent) {
       return story(spec, parent);
     case "extension": {
       const ctor = customElements.get(spec.tag);
-      if (!ctor) return el("p", parent, spec.fallback);
+      if (!spec.targets.includes("web") || !ctor) return el("p", parent, spec.fallback);
       const widget = new ctor();
       widget.props = structuredClone(spec.props);
       parent.append(widget);

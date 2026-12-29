@@ -1,4 +1,5 @@
 {
+  "appId": "org.hugtrial.canvas",
   "version": "hug.surface/1",
   "name": "canvas",
   "title": "Field trip",

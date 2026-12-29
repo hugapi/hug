@@ -53,7 +53,9 @@
             "label": "Studio rent",
             "cents": -46000
           }
-        ]
+        ],
+        "persist": true,
+        "currency": "USD"
       }
     ]
   }

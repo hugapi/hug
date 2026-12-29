@@ -22,7 +22,10 @@ rows = [
 
 @hug.component
 def journal(header, entry, *, variant="register"):
-    return hug.column(header, {**entry, "kind": variant, "items": rows})
+    return hug.column(
+        header,
+        {**entry, "kind": variant, "items": rows, "persist": True, "currency": "USD"},
+    )
 
 
 save(

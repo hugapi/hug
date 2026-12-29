@@ -344,6 +344,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/unique/orbit/missions.json",
             "examples/unique/plugins/pyproject.toml",
             "examples/unique/plugins/ledger_stamp/stamp.js",
+            "examples/unique/ledger/client.js",
+            "examples/unique/plugins/ledger_stamp/stamp.dart",
             "tools/check_surface_linux.py",
             "browser_tests/unique_*.py",
             "tests/**/*.py",

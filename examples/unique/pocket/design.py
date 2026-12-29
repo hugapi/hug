@@ -13,6 +13,7 @@ save(
         "pocket",
         "Pocket",
         hug.column(hug.heading("Pocket"), node("notebook", key="notes", items=notes)),
+        app_id="org.hugtrial.pocket",
         tokens={"paper": "#fcf6ec", "accent": "#8c3823", "font": "Georgia, serif"},
     ),
     "surface.json",

@@ -9,4 +9,4 @@ requires-python = ">=3.11"
 dependencies = ["hug==3.0.0a2"]
 
 [tool.setuptools.package-data]
-ledger_stamp = ["*.js"]
+ledger_stamp = ["*.js", "*.dart"]

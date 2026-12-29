@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from ledger_stamp import badge, stamp
 from playwright.sync_api import sync_playwright
@@ -22,7 +23,30 @@ def main():
         == "Journal • USD"
     )
     subprocess.run([sys.executable, "-I", "plugin_build.py"], cwd="ledger", check=True)
+    from importlib.resources import as_file, files
+
+    with as_file(files("ledger_stamp").joinpath("stamp.js")) as script:
+        subprocess.run(
+            [
+                "hug",
+                "build",
+                "branded",
+                "--platform",
+                "web",
+                "--trusted-widget",
+                f"ledger-stamp={script}",
+                "--output",
+                "cli-site",
+            ],
+            cwd="ledger",
+            check=True,
+        )
+    assert (
+        Path("ledger/cli-site/ledger-stamp.js").read_bytes()
+        == Path("ledger/site/ledger-stamp.js").read_bytes()
+    )
     shutil.copyfile("ledger/client.html", "ledger/site/client.html")
+    shutil.copyfile("ledger/client.js", "ledger/site/client.js")
     with serve("ledger", 8731) as url, sync_playwright() as p:
         page = p.chromium.launch().new_page()
         page.set_default_timeout(5000)

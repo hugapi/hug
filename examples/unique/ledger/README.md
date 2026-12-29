@@ -22,5 +22,5 @@ belongs to the browser profile. It never charges a card or posts a payment.
 4. In a fresh copy, install the adjacent plugin with `pip install ../plugins`.
    Review its script before running `python plugin_build.py`. Start app.py.
    The journal stamp is a separately installed custom element.
-5. Copy client.html into the built site. Open /client.html on the same
+5. Copy client.html and client.js into the built site. Open /client.html on the same
    loopback origin. This client has no Hug imports and shares only the API.

@@ -97,13 +97,33 @@ def _build(args):
             or args.wheel
         ):
             raise ValueError("Keep source bundle options separate from --platform")
+        widgets = {}
+        for binding in args.trusted_widget:
+            tag, _, file = binding.partition("=")
+            path = Path(file)
+            suffix = ".js" if args.platform == "web" else ".dart"
+            if (
+                not re.fullmatch("[a-z][a-z0-9]*-[a-z0-9-]+", tag)
+                or tag in widgets
+                or path.suffix != suffix
+                or path.is_symlink()
+                or not path.is_file()
+                or path.stat().st_size > _LIMIT
+            ):
+                raise ValueError(
+                    f"Choose a distinct tag and trusted {suffix} file up to two MiB"
+                )
+            widgets[tag] = path.read_bytes()
         return build(
             Path(args.target),
             args.platform,
             args.output,
             args.build_number,
             args.android_arch,
+            trusted_widgets=widgets,
         )
+    if args.trusted_widget:
+        raise ValueError("Use --trusted-widget with --platform")
 
     from ._stubs import find_stub, provenance
 
@@ -369,6 +389,13 @@ def _build_options(commands):
         choices=("web", "linux", "windows", "macos", "android", "ios"),
         help="build a public surface.json project directory",
     )
+    build.add_argument(
+        "--trusted-widget",
+        action="append",
+        default=[],
+        metavar="TAG=FILE",
+        help="enable reviewed JavaScript or Dart with application privileges",
+    )
     build.add_argument("--build-number", type=int, default=1)
     build.add_argument(
         "--android-arch",
@@ -415,6 +442,7 @@ def main(*, installer=False):
         parser.error(f"{error.filename!a} already exists. Choose a new path")
     except (
         ValueError,
+        TypeError,
         OSError,
         SyntaxError,
         RecursionError,

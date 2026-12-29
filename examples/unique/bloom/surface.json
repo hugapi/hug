@@ -1,4 +1,5 @@
 {
+  "appId": "org.hugtrial.bloom",
   "version": "hug.surface/1",
   "name": "bloom",
   "title": "Bloom",

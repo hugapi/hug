@@ -1,12 +1,14 @@
 """Loopback Studio editor for explicit surface documents. No project imports."""
 
 import difflib
+import hashlib
 import json
 import os
 import secrets
 import tempfile
+import threading
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from hug.surface import VERSION, apply_style, validate
@@ -37,11 +39,15 @@ class Session:
             raise ValueError("Files changed on disk. Reopen Studio.")
         source, old = self.before
         model = validate(json.loads(source))
+        base = hashlib.sha256(source).hexdigest()
         if undo:
             if not self.history:
                 raise ValueError("Nothing to undo")
             next_bytes = self.history[-1]
         elif style is not None:
+            style = dict(style, base=base)
+            if style.get("layout") == model["root"]["kind"]:
+                style.pop("layout")
             next_bytes = (
                 json.dumps(style, indent=2, ensure_ascii=False) + "\n"
             ).encode()
@@ -69,7 +75,10 @@ class Session:
             "diff": diff,
             "ticket": ticket,
             "model": model,
-            "style": settings,
+            "style": {**settings, "layout": model["root"]["kind"]},
+            "warning": "Base document changed. Review inherited settings."
+            if settings.get("base", base) != base
+            else "",
             "undo": bool(self.history),
         }
 
@@ -85,6 +94,8 @@ class Session:
                     dir=self.path.parent, delete=False
                 ) as f:
                     temp = Path(f.name)
+                    if self.before[1] is not None:
+                        os.chmod(temp, self.path.stat().st_mode & 0o777)
                     f.write(data)
             if self.snapshot() != self.before:
                 raise ValueError("Files changed on disk. Reopen Studio.")
@@ -106,11 +117,17 @@ class Session:
 
 
 def launch(no_open):
-    session = Session(Path.cwd())
-    session.review()
+    lock = threading.Lock()
+    try:
+        session = Session(Path.cwd())
+        session.review()
+    except (OSError, TypeError, ValueError, KeyError) as exc:
+        raise SystemExit(f"Cannot open surface.json. {exc}") from None
     route = "/" + secrets.token_urlsafe(24)
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
         def log_message(self, *args):
             pass
 
@@ -146,17 +163,18 @@ def launch(no_open):
                 if not 0 < length <= 65536:
                     raise ValueError("Request too large")
                 command = json.loads(self.rfile.read(length))
-                if "save" in command:
-                    result = session.save(command["save"])
-                else:
-                    result = session.review(
-                        command.get("style"), command.get("undo", False)
-                    )
+                with lock:
+                    if "save" in command:
+                        result = session.save(command["save"])
+                    else:
+                        result = session.review(
+                            command.get("style"), command.get("undo", False)
+                        )
             except (ValueError, TypeError, OSError, KeyError) as error:
                 result = {"error": str(error)}
             self.reply(json.dumps(result).encode(), "application/json")
 
-    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         host = f"127.0.0.1:{server.server_port}"
         url = "http://" + host + route
         print(url, flush=True)

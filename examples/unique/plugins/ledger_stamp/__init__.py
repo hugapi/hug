@@ -5,7 +5,10 @@ from importlib.resources import files
 from hug.surface.extensions import Extension
 
 stamp = Extension(
-    "ledger-stamp", ("web", "cli", "tui"), {"currency": "str"}, "Currency in USD"
+    "ledger-stamp",
+    ("web", "cli", "tui", "flutter"),
+    {"currency": "str"},
+    "Currency in USD",
 )
 
 
@@ -15,3 +18,7 @@ def badge(currency):
 
 def module():
     return files(__package__).joinpath("stamp.js").read_bytes()
+
+
+def flutter_widget():
+    return files(__package__).joinpath("stamp.dart").read_bytes()

@@ -442,3 +442,17 @@ main:has(.album) form {
 main:has(.album) form input {
   width: min(100%, 290px);
 }
+button,
+select,
+.board button {
+  color: #202328;
+}
+form button,
+aside > button {
+  color: white;
+}
+form button:enabled:hover,
+aside > button:enabled:hover {
+  color: white;
+  background: #272832;
+}

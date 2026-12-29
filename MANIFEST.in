@@ -48,5 +48,6 @@ include examples/managed_effects/gateway.pyi examples/managed_effects/services.t
 include flutter/check_managed_effects.py
 include examples/unique/*/surface.json examples/unique/bloom/leaf.jpg
 include examples/unique/dispatch/dispatch.toml examples/unique/dispatch/orders.json examples/unique/orbit/missions.json
-include examples/unique/plugins/pyproject.toml examples/unique/plugins/ledger_stamp/stamp.js
+include examples/unique/plugins/pyproject.toml examples/unique/plugins/ledger_stamp/stamp.js examples/unique/plugins/ledger_stamp/stamp.dart
 include tools/check_surface_linux.py browser_tests/unique_*.py
+include examples/unique/ledger/client.js
