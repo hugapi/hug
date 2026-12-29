@@ -805,7 +805,7 @@ def _application(
             return _examples(target, selected[0][0], name)
         if action == "runtime":
             print(f"Worker lifespans: {len(registered(target))}")
-            return _inspect(selected)
+            return _inspect(selected, Path(filename))
     except ImportError:
         if proxy is not None:
             raise
@@ -1042,7 +1042,8 @@ def _record_checks(records):
 
 
 @planning()
-def _inspect(selected):
+def _inspect(selected, app_path):
+    from ._checks import local_source
     from ._snapshot import output_shape
 
     methods = {
@@ -1066,7 +1067,8 @@ def _inspect(selected):
             method = methods[entry.kind]
             if entry.kind == "stream":
                 method += f" ({entry.stream_format.upper()})"
-            print(f"  {method} {entry.name} (line {entry.line})")
+            source = local_source(app_path, entry.module_file) or "<external>"
+            print(f"  {method} {entry.name} ({source}:{entry.line})")
             for p in signature.parameters.values():
                 if p.name.startswith("_"):
                     continue

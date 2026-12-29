@@ -21,6 +21,22 @@ SCOPE = (
 )
 
 
+def local_source(path, filename):
+    """Show declarations relative to the selected app, never external paths."""
+    if filename == str(path):
+        return path.name
+    if type(filename) is not str or not filename.endswith(".py"):
+        return None
+    try:
+        source = Path(filename).resolve()
+        relative = source.relative_to(path.resolve().parent).as_posix()
+        if relative.isprintable() and source.is_file():
+            return relative
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
 def _location(path, line):
     return {
         "file": str(path),
@@ -49,23 +65,14 @@ def _validate(path, load, handler):
     try:
         module = load(path)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
-        # Report only known registration facts in the selected file. Computed
+        # Report only known local registration conflicts. Computed
         # route labels and unrelated exception messages may contain private data.
-        conflict = type(exc) is _RegistrationConflict
-        if conflict and exc.filename != exc.previous_file:
-            # A composed pair can originate in two local Python files.
-            # Never report an unrelated imported module or external paths.
-            root = Path(path).resolve().parent
-            conflict = all(
-                type(name) is str
-                and name.endswith(".py")
-                and Path(name).resolve().is_relative_to(root)
-                and Path(name).is_file()
-                for name in (exc.filename, exc.previous_file)
-            )
-        elif conflict:
-            conflict = exc.filename == str(path)
-        if conflict:
+        if (
+            type(exc) is _RegistrationConflict
+            and (exc.filename != exc.previous_file or exc.filename == str(path))
+            and (source := local_source(path, exc.filename))
+            and (previous := local_source(path, exc.previous_file))
+        ):
             if exc.method == "CLI":
                 code = "HUG-CLI-001"
                 reason = "Two commands use the same name."
@@ -80,12 +87,12 @@ def _validate(path, load, handler):
                 )
                 correction = "Use distinct routes or remove the duplicate registration."
             yield _diagnostic(
-                exc.filename,
+                source,
                 exc.second,
                 code,
                 reason,
                 correction,
-                related=_location(exc.previous_file, exc.first),
+                related=_location(previous, exc.first),
             )
             return
         line = 1
@@ -96,7 +103,7 @@ def _validate(path, load, handler):
             frame = frame.tb_next
         if type(exc) is _BindingMismatch:
             yield _diagnostic(
-                path,
+                path.name,
                 line,
                 "HUG-LIBRARY-001",
                 "The library signature doesn't match the requested form.",
@@ -107,7 +114,7 @@ def _validate(path, load, handler):
         if isinstance(exc, SyntaxError) and exc.filename == str(path):
             line = exc.lineno or line
         yield _diagnostic(
-            path,
+            path.name,
             line,
             "HUG-IMPORT-001",
             f"Import failed ({type(exc).__name__}).",
@@ -118,7 +125,7 @@ def _validate(path, load, handler):
         prepare_site(module)
     except (Exception, SystemExit):  # noqa: BLE001 - never echo private settings
         yield _diagnostic(
-            path,
+            path.name,
             1,
             "HUG-SITE-001",
             "Cannot prepare site navigation or theme.",
@@ -127,7 +134,7 @@ def _validate(path, load, handler):
     entries = bindings(module)
     if not entries:
         yield _diagnostic(
-            path,
+            path.name,
             1,
             "HUG-REGISTRY-001",
             "No registered interfaces found.",
@@ -135,6 +142,7 @@ def _validate(path, load, handler):
             "unresolved",
         )
     for entry in entries:
+        source = local_source(path, entry.module_file) or "<external>"
         try:
             signature = resolved_signature(entry.function)
             plan = handler(
@@ -148,7 +156,7 @@ def _validate(path, load, handler):
                 _native.prepare_form(plan)
             elif conflict := _native.check_plan(plan, entry.kind == "cli"):
                 yield _diagnostic(
-                    path,
+                    source,
                     entry.line,
                     "HUG-FLAG-001",
                     conflict,
@@ -156,7 +164,7 @@ def _validate(path, load, handler):
                 )
         except _RouteError:
             yield _diagnostic(
-                path,
+                source,
                 entry.line,
                 "HUG-ROUTE-004",
                 "Cannot bind this route to its public parameters.",
@@ -175,7 +183,7 @@ def _validate(path, load, handler):
             else:
                 advice = "Check parameter types, private bindings, defaults and generated flags."
             yield _diagnostic(
-                path,
+                source,
                 entry.line,
                 "HUG-PLAN-001",
                 reason,
@@ -201,7 +209,7 @@ def report(path, args, load, handler):
     else:
         for d in diagnostics:
             print(
-                f"{path}:{d['line']}:1  {d['code']} {d['severity']}\n"
+                f"{d['file']}:{d['line']}:1  {d['code']} {d['severity']}\n"
                 f"  {d['reason']}\n  {d['correction']}",
                 file=sys.stderr,
             )
