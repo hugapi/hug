@@ -17,6 +17,10 @@ Site builds execute trusted Python. Use --plan for source inspection.
 Use --standalone with --wheel FILE for each trusted offline wheel, including Hug.
 Add --runtime DIR for a movable Linux folder with a trusted python-build-standalone install tree.
 Package a Python source file or named function and explicit supporting files.
+Use hug build . --platform linux --terminal APP_ID --runtime DIR --wheel FILE --output DIR
+for app.py with explicit --include JSON or TOML seed files. Review the runtime and wheels first.
+For Linux Flutter clients add --service FILE.py:GROUP --runtime DIR --wheel FILE and
+grant each local --trusted-action /api/path or --trusted-feed /api/path explicitly.
 Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
 For standalone archives, review --inspect before adding --accept-wheels with --to.
@@ -113,12 +117,14 @@ Use hug run TARGET --help for the live options. This imports the module."
         "inspect" => {
             "Usage: hug inspect DIRECTORY --discovery [--json] [--explicit] [--depth N | --no-recursive] [--exclude GLOB]...
        hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+       hug inspect FUNCTION --surface [--json]
        hug inspect FUNCTION --effects [--json]
        hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
        hug inspect TARGET --data [--json]
        hug inspect --runtime FILE.py FUNCTION --data [--json]
        hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]
+Use --surface for a portable, inert JSON form without importing the application.
 Use --data on a file or function for inputs, field rules and record displays.
 Add --runtime only for a trusted file and a named local function. Imports can run code.
 Use --layout to explain automatic forms, groups and exclusions without running code.

@@ -23,7 +23,8 @@ def assemble(commit, bundle, out):
         if (
             path.startswith("hug_studio/")
             and path.endswith(".py")
-            and path.split("/")[-1] not in ("__init__.py", "session.py", "panels.py")
+            and path.split("/")[-1]
+            not in ("__init__.py", "session.py", "panels.py", "surface.py", "surface_history.py")
         ):
             del files[path]
 
@@ -79,7 +80,8 @@ def assemble(commit, bundle, out):
     )
 
     files["pyproject.toml"] = config.replace(
-        '["icon.png", "logo.png"]', json.dumps(["icon.png", "logo.png", *assets])
+        '["icon.png", "logo.png", "surface.html"]',
+        json.dumps(["icon.png", "logo.png", "surface.html", *assets]),
     ).encode()
     files["MANIFEST.in"] = "".join(
         f"include {name}\n" for name in sorted(files)

@@ -640,6 +640,7 @@ class Interfaces(Project):
         )
         before = self.fixture.read_bytes()
         plan = self.check()
+        self.assertIn("Typed adapters bind a float", plan["review"])
         self.assertTrue(plan["docs"])
         self.assertFalse(plan["doctest"])
         self.assertFalse(plan["presentation"])

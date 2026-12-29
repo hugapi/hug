@@ -187,6 +187,7 @@ def main():
         parser.error("The studio lib/main.dart source is missing.")
     if (
         not args.controls.is_file()
+        or not args.controls.with_name("image_proof.dart").is_file()
         or not args.controls.with_name("pipe.dart").is_file()
         or not args.controls.with_name("image_proof.dart").is_file()
         or not args.controls.with_name("tool_browser.dart").is_file()

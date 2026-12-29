@@ -94,6 +94,8 @@ from ._table_proof import preview_table
 from ._unique import Unique
 from .directives import directive
 from .extensions import progress as progress
+
+from .surface import component
 from .types import create as type
 
 redirect.to = redirect_to
@@ -134,6 +136,7 @@ __all__ = [
     "cli",
     "collection",
     "column",
+    "component",
     "context_factory",
     "default_input_format",
     "default_output_format",

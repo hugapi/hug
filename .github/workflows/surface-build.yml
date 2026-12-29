@@ -1,0 +1,167 @@
+name: Local application distribution checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: web }
+          - { os: ubuntu-latest, target: linux }
+          - { os: ubuntu-latest, target: android }
+          - { os: windows-latest, target: windows }
+          - { os: macos-latest, target: macos }
+          - { os: macos-latest, target: ios }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev ninja-build clang cmake
+      - if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw "Missing x64 VC runtime" }
+          Add-Content -Path $env:GITHUB_ENV -Value "HUG_MSVC_RUNTIME=$($crt.FullName)"
+          if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --yes --no-progress
+            Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+      - name: Prepare scratch paths
+        shell: bash
+        run: |
+          mkdir -p "$HOME/surface-tmp"
+          echo "TMPDIR=$HOME/surface-tmp" >> "$GITHUB_ENV"
+          echo "FLUTTER_SUPPRESS_ANALYTICS=true" >> "$GITHUB_ENV"
+      - name: Install host build tools
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          python -m pip install .
+      - if: matrix.target != 'web'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$HOME/surface-sdk"
+          export PATH="$HOME/surface-sdk/bin:$PATH"
+          flutter config --no-analytics
+          flutter precache --${{ matrix.target }}
+          flutter create --platforms=${{ matrix.target }} warmup
+          echo "$HOME/surface-sdk/bin" >> "$GITHUB_PATH"
+      - name: Generate and check a real artifact
+        shell: bash
+        run: |
+          options=()
+          if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
+          hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial "${options[@]}"
+          python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"
+      - name: Verify a Linux release with a disposable key
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          python -I -m unittest discover -s tests -p test_surface_linux_release.py
+          python -I -m unittest discover -s tests -p test_surface_terminal.py
+          python -I -m unittest discover -s tests -p test_surface_service.py
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/demo.key"
+          openssl pkey -in "$scratch/demo.key" -pubout -out "$scratch/demo.pem"
+          openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/demo.sig" trial/canvas-1.tar.gz.release
+          sh python/hug/surface/verify-install.sh org.hugtrial.canvas 1 trial/canvas-1.tar.gz "$scratch/demo.sig" "$scratch/demo.pem" "$scratch/Canvas"
+          test -x "$scratch/Canvas/current/canvas"
+          mkdir "$scratch/releases"
+          cp trial/canvas-1.tar.gz "$scratch/releases/"
+          cp "$scratch/demo.sig" "$scratch/releases/canvas-1.tar.gz.sig"
+          updater=(sh trial/canvas-update.sh "$scratch/Managed" "$scratch/demo.pem")
+          "${updater[@]}" check "$scratch/releases"
+          test ! -e "$scratch/Managed/current"
+          "${updater[@]}" apply "$scratch/releases"
+          hug build examples/unique/canvas --platform linux --build-number 2 --output second
+          openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/releases/canvas-2.tar.gz.sig" second/canvas-2.tar.gz.release
+          cp second/canvas-2.tar.gz "$scratch/releases/"
+          "${updater[@]}" apply "$scratch/releases"
+          test "$(readlink "$scratch/Managed/current")" = 2
+          mv "$scratch/releases" "$scratch/offline"
+          "${updater[@]}" switch 1
+          test "$(readlink "$scratch/Managed/current")" = 1
+          "${updater[@]}" switch 2
+          test "$(readlink "$scratch/Managed/current")" = 2
+      - name: Rehearse source projection, Studio and the independent client
+        if: matrix.target == 'web'
+        shell: bash
+        run: |
+          python -m pip install ./designer ./examples/unique/plugins playwright starlette uvicorn pexpect
+          python -m playwright install --with-deps chromium firefox
+          python -I -m unittest discover -s tests -p test_surface_inference.py
+          python -I -m unittest discover -s .github/scripts -p test_surface_hosts.py
+          python -I -m unittest discover -s designer/tests -p test_surface_session.py
+          root=$PWD
+          cd "$(mktemp -d)"
+          for browser in chromium firefox; do
+            python -I "$root/browser_tests/unique_projection.py" "projection-$browser" --browser "$browser"
+            python -I "$root/browser_tests/unique_temporal.py" "$root/examples/unique/bloom" "visit-$browser" --browser "$browser"
+            python -I "$root/browser_tests/unique_apps.py" "$root/examples/unique" "offline-$browser" --browser "$browser"
+            python -I "$root/browser_tests/unique_update.py" "$root/examples/unique/pocket" "upgrade-$browser" --browser "$browser"
+          done
+          python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"
+          python "$root/browser_tests/unique_progression.py" "$root/examples/unique/ledger"
+      - name: Compile a connected native form from public inspection
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          trial=$(mktemp -d)
+          cp -R examples/unique/ledger "$trial/ledger"
+          cd "$trial/ledger"
+          python -I native.py
+          hug build entry --platform linux --output release --trusted-action http://127.0.0.1:8731/api/record
+          hug build . --platform linux --output journal --trusted-action http://127.0.0.1:8731/api/record
+          test -s journal/ledger-1.tar.gz
+          cd release/runner
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Verify an ephemeral Android signature without publishing
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          python -I tools/check_surface_android.py trial "$ANDROID_HOME/build-tools/36.0.0"
+      - name: Build a monitor with an explicit read grant
+        if: matrix.target != 'web'
+        shell: bash
+        run: |
+          options=()
+          if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
+          hug build examples/unique/pulse --platform ${{ matrix.target }} --output monitor \
+            --trusted-feed http://127.0.0.1:8732/api/sample "${options[@]}"
+          python -c "import json,pathlib; b=json.loads(pathlib.Path('monitor/build.json').read_text()); assert b['feedEndpoints']=={'/api/sample':'http://127.0.0.1:8732/api/sample'} and not b['formEndpoints']"
+      - name: Check generated native runner
+        if: matrix.target != 'web'
+        working-directory: trial/runner
+        run: flutter test --no-pub
+      - name: Check desktop installer
+        if: matrix.target == 'linux' || matrix.target == 'windows' || matrix.target == 'macos'
+        run: python -c "from pathlib import Path; import json; root=Path('trial'); p=root/json.loads((root/'build.json').read_text())['installer']; assert p.is_file() and p.stat().st_size"
+      - name: Install Canvas, launch it, upgrade and restore the previous build
+        if: matrix.target == 'windows' || matrix.target == 'macos' || matrix.target == 'ios'
+        env:
+          HUG_HOSTED_RUNNER: ${{ runner.environment }}
+        run: python -I .github/scripts/surface_hosts.py ${{ matrix.target }}
+      - name: Compile the installed Swift and Dart plugin in an unsigned iOS app
+        if: matrix.target == 'ios'
+        shell: bash
+        run: |
+          python -m pip install --no-deps ./examples/unique/plugins
+          trial=$(mktemp -d)
+          cd "$trial"
+          python -I "$GITHUB_WORKSPACE/examples/unique/plugins/native_trial.py" --ios
+          python -c "import json, pathlib; root=pathlib.Path('client'); b=json.loads((root/'build.json').read_text()); assert b['iosBindings']==['ledger-stamp'] and (root/b['artifact']).is_dir()"

@@ -872,7 +872,19 @@ fn dispatch() -> Result<u8, String> {
         } else if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
         }
-        if !preview_only && !builtin_renderer && (desktop || action == "web") {
+        // The project browser reviewed a scoped alias, not the ordinary
+        // library catalog. Keep it on the scoped verification path below.
+        if project_alias
+            && (!desktop
+                || action != "ui"
+                || builtin
+                || target.ends_with(".py")
+                || sign_in
+                || page.is_some())
+        {
+            return Err("Use a reviewed project alias with its desktop project.".into());
+        }
+        if !project_alias && !preview_only && !builtin_renderer && (desktop || action == "web") {
             if sign_in && !target.ends_with(".py") {
                 return Err("Use --sign-in with a local page file.".into());
             }
@@ -1172,6 +1184,7 @@ fn dispatch() -> Result<u8, String> {
     let mut layout = false;
     let mut data = false;
     let mut presentation = false;
+    let mut surface = false;
     let mut examples = false;
     let mut form_drafts = false;
     if action == "inspect" {
@@ -1182,6 +1195,7 @@ fn dispatch() -> Result<u8, String> {
                 "--form-examples" if !form_drafts => form_drafts = true,
                 "--data" if !data => data = true,
                 "--layout" if !layout => layout = true,
+                "--surface" if !surface => surface = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
@@ -1189,6 +1203,22 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if surface {
+            if data
+                || layout
+                || examples
+                || form_drafts
+                || strict
+                || against.is_some()
+                || presentation
+                || target == "."
+                || target.ends_with(".py")
+            {
+                return Err("Use hug inspect FUNCTION --surface [--json].".into());
+            }
+            presentation = true;
+            json = true;
         }
         if data
             && (target == "."
@@ -1365,9 +1395,29 @@ fn dispatch() -> Result<u8, String> {
         }
         if presentation {
             output["presentation"] = design::explain(&source::selected_text(&s))?;
+            if s.requires_private_input {
+                output["requires_private_input"] = true.into();
+            }
+            for field in &s.fields {
+                if let Some(rows) = field.rows {
+                    let settings = &mut output["presentation"]["fields"][&field.name];
+                    if settings["rows"]["value"].is_null() {
+                        settings["rows"] = serde_json::json!({"value":rows,"source":"annotation"});
+                    }
+                }
+            }
         }
         output["target"] = label.into();
         output["version"] = 1.into();
+        if surface {
+            let doc = source::surface::project(&output)?;
+            if !s.warnings.is_empty() {
+                eprintln!("Source inspection has warnings. Check hug inspect FUNCTION --json before binding this form.");
+            }
+            writeln!(io::stdout().lock(), "{doc:#}")
+                .map_err(|err| format!("Cannot write the surface document: {err}"))?;
+            return Ok(0);
+        }
         if let Some(before) = against {
             return diff::against(Path::new(&before), &output, strict, json);
         }

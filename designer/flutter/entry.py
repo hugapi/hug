@@ -1,8 +1,9 @@
 """Installed Flutter launch adapter for hug design."""
 
 import sys
+from pathlib import Path
 
-from .launch import run
+from .launch import native, run
 from .session import StudioError
 
 
@@ -14,6 +15,19 @@ def main(args):
         args = args[:-1]
     if not args or args[-1] not in ("--web", "--native"):
         raise StudioError("Reinstall matching hug and hug studio packages.")
+    if args[:1] == ["--surface"]:
+        from .surface import Session, launch
+
+        if args[-1] == "--web":
+            return launch(no_open)
+        if no_open:
+            raise StudioError("--no-open requires --web.")
+        try:
+            session = Session(Path.cwd())
+            session.review()
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            raise StudioError(f"Cannot open surface.json. {exc}") from None
+        return native(session)
     return run(args[:-1], web=args[-1] == "--web", no_open=no_open)
 
 

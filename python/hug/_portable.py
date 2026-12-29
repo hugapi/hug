@@ -240,6 +240,23 @@ for name in json.load(sys.stdin):
         )
 
 
+def _app_runtime(folder, runtime, wheels, source):
+    """Stage one reviewed app.py beside a self-contained Linux interpreter."""
+    interpreter = folder.resolve() / "runtime"
+    _copy_runtime(Path(runtime).resolve(), interpreter)
+    hashes, libraries = _install(interpreter, wheels)
+    missing = _review_imports(
+        interpreter, {"target": "app.py", "files": {"app.py": source}}
+    )
+    if missing:
+        raise ValueError(
+            "Check direct imports and trusted wheels before packaging app.py: "
+            + missing[:500]
+        )
+    (folder / "app.py").write_bytes(source.encode())
+    return hashes, libraries
+
+
 def build(output, source, wheels, bundle, data, launcher):
     _check(path.name for path in wheels)
     output.mkdir(mode=0o700)

@@ -1,0 +1,13 @@
+[care_visit]
+title = "Plan a care visit"
+button = "Check window"
+
+[care_visit.fields.day]
+label = "Visit day"
+
+[care_visit.fields.at]
+label = "Start time"
+hint = "Usually 09:30."
+
+[care_visit.fields.until]
+label = "Finish by"

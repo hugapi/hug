@@ -45,9 +45,13 @@ fn evidence(adapter: &str) -> Option<&'static str> {
     })
 }
 
+const FLOAT_NOTE: &str = "Direct Python calls preserve this int. Typed adapters bind a float. Use a float literal such as 10.0 if you want float behavior across interfaces.";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
+    #[serde(default)]
+    notes: Vec<BindingNote>,
     version: u8,
     revision: String,
     executed: bool,
@@ -78,8 +82,11 @@ impl Plan {
                 .bytes()
                 .all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
             || plan.cases.is_empty()
-            || plan.notes.iter().any(|n| {
-                n.case == 0 || n.case > plan.cases.len() || n.parameter == 0 || n.message.is_empty()
+            || plan.notes.iter().any(|note| {
+                note.case == 0
+                    || note.case > plan.cases.len()
+                    || note.parameter == 0
+                    || note.message != FLOAT_NOTE
             })
             || !plan.cases.iter().enumerate().all(|(i, c)| {
                 c.index == i + 1
@@ -163,10 +170,10 @@ impl Runner {
         if Inputs::read(&review)? != inputs {
             return Err(STALE.into());
         }
-        // Do not forward arbitrary plan messages, input names or values.
         let mut notice = review.test_notice(REVIEW);
         if !plan.notes.is_empty() {
-            notice.push_str(" Some Python integers bind as floats on typed interfaces. Review numeric literals before comparing results.");
+            notice.push(' ');
+            notice.push_str(FLOAT_NOTE);
         }
         let result = json!({"approval":review.approval,"review":notice,"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});

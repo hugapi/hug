@@ -54,7 +54,13 @@ def main():
     if not binary.is_file():
         sys.exit("hug studio is missing. Reinstall hug-studio in this environment.")
     mode, args = launch_mode(sys.argv[1:])
+    if mode == "web" and args[:1] == ["--surface"]:
+        from .surface import launch
+
+        return launch("--no-open" in args)
     if mode == "native":
+        if args[:1] == ["--surface"]:
+            sys.exit("Use the Flutter Studio wheel or hug design surface.json --web.")
         check_native(binary, args)
         try:
             from hug.rendering import form_widget, page_widget

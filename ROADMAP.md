@@ -7,6 +7,8 @@ Try [local guidance and static review](docs/authoring.md) under the
 Keep the [evaluation](ai/BENCHMARK.md) separate from acceptance.
 Measure human predictions and independent maintenance before claiming a benefit.
 
+Track [bespoke applications](docs/unique-apps.md) separately from beta qualification. Remaining work includes shared projections across hosts, broader Studio editing, Apple platform plugins and clean-host distribution.
+
 Review the [draft file-selection changes](docs/six-interfaces.md#draft-proposal-changes) across M1–M4 before updating proposal status.
 
 ## Priority · first-class APIs and commands

@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Hug Studio · Layout</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      margin: 4vw;
+      background: #eff1f7;
+      color: #172246;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(250px, 1fr) 2fr;
+      gap: 2rem;
+    }
+    section,
+    form {
+      background: white;
+      padding: 1.5em;
+      border-radius: 16px;
+    }
+    fieldset {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      margin: 0 0 16px;
+      border: 1px solid #c3cbdd;
+      border-radius: 8px;
+    }
+    legend {
+      font-weight: bold;
+    }
+    label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    input,
+    select,
+    button {
+      padding: 7px;
+      font: inherit;
+      max-width: 55%;
+      border: 1px solid #697597;
+      border-radius: 6px;
+    }
+    button {
+      cursor: pointer;
+      background: #283b89;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #transfer {
+      margin-bottom: 16px;
+    }
+    #transfer summary {
+      cursor: pointer;
+      font-weight: bold;
+      margin-bottom: 12px;
+    }
+    #transfer button {
+      max-width: 100%;
+      margin-bottom: 6px;
+    }
+    #orders li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 6px 0;
+    }
+    #orders ol {
+      padding: 0;
+    }
+    #orders span {
+      flex: 1;
+      min-width: 0;
+    }
+    #orders button {
+      max-width: 100%;
+    }
+    #preview {
+      display: flex;
+      flex-wrap: wrap;
+      min-height: 200px;
+      padding: 18px;
+    }
+    #preview div {
+      border: 1px dashed;
+      padding: 16px;
+    }
+    @media (max-width: 720px) {
+      main {
+        display: block;
+      }
+    }
+  </style>
+  <h1>Studio / Layout</h1>
+  <main>
+    <form>
+      <label
+        >Layout<select id="layout">
+          <option>column</option>
+          <option>row</option>
+        </select></label
+      >
+      <div id="layouts"></div>
+      <div id="orders"></div>
+      <details hidden id="transfer">
+        <summary>Move between groups</summary>
+        <label>Component to move<select id="component"></select></label>
+        <label>Destination group<select id="destination"></select></label>
+        <div id="groupKey" hidden>
+          <label>New group key<input id="newGroup" /></label>
+        </div>
+        <button id="move" type="button">Review move</button>
+        <button id="repair" hidden type="button">
+          Review removal of stale moves
+        </button>
+        <button id="resetGroups" type="button">Reset groups and order</button>
+      </details>
+      <div id="fields"></div>
+      <div id="tokens"></div>
+      <button id="review">Review</button>
+      <button type="button" id="save" disabled>Save</button>
+      <button type="button" id="undo" disabled>Review undo</button>
+      <button type="button" id="redo" disabled>Review redo</button>
+      <button type="button" id="discard" disabled>Discard draft</button>
+    </form>
+    <section>
+      <h2>Structure preview</h2>
+      <div id="preview"></div>
+      <h2>Changes</h2>
+      <pre></pre>
+      <output role="status"></output>
+    </section>
+  </main>
+  <script type="module">
+    const q = (s) => document.querySelector(s),
+      form = q("form"),
+      save = q("#save"),
+      review = q("#review"),
+      undo = q("#undo"),
+      redo = q("#redo"),
+      discard = q("#discard"),
+      preview = q("#preview");
+    let ticket, style;
+    async function send(command) {
+      if (form.inert) return;
+      const active = document.activeElement;
+      form.inert = true;
+      save.disabled = true;
+      try {
+        await exchange(command);
+      } catch {
+        ticket = null;
+        form.oninput();
+        q("output").textContent =
+          "Connection lost. Check files before reopening Studio.";
+      } finally {
+        form.inert = false;
+        if (active?.name) form.elements.namedItem(active.name)?.focus();
+        else if (active?.id && active.id.startsWith("field-"))
+          document.getElementById(active.id)?.focus();
+        else if (active?.dataset.key)
+          q("#layouts select[data-key='" + active.dataset.key + "']")?.focus();
+        else if (
+          active?.isConnected &&
+          !active.disabled &&
+          active.getClientRects().length
+        )
+          active.focus();
+        else if (active) (save.disabled ? review : save).focus();
+      }
+    }
+    function orderEditors(result) {
+      const host = q("#orders");
+      host.replaceChildren();
+      const groups = new Map(Object.entries(result.childOrders || {}));
+      const orders = new Map(Object.entries(style.orders || {}));
+      const stale = new Set(result.staleOrders || []);
+      for (const parent of new Set([...groups.keys(), ...orders.keys()])) {
+        const source = groups.get(parent) || [];
+        const group = document.createElement("fieldset");
+        const title = document.createElement("legend");
+        title.textContent = "Order · " + (parent === "@root" ? "Root" : parent);
+        const list = document.createElement("ol");
+        const reset = document.createElement("button");
+        reset.type = "button";
+        reset.textContent = "Reset order";
+        group.append(title, list, reset);
+        host.append(group);
+        function update(keys) {
+          stale.delete(parent);
+          if (keys.every((key, i) => source[i] === key)) orders.delete(parent);
+          else orders.set(parent, keys);
+          if (orders.size) style.orders = Object.fromEntries(orders);
+          else delete style.orders;
+          form.dispatchEvent(new Event("input"));
+          draw();
+        }
+        reset.onclick = () => {
+          update(source);
+          (list.querySelector("button:enabled") || review).focus();
+        };
+        function draw() {
+          list.replaceChildren();
+          reset.disabled = !orders.has(parent);
+          if (stale.has(parent)) {
+            list.textContent = "Children changed. Reset to use source order.";
+            return;
+          }
+          group.hidden = !source.length;
+          const keys = orders.get(parent) || source;
+          keys.forEach((key, index) => {
+            const row = document.createElement("li");
+            const label = document.createElement("span");
+            label.textContent = index + 1 + " · " + key;
+            row.append(label);
+            for (const offset of [-1, 1]) {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = offset < 0 ? "↑" : "↓";
+              const name = "Move " + key + (offset < 0 ? " earlier" : " later");
+              button.setAttribute("aria-label", name);
+              button.title = name;
+              const next = index + offset;
+              button.disabled = next < 0 || next >= keys.length;
+              button.onclick = () => {
+                const moved = [...keys];
+                moved.splice(index, 1);
+                moved.splice(next, 0, key);
+                update(moved);
+                const target = list.children[next];
+                const same = target.querySelector('[title="' + name + '"]');
+                (same.disabled
+                  ? target.querySelector("button:enabled")
+                  : same
+                ).focus();
+                q("output").textContent =
+                  key + " moved to position " + (next + 1);
+              };
+              row.append(button);
+            }
+            list.append(row);
+          });
+        }
+        draw();
+      }
+    }
+    function placementEditor(choices, repair) {
+      const host = q("#transfer"),
+        component = q("#component"),
+        destination = q("#destination"),
+        key = q("#newGroup"),
+        move = q("#move"),
+        reset = q("#resetGroups");
+      const parents = new Map(Object.entries(choices?.parents || {}));
+      const title = (name) => (name === "@root" ? "Root" : name);
+      // An author can reset and reorder a group before reviewing repair.
+      const savedOrders = new Map(Object.entries(style.orders || {}));
+      q("#repair").hidden = !repair;
+      q("#repair").onclick = () => {
+        const next = structuredClone(draft());
+        for (const key of repair.placements) delete next.placements?.[key];
+        for (const key of repair.orders) {
+          if (
+            JSON.stringify(next.orders?.[key]) ===
+            JSON.stringify(savedOrders.get(key))
+          )
+            delete next.orders?.[key];
+        }
+        send({ style: next });
+      };
+      reset.hidden = !style.groups && !style.placements;
+      host.hidden = !choices || (!parents.size && reset.hidden);
+      if (host.hidden) return;
+      host.oninput = (event) => event.stopPropagation();
+      component.replaceChildren(new Option("Choose component", ""));
+      for (const [child, parent] of parents)
+        component.add(new Option(child + " · " + title(parent), child));
+      const creating = () => ["@row", "@column"].includes(destination.value);
+      function update() {
+        q("#groupKey").hidden = !creating();
+        move.disabled = !destination.value || (creating() && !key.value.trim());
+      }
+      function destinations() {
+        destination.disabled = !component.value;
+        destination.replaceChildren(new Option("Choose group", ""));
+        for (const target of choices.groups) {
+          if (
+            target !== component.value &&
+            target !== parents.get(component.value)
+          )
+            destination.add(new Option(title(target), target));
+        }
+        destination.add(new Option("New row", "@row"));
+        destination.add(new Option("New column", "@column"));
+        key.value = "";
+        update();
+      }
+      component.onchange = destinations;
+      destination.onchange = () => {
+        key.value = "";
+        update();
+      };
+      key.oninput = update;
+      key.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          move.click();
+        }
+      };
+      move.onclick = () =>
+        send({
+          style: draft(),
+          move: creating()
+            ? [component.value, key.value.trim(), destination.value.slice(1)]
+            : [component.value, destination.value],
+        });
+      reset.onclick = () => {
+        const next = draft();
+        for (const name of Object.keys(next.groups || {}))
+          delete next.layouts[name];
+        delete next.orders;
+        delete next.placements;
+        delete next.groups;
+        send({ style: next });
+      };
+      destinations();
+    }
+    async function exchange(command) {
+      const result = await (
+        await fetch(location.href, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        })
+      ).json();
+      q("output").textContent =
+        result.error ||
+        ["save" in command ? "Saved" : "", result.warning]
+          .filter(Boolean)
+          .join(" · ");
+      if (result.error) {
+        ticket = null;
+        form.oninput();
+        return;
+      }
+      style = result.style;
+      ticket = result.ticket;
+      q("#layout").value = style.layout;
+      const layouts = q("#layouts");
+      layouts.replaceChildren();
+      for (const key of new Set([
+        ...Object.keys(result.inherited),
+        ...Object.keys(style.layouts || {}),
+      ])) {
+        const label = document.createElement("label"),
+          input = document.createElement("select");
+        label.textContent = "Layout · " + key;
+        input.dataset.key = key;
+        input.add(
+          new Option(
+            "Inherit (" +
+              (Object.hasOwn(result.inherited, key)
+                ? result.inherited[key]
+                : "missing") +
+              ")",
+            "",
+          ),
+        );
+        for (const kind of ["column", "row"]) input.add(new Option(kind, kind));
+        input.value = style.layouts?.[key] || "";
+        label.append(input);
+        layouts.append(label);
+      }
+      orderEditors(result);
+      placementEditor(result.placementChoices, result.repair);
+      const fieldList = q("#fields");
+      fieldList.replaceChildren();
+      for (const id of new Set([
+        ...Object.keys(result.fieldDefaults),
+        ...Object.keys(style.fields || {}),
+      ])) {
+        const defaults = result.fieldDefaults[id] || {};
+        const saved = style.fields?.[id] || {};
+        const group = document.createElement("fieldset");
+        group.dataset.field = id;
+        const legend = document.createElement("legend");
+        legend.textContent = id;
+        group.append(legend);
+        for (const property of ["label", "hint", "control"]) {
+          if (
+            property === "control" &&
+            !saved.control &&
+            !["text", "textarea"].includes(defaults.control)
+          )
+            continue;
+          const label = document.createElement("label");
+          label.textContent = property + " · " + id;
+          const input = document.createElement(
+            property === "control" ? "select" : "input",
+          );
+          if (property === "control") {
+            input.add(
+              new Option(
+                "Inherit (" + (defaults.control || "missing") + ")",
+                "",
+              ),
+            );
+            for (const kind of ["text", "textarea"])
+              input.add(new Option(kind, kind));
+          } else {
+            input.maxLength = 256;
+            input.placeholder = defaults[property] || "Inherited";
+          }
+          input.id = "field-" + property + "-" + id;
+          input.dataset.property = property;
+          input.value = saved[property] || "";
+          label.append(input);
+          group.append(label);
+        }
+        fieldList.append(group);
+      }
+      q("#tokens").replaceChildren();
+      for (const name of result.tokenNames) {
+        const label = document.createElement("label"),
+          input = document.createElement("input");
+        label.textContent = name;
+        input.name = name;
+        input.value = style.tokens[name] || "";
+        input.placeholder = result.inheritedTokens[name] || "Inherited";
+        label.append(input);
+        q("#tokens").append(label);
+      }
+      const t = result.model.tokens;
+      preview.replaceChildren();
+      Object.assign(preview.style, {
+        flexDirection: style.layout,
+        background: t.paper || "white",
+        color: t.ink || "black",
+        fontFamily: t.font || "system-ui",
+        gap: t.gap || "14px",
+      });
+      function render(item, parent) {
+        const box = document.createElement("div");
+        box.textContent =
+          item.value || [item.kind, item.key].filter(Boolean).join(" · ");
+        parent.append(box);
+        for (const field of item.fields || []) {
+          const row = document.createElement("p");
+          row.textContent =
+            field.label +
+            " · " +
+            field.control +
+            (field.nullable
+              ? field.required
+                ? " · value or None"
+                : " · default, value or None"
+              : "") +
+            (field.hint ? " · " + field.hint : "") +
+            (field.bounds
+              ? " · " +
+                field.bounds.requirement +
+                (field.control === "currency" ? " cents" : "")
+              : "");
+          box.append(row);
+        }
+        if (item.children.length) {
+          const group = document.createElement("div");
+          group.style.display = "flex";
+          group.style.flexDirection = item.kind;
+          group.style.flexWrap = "wrap";
+          group.style.gap = t.gap || "14px";
+          box.append(group);
+          for (const child of item.children) render(child, group);
+        }
+      }
+      for (const item of result.model.root.children) render(item, preview);
+      q("pre").textContent = result.diff || "No pending changes";
+      review.disabled = !!ticket;
+      discard.disabled = !ticket;
+      undo.disabled = !result.undo || !!ticket;
+      redo.disabled = !result.redo || !!ticket;
+      save.disabled = !ticket;
+    }
+    form.oninput = () => {
+      save.disabled = undo.disabled = redo.disabled = true;
+      discard.disabled = review.disabled = false;
+      q("pre").textContent = "Review the new draft before saving";
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (review.disabled) return;
+      send({ style: draft() });
+    };
+    function draft() {
+      const fields = {};
+      for (const group of q("#fields").children) {
+        const overrides = Object.fromEntries(
+          [...group.querySelectorAll("[data-property]")]
+            .filter((e) => e.value.trim())
+            .map((e) => [e.dataset.property, e.value.trim()]),
+        );
+        if (Object.keys(overrides).length)
+          fields[group.dataset.field] = overrides;
+      }
+      return {
+        ...style,
+        fields,
+        layout: q("#layout").value,
+        layouts: Object.fromEntries(
+          [...q("#layouts").querySelectorAll("select")]
+            .filter((e) => e.value)
+            .map((e) => [e.dataset.key, e.value]),
+        ),
+        tokens: Object.fromEntries(
+          [...new FormData(form)].filter(([, v]) => v),
+        ),
+      };
+    }
+    save.onclick = () => send({ save: ticket });
+    undo.onclick = () => send({ undo: true });
+    redo.onclick = () => send({ redo: true });
+    discard.onclick = () => send({});
+    send({});
+  </script>
+</html>

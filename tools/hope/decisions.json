@@ -183,5 +183,15 @@
     "priority": "P1",
     "conflict": "An existing domain object can skip a lookup. A transport must never acquire that authority.",
     "decision": "Keep direct Python binding unchanged. Expose only validated loader leaves and enforce consumer policy on every managed call."
+  },
+  "local-interaction": {
+    "priority": "P1",
+    "conflict": "A client declaration cannot establish runtime authority.",
+    "decision": "Keep private data and durable effects outside the public tree."
+  },
+  "renderer-extensions": {
+    "priority": "P1",
+    "conflict": "A client declaration cannot establish runtime authority.",
+    "decision": "Require explicit host binding even when an extension package is installed."
   }
 }

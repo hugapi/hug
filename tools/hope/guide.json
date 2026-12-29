@@ -250,5 +250,13 @@
   "function-signature-composition": {
     "purpose": "Keep domain parameters in Python while accepting ordinary identifiers through Hug.",
     "next": "Compare a direct article call with a prefixed journey and reject a supplied object on the HTTP route."
+  },
+  "local-interaction": {
+    "purpose": "Compose a public document while preserving the ordinary function and rejecting incompatible versions.",
+    "next": "Check cold restart and cancellation in both renderers."
+  },
+  "renderer-extensions": {
+    "purpose": "Deny undeclared host capabilities and require exact input types.",
+    "next": "Compare the installed extension with a host that denies its binding."
   }
 }

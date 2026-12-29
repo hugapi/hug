@@ -85,7 +85,104 @@ def _resolve(target):
     return path, function
 
 
+def _bindings(bindings, suffix):
+    widgets = {}
+    for binding in bindings:
+        tag, _, file = binding.partition("=")
+        path = Path(file)
+        if (
+            not re.fullmatch("[a-z][a-z0-9]*-[a-z0-9-]+", tag)
+            or tag in widgets
+            or path.suffix != suffix
+            or path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size > _LIMIT
+        ):
+            raise ValueError(
+                f"Choose a distinct tag and trusted {suffix} file up to two MiB"
+            )
+        widgets[tag] = path.read_bytes()
+    return widgets
+
+
 def _build(args):
+    if args.service is not None and (
+        args.platform != "linux" or args.terminal is not None
+    ):
+        raise ValueError("Use --service with a Linux Flutter app")
+    if args.terminal is not None:
+        from .surface.terminal import build
+
+        if args.platform != "linux" or not args.runtime or not args.output:
+            raise ValueError(
+                "Use --terminal APP_ID with --platform linux, --runtime, --wheel and --output"
+            )
+        if (
+            args.trusted_widget
+            or args.trusted_channel
+            or args.trusted_action
+            or args.trusted_feed
+            or args.unsigned
+            or args.capability
+            or args.standalone
+        ):
+            raise ValueError(
+                "Keep terminal packaging separate from source bundles and renderer grants"
+            )
+        return build(
+            Path(args.target),
+            args.terminal,
+            args.output,
+            args.build_number,
+            args.runtime,
+            args.wheel,
+            args.include,
+        )
+    if args.platform:
+        from .surface.distribution import build
+
+        if (
+            args.include
+            or args.capability
+            or args.standalone
+            or (args.service is None and (args.runtime or args.wheel))
+        ):
+            raise ValueError("Keep source bundle options separate from --platform")
+        widgets = _bindings(
+            args.trusted_widget, ".js" if args.platform == "web" else ".dart"
+        )
+        if args.trusted_channel and args.platform not in ("android", "ios"):
+            raise ValueError("Use --trusted-channel with android or ios")
+        channels = _bindings(
+            args.trusted_channel, ".kt" if args.platform == "android" else ".swift"
+        )
+        return build(
+            Path(args.target),
+            args.platform,
+            args.output,
+            args.build_number,
+            args.android_arch,
+            trusted_widgets=widgets,
+            trusted_actions=args.trusted_action,
+            trusted_feeds=args.trusted_feed,
+            trusted_android=channels if args.platform == "android" else None,
+            trusted_ios=channels if args.platform == "ios" else None,
+            unsigned=args.unsigned,
+            service=args.service,
+            runtime=args.runtime,
+            wheels=args.wheel,
+        )
+    if (
+        args.trusted_widget
+        or args.trusted_channel
+        or args.unsigned
+        or args.trusted_action
+        or args.trusted_feed
+    ):
+        raise ValueError(
+            "Use --trusted-widget, --trusted-channel, --trusted-action, --trusted-feed or --unsigned with --platform"
+        )
+
     from ._stubs import find_stub, provenance
 
     if args.runtime and not args.standalone:
@@ -345,6 +442,60 @@ def _build_options(commands):
         default=[],
         help="trusted Hug wheel or dependency, repeat for each",
     )
+    build.add_argument(
+        "--platform",
+        choices=("web", "linux", "windows", "macos", "android", "ios"),
+        help="build a public surface.json project directory",
+    )
+    build.add_argument(
+        "--service",
+        metavar="FILE.py:GROUP",
+        help="bundle a trusted Python group for Linux, granting local /api/ paths with --trusted-action or --trusted-feed",
+    )
+    build.add_argument(
+        "--terminal",
+        metavar="APP_ID",
+        help="package app.py with a trusted Linux runtime and wheels, using --include for public JSON or TOML seeds",
+    )
+    build.add_argument(
+        "--trusted-widget",
+        action="append",
+        default=[],
+        metavar="TAG=FILE",
+        help="enable reviewed JavaScript or Dart with application privileges",
+    )
+    build.add_argument(
+        "--trusted-action",
+        action="append",
+        default=[],
+        metavar="URL",
+        help="connect a native form to its reviewed full HTTPS endpoint, repeat per route",
+    )
+    build.add_argument(
+        "--trusted-feed",
+        action="append",
+        default=[],
+        metavar="URL",
+        help="allow repeated public GET samples from this exact native feed endpoint",
+    )
+    build.add_argument(
+        "--trusted-channel",
+        action="append",
+        default=[],
+        metavar="TAG=FILE",
+        help="bind reviewed Kotlin or Swift to an explicitly enabled mobile widget",
+    )
+    build.add_argument(
+        "--unsigned",
+        action="store_true",
+        help="omit the Android development signature for external signing",
+    )
+    build.add_argument("--build-number", type=int, default=1)
+    build.add_argument(
+        "--android-arch",
+        choices=("android-x64", "android-arm64"),
+        default="android-arm64",
+    )
     build.set_defaults(action=_build)
 
 
@@ -377,7 +528,7 @@ def main(*, installer=False):
     args = parser.parse_args()
     if getattr(args, "inspect", False) and args.accept_wheels:
         parser.error("Inspect before accepting wheels")
-    if sys.platform != "linux":
+    if sys.platform != "linux" and not getattr(args, "platform", None):
         parser.error("Source bundles currently require Linux")
     try:
         args.action(args)
@@ -385,6 +536,7 @@ def main(*, installer=False):
         parser.error(f"{error.filename!a} already exists. Choose a new path")
     except (
         ValueError,
+        TypeError,
         OSError,
         SyntaxError,
         RecursionError,

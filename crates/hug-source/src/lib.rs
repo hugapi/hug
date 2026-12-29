@@ -7,6 +7,7 @@ pub mod adaptive;
 mod catalog;
 pub mod library;
 pub mod library_docs;
+pub mod surface;
 pub use catalog::example_edits;
 pub use catalog::{
     example_catalog, example_integers_fit, read_examples, ExampleCase, ExampleCatalog,

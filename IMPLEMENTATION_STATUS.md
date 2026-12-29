@@ -201,6 +201,18 @@ cancelling the job. These changes have local evidence only.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 
+**Bespoke applications · partial, experimental.** The [acceptance matrix](docs/unique-apps.md) separates the eight local trials, independent review findings, simulated phones and unverified platforms. The two HOPE-9999 proposals are drafts.
+The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
+omission, an explicit None and typed values for public scalar inputs and
+choices, including [local dates and times](docs/temporal.md#compose-a-form). Projection stays import-free. The form needs an explicit route
+before submission.
+Both Studio hosts [move keyed components into existing or new groups](docs/unique-apps.md#moving-components-between-groups) and review stale placements without rewriting Python.
+The [Linux terminal installer](docs/unique-apps.md#terminal-runtime-and-installer) packages Dispatch and Orbit with a supplied Python runtime and local wheels.
+Ledger and Pulse can [bundle a private Python group](docs/unique-apps.md#private-linux-service) on Linux with explicit action and feed grants.
+Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
+It uses a local release directory and caches verified builds for offline rollback.
+[Web releases](docs/unique-apps.md#web-release-consistency-and-rollback) verify the whole offline asset set before activation.
+
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and
 draft HOPE are candidates for review. Approval remains in trusted Python.

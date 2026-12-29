@@ -33,6 +33,10 @@ FILES = {
     "designer/hug_studio/__main__.py",
     "designer/hug_studio/desktop.py",
     "designer/hug_studio/panels.py",
+
+    "designer/hug_studio/surface.py",
+    "designer/hug_studio/surface_history.py",
+    "designer/hug_studio/surface.html",
     "designer/hug_studio/session.py",
     "designer/hug_studio/canvas.py",
     "designer/hug_studio/overview.py",
@@ -185,6 +189,10 @@ def inputs(commit):
         "hug_studio/__main__.py",
         "hug_studio/desktop.py",
         "hug_studio/panels.py",
+
+        "hug_studio/surface.py",
+        "hug_studio/surface_history.py",
+        "hug_studio/surface.html",
         "hug_studio/session.py",
         "hug_studio/canvas.py",
         "hug_studio/overview.py",

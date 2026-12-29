@@ -177,3 +177,19 @@ Use fictional equipment.
 The form interprets entered wall times in the workshop zone, even on a
 device set to another zone. **Use now** copies the device's wall time.
 For this exercise type the specified times directly.
+
+## Compose a form
+
+Use `hug inspect file.py:pickup --surface` for an import-free
+`hug.surface/1` preview. Date, time and datetime fields use the controls
+`date`, `time` and `datetime-local`. Python defaults stay in Python.
+Leaving an optional non-nullable input blank omits the argument. For a
+nullable field, choose the default, a value or an explicit None where
+available. Studio can edit labels and hints without changing these types.
+
+The Bloom visit planner in the source tree (`examples/unique/bloom`)
+shows the public composition API, explicit route binding and local Flutter
+client. Browser controls depend on the host. The Flutter clock picker edits
+hours and minutes. Type seconds or milliseconds in the field. Confirming
+the same minute retains that precision. Selecting another minute resets
+the seconds. Cancelling a picker leaves the previous text intact.

@@ -9,6 +9,8 @@ import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
 import 'publication.dart';
+
+import 'surface_editor.dart';
 import 'reset_button.dart';
 import 'pages.dart';
 import 'explorer.dart';
@@ -287,6 +289,10 @@ class _EditorState extends State<Editor> {
       final first = project.isEmpty;
       final result = await call({'op': refresh ? 'rescan' : 'project'});
       project = result;
+      if (project['surface'] != null) {
+        watch.cancel();
+        return;
+      }
       canCreate = result['can_create'] == true;
       targets = (result['targets'] as List).cast<Data>();
       if ((result['recovery'] as List?)?.isNotEmpty == true) {
@@ -642,18 +648,6 @@ class _EditorState extends State<Editor> {
       ],
     ),
   );
-  // The icon names the button. Keep both the tooltip and its visible
-  // overlay out of the accessible name when a new field moves under the mouse.
-  Widget moveButton(String label, IconData icon, VoidCallback? onPressed) =>
-      Tooltip(
-        excludeFromSemantics: true,
-        richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
-        child: IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 18, semanticLabel: label),
-        ),
-      );
-
   Widget settings() {
     final names = orderOf(doc!, draft);
     final explanations = {
@@ -1036,7 +1030,9 @@ class _EditorState extends State<Editor> {
   );
 
   @override
-  Widget build(BuildContext context) => project['library'] == true
+  Widget build(BuildContext context) => project['surface'] != null
+      ? SurfaceEditor(initial: project['surface'], request: call)
+      : project['library'] == true
       ? LibraryExplorer(request: call)
       : editorShortcuts(
           child: Scaffold(

@@ -1,0 +1,40 @@
+{
+  "appId": "org.hugtrial.pocket",
+  "version": "hug.surface/1",
+  "name": "pocket",
+  "title": "Pocket",
+  "description": "",
+  "tokens": {
+    "icon": "note",
+    "paper": "#fcf6ec",
+    "accent": "#8c3823",
+    "font": "Georgia, serif"
+  },
+  "root": {
+    "kind": "column",
+    "key": null,
+    "children": [
+      {
+        "kind": "heading",
+        "value": "Pocket",
+        "level": 1,
+        "children": []
+      },
+      {
+        "kind": "notebook",
+        "key": "notes",
+        "items": [
+          {
+            "title": "The winter garden",
+            "body": "**Plant garlic** before the first frost.\n\nLeave the seed heads for the finches."
+          },
+          {
+            "title": "Reading list",
+            "body": "A field guide to the coastal ranges."
+          }
+        ],
+        "children": []
+      }
+    ]
+  }
+}

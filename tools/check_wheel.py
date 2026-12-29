@@ -213,6 +213,27 @@ def verify_installed(wheel: Path):
                 )
 
 
+SURFACE_ASSETS = (
+    "MainActivity.kt",
+    "main.dart",
+    "collection_store.dart",
+    "notebook.dart",
+    "story.dart",
+    "feed.dart",
+    "local_service.dart",
+    "register.dart",
+    "temporal.dart",
+    "style.dart",
+    "widget_test.dart",
+    "surface.js",
+    "offline.js",
+    "surface.css",
+    "install.sh",
+    "verify-install.sh",
+    "update.sh",
+)
+
+
 def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     """Catch stale builds and unexpected files before executing any wheel code."""
     with (checkout / "pyproject.toml").open("rb") as project:
@@ -232,6 +253,11 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         for path in (checkout / "python/hug").rglob("*")
         if path.suffix in (".py", ".pyi") or path.name in ("py.typed", "SKILL.md")
     }
+    if (checkout / "python/hug/surface").is_dir():
+        for filename in SURFACE_ASSETS:
+            sources[f"hug/surface/{filename}"] = (
+                checkout / "python/hug/surface" / filename
+            )
     if "class ApplicationSources(" in (checkout / "setup.py").read_text():
         sources["hug/_app_session.py"] = checkout / "flutter/runtime.py"
     # Historical upgrade baselines have only the project license.
@@ -322,6 +348,23 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "python/hug/**/*.pyi",
             "python/hug/py.typed",
             "python/hug/SKILL.md",
+
+            *(f"python/hug/surface/{name}" for name in SURFACE_ASSETS),
+            "examples/unique/*/surface.json",
+            "examples/unique/bloom/leaf.jpg",
+            "examples/unique/dispatch/dispatch.toml",
+            "examples/unique/dispatch/orders.json",
+            "examples/unique/orbit/missions.json",
+            "examples/unique/plugins/pyproject.toml",
+            "examples/unique/plugins/ledger_stamp/stamp.js",
+            "examples/unique/ledger/client.js",
+            "examples/unique/plugins/ledger_stamp/stamp.dart",
+            "examples/unique/plugins/ledger_stamp/stamp.kt",
+            "tools/check_surface_linux.py",
+            "tools/check_pocket_linux.py",
+            "tools/check_pulse_linux.py",
+            "tools/check_surface_forms.py",
+            "browser_tests/unique_*.py",
             "tests/**/*.py",
             "artwork/hug-3/banner.png",
             "artwork/hug-3/logo.png",

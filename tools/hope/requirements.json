@@ -11626,5 +11626,39 @@
       "tests/test_tui_pty.py::Terminal.test_composed_article"
     ],
     "gap": "Literal same-module loader trees and eager results. Desktop and browser require separate renderer checks."
+  },
+  {
+    "id": "local-interaction-contract",
+    "hope": "local-interaction",
+    "section": "Ownership",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Compose a public document while preserving the ordinary function and rejecting incompatible versions.",
+    "source": [
+      "python/hug/surface/__init__.py",
+      "python/hug/surface/extensions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_surface_documents.py::SurfaceTests.test_identity_slots_and_version"
+    ],
+    "gap": "Check cold restart and cancellation in both renderers."
+  },
+  {
+    "id": "renderer-extensions-contract",
+    "hope": "renderer-extensions",
+    "section": "Boundaries",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Deny undeclared host capabilities and require exact input types.",
+    "source": [
+      "python/hug/surface/__init__.py",
+      "python/hug/surface/extensions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_surface_documents.py::SurfaceTests.test_capability_trust"
+    ],
+    "gap": "Compare the installed extension with a host that denies its binding."
   }
 ]
