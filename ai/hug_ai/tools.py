@@ -39,6 +39,9 @@ class Tool:
             ),
             **fields,
         )
+        for name, field in self.inputs.model_fields.items():
+            if field.exclude or field.exclude_if is not None:
+                raise TypeError(f"Tool input {name!r} cannot be hidden from review")
         self.result = TypeAdapter(hints["return"])
         self.function, self.allow = function, allow
 

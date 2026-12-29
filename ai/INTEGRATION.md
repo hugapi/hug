@@ -1,4 +1,17 @@
-# Independent integration assessment
+# Hug 3 integration
+
+On 2026-12-28, merge `7998e625` combined AI preview `3887a0a4` with the
+Objects branch at `2ce91fb3`. The preview remains a separate Python 3.12+
+package. Core already provides `hug mcp`. The preview does not register
+tools with that server or share its authorization policy.
+
+The installed Core and AI wheels passed the static inspection marker test.
+The simulated composition example selected the shipping function. After
+review, adding its page fragment and importing Hug produced a working
+terminal form. Weight 10 with international shipping returned 45.0.
+No live provider was contacted. See [setup and examples](README.md).
+
+## Original independent assessment before the merge
 
 Base codex/hug-3 at d1bec6c3. All changes live under ai/. No active
 milestone code was inspected for integration, copied or incorporated.

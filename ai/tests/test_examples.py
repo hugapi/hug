@@ -77,7 +77,10 @@ class Examples(IsolatedAsyncioTestCase):
             "review_warnings": 0,
         }
         report = {"evidence": "source", "version": 1, "functions": [row]}
-        for name in ("import", "a()", "_hidden", "home"):
+        for name in ("home", "hug"):
+            with self.assertRaisesRegex(ValueError, f"free '{name}'"):
+                catalog(dict(report, functions=[row, dict(row, function=name)]))
+        for name in ("import", "a()", "_hidden"):
             with self.assertRaises(ValueError):
                 catalog(dict(report, functions=[dict(row, function=name)]))
         for key, value in [("private_inputs_required", True), ("review_warnings", 1)]:

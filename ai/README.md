@@ -96,6 +96,10 @@ without effectful hooks. Pydantic constraints apply here. Hug-specific
 annotations and output projections require explicit application checks.
 Return a dedicated public result type. Nothing forwards it automatically.
 
+Tool registration rejects top-level arguments with Pydantic `exclude` or
+`exclude_if`. Use dedicated reviewable inputs. Nested models and custom
+serializers can still hide values, so check their output before binding them.
+
 Propose returns a one-use callable. Pass a synchronous review callback
 receiving the name and validated argument JSON. Both review and the current
 policy must return True. Recheck access and state atomically inside a real

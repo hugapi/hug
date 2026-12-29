@@ -27,6 +27,8 @@ jobs:
           python -m pip install --only-binary=":all:" ruff==0.17.8
           ruff check setup.py python tests browser_tests tools benchmarks examples research
           ruff format --check setup.py python tests browser_tests tools benchmarks examples research
+          ruff check ai
+          ruff format --check ai
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - name: Verify native dependency notices across release targets
         env:
@@ -47,6 +49,15 @@ jobs:
           python -I -m unittest discover -s tests -p 'test_lsp*.py' -v
           python -I -m unittest discover -s tests -p test_route_checks.py -v
           python -I -m unittest discover -s tests -p 'test_editor*benchmark.py' -v
+
+      - name: Test optional AI preview with the built CLI
+        env:
+          HUG_AI_TEST_CLI: ${{ github.workspace }}/target/debug/hug
+        run: |
+          python -m venv "$RUNNER_TEMP/ai-env"
+          py="$RUNNER_TEMP/ai-env/bin/python"
+          "$py" -m pip install --only-binary=:all: ./ai
+          "$py" -I -m unittest discover -s ai/tests -v
 
   wheel:
     # Preserve the previous macOS run through long hosted runner queues.

@@ -24,10 +24,11 @@ def catalog(report: dict) -> dict:
             or not name.isidentifier()
             or keyword.iskeyword(name)
             or name.startswith("_")
-            or name in {"hug", "home"}
             or name in result
         ):
             raise ValueError("Choose distinct public function names")
+        if name in {"hug", "home"}:
+            raise ValueError(f"Page draft requires a free {name!r} name")
         if (
             row["private_inputs_required"] is not False
             or row["review_warnings"] != 0

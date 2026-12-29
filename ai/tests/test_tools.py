@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Annotated
 from unittest import TestCase
 
 from hug_ai import Failure, Limit, Script, Session, Tool
+from pydantic import Field
 
 
 def yes(*args, **kwargs):
@@ -20,6 +22,17 @@ class Tools(TestCase):
 
         self.tool = Tool(add, allow=lambda count: 0 < count < 10)
         self.session = Session(Script(), "demo", call_ceiling=0)
+
+    def test_hidden_arguments_cannot_be_registered(self):
+        for field in (Field(exclude=True), Field(exclude_if=lambda n: n > 0)):
+
+            def pay(cents: Annotated[int, field]) -> int:
+                self.events.append(cents)
+                return cents
+
+            with self.assertRaisesRegex(TypeError, "cents"):
+                Tool(pay, allow=yes)
+        self.assertFalse(self.events)
 
     def test_preview(self):
         info = self.tool.describe()

@@ -56,5 +56,8 @@ modules = ["examples.shipping.file", "examples.express.file", "examples.timer.ti
 extend-exclude = ["python/hug/_typeshed"]
 src = ["python", "tests", "browser_tests"]
 
+[tool.ruff.per-file-target-version]
+"ai/**/*.py" = "py312"
+
 [tool.ruff.lint]
 extend-select = ["I"]
