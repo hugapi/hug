@@ -114,6 +114,27 @@ class ApplicationOpenAPI(unittest.TestCase):
                 self.assertEqual(result["schema"]["required"], [field])
                 self.assertEqual(calls[-1], (sku, 10, "a", "west", True))
 
+    def test_same_record_on_an_alternate_status_keeps_selection(self):
+        @dataclass
+        class Stock:
+            count: int
+            editor: str
+
+        app = hug.Group()
+
+        @app.put("/stock", include=["count"], status=201, responses={200: Stock})
+        def store() -> hug.Response[Stock]:
+            return hug.Response(Stock(3, "internal"), status=200)
+
+        with hug.TestClient(app) as client:
+            document = client.get("/openapi.json").json()
+            self.assertNotIn("editor", json.dumps(document))
+            responses = document["paths"]["/stock"]["put"]["responses"]
+            for status in ("200", "201"):
+                schema = responses[status]["content"]["application/json"]["schema"]
+                self.assertEqual(schema["required"], ["count"])
+            self.assertEqual(client.put("/stock", json={}).json(), {"count": 3})
+
     def test_configurable_static_documents_and_denial(self):
         app = hug.Group(openapi_url="/spec", docs_url="/explore", redoc_url=None)
 

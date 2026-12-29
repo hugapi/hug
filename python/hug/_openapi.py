@@ -6,7 +6,7 @@ from http import HTTPStatus
 
 from ._examples import examples
 from ._projection import planning
-from ._response import body_annotation
+from ._response import body_annotation, response_include
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
 
@@ -103,8 +103,9 @@ def _responses(entry, op, result, annotation):
             reason = "Application response"
         response = {"description": reason}
         if response_type is not None:
+            selection = response_include(annotation, response_type, entry.include)
             response["content"] = {
-                _JSON: {"schema": _shape(body_annotation(response_type), None)[2]}
+                _JSON: {"schema": _shape(body_annotation(response_type), selection)[2]}
             }
         responses[str(code)] = response
     for code, response in responses.items():
