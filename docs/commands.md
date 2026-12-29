@@ -13,6 +13,7 @@ for automatic opening and manual fallback.
 | Goal | Commands | Runs project code? |
 | --- | --- | --- |
 | Find and describe functions | `hug list`, `hug inspect`, `hug check` | Only with `--runtime` on inspect or check |
+| [Inspect installed extensions](extensions.md) | `hug extensions`, `hug extensions inspect DIST`, `hug extensions check` | No |
 | Review an interface change | `hug diff`, `hug inspect TARGET --against FILE` | No |
 | Read or build documentation | `hug docs` | No |
 | Review selected test adapters | `hug test TARGET --interfaces --plan` | No |

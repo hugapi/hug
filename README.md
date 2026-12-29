@@ -249,7 +249,8 @@ run `hug web --html calculate_shipping`. For an inert sample use
 - **Hug Studio** is optional. With the [matching editor](docs/studio-trial.md)
   installed, use `hug design calculate_shipping` to change a label, review
   the proposed files and reopen the project.
-- **Extensions** add capabilities like [portable persistence](docs/portable-persistence.md)
+- **[Extensions](docs/extensions.md)** add decorators, types and task workers.
+  Explore [portable persistence](docs/portable-persistence.md)
   and [synchronization](docs/linked-journal.md) when you need them.
 
 Follow [one signature change](docs/signature-evolution.md) from a greeting
