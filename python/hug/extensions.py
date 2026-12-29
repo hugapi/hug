@@ -656,9 +656,11 @@ def inspect_source(path: Path, distribution: str):
             for entry in node.names:
                 root = entry.name.split(".")[0]
                 imports[entry.asname or root] = entry.name if entry.asname else root
-        elif isinstance(node, ast.ImportFrom) and not node.level:
+        elif isinstance(node, ast.ImportFrom):
+            # Keep relative imports distinct even when they shadow a public alias.
+            prefix = "." * node.level + (f"{node.module}." if node.module else "")
             for entry in node.names:
-                imports[entry.asname or entry.name] = f"{node.module}.{entry.name}"
+                imports[entry.asname or entry.name] = prefix + entry.name
         elif isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef)
         ) and not node.name.startswith("_"):

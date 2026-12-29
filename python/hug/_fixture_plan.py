@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ._fixture_files import FileFixtureError
 from ._fixture_report import EVIDENCE, binding_notes
-from ._fixtures import _ADAPTERS, _SESSIONS, prepared
+from ._fixtures import _ADAPTERS, _SESSIONS, ExtensionSettingsError, prepared
 from ._worker import _handshake
 
 
@@ -35,7 +35,7 @@ def plan(path: Path, name: str, cli: Path) -> int:
             file=sys.stderr,
         )
         return 2
-    except FileFixtureError as error:
+    except (FileFixtureError, ExtensionSettingsError) as error:
         print(error, file=sys.stderr)
         return 2
     except (OSError, ValueError, RecursionError):

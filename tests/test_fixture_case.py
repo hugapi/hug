@@ -111,7 +111,11 @@ def quote(weight: int):
             self.invoke(*self.selection(1, "python", revision), status=2),
         )
         project.write_text('[tool.hug.extensions]\ndisabled="CANARY"')
-        self.invoke("--plan", "--json", status=2)
+        self.assertIn("pyproject.toml", self.invoke("--plan", "--json", status=2))
+        self.assertIn(
+            "pyproject.toml",
+            self.invoke(*self.selection(1, "python", revision), status=2),
+        )
 
     @staticmethod
     def selection(index, adapter, revision):

@@ -482,6 +482,10 @@ def _environment(root):
     return env
 
 
+class ExtensionSettingsError(ValueError):
+    """Value-free diagnostic for project configuration outside a fixture."""
+
+
 def _extension_settings() -> bytes | None:
     """Freeze only normalized distribution choices. Never copy project secrets."""
     from .extensions import _settings
@@ -489,7 +493,9 @@ def _extension_settings() -> bytes | None:
     try:
         enabled, disabled = _settings()
     except (OSError, ValueError, RecursionError):
-        raise ValueError("Check [tool.hug.extensions] in pyproject.toml.") from None
+        raise ExtensionSettingsError(
+            "Check [tool.hug.extensions] in pyproject.toml."
+        ) from None
     if not enabled and not disabled:
         return None
     # _settings accepts only ASCII distribution names, valid in both JSON
@@ -775,6 +781,8 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
             "not_executed",
             diagnostic=f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",
         )
+    except ExtensionSettingsError as error:
+        return report.finish("not_executed", diagnostic=str(error))
     except (OSError, ValueError, RecursionError) as error:
         status = (
             "unsupported"

@@ -85,6 +85,30 @@ class SaveExample(unittest.TestCase):
         )
         self.invoke(HUG, "test", "quote", "--example", "Rush", status=1)
 
+    def test_extension_selection_during_run_and_before_save(self):
+        project = self.root / "pyproject.toml"
+        self.source.write_text(f"""import tomllib
+from pathlib import Path
+
+def quote(n: int):
+    config = tomllib.loads(Path("pyproject.toml").read_text())
+    assert config == {{"tool":{{"hug":{{"extensions":{{"enabled":[],"disabled":["local-demo"]}}}}}}}}
+    Path({str(project)!r}).unlink()
+    return n
+""")
+        for keys in ("Sample\n2\n2\n", "SUITE Sample\n2\n2\n\n"):
+            with self.subTest(keys=keys):
+                project.write_text(
+                    'private="CANARY"\n[tool.hug.extensions]\ndisabled=["Local_Demo"]'
+                )
+                report = self.author(keys + "RUN" + SAVE, 2)
+                self.assertIn("PASS Observed", report)
+                self.assertIn("changed", report)
+                self.assertFalse(self.path.exists())
+                self.assertFalse((self.root / "parcel.quote.hug.json").exists())
+        project.write_text('[tool.hug.extensions]\nenabled="CANARY"')
+        self.assertIn("pyproject.toml", self.author("", 2))
+
     def test_failed_import_blocks_save(self):
         self.source.write_text('raise RuntimeError("CANARY")\n' + SOURCE)
         report = self.author(DRAFT + "RUN" + SAVE, 2)

@@ -76,6 +76,21 @@ class MCPFixture(unittest.TestCase):
             "--json",
         )
 
+    @unittest.skipUnless(SDK, "requires MCP SDK")
+    def test_mcp_receives_only_extension_selection(self):
+        (self.root / "pyproject.toml").write_text(
+            'private="CANARY"\n[tool.hug.extensions]\ndisabled=["Local_Demo"]'
+        )
+        self.source.write_text(
+            self.source.read_text().replace(
+                '    print("CANARY")',
+                """    import tomllib
+    settings = tomllib.loads(Path("pyproject.toml").read_text())
+    assert settings == {"tool":{"hug":{"extensions":{"enabled":[],"disabled":["local-demo"]}}}}""",
+            )
+        )
+        self.assertTrue(json.loads(self.invoke(*self.review()).stdout)["passed"])
+
     def test_plan_and_stale_review_never_import(self):
         selection = self.review()
         self.source.write_text(self.source.read_text() + "\n")

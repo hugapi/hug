@@ -164,14 +164,14 @@ def _edit(original, case, index):
     return proposed, len(before), len(text[start:end].encode()), addition
 
 
-def _observe(code, name, stub, case):
+def _observe(code, name, stub, case, extensions):
     result = _fixtures._process(
         [sys.executable, "-IB", "-m", "hug._example_suite", name],
         "http",
         code,
         json.dumps(case),
         stub=stub,
-        extensions=_fixtures._extension_settings(),
+        extensions=extensions,
     )
     if result.returncode or not result.stdout:
         raise Refused(
@@ -180,15 +180,17 @@ def _observe(code, name, stub, case):
     return json.loads(result.stdout)
 
 
-def _run(root, local, label, stub, check, suite, code, name, case):
+def _run(root, local, label, stub, check, suite, code, name, case, extensions):
     check()
     if suite:
-        passed, observed = _observe(code, name, stub, case)
+        passed, observed = _observe(code, name, stub, case, extensions)
     else:
         if stub is not None:
             raise Refused(
                 "Direct Python replay cannot verify the stub. Use SUITE name to run through HTTP."
             )
+        if _read(root / "pyproject.toml", len(extensions or b"")) != extensions:
+            raise Refused("Staged extension selection changed. Start again.")
         result = _cli(
             root, "test", local, "--example", label, "--json", "--show-result"
         )
@@ -262,6 +264,7 @@ def _steps(target, ui):
             raise Refused("Project directory changed. Start again.")
         try:
             stub = _fixtures._adjacent_stub(source)
+            extensions = _fixtures._extension_settings()
         except ValueError as exc:
             raise Refused(str(exc)) from None
         return (
@@ -269,15 +272,16 @@ def _steps(target, ui):
             _read(companion, 65536),
             stub,
             _read(fixture, 65536),
+            extensions,
         )
 
     def check():
-        if snapshot() != (code, catalog, stub, existing):
+        if snapshot() != (code, catalog, stub, existing, extensions):
             raise Refused(
-                "Source, stub or examples changed. Review again before saving."
+                "Source, stub, examples or extension selection changed. Review again before saving."
             )
 
-    code, catalog, stub, existing = snapshot()
+    code, catalog, stub, existing, extensions = snapshot()
     if stub is not None and not ui:
         print("Adjacent stub found. Use SUITE name to verify adapter contracts.")
     if code is None:
@@ -288,6 +292,8 @@ def _steps(target, ui):
         local = f"{source.name}:{name}"
         staged = root / companion.name
         script.write_bytes(code)
+        if extensions is not None:
+            (root / "pyproject.toml").write_bytes(extensions)
         if stub is not None:
             script.with_suffix(".pyi").write_bytes(stub)
         report = _validate(root, local, staged, _EMPTY if catalog is None else catalog)
@@ -396,7 +402,17 @@ def _steps(target, ui):
                 continue
 
             run = partial(
-                _run, root, local, label, stub, check, suite, code, name, case
+                _run,
+                root,
+                local,
+                label,
+                stub,
+                check,
+                suite,
+                code,
+                name,
+                case,
+                extensions,
             )
 
             if ui:

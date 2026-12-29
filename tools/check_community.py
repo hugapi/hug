@@ -10,9 +10,15 @@ import tempfile
 from pathlib import Path
 
 
-def run(*args, error=None):
+def run(*args, error=None, keys=None):
     result = subprocess.run(
-        args, check=False, cwd=root, text=True, capture_output=True, timeout=150
+        args,
+        check=False,
+        cwd=root,
+        text=True,
+        input=keys,
+        capture_output=True,
+        timeout=150,
     )
     if (result.returncode == 0) != (error is None) or (
         error and error not in result.stderr
@@ -355,6 +361,10 @@ def double(number: int) -> int:
             error="Review a fresh plan",
         )
         run(*command)
+        assert not marker.exists()
+        assert "PASS Observed" in run(
+            "hug", "example", "app.py:double", keys="Three\n3\n6\nRUN\nAPPROVE\nSAVE\n"
+        )
         assert not marker.exists()
         run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
         run(*mcp, error="No mcp hooks")

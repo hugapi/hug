@@ -73,7 +73,9 @@ The case review binds the effective extension selection in the working
 directory. Each child receives a fresh minimal pyproject.toml when the
 selection is nonempty. It contains only normalized enabled and disabled
 distribution names. Changing the effective selection requires a new review.
-Installed wheel contents remain an environment dependency.
+Both standalone and SUITE runs in `hug example` stage that selection and
+recheck it before saving. Installed wheel contents remain an environment
+dependency.
 Use [disposable examples](docs/fixtures.md).
 
 ## One application, two interfaces
@@ -375,7 +377,8 @@ imports remain ordinary trusted Python. Metadata is never a sandbox.
 Use `hug extensions inspect DIST --source FILE` to locate literal decorator
 calls and direct type annotations. This follows top-level import aliases and
 reports field names and line numbers without evaluating defaults. Dynamic
-expressions and nested types require separate inspection. The extension
+expressions, quoted annotations, nested types and imports inside
+`TYPE_CHECKING` blocks require separate inspection. The extension
 index cannot infer runtime constraints from arbitrary Python. Exercise them
 with explicit interface cases before relying on a named example.
 
