@@ -6,7 +6,7 @@ Layout review, save and undo now use the same project discovery rules as
 the module picker. The Rust tests in `editor::adaptive::picker` and
 `transaction::tests::layout_follows_discovery_and_rechecks_ignored_modules_before_save_and_undo`
 cover restoration without imports, excluded files and changes to
-`.hugignore` that invalidate an approval. All 318 Studio Rust tests passed
+`.hugignore` that invalidate an approval. Discovery failures omit configuration text and local paths. All 320 Studio Rust tests passed
 on Linux with the locked dependencies.
 
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
