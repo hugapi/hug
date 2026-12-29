@@ -24,11 +24,11 @@ Review the complete source and dependencies before running the launcher.",
 Use --ui for native Flutter, --tui for keyboard editing, or enter examples at the prompts.
 Review scalar examples or named interface cases with structured results.
 Optionally run trusted code. Review and approve the companion edit before saving.",
-        "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
+        "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview] [--explicit]
 Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
 instead of --preview. Installed packages also require --trust-library.
-Serve one trusted function over local stdio with hug[mcp].
-For FILE.py or a directory containing tools.py select exports with __all__ or --tool.
+Serve trusted local tools over stdio with hug[mcp]. FILE.py and directories with tools.py
+infer public functions until @hug.mcp is used. --tool only narrows. --explicit requires registrations.
 Use --preview to list proposed tools without importing the project.",
         "review" => "Usage: hug review [TARGET] [--against BEFORE.json] [--json]
 Review declarations and projected interfaces without importing the application.
@@ -87,7 +87,9 @@ For a trusted module use hug library MODULE.FUNCTION --inspect --trust-library
 the function. --builtin selects public functions in embedded math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
-       hug run FILE.py COMMAND [ARG ...]
+       hug run FILE.py [--explicit] [--preview] [COMMAND [ARG ...]]
+Omit COMMAND to list commands. --preview reviews source without importing.
+--explicit requires registered commands. Otherwise new public helpers can become commands.
 Run a trusted local Python function or registered command once.
 Try hug run calculate_shipping 10 --international
 Inspect a library first with hug inspect MODULE.FUNCTION or hug library MODULE.FUNCTION --only.
@@ -106,7 +108,7 @@ Use --data on a file or function for inputs, field rules and record displays.
 Add --runtime only for a trusted file and a named local function. Imports can run code.
 Use --layout to explain automatic forms, groups and exclusions without running code.
 Use --examples to inspect public example inputs and expectations.
-Read saved source without importing it. Use . or FILE.py to list definitions.
+Read saved source without importing it. FILE.py shows selection and exclusions for six interfaces. Use . or FILE.py to list definitions.
 --runtime imports a trusted application to read registrations. --openapi
 exports its JSON routes. Neither option invokes handlers or providers."
         }
@@ -175,7 +177,10 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {
             "Usage: hug serve TARGET [--example NAME_OR_ID]
+       hug serve FILE.py [--preview] [--explicit]
        hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
+FILE.py serves registered HTTP routes or infers POST /NAME for public functions.
+Review with --preview. Pin registrations with --explicit to avoid exposing new helpers.
 Review a single library function with --preview before allowing repeated local requests.
 Serve a trusted function locally. POST a JSON object to the printed path.
 Read GET /openapi.json for its input schema. Stop with Ctrl+C.
@@ -202,7 +207,8 @@ Use --no-open to print the private URL. Stop the server with Ctrl+C.
 Use hug web --project-browser . [--package NAME] to review a module before import.
 Use hug web . to open local tools or browse modules before choosing one.
 Use --page /review FILE.py to select a fixed page and --sign-in for a protected page.
---preview shows a source-only HTML sample without importing or submitting.
+FILE.py --preview lists the selected tools. --explicit requires registered tools or pages.
+For a single function --preview shows a source-only HTML sample without importing or submitting.
 For a website with mounted assets use hug web --html FILE.py.
 Use hug serve for JSON endpoints. This command does not publish your app."
         }
@@ -210,6 +216,7 @@ Use hug serve for JSON endpoints. This command does not publish your app."
        hug tui [--page /PATH] [--sign-in] [TARGET]
 Open a trusted local function, module or page in a terminal. Use --sign-in for a protected page.
 Use --project-browser . [--package NAME] for reviewed project discovery.
+FILE.py --preview lists tools offline. --explicit requires registered tools or pages.
 Try hug tui greeting, hug tui app.py or hug tui . in an interactive terminal.
 Tab or arrows move, Enter edits or activates, Esc cancels, q quits.
 Opening a trusted app can import Python and run its declared readers.",
@@ -222,7 +229,8 @@ Use hug ui --project-browser . [--package NAME] to review a module before import
 Use hug ui . to browse local modules, or FILE.py:FUNCTION to select one function.
 Try hug ui --page /review --sign-in FILE.py for a protected page.
 Use hug web FILE.py for a browser app or hug web --html FILE.py for a website.
---preview shows a source-only HTML sample without importing or submitting.
+FILE.py --preview lists the selected tools. --explicit requires registered tools or pages.
+For a single function --preview shows a source-only HTML sample without importing or submitting.
 Use hug design . to edit your project or hug library TARGET to inspect a library."
         }
         _ => super::HELP,

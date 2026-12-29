@@ -11,6 +11,7 @@ macro_rules! sources {
 
 const MODULES: &[(&str, &str)] = sources![
     "examples/shipping/file.py",
+    "examples/six_interfaces/app.py",
     "examples/express/file.py",
     "examples/timer/timer.py",
     "python/hug/docs.py",
@@ -48,6 +49,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/extract-section.md",
     "docs/file-input.md",
     "docs/first-class.md",
+    "docs/six-interfaces.md",
     "docs/first-minutes.md",
     "docs/fixtures.md",
     "docs/form-sections.md",

@@ -1,0 +1,564 @@
+"""Import-free file review and reconciliation with trusted registrations."""
+
+import ast
+import inspect
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from ._lifespan import registered
+from ._providers import is_provider
+from ._registry import _HTTP, _METHODS, Registration, bindings, declarations
+
+SURFACES = {
+    "run": "cli",
+    "serve": "get",
+    "ui": "ui",
+    "web": "web",
+    "tui": "tui",
+    "mcp": "mcp",
+}
+LOCAL = {"desktop": "ui", "web": "web", "tui": "tui", "mcp": "mcp", "cli": "run"}
+
+
+@dataclass(frozen=True)
+class Entry:
+    kind: str
+    name: str
+    source: str
+    line: int
+
+
+@dataclass
+class Plan:
+    path: Path
+    surface: str
+    mode: str
+    entries: list[Entry]
+    excluded: dict[str, str]
+    incomplete: bool
+    exports: list[str] | None
+    composed: bool
+    narrowed: bool = False
+
+    def require_entries(self):
+        if not self.entries and not (
+            self.composed and self.surface in ("serve", "run")
+        ):
+            raise ValueError(
+                f"No {self.surface} entries. Register @hug.{SURFACES[self.surface]}() or check __all__ and --explicit."
+            )
+
+    def show(self):
+        print(
+            f"{self.surface} {self.mode}"
+            + (" (incomplete, verify at runtime)" if self.incomplete else "")
+        )
+        for e in self.entries:
+            print(f"  {e.kind} {e.name} <- {self.path.name}:{e.source} (line {e.line})")
+        for name, reason in self.excluded.items():
+            print(f"  excluded {name} — {reason}")
+        if self.composed and self.surface in ("serve", "run"):
+            print("  Imported group membership requires runtime inspection.")
+        elif not self.entries:
+            print(
+                f"  No {self.surface} entries. Register @hug.{SURFACES[self.surface]}()."
+            )
+
+    def narrow(self, names):
+        if names:
+            if len(set(names)) != len(names):
+                raise ValueError("Select each tool once.")
+            by_name = {e.name: e for e in self.entries}
+            for name in names:
+                if name not in by_name:
+                    raise ValueError(
+                        f"{name!r} is not selected for {self.surface}. Check hug inspect {self.path.name}."
+                    )
+            self.excluded.update(
+                {
+                    e.source: "not selected by --tool"
+                    for e in self.entries
+                    if e.name not in names
+                }
+            )
+            self.entries = [by_name[n] for n in names]
+            self.narrowed = True
+        return self
+
+
+def literal(node, default=None):
+    if node is None:
+        return default
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError):
+        return None
+
+
+@dataclass
+class Source:
+    path: Path
+    functions: dict
+    imports: dict
+    blocked: dict
+    entries: list[Entry]
+    exports: list[str] | None
+    incomplete: bool
+    composed: bool
+
+
+def scan(path):
+    """Read the file once, recording unpublished handlers before selection."""
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    functions = {}
+    groups = {}
+    mounts = {}
+    includes = []
+    factories = []
+    composed = False
+    imports = {}
+    blocked = {}
+    entries = []
+    exports = None
+    incomplete = False
+    aliases = {}
+    for node in tree.body:
+        value = getattr(node, "value", None)
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Call):
+            arg = (
+                value.args[0]
+                if len(value.args) == 1
+                else next(
+                    (k.value for k in value.keywords if k.arg == "function"), None
+                )
+            )
+            if isinstance(arg, ast.Name):
+                factories.append((arg.id, value.func))
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for a in node.names:
+                name = a.asname or a.name.split(".")[0]
+                imports[name] = "imported"
+                aliases[name] = (
+                    f"{node.module}.{a.name}"
+                    if isinstance(node, ast.ImportFrom)
+                    else a.name
+                )
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name in functions:
+                raise ValueError(
+                    f"Duplicate definition {node.name}. Keep one local definition."
+                )
+            functions[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    incomplete = True
+                    continue
+                if target.id == "__all__":
+                    value = literal(node.value)
+                    if (
+                        exports is not None
+                        or not isinstance(value, (list, tuple))
+                        or not all(isinstance(x, str) for x in value)
+                    ):
+                        incomplete = True
+                        exports = []
+                    else:
+                        exports = list(value)
+                if isinstance(node.value, ast.Call):
+                    call = node.value
+                    if ast.unparse(call.func).split(".")[-1] == "Group":
+                        opts = {k.arg: literal(k.value) for k in call.keywords}
+                        groups[target.id] = (
+                            literal(call.args[0])
+                            if call.args
+                            else opts.get("name", ""),
+                            opts.get("prefix", ""),
+                        )
+                    else:
+                        incomplete = True
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            call = node.value
+            if ast.unparse(call.func).split(".")[-1] == "mount" and call.args:
+                mounts[ast.unparse(call.args[0])] = {
+                    k.arg: literal(k.value) for k in call.keywords
+                }
+                if ast.unparse(call.args[0]) not in groups:
+                    incomplete = True
+                    composed = True
+            elif (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "include"
+                and call.args
+            ):
+                includes.append(
+                    (
+                        ast.unparse(call.func.value),
+                        ast.unparse(call.args[0]),
+                        {k.arg: literal(k.value) for k in call.keywords},
+                    )
+                )
+            elif isinstance(call.func, ast.Call):
+                pass
+            else:
+                incomplete = True
+        elif not isinstance(node, (ast.Expr, ast.ClassDef)):
+            incomplete = True
+
+    _callbacks(tree, functions, blocked, aliases)
+
+    declarations = [
+        (name, d) for name, node in functions.items() for d in node.decorator_list
+    ]
+    grouped = {group: [] for group in groups}
+    for name, decorator in declarations + factories:
+        node = functions.get(name)
+        if node is None and name not in imports:
+            incomplete = True
+            continue
+        call = decorator if isinstance(decorator, ast.Call) else None
+        expr = ast.unparse(call.func if call else decorator)
+        root, _, tail = expr.partition(".")
+        qualified = aliases.get(root, root) + ("." + tail if tail else "")
+        owner, _, kind = qualified.rpartition(".")
+        if qualified.startswith("hug.example("):
+            continue
+        if owner != "hug" and owner not in groups:
+            incomplete = True
+            if node and decorator in node.decorator_list or kind in _METHODS:
+                blocked[name] = "unresolved decorator or registration"
+            continue
+        if kind in ("provider", "lifespan"):
+            blocked[name] = kind
+            continue
+        if kind not in _METHODS and kind != "route":
+            if not qualified.startswith("hug.example"):
+                incomplete = True
+            continue
+        blocked[name] = "Hug declaration"
+        if not call:
+            incomplete = True
+            continue
+        opts = {k.arg: literal(k.value) for k in call.keywords}
+        args = list(call.args)
+        if kind == "route":
+            kind = str(literal(args.pop(0)) if args else opts.get("method")).lower()
+            if kind not in _HTTP:
+                incomplete = True
+                continue
+        label = literal(args[0]) if args else opts.get("name", opts.get("path"))
+        if label is None and (args or "name" in opts or "path" in opts):
+            incomplete = True
+            continue
+        if kind == "ui" and (
+            label is None or isinstance(label, str) and not label.startswith("/")
+        ):
+            kind = "desktop"
+        if label is None:
+            label = "/" + name if kind == "get" else name
+        if not isinstance(label, str):
+            incomplete = True
+            continue
+        line = (node.decorator_list or [node])[0].lineno if node else decorator.lineno
+        if owner in groups:
+            command, prefix = groups[owner]
+            if not isinstance(command, str) or not isinstance(prefix, str):
+                incomplete = True
+                continue
+            label = (
+                " ".join(filter(None, (command, label)))
+                if kind == "cli"
+                else (prefix if prefix and label == "/" else prefix + label)
+            )
+            grouped[owner].append(Entry(kind, label, name, line))
+        else:
+            entries.append(Entry(kind, label, name, line))
+
+    def selected(group, opts):
+        return [
+            e
+            for e in grouped.get(group, ())
+            if opts.get("cli" if e.kind == "cli" else "http", True)
+        ]
+
+    for parent, child, opts in includes:
+        if parent == child:
+            raise ValueError("A group cannot include itself.")
+        if parent not in groups or child not in groups:
+            incomplete = composed = True
+            continue
+        command, prefix = groups[parent]
+        if not all(
+            isinstance(v, str)
+            for v in (command, prefix, opts.get("prefix", ""), opts.get("name", ""))
+        ):
+            incomplete = True
+            continue
+        for entry in selected(child, opts):
+            if entry.kind == "cli":
+                label = " ".join(filter(None, (command, opts.get("name"), entry.name)))
+            else:
+                base = (prefix or "") + (opts.get("prefix") or "")
+                label = base if base and entry.name == "/" else base + entry.name
+            grouped[parent].append(Entry(entry.kind, label, entry.source, entry.line))
+    for group, opts in mounts.items():
+        entries.extend(selected(group, opts))
+    return Source(
+        path, functions, imports, blocked, entries, exports, incomplete, composed
+    )
+
+
+def _callbacks(tree, functions, blocked, aliases):
+    """Keep callback arguments out of inference, including simple aliases."""
+    targets = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    targets[target.id] = node.value
+
+    def protect(value):
+        pending = [value]
+        seen = set()
+        while pending:
+            for ref in ast.walk(pending.pop()):
+                if isinstance(ref, ast.Name) and ref.id not in seen:
+                    seen.add(ref.id)
+                    if ref.id in functions:
+                        blocked[ref.id] = "provider or callback"
+                    elif ref.id in targets:
+                        pending.append(targets[ref.id])
+
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        expr = ast.unparse(call.func)
+        root, _, tail = expr.partition(".")
+        qualified = aliases.get(root, root) + ("." + tail if tail else "")
+        if call.args and qualified in (
+            "hug.form",
+            "hug.action",
+            "hug.button",
+            "hug.require",
+            "hug.ensure",
+            "hug.lifespan",
+        ):
+            protect(call.args[0])
+        for kw in call.keywords:
+            if kw.arg in (
+                "provide",
+                "callback",
+                "output",
+                "on_success",
+                "on_change",
+                "on_submit",
+                "predicate",
+            ):
+                protect(kw.value)
+
+
+def review(path, surface, explicit=False):
+    return select(scan(path), surface, explicit)
+
+
+def select(source, surface, explicit=False):
+    entries = [e for e in source.entries if LOCAL.get(e.kind, "serve") == surface]
+    if surface in ("ui", "web", "tui") and not entries:
+        entries = [e for e in source.entries if e.kind == "page"]
+    seen = set()
+    for entry in entries:
+        for method in _METHODS[entry.kind]:
+            if (method, entry.name) in seen:
+                raise ValueError(
+                    f"Duplicate {method} {entry.name}. Choose distinct names or paths."
+                )
+            seen.add((method, entry.name))
+    mode = "explicit" if entries or explicit else "inferred"
+    selected = {e.source for e in entries}
+    excluded = {k: v for k, v in source.imports.items() if k not in selected}
+    for name, node in source.functions.items():
+        excluded.pop(name, None)
+        if name in selected:
+            continue
+        if name.startswith("_"):
+            excluded[name] = "private"
+        elif name in source.blocked:
+            excluded[name] = source.blocked[name]
+        elif source.exports is not None and name not in source.exports:
+            excluded[name] = "outside __all__"
+        elif mode == "explicit":
+            excluded[name] = "explicit selection"
+        else:
+            entries.append(
+                Entry(
+                    "post" if surface == "serve" else "function",
+                    "/" + name if surface == "serve" else name,
+                    name,
+                    (node.decorator_list or [node])[0].lineno,
+                )
+            )
+    return Plan(
+        source.path,
+        surface,
+        mode,
+        entries,
+        excluded,
+        source.incomplete,
+        source.exports,
+        source.composed,
+    )
+
+
+def reserved(module, fn):
+    all_entries = declarations(module)
+    from ._registry import Group
+
+    for value in vars(module).values():
+        if isinstance(value, Group) and (
+            fn in value.callbacks or fn in registered(value) or is_provider([value], fn)
+        ):
+            return True
+    return (
+        fn in registered(module)
+        or hasattr(fn, "__hug_provider__")
+        or is_provider(all_entries, fn)
+        or any(fn in e.callbacks or fn is e.output for e in all_entries)
+    )
+
+
+def check_policy(module, fn, entry):
+    for other in declarations(module):
+        if (
+            other.function is fn
+            and other is not entry
+            and (
+                other.provide
+                or other.security
+                or other.include is not None
+                or other.callbacks
+                or other.inputs
+            )
+        ):
+            if entry and (
+                entry.http
+                and other.http
+                or entry.kind == other.kind == "cli"
+                and entry.grouped
+                and other.grouped
+                and entry.line == other.line
+                and entry.module_file == other.module_file
+            ):
+                continue
+            raise ValueError(
+                f"{fn.__name__}: cannot preserve binding policy. Register separate wrappers around a plain core."
+            )
+
+
+def resolve(module, plan):
+    """Never dispatch a guessed raw function in place of a registration."""
+    surface = plan.surface
+    live = [b for b in bindings(module) if LOCAL.get(b.kind, "serve") == surface]
+    if not live and surface in ("ui", "web", "tui"):
+        live = [b for b in bindings(module) if b.kind == "page"]
+    if plan.composed and surface in ("serve", "run"):
+        # An imported group has no local function bodies. Only the mounted
+        # subset may fill in these missing declarations. Reconcile any local
+        # registrations independently, including when both kinds coexist.
+        mounted = [e for e in live if e.grouped and e.module_file != str(plan.path)]
+        live = [e for e in live if not any(e is m for m in mounted)]
+    else:
+        mounted = []
+    result = []
+    for entry in mounted:
+        check_policy(module, entry.function, entry)
+        result.append((entry.function, entry))
+    if mounted and plan.mode == "inferred" and not live:
+        return result
+    if live and plan.mode == "inferred":
+        raise ValueError(
+            f"Unexpected {surface} registration. Review the dynamic declarations."
+        )
+    if not live and plan.mode == "inferred":
+        exports = vars(module).get("__all__")
+        if (
+            exports is not None
+            and not isinstance(exports, (list, tuple))
+            or (list(exports) if exports is not None else None) != plan.exports
+        ):
+            raise ValueError(
+                "Exports changed. Use one literal list or tuple for __all__."
+            )
+    if live and not plan.narrowed and len(plan.entries) != len(live):
+        raise ValueError(
+            f"The {surface} registrations changed. Use literal names and mounts."
+        )
+    for e in plan.entries:
+        fn = vars(module).get(e.source)
+        imported = (
+            plan.mode == "explicit"
+            and any(b.function is fn and b.line == e.line for b in live)
+            and getattr(fn, "__module__", None) != module.__name__
+        )
+        if (
+            reserved(module, fn)
+            or not imported
+            and (
+                not inspect.isfunction(fn)
+                or fn.__module__ != module.__name__
+                or fn.__qualname__ != e.source
+                or Path(fn.__code__.co_filename).resolve() != plan.path.resolve()
+                or fn.__code__.co_firstlineno != e.line
+                or hasattr(fn, "__wrapped__")
+                or hasattr(fn, "__signature__")
+            )
+        ):
+            raise ValueError(
+                f"{e.source}: expected the reviewed local definition, not a provider, callback or replacement."
+            )
+        if plan.mode == "explicit":
+            matches = [
+                b
+                for b in live
+                if b.kind == e.kind and b.name == e.name and b.function is fn
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"{e.name}: registration changed. Check names and mounts."
+                )
+            entry = matches[0]
+        else:
+            if any(b.function is fn for b in declarations(module)):
+                raise ValueError(
+                    f"{e.name} has authored bindings. Select the declared interface."
+                )
+            entry = (
+                Registration("post", e.name, fn, None, {}, None, e.line)
+                if surface == "serve"
+                else None
+            )
+        check_policy(module, fn, entry)
+        result.append((fn, entry))
+    if not result:
+        raise ValueError(
+            f"No {surface} entries. Register @hug.{SURFACES[surface]}() or check __all__, mounts and --explicit."
+        )
+    return result
+
+
+def main():
+    surface, filename, *options = sys.argv[1:]
+    try:
+        source = scan(Path(filename))
+        for key in SURFACES if surface == "inspect" else [surface]:
+            plan = select(source, key, "--explicit" in options)
+            plan.show()
+            if surface != "inspect":
+                plan.require_entries()
+    except (OSError, SyntaxError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -655,6 +655,7 @@ def _application(
     try:
         if profile:
             before_import = perf_counter_ns()
+        file_plan = None
         if project_browser:
             from . import _project_desktop
 
@@ -691,6 +692,21 @@ def _application(
             selected = [(function, None)]
             target = None
         else:
+            from ._surfaces import resolve as resolve_surface
+            from ._surfaces import review
+
+            if action in (
+                "command",
+                "explicit-command",
+                "file-serve",
+                "explicit-serve",
+            ):
+                surface = "run" if action.endswith("command") else "serve"
+                file_plan = review(
+                    Path(filename), surface, action.startswith("explicit-")
+                )
+                file_plan.require_entries()
+                action = "command" if surface == "run" else "dev"
             target = _load(Path(filename))
             if adaptive:
                 from . import _adaptive
@@ -740,7 +756,7 @@ def _application(
             site = vars(target).get("__hug_site__")
             images = _native.desktop_images(
                 vars(target).get("__hug_assets__", []),
-                [item.name for item in entries if item.kind != "cli"],
+                [item.name for item in entries if item.http],
             )
 
             def show_page(await_result):
@@ -782,23 +798,40 @@ def _application(
             from . import _adaptive
 
             selected = [(_adaptive.select(target, [name])[0], None)]
-        elif not library:
-            if action == "command":
-                from ._registry import bindings
-
-                # Both installed console scripts and hug run must acquire the
-                # same resources and run the same callbacks after validation.
+        elif file_plan is not None:
+            selected = resolve_surface(target, file_plan)
+            if action == "dev":
+                vars(target).setdefault(
+                    "__hug_docs__", {"openapi_url": "/openapi.json"}
+                )
+            else:
+                if not name or name in ("--help", "-h"):
+                    print("Commands:")
+                    for fn, entry in selected:
+                        print("  " + (entry.name if entry else fn.__name__))
+                    return 0
                 if any(
-                    entry.grouped
+                    entry
+                    and entry.grouped
                     and any(
                         path == name or path.startswith(name + " ")
                         for path in (entry.name, *entry.aliases)
                     )
-                    for entry in bindings(target)
+                    for _, entry in selected
                 ):
                     from ._commands import main as run_group
 
                     return run_group(target, [*name.split(" "), *args])
+                selected = [
+                    (fn, e)
+                    for fn, e in selected
+                    if (e.name if e else fn.__name__) == name
+                ]
+                if not selected:
+                    raise ValueError(
+                        f"No matching registration for {name}. List commands with hug run {Path(filename).name}."
+                    )
+        elif not library:
             selected = _select(target, action, name)
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
@@ -937,6 +970,13 @@ def _application(
         )
 
     try:
+        if action == "command" and args != ["--help"]:
+
+            def scoped(bridge):
+                with resources(registered(target, http=False), bridge):
+                    return execute(bridge)
+
+            return _async_worker(scoped)
         return _async_worker(execute)
     except ModuleNotFoundError as exc:
         if action != "run" or proxy is not None:
@@ -1007,7 +1047,7 @@ def _select(target, action, name):
                 item for item in entries if item.kind == "cli" and item.name == name
             ]
         elif action == "dev":
-            entries = [item for item in entries if item.kind != "cli"]
+            entries = [item for item in entries if item.http]
         elif name:
             entries = [item for item in entries if item.function.__name__ == name]
         if not entries:
@@ -1016,7 +1056,13 @@ def _select(target, action, name):
             )
         return [(item.function, item) for item in entries]
 
-    function = getattr(target, name)
+    from ._surfaces import reserved
+
+    function = vars(target).get(name)
+    if action != "test" and (reserved(target, function) or name.startswith("_")):
+        raise ValueError(
+            f"{name}: choose a public function, not a provider or callback."
+        )
     if getattr(inspect.unwrap(function), "__module__", None) != target.__name__:
         raise ValueError(f"{name} no longer matches its declaration")
     if action in ("ui", "serve", "test") and name not in getattr(
@@ -1063,7 +1109,7 @@ def _inspect(selected):
             print("  " + doc.splitlines()[0])
         signature = resolved_signature(function)
         for entry in entries:
-            method = methods[entry.kind]
+            method = methods.get(entry.kind, entry.kind.upper())
             if entry.kind == "stream":
                 method += f" ({entry.stream_format.upper()})"
             print(f"  {method} {entry.name} (line {entry.line})")
@@ -1213,7 +1259,7 @@ def _handler(
         local_form=local_form,
         destinations=destinations,
     )
-    if binding and binding.kind != "cli":
+    if binding and binding.http:
         from ._registry import _RouteError
 
         try:
@@ -1292,7 +1338,11 @@ def _adapter(
         fields.append(field)
     repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
     if repeated:
-        if binding and binding.kind not in ("post", "put", "patch", "cli", "ui"):
+        if (
+            binding
+            and binding.http
+            and binding.kind not in ("post", "put", "patch", "ui")
+        ):
             raise ValueError(
                 "Use a record list on an app form, CLI command or HTTP JSON POST."
             )

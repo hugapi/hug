@@ -1,8 +1,6 @@
-"""Local MCP transport for explicitly selected ordinary Python functions."""
+"""Local MCP transport for selected ordinary Python functions."""
 
 import argparse
-import ast
-import inspect
 import json
 import os
 import sys
@@ -12,13 +10,12 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._examples import examples
 from ._execution import source
-from ._providers import is_provider
-from ._registry import declarations as bindings
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
+from ._surfaces import resolve, review
 
 
-def _selection(target, tools):
+def _selection(target, tools, explicit=False):
     """Review source before importing. Never expand a directory to all its files."""
     path, separator, name = target.rpartition(":")
     if separator and path.endswith(".py"):
@@ -39,63 +36,12 @@ def _selection(target, tools):
     if not path.is_file() or path.is_symlink():
         raise ValueError("Select a Python source file or a directory with tools.py.")
     path = path.resolve()
-    tree = ast.parse(path.read_bytes(), filename=str(path))
-    exports = None
-    functions = {}
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            functions.setdefault(node.name, []).append(node)
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
-                if (
-                    exports is not None
-                    or not isinstance(node.value, (ast.List, ast.Tuple))
-                    or not all(
-                        isinstance(item, ast.Constant) and type(item.value) is str
-                        for item in node.value.elts
-                    )
-                ):
-                    raise ValueError("Use one literal list or tuple for __all__.")
-                exports = [item.value for item in node.value.elts]
-
-    names = [name] if name is not None else tools or exports
-    if not names:
-        raise ValueError("Select functions with --tool NAME or declare __all__.")
-    if len(set(names)) != len(names):
-        raise ValueError("Select each tool once.")
-    selected = []
-    for name in names:
-        if (
-            not name.isascii()
-            or len(name) > 128
-            or name.startswith("_")
-            or len(functions.get(name, [])) != 1
-            or (exports is not None and name not in exports)
-        ):
-            raise ValueError(f"Select one public local definition for {name!r}.")
-        selected.append(functions[name][0])
-    return path, selected
+    plan = review(path, "mcp", explicit)
+    return path, plan.narrow([name] if name is not None else tools)
 
 
-def _plan(module, node, bridge):
-    name = node.name
-    fn = vars(module).get(name)
-    if (
-        not inspect.isfunction(fn)
-        or fn.__qualname__ != name
-        or fn.__module__ != module.__name__
-        or Path(fn.__code__.co_filename).resolve() != Path(module.__file__).resolve()
-        or fn.__code__.co_firstlineno != (node.decorator_list or [node])[0].lineno
-        or hasattr(fn, "__wrapped__")
-        or hasattr(fn, "__signature__")
-        or is_provider(bindings(module), fn)
-        or _worker.registered(module)
-    ):
-        raise ValueError(
-            f"{name}: choose a plain local function without providers or lifespan."
-        )
-    _worker._select(module, "serve", name)
+def _plan(fn, bridge):
+    name = fn.__name__
     sig = signature(fn)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "serve", None, bridge)
@@ -184,7 +130,10 @@ def _serve(path, selected, *, library=None):
             schema = operation["requestBody"]["content"]["application/json"]["schema"]
             entries = [(library[0].__name__, (plan, schema, {}))]
         else:
-            entries = [(node.name, _plan(module, node, bridge)) for node in selected]
+            entries = [
+                (entry.name if entry else fn.__name__, _plan(fn, bridge))
+                for fn, entry in resolve(module, selected)
+            ]
         for name, (plan, schema, result) in entries:
             plans[name] = plan
             tools.append(
@@ -220,7 +169,10 @@ def _serve(path, selected, *, library=None):
                 await server.run(*streams, server.create_initialization_options())
 
         lock = anyio.Lock()
-        anyio.run(run)
+        with _worker.resources(
+            _worker.registered(module, http=False) if module else (), bridge
+        ):
+            anyio.run(run)
 
 
 def main():
@@ -234,12 +186,15 @@ def main():
     parser.add_argument(
         "--preview", action="store_true", help="show proposed tools without importing"
     )
+    parser.add_argument(
+        "--explicit", action="store_true", help="require @hug.mcp registrations"
+    )
     args = parser.parse_args()
     try:
-        path, selected = _selection(args.target, args.tool)
+        path, selected = _selection(args.target, args.tool, args.explicit)
+        selected.require_entries()
         if args.preview:
-            for node in selected:
-                print(f"{path.name}:{node.name} (line {node.lineno})")
+            selected.show()
             return 0
         _serve(path, selected)
     except (OSError, SyntaxError, ValueError) as exc:

@@ -47,6 +47,7 @@ from ._registry import (
     delete,
     get,
     head,
+    mcp,
     mount,
     options,
     page,
@@ -57,7 +58,9 @@ from ._registry import (
     route,
     site,
     stream,
+    tui,
     ui,
+    web,
 )
 from ._response import FileResponse, Response, redirect
 from ._table_proof import preview_table
@@ -98,6 +101,7 @@ __all__ = [
     "image",
     "lifespan",
     "link",
+    "mcp",
     "mount",
     "not_before",
     "openapi",
@@ -121,7 +125,9 @@ __all__ = [
     "stream",
     "table",
     "text",
+    "tui",
     "ui",
+    "web",
 ]
 
 if TYPE_CHECKING:

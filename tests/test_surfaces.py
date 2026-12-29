@@ -1,0 +1,142 @@
+"""A single selection contract for installed file adapters."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from hug import _worker
+from hug._surfaces import SURFACES, resolve, review
+
+
+class Surfaces(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "app.py"
+
+    def table(self, source, default, **overrides):
+        self.path.write_text(source)
+        module = _worker._load(self.path)
+        for surface in SURFACES:
+            with self.subTest(surface=surface):
+                names = overrides.get(surface, default)
+                plan = review(self.path, surface)
+                self.assertEqual([e.source for e in plan.entries], names)
+                if names:
+                    self.assertEqual(
+                        [fn.__name__ for fn, _ in resolve(module, plan)], names
+                    )
+                else:
+                    with self.assertRaisesRegex(ValueError, "No "):
+                        resolve(module, plan)
+
+    def test_matrix(self):
+        plain = "from math import sin\ndef _hidden(): pass\ndef add(a:int,b:int): return a+b\ndef subtract(a:int,b:int): return a-b\n"
+        self.table(plain, ["add", "subtract"])
+        self.table(plain + "__all__=[]", [])
+        self.table(plain + "__all__=['sin','_hidden','subtract']", ["subtract"])
+        mixed = (
+            plain
+            + """
+import hug
+def actor(): pass
+def before(): pass
+@hug.lifespan
+def startup(): yield
+g = hug.Group(callback=before)
+@g.cli()
+def nested(): pass
+@hug.get(provide={'_actor':actor})
+def protected(_actor=None): pass
+@hug.web("sum")
+def web_sum(): pass
+"""
+        )
+        self.table(mixed, ["add", "subtract"], serve=["protected"], web=["web_sum"])
+        self.table(
+            mixed + "hug.mount(g)\n__all__=[]",
+            [],
+            run=["nested"],
+            serve=["protected"],
+            web=["web_sum"],
+        )
+
+    def test_stack(self):
+        self.table(
+            "import hug\n@hug.get()\n@hug.cli()\n@hug.ui()\n@hug.web()\n@hug.tui()\n@hug.mcp()\ndef add(): return 1\n",
+            ["add"],
+        )
+
+    def test_policy_and_collisions(self):
+        for surface, decorator in SURFACES.items():
+            with self.subTest(surface=surface):
+                label = "/same" if surface == "serve" else "same"
+                self.path.write_text(
+                    f"import hug\n@hug.{decorator}('{label}')\ndef a(): pass\n@hug.{decorator}('{label}')\ndef b(): pass"
+                )
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    review(self.path, surface)
+                self.path.write_text(
+                    "import hug\ndef actor(): pass\n@hug.get(provide={'_actor':actor})\n@hug.cli()\n@hug.ui()\n@hug.web()\n@hug.tui()\n@hug.mcp()\ndef bad(_actor=None): pass"
+                )
+                if surface != "serve":
+                    with self.assertRaisesRegex(ValueError, "policy"):
+                        resolve(_worker._load(self.path), review(self.path, surface))
+
+    def test_dynamic_changes_never_promote_helpers(self):
+        for source in (
+            "def first(): pass\ndef second(): pass\nfirst=second\n",
+            '__all__=["first"]\ndef first(): pass\n__all__.clear()\n',
+            'import hug\ndef first(): pass\ngetattr(hug,"cli")()(first)\n',
+        ):
+            self.path.write_text(source)
+            for surface in SURFACES:
+                with self.subTest(surface=surface, source=source):
+                    plan = review(self.path, surface)
+                    with self.assertRaises(ValueError):
+                        resolve(_worker._load(self.path), plan)
+
+    def test_nested_mounts_and_callbacks(self):
+        self.table(
+            """import hug
+def actor(): pass
+def setup(): pass
+def helper(): pass
+child=hug.Group("child", prefix="/v1",callback=setup)
+parent=hug.Group("parent",prefix="/api")
+@child.get("/item",provide={"_actor":actor})
+def read(_actor=None): pass
+@child.cli("show",aliases=["s"])
+def display(): pass
+parent.include(child,name="items")
+hug.mount(parent)
+""",
+            ["helper"],
+            run=["display"],
+            serve=["read"],
+        )
+        self.assertEqual(review(self.path, "serve").entries[0].name, "/api/v1/item")
+        self.assertEqual(
+            review(self.path, "run").entries[0].name, "parent items child show"
+        )
+
+    def test_explicit_aliases_ignore_exports_and_keep_python_calls(self):
+        self.path.write_text("""import hug
+__all__=[]
+@hug.ui(name="local")
+@hug.web("online")
+@hug.tui("terminal")
+@hug.mcp("remote")
+@hug.cli("sum")
+@hug.get()
+def add(a:int,b:int): return a+b
+""")
+        module = _worker._load(self.path)
+        self.assertEqual(module.add(4, 5), 9)
+        for key, label in zip(
+            SURFACES,
+            ("sum", "/add", "local", "online", "terminal", "remote"),
+            strict=True,
+        ):
+            plan = review(self.path, key, True)
+            [(fn, entry)] = resolve(module, plan)
+            self.assertIs(fn, module.add)
+            self.assertEqual(entry.name, label)

@@ -35,7 +35,10 @@ except ValueError as exc:
 if target:
     from hug._flutter_explorer import launch
     raise SystemExit(launch('--web' in sys.argv, target, [arg for arg in sys.argv[1:] if arg != target and arg != '--web']))
-runpy.run_module('hug_flutter.runtime', run_name='__main__', alter_sys=True)
+if any(arg.endswith('.py') for arg in sys.argv[1:]):
+    runpy.run_module('hug._app_session', run_name='__main__', alter_sys=True)
+else:
+    runpy.run_module('hug_flutter.runtime', run_name='__main__', alter_sys=True)
 "#;
 
 pub(super) fn launch(browser: bool, options: impl Iterator<Item = String>) -> Result<u8, String> {

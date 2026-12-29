@@ -1,6 +1,5 @@
 """Groups are source evidence, never evidence of a published interface."""
 
-import ast
 import json
 import os
 import subprocess
@@ -113,7 +112,6 @@ items.get("/x")(read)
         (self.root / "group_tools.py").write_text(source)
         with self.assertRaisesRegex(ValueError, "registered"):
             _library.resolve(self.root, "group_tools.read", types={})
-        node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef))
-        with self.assertRaisesRegex(ValueError, "authored bindings"):
-            _mcp._plan(sys.modules["group_tools"], node, None)
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            _mcp._selection(str(self.root / "group_tools.py"), ["read"])
         self.assertFalse((self.root / "ran").exists())

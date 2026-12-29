@@ -41,7 +41,7 @@ def _controls(descriptions):
 
 
 def _report(fn, sig, entry, review, handler):
-    mode = "ui" if entry is None else ("command" if entry.kind == "cli" else "dev")
+    mode = "ui" if entry is None else (entry.action)
     # An authored page may inject an actor into a form action. Compile
     # only its public controls. Never synthesize a provider or invoke it.
     actor = entry is None and "_actor" in sig.parameters

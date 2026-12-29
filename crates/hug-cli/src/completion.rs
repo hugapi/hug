@@ -50,7 +50,7 @@ const BASH: &str = r#"_hug_complete() {
                             context+=(--package pkg)
                             i=$((i+1)) ;;
                         .) context+=(.) ;;
-                        --project-browser|--web|--native|--preview|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
+                        --project-browser|--web|--native|--preview|--explicit|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
                         -*) return 0 ;;
                         *.py)
                             # Bash splits file.py:function at the colon by default.
@@ -233,6 +233,17 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         out.retain(|word| !context.contains(word));
         return out;
+    }
+    if matches!(action, "run" | "serve" | "ui" | "web" | "tui" | "mcp")
+        && target.is_some_and(|n| n.ends_with(".py"))
+        && prefix.starts_with('-')
+    {
+        if !context.iter().any(|word| word == "--explicit") {
+            add("--explicit");
+        }
+        if !context.iter().any(|word| word == "--preview") {
+            add("--preview");
+        }
     }
     match (action, target) {
         (_, Some(name)) if lifecycle && operation(name) => add("--aws"),
@@ -625,7 +636,10 @@ fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
         let module = match mode {
             Targets::Pages | Targets::FormsAndPages => s.authored_surfaces.contains(&"page"),
             Targets::Commands => s.authored_surfaces.contains(&"cli"),
-            Targets::WebApps => s.authored_surfaces.iter().any(|kind| *kind != "cli"),
+            Targets::WebApps => s
+                .authored_surfaces
+                .iter()
+                .any(|kind| !matches!(*kind, "cli" | "desktop" | "web" | "tui" | "mcp")),
             _ => false,
         };
         if module {

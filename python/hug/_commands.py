@@ -18,7 +18,7 @@ from typing import Annotated, get_args, get_origin
 
 from . import _native
 from ._async import AsyncBridge
-from ._lifespan import resources
+from ._lifespan import registered, resources
 from ._signatures import _hide_default, shape, signature
 
 
@@ -446,6 +446,9 @@ def _dispatch(group, args, overrides, simulated):
                 not entry.callbacks or entry.callbacks[0] is not callback
             ):
                 raise _Usage("Set the root callback before registering commands.")
+            from ._surfaces import check_policy
+
+            check_policy(group, entry.function, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
         plan, options, shorts = _command_plan(entry, bridge)
@@ -486,7 +489,7 @@ def _dispatch(group, args, overrides, simulated):
 
         def call(authorization, /, **kwargs):
             nonlocal silent
-            with resources((), bridge):
+            with resources(registered(group, http=False), bridge):
                 callbacks = entry.callbacks
                 if root_plan:
                     root_plan[0](**bound)

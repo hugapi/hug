@@ -1,5 +1,10 @@
 # Hug command reference
 
+Use [one file across six interfaces](six-interfaces.md). For `run`, `serve`,
+`ui`, `web`, `tui` and `mcp`, `FILE.py --preview` reviews the selection
+without importing. `FILE.py --explicit` requires registrations. Without it,
+new public helpers can join each unregistered interface.
+
 Use this page with the Hug 3 development wheel. If you want to make your
 first form, start with [a single function](1.-first-steps.md). If a command
 failed, see [troubleshooting](troubleshooting.md). See [browser launch](browser-launch.md)

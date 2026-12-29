@@ -67,7 +67,7 @@ class Application:
             raise RuntimeError("Expected one ASGI lifespan per application.")
         loop = asyncio.get_running_loop()
         for route in bindings(self._app):
-            if route.kind == "cli":
+            if not route.http:
                 continue
             if route.kind not in _HTTP or any(
                 source == "header" and key.lower() in ("host", "origin")

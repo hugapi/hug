@@ -227,7 +227,7 @@ def documentation_routes(group, plans):
     settings = vars(group).get("__hug_docs__")
     if not settings:
         return []
-    paths = [(entry.name, entry.kind) for entry, _ in plans if entry.kind != "cli"]
+    paths = [(entry.name, entry.kind) for entry, _ in plans if entry.http]
     routes = []
     selected = settings.get("bindings")
     if selected is not None:

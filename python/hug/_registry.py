@@ -19,7 +19,7 @@ _HTTP = ("get", "post", "put", "patch", "delete", "head", "options")
 _METHODS = {
     **{kind: (kind.upper(),) for kind in _HTTP},
     "page": ("GET", "POST"),
-    "cli": ("CLI",),
+    **{kind: (kind.upper(),) for kind in ("cli", "desktop", "web", "tui", "mcp")},
     "stream": ("GET",),
     "ui": ("GET", "POST"),
 }
@@ -75,6 +75,16 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
+
+    @property
+    def http(self):
+        return self.kind in (*_HTTP, "page", "ui", "stream")
+
+    @property
+    def action(self):
+        if self.http:
+            return "dev"
+        return "command" if self.kind == "cli" else "ui"
 
     @property
     def cli_output(self) -> str:
@@ -203,7 +213,11 @@ def _register(
     ):
         raise ValueError("Bind providers to private parameters such as _actor.")
     selection = _selection(include)
-    if kind != "cli" and (not isinstance(name, str) or not name.startswith("/")):
+    if (
+        kind in (*_HTTP, "page", "ui", "stream")
+        and not (kind == "get" and name is None)
+        and (not isinstance(name, str) or not name.startswith("/"))
+    ):
         raise ValueError("A route path must start with '/'.")
     if output is str:
         pass  # str accepts one argument but has no inspectable signature.
@@ -230,6 +244,8 @@ def _register(
         if not callable(function):
             raise TypeError("Register a callable.")
         label = getattr(function, "__name__", None) if name is None else name
+        if kind == "get" and name is None:
+            label = "/" + label
         if not isinstance(label, str) or not label or any(c.isspace() for c in label):
             raise ValueError("Provide a nonempty command name or path without spaces.")
 
@@ -311,7 +327,9 @@ def _operation(group, method, path, include, options):
 
 
 def get(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a GET operation."""
     return route("get", path, include, **options)
@@ -384,19 +402,45 @@ def _stream(group, path, include, stream_format, options):
     )
 
 
+def web(name: str | None = None) -> Callable[[_F], _F]:
+    """Select a browser tool."""
+    return _register("web", name)
+
+
+def tui(name: str | None = None) -> Callable[[_F], _F]:
+    """Select a terminal tool."""
+    return _register("tui", name)
+
+
+def mcp(name: str | None = None) -> Callable[[_F], _F]:
+    """Select a local MCP tool."""
+    return _register("mcp", name)
+
+
 def ui(
-    path: str,
+    label: str | None = None,
+    /,
     *,
+    name: str | None = None,
+    path: str | None = None,
     title: str | None = None,
     button: str | None = None,
     provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a form. The heading and submit label apply only to this route."""
-    for name, value in (("title", title), ("button", button)):
+    if sum(x is not None for x in (label, name, path)) > 1:
+        raise ValueError("Choose a desktop name or one HTTP form path.")
+    if isinstance(label, str) and label.startswith("/"):
+        path = label
+    if path is None:
+        if any(value is not None for value in (title, button, provide)):
+            raise ValueError("Use a /path for a registered HTTP form with options.")
+        return _register("desktop", label if label is not None else name)
+    for option, value in (("title", title), ("button", button)):
         if value is not None and (
             type(value) is not str or not value.strip() or not value.isprintable()
         ):
-            raise ValueError(f"Use nonempty single-line text for {name}.")
+            raise ValueError(f"Use nonempty single-line text for {option}.")
     if provide is not None and (
         not isinstance(provide, Mapping) or (provide and set(provide) != {"_actor"})
     ):
@@ -452,7 +496,7 @@ def assets(prefix: str, *, directory: str) -> None:
         if root.is_symlink() or not root.is_dir():
             raise ValueError(f"Expected a local asset directory: {directory}")
     for entry in namespace.get("__hug_bindings__", ()):
-        if entry.kind != "cli" and "{" in entry.name:
+        if entry.http and "{" in entry.name:
             from . import _native
 
             if _native.route_conflict(entry.name, entry.kind, prefix, "assets"):
@@ -564,7 +608,7 @@ def _extend(namespace, additions):
     entries = list(namespace.get("__hug_bindings__", ()))
     for entry in additions:
         label, kind, line = entry.name, entry.kind, entry.line
-        if kind != "cli" and "{" in label:
+        if entry.http and "{" in label:
             from . import _native
 
             for prefix, _ in namespace.get("__hug_assets__", ()):
@@ -590,8 +634,8 @@ def _extend(namespace, additions):
                     if set(names).isdisjoint(previous_names):
                         continue
                 elif (
-                    kind != "cli"
-                    and previous.kind != "cli"
+                    entry.http
+                    and previous.http
                     and ("{" in label or "{" in previous.name)
                 ):
                     from . import _native
@@ -696,6 +740,7 @@ class Group:
                 path = self.prefix + prefix
                 entry = replace(
                     entry,
+                    grouped=True,
                     name=path if path and entry.name == "/" else path + entry.name,
                     tags=self.tags + entry.tags,
                     provide=MappingProxyType({**self.provide, **entry.provide}),
@@ -713,7 +758,7 @@ class Group:
             _prefix(prefix),
             _word(name) if name is not None else "",
         )
-        if any(entry.kind != "cli" for entry in selected):
+        if any(entry.http for entry in selected):
             from ._lifespan import include
 
             include(vars(self), group)
@@ -816,14 +861,14 @@ def _selected(group, http, cli):
         raise TypeError("Include an explicit hug.Group.")
     if type(http) is not bool or type(cli) is not bool:
         raise TypeError("Select interfaces with http=True or cli=True.")
-    return [e for e in bindings(group) if (cli if e.kind == "cli" else http)]
+    return [e for e in bindings(group) if (cli if e.kind == "cli" else http and e.http)]
 
 
 def mount(group, *, http=True, cli=True):
     """Publish the selected group in this entry module."""
     namespace = sys._getframe(1).f_globals
     selected = _selected(group, http, cli)
-    http = any(entry.kind != "cli" for entry in selected)
+    http = any(entry.http for entry in selected)
     settings = group.__hug_docs__
     if http and settings and (previous := namespace.get("__hug_docs__")):
         previous = {k: v for k, v in previous.items() if k != "bindings"}

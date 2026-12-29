@@ -86,17 +86,19 @@ class MCP(unittest.TestCase):
                 p = self.launch(target, "--preview")
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertIn("tools.py:", p.stdout)
-                self.assertNotIn("helper", p.stdout)
-                self.assertNotIn("actor", p.stdout)
+                self.assertIn("excluded helper", p.stdout)
+                self.assertIn("excluded actor", p.stdout)
+                self.assertNotIn("tools.py:helper", p.stdout)
+                self.assertNotIn("tools.py:actor", p.stdout)
         self.assertFalse((self.root / "imported").exists())
 
-    def test_no_implicit_exports(self):
+    def test_implicit_exports_and_explicit_pin(self):
         self.script.write_text(
             APP.replace('__all__ = ["calculate_shipping", "greet"]', "")
         )
         for args in (
-            (".",),
-            ("tools.py",),
+            (".", "--explicit", "--preview"),
+            ("tools.py", "--explicit", "--preview"),
             ("tools.py:_private",),
             ("tools.py:dataclass",),
         ):
@@ -104,9 +106,13 @@ class MCP(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertEqual(p.stdout, "")
         self.assertFalse((self.root / "imported").exists())
+        p = self.launch("tools.py", "--preview")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("tools.py:helper", p.stdout)
+        self.assertNotIn("tools.py:actor", p.stdout)
         p = self.launch(".", "--tool", "greet", "--preview")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertNotIn("calculate_shipping", p.stdout)
+        self.assertNotIn("tools.py:calculate_shipping", p.stdout)
 
     @unittest.skipIf(SDK, "requires base-only installation")
     def test_missing_sdk_before_import(self):

@@ -179,7 +179,8 @@ class LaunchCompletion(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            self.complete("web", "desk.py", "--"), ["--no-open", "--page", "--preview"]
+            self.complete("web", "desk.py", "--"),
+            ["--explicit", "--no-open", "--page", "--preview"],
         )
         self.assertEqual(self.complete("web", "--preview", "--"), ["--no-open"])
         self.assertEqual(
@@ -206,7 +207,8 @@ class LaunchCompletion(unittest.TestCase):
             self.complete("web", "--no-open", "--page", "/review", ""), ["desk.py"]
         )
         self.assertEqual(
-            self.complete("web", "desk.py", "--no-open", "--"), ["--page", "--preview"]
+            self.complete("web", "desk.py", "--no-open", "--"),
+            ["--explicit", "--page", "--preview"],
         )
         for path in ("", "review", "/../review", "/books/{book_id}", "//host"):
             self.assertEqual(self.complete("web", "--page", path, ""), [])

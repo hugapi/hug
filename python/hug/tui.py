@@ -1602,6 +1602,7 @@ def main():
 
     _worker._handshake(sys.argv.pop(1))
     parser = argparse.ArgumentParser(prog="hug tui", allow_abbrev=False)
+    parser.add_argument("--explicit", action="store_true")
     parser.add_argument("--page")
     parser.add_argument("--sign-in", action="store_true")
     parser.add_argument("--project-review")

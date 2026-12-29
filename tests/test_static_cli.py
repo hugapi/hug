@@ -280,17 +280,19 @@ def report(
                 self.assertIn("  hug web file.py\n", error)
                 if exports:
                     self.assertNotIn("home", error)
-                for args in (("ui", "--preview", "file.py"), ("ui", ".")):
-                    error = self.cli(*args, status=2).stderr
-                    self.assertNotIn("hug web", error)
+                preview = self.cli("ui", "--preview", "file.py")
+                self.assertIn("page / <- file.py:home", preview.stdout)
+                error = self.cli("ui", ".", status=2).stderr
+                self.assertNotIn("hug web", error)
 
     def test_adaptive_launch_needs_python_but_preview_stays_static(self):
         self.file.write_text(SHIPPING + "\ndef second(): pass\n", encoding="utf-8")
         error = self.cli("ui", "file.py", status=2).stderr
         self.assertIn("HUG_PYTHON", error)
         self.assertNotIn("Choose a function", error)
-        preview = self.cli("ui", "--preview", "file.py", status=2)
-        self.assertIn("Choose a function", preview.stderr)
+        preview = self.cli("ui", "--preview", "file.py")
+        self.assertIn("ui inferred", preview.stdout)
+        self.assertIn("file.py:second", preview.stdout)
         self.assertNotIn("missing-python", preview.stderr)
         other = self.root / "demo & more.py"
         other.write_text(SHIPPING + "\n__all__ = []\n", encoding="utf-8")

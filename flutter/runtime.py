@@ -25,6 +25,10 @@ from hug._projection import ProjectionError
 from hug._registry import bindings
 
 ROOT = Path(__file__).resolve().parent
+if __name__ == "__main__" and __package__ == "hug":
+    import hug_flutter
+
+    ROOT = Path(hug_flutter.__file__).resolve().parent
 LIMIT = 65536
 EXAMPLE_AUTHOR_VERSION = 1
 _json_fields = ContextVar("json_fields", default=None)
@@ -712,7 +716,7 @@ class Session:
         }
 
 
-def select(target, *, reviewed=None):
+def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
     """Use project discovery before importing even a named function."""
     if (
         target != "."
@@ -775,6 +779,25 @@ def select(target, *, reviewed=None):
     items = data["functions"] if whole else [data]
     filename = target if whole else data["target"].split(":")[0]
     path = Path(filename)
+    plan = None
+    if (
+        whole
+        and surface
+        and reviewed is None
+        and not page
+        and path.is_file()
+        and not path.is_symlink()
+    ):
+        from hug._surfaces import review as review_file
+
+        try:
+            plan = review_file(path.resolve(), surface, explicit)
+        except ValueError as exc:
+            raise Unsupported(str(exc)) from None
+        if not plan.entries:
+            raise Unsupported(
+                f"No {surface} entries. Check __all__ or register @hug.{surface}()."
+            )
     if (
         (reviewed is None and path.name != filename)
         or (reviewed is not None and path.resolve() != Path.cwd() / path)
@@ -782,7 +805,7 @@ def select(target, *, reviewed=None):
         or not path.stem.isidentifier()
         or path.stem.startswith("_")
         or path.is_symlink()
-        or not items
+        or (not items and not plan)
     ):
         raise Unsupported("Use a local Python file containing public functions.")
     path = path.resolve(strict=True)
@@ -842,6 +865,19 @@ def select(target, *, reviewed=None):
         and data["name"] in review.get("selected_stub_functions", ())
         and any(f.get("type_source") == "adjacent" for f in data["fields"])
     )
+    if plan and not any(e.kind == "page" for e in plan.entries):
+        if items and (script := items[0].get("script")):
+            verify(script["requires_python"], script["dependencies"])
+        if (
+            plan.mode == "explicit"
+            or not review.get("module_review")
+            or review.get("module_capability") != "forms"
+        ):
+            if Path("hug.layout.toml").exists():
+                raise Unsupported(
+                    "Review the saved layout before opening registered tools."
+                )
+            return path, [e.name for e in plan.entries], None, {"surface_plan": plan}
     if selected_file:
         if selected_text or not any(f.get("file") for f in data["fields"]):
             raise Unsupported("Review this file input before opening it.")
@@ -856,7 +892,7 @@ def select(target, *, reviewed=None):
         raise refusal(
             "Choose ordinary public functions or an explicit root page. Check saved layout settings."
         )
-    if script := items[0].get("script"):
+    if items and (script := items[0].get("script")):
         try:
             verify(script["requires_python"], script["dependencies"])
         except ValueError as exc:
@@ -1047,6 +1083,13 @@ def select(target, *, reviewed=None):
             for item in items
             if item["name"] in selected and item.get("form_examples")
         }
+    if plan:
+        names = [n for n in names if any(e.name == n for e in plan.entries)]
+        if not names:
+            raise Unsupported(
+                "No eligible local functions. Check hug inspect and __all__."
+            )
+        presentation["surface_plan"] = plan.narrow(names)
     return path, names, text_review, presentation
 
 
@@ -2064,7 +2107,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         _worker.prepare_site(module)
         session.images = _native.desktop_images(
             vars(module).get("__hug_assets__", []),
-            [entry.name for entry in entries if entry.kind != "cli"],
+            [entry.name for entry in entries if entry.http],
         )
         binding = pages[0]
         if argument is not None:
@@ -2109,7 +2152,16 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
     forms = []
     functions = []
     with _worker.planning():
-        for fn in _adaptive.select(module, names):
+        if selection := (presentation or {}).get("surface_plan"):
+            from hug._surfaces import resolve
+
+            try:
+                selected = resolve(module, selection)
+            except ValueError as exc:
+                raise Unsupported(str(exc)) from None
+        else:
+            selected = [(fn, None) for fn in _adaptive.select(module, names)]
+        for fn, entry in selected:
             signature, plan = _local_plan(fn, path, aw, text_review)
             functions.append((fn, signature))
             size = (presentation or {}).get("paged_readers", {}).get(fn.__name__)
@@ -2148,6 +2200,8 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
             )
+            if entry:
+                name = entry.name
             form = session.form(
                 name,
                 (_local_form(plan), name, doc, fields),
@@ -2720,6 +2774,9 @@ def main(*, terminal=None):
     )
     parser.add_argument("--web", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
+        "--explicit", action="store_true", help="require registered tools"
+    )
+    parser.add_argument(
         "--no-open",
         action="store_true",
         help="Print the local session URL" if browser else argparse.SUPPRESS,
@@ -2773,6 +2830,8 @@ def main(*, terminal=None):
         "--type", action="append", dest="types", default=[], metavar="NAME=int"
     )
     args = parser.parse_args()
+    if args.explicit and not args.target.endswith(".py"):
+        parser.error("Use --explicit with FILE.py.")
     if args.page_param and (
         len(args.page_param) != 1
         or not args.project_review
@@ -2914,7 +2973,13 @@ def main(*, terminal=None):
         selection = (
             None
             if args.project_browser
-            else select(args.target, reviewed=args.project_review)
+            else select(
+                args.target,
+                reviewed=args.project_review,
+                surface="tui" if terminal else "web" if args.web else "ui",
+                explicit=args.explicit,
+                page=args.page is not None or args.sign_in,
+            )
         )
     except ChooseModule:
         if args.sign_in or args.page is not None:
@@ -2983,7 +3048,11 @@ def main(*, terminal=None):
                     raise Unsupported(
                         f"Could not import {path.name}{line}. {advice}"
                     ) from None
-                stack.enter_context(_worker.resources(_worker.registered(module), aw))
+                stack.enter_context(
+                    _worker.resources(
+                        _worker.registered(module, http=names is None), aw
+                    )
+                )
                 session = Session(
                     preview_images=terminal is None and hasattr(hug, "preview_image"),
                     preview_tables=hasattr(hug, "preview_table"),

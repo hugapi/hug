@@ -34,7 +34,7 @@ def _routes(app, bridge):
 
     plans = []
     for entry in bindings(app):
-        if entry.kind == "cli":
+        if not entry.http:
             continue
         fn = entry.function
         plan = _worker._handler(fn, signature(fn), "dev", entry, bridge)

@@ -36,6 +36,15 @@ fn kind(expression: &Expr, groups: &BTreeMap<&str, TextSize>) -> Option<&'static
     if *groups.get(owner)? > factory.start() || (owner != "hug" && !group_method(label)) {
         return None;
     }
+    if label == "ui"
+        && match factory.arguments.find_argument_value("path", 0) {
+            None => true,
+            Some(Expr::StringLiteral(value)) => !value.value.to_str().starts_with('/'),
+            _ => false,
+        }
+    {
+        return Some("desktop");
+    }
     if label == "route" {
         return Some(method(factory).unwrap_or("route"));
     }
@@ -182,7 +191,8 @@ pub(super) fn receiver(call: &ExprCall) -> Option<(&str, &str)> {
 }
 
 pub(super) fn group_method(label: &str) -> bool {
-    !matches!(label, "page" | "ui") && crate::AUTHORED_SURFACES.contains(&label)
+    !matches!(label, "page" | "ui" | "desktop" | "web" | "tui" | "mcp")
+        && crate::AUTHORED_SURFACES.contains(&label)
 }
 
 pub(super) fn outer(stmt: &Stmt) -> Option<&ExprCall> {
