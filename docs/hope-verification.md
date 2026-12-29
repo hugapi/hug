@@ -326,7 +326,10 @@ mappings. Trust both checkouts before executing. Record the verifier revision
 alongside the run. For final qualification run from the integrated checkout
 with its own mappings. A source mismatch is an unavailable environment and
 requires a matching installation. A changed test or implementation requires
-fresh evidence. A passing draft check still leaves the design in Draft.
+fresh evidence. Automated receipts also record the exact verifier in use
+when the command started. Editing `tools/hope_status.py` marks them stale.
+Use `--changed --verify` in the corresponding trusted test environments to
+refresh them. A passing draft check still leaves the design in Draft.
 
 ## Compare with yesterday
 

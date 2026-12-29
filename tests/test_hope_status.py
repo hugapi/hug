@@ -172,6 +172,19 @@ class Evidence(unittest.TestCase):
         self.assertIn("mapping", reason)
         self.assertIn("tests/test_double.py", reason)
 
+    def test_changed_verifier_requires_fresh_execution(self):
+        baseline = self.check("--verify")
+        (self.root / "baseline").write_text(json.dumps(baseline))
+        with (self.root / "tools/hope_status.py").open("a") as script:
+            script.write("\n# New verifier revision\n")
+        stale = self.check("--changed")["requirements"][0]
+        self.assertEqual(stale["state"], "Stale evidence")
+        self.assertIn("Verifier changed", stale["reason"])
+        fresh = self.check("--changed", "--verify", "--baseline", "baseline")
+        self.assertEqual(fresh["summary"], {"Verified": 1})
+        self.assertEqual(fresh["requirements"][0]["change"], "Inputs changed")
+        self.assertFalse(self.check("--changed")["requirements"])
+
     def test_bad_reference(self):
         self.row["section"] = "not a heading"
         self.save()

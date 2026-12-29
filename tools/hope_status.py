@@ -29,6 +29,7 @@ UNAVAILABLE = "Environment unavailable"
 STALE = "Stale evidence"
 CONFLICT = "Contradictory evidence"
 MANUAL = "Manual verification required"
+VERIFIER_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def read(path):
@@ -432,7 +433,7 @@ def verify(row, inputs, wheel, source_commit):
         ]
     return {
         "inputs": inputs,
-        "verifier_sha256": digest(Path(__file__).read_bytes()),
+        "verifier_sha256": VERIFIER_SHA256,
         "revision": revision,
         "working_tree_changes": changes,
         "artifact": artifact,
@@ -599,6 +600,7 @@ def changed_inputs(before, receipt, inputs):
         and receipt
         and (
             not same_inputs(prior.get("inputs", {}), receipt.get("inputs", {}))
+            or prior.get("verifier_sha256") != receipt.get("verifier_sha256")
             or prior.get("artifact") != receipt.get("artifact")
             or prior.get("manual") != receipt.get("manual")
         )
@@ -767,6 +769,8 @@ def evaluate(row, proposal, args, inputs, *, execute):
             return STALE, receipt, "Verify the paired Studio executable"
     if not valid_results(row, receipt):
         return CONFLICT, receipt, "Inconsistent test outcomes"
+    if receipt["verifier_sha256"] != VERIFIER_SHA256:
+        return STALE, receipt, "Verifier changed · rerun with this tools/hope_status.py"
     results = receipt["results"]
     reasons = sorted(
         {
