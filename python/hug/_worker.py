@@ -960,7 +960,7 @@ def _missing_import_line(function, error):
 
 
 def _select(target, action, name):
-    from ._registry import bindings
+    from ._registry import bindings, declarations
 
     entries = bindings(target)
     if action in ("runtime", "dev", "command"):
@@ -985,7 +985,9 @@ def _select(target, action, name):
         target, "__all__", [name]
     ):
         raise ValueError(f"{name} is not exported")
-    if action != "test" and any(item.function is function for item in entries):
+    if action != "test" and any(
+        item.function is function for item in declarations(target)
+    ):
         raise ValueError(
             f"{name} has authored bindings. Use hug inspect --runtime {Path(target.__file__).name} to select one."
         )
@@ -1011,6 +1013,7 @@ def _inspect(selected):
         "cli": "CLI",
         "get": "GET",
         "post": "POST",
+        **{k: k.upper() for k in ("put", "patch", "delete", "head", "options")},
         "stream": "GET (NDJSON)",
     }
     groups = {}
@@ -1111,7 +1114,8 @@ def _handler(
             binding
             and (
                 (
-                    binding.kind in ("get", "post")
+                    binding.kind
+                    in ("get", "post", "put", "patch", "delete", "head", "options")
                     and inspect.iscoroutinefunction(function)
                 )
                 or (binding.kind == "stream" and inspect.isasyncgenfunction(function))
@@ -1161,6 +1165,12 @@ def _handler(
     bound = bind(
         handler, blocking, page=page, asynchronous=asynchronous, bridge=await_result
     )
+    if binding and binding.inputs:
+        unknown = set(binding.inputs) - {field[0] for field in fields}
+        if unknown:
+            raise ValueError(f"Unknown HTTP input {min(unknown)}")
+        bound.__hug_http_inputs__ = dict(binding.inputs)
+        _native.check_route(binding.name, binding.kind, (bound, name, doc, fields))
     return bound, name, doc, fields
 
 
@@ -1192,7 +1202,7 @@ def _adapter(
         fields.append(field)
     repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
     if repeated:
-        if binding and binding.kind not in ("post", "cli", "ui"):
+        if binding and binding.kind not in ("post", "put", "patch", "cli", "ui"):
             raise ValueError(
                 "Use a record list on an app form, CLI command or HTTP JSON POST."
             )

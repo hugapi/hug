@@ -253,6 +253,8 @@ impl<'a> Checks<'a> {
         let methods: &[&'static str] = match kind {
             "get" | "stream" => &["GET"],
             "post" => &["POST"],
+            "head" => &["HEAD"],
+            "options" => &["OPTIONS"],
             "put" => &["PUT"],
             "delete" => &["DELETE"],
             "patch" => &["PATCH"],
@@ -301,7 +303,10 @@ impl<'a> Checks<'a> {
             return;
         };
         let label = path.value.to_str();
-        let patterned = matches!(kind, "get" | "post" | "stream" | "page");
+        let patterned = matches!(
+            kind,
+            "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream" | "page"
+        );
         let names = route::parameters(label).ok().filter(|names| {
             (patterned || names.is_empty())
                 && (!mount
@@ -1051,8 +1056,10 @@ fn analyze(
             } else if matches!(stmt, Stmt::Expr(_)) {
                 // An assignment can save a decorator for later. A bare
                 // expression discards it without registering a function.
-                if let Some(kind @ ("ui" | "page" | "get" | "post" | "stream" | "cli")) =
-                    member(outer)
+                if let Some(
+                    kind @ ("ui" | "page" | "get" | "post" | "put" | "patch" | "delete" | "head"
+                    | "options" | "stream" | "cli"),
+                ) = member(outer)
                 {
                     checks.report(
                         "HUG-BINDING-001",

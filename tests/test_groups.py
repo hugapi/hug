@@ -1,0 +1,77 @@
+"""Explicit composition must never turn ordinary discovery into publication."""
+
+import unittest
+from types import ModuleType
+
+import hug
+from hug import _worker
+from hug._registry import bindings
+
+
+class Groups(unittest.TestCase):
+    def test_no_implicit_exposure(self):
+        module = ModuleType("example")
+        exec(  # noqa: S102 - fixed declaration
+            """import hug
+items = hug.Group()
+@items.get("/items")
+def read():
+    raise AssertionError("discovery called the handler")
+""",
+            vars(module),
+        )
+        self.assertEqual(bindings(module), ())
+        with self.assertRaisesRegex(ValueError, "authored"):
+            _worker._select(module, "serve", "read")
+        with self.assertRaisesRegex(ValueError, "No matching"):
+            _worker._select(module, "dev", "")
+        exec("hug.mount(items)", vars(module))  # noqa: S102
+        self.assertIs(_worker._select(module, "dev", "")[0][0], module.read)
+
+    def test_two_apps_and_nested_aliases(self):
+        users = hug.Group(tags=["users"])
+
+        @users.get("/{user}")
+        @users.cli("show", aliases=["read"], defaults={"user": "me"})
+        def show(user: str):
+            return user
+
+        first, second = hug.Group(prefix="/a"), hug.Group(prefix="/b")
+        first.include(users, name="users", prefix="/users")
+        second.include(users, prefix="/people", cli=False)
+        command, route = bindings(first)
+        self.assertEqual(command.name, "users show")
+        self.assertEqual(command.aliases, ("users read",))
+        self.assertEqual(command.defaults, {"user": "me"})
+        self.assertEqual(route.defaults, {})
+        self.assertEqual(route.name, "/a/users/{user}")
+        self.assertEqual(route.tags, ("users",))
+        self.assertEqual([b.name for b in bindings(second)], ["/b/people/{user}"])
+        self.assertEqual(show("you"), "you")
+        with self.assertRaises(ValueError):
+            users.get("/later")(show)
+
+    def test_atomic_conflicts(self):
+        group, app = hug.Group(), hug.Group()
+
+        def read():
+            return 1
+
+        group.get("/one")(read)
+        group.cli("two", aliases=["also"])(read)
+        app.cli("also")(read)
+        with self.assertRaisesRegex(ValueError, "Duplicate CLI"):
+            app.include(group)
+        self.assertEqual([b.name for b in bindings(app)], ["also"])
+
+    def test_same_path_methods(self):
+        group = hug.Group()
+        for method in ("get", "put", "patch", "post", "delete", "head", "options"):
+            group.route(method, "/items/{item}")(int)
+        self.assertEqual(len(bindings(group)), 7)
+        with self.assertRaisesRegex(ValueError, "Duplicate PUT"):
+            group.put("/items/{item}")(int)
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            group.delete("/items/{other}")(int)
+        with self.assertRaises(ValueError):
+            group.route("invalid", "/")(int)

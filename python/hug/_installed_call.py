@@ -12,7 +12,7 @@ from pathlib import Path
 from . import _installed
 from ._explorer_call import _arguments, _present
 from ._library import _MISMATCH, _member, _preflight, _registered, _verify
-from ._registry import bindings
+from ._registry import declarations as bindings
 from ._signatures import _sensitive, shape
 
 

@@ -12,7 +12,7 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._examples import examples
 from ._execution import source
-from ._registry import bindings
+from ._registry import declarations as bindings
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
 

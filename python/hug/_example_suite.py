@@ -169,7 +169,7 @@ def observe():
 
     from . import _worker
     from ._fixtures import _equal, _json
-    from ._registry import bindings
+    from ._registry import declarations as bindings
 
     with os.fdopen(os.dup(1), "wb") as receipt:
         os.dup2(2, 1)

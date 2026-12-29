@@ -15,7 +15,8 @@ from importlib.machinery import (
 from pathlib import Path
 from types import ModuleType
 
-from ._registry import Registration, bindings
+from ._registry import Registration
+from ._registry import declarations as bindings
 from ._signatures import _hide_default, shape
 
 _TYPES = {"str": str, "int": int, "float": float, "bool": bool}
@@ -146,16 +147,17 @@ def _registered(function):
     for module in tuple(sys.modules.values()):
         if type(module) is not ModuleType:
             continue
-        entries = vars(module).get("__hug_bindings__")
-        if type(entries) is not list:
-            continue
-        for entry in entries:
-            if type(entry) is Registration:
-                target = entry.function
-                if type(target) is _Bound:
-                    target = target._function
-                if target is function:
-                    return True
+        for key in ("__hug_bindings__", "__hug_group_entries__"):
+            entries = vars(module).get(key)
+            if type(entries) is not list:
+                continue
+            for entry in entries:
+                if type(entry) is Registration:
+                    target = entry.function
+                    if type(target) is _Bound:
+                        target = target._function
+                    if target is function:
+                        return True
     return False
 
 

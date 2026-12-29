@@ -3,7 +3,7 @@
 import inspect
 import sys
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypeVar
 
@@ -11,12 +11,12 @@ _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
+_HTTP = ("get", "post", "put", "patch", "delete", "head", "options")
 _METHODS = {
+    **{kind: (kind.upper(),) for kind in _HTTP},
     "page": ("GET", "POST"),
     "cli": ("CLI",),
-    "get": ("GET",),
     "stream": ("GET",),
-    "post": ("POST",),
     "ui": ("GET", "POST"),
 }
 
@@ -36,6 +36,15 @@ class Registration:
     timeout_ms: int | None = None
     title: str | None = None
     button: str | None = None
+
+    aliases: tuple[str, ...] = ()
+    callbacks: tuple[Callable, ...] = ()
+    tags: tuple[str, ...] = ()
+    operation_id: str | None = None
+    status: int = 200
+    responses: Mapping = field(default_factory=dict)
+    security: Mapping = field(default_factory=dict)
+    inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def cli_output(self) -> str:
@@ -64,6 +73,11 @@ def bindings(module: ModuleType) -> tuple[Registration, ...]:
     return tuple(vars(module).get("__hug_bindings__", ()))
 
 
+def declarations(module):
+    """Include unmounted declarations only for discovery and exposure guards."""
+    return bindings(module) + tuple(vars(module).get("__hug_group_entries__", ()))
+
+
 def _selection(include):
     if include is None:
         return None
@@ -88,7 +102,37 @@ def _register(
     timeout_ms=None,
     title=None,
     button=None,
+    group=None,
+    aliases=(),
+    callback=None,
+    tags=(),
+    operation_id=None,
+    status=200,
+    responses=None,
+    security=None,
+    inputs=None,
 ):
+    if type(status) is not int or not 200 <= status <= 599:
+        raise ValueError("Use a final HTTP status code from 200 to 599.")
+    if callback is not None and not callable(callback):
+        raise TypeError("Use a callable command callback.")
+    if isinstance(aliases, str) or isinstance(tags, str):
+        raise TypeError("Use a sequence for aliases and tags.")
+    if operation_id is not None:
+        _word(operation_id)
+    sources = {}
+    for key, source in (inputs or {}).items():
+        if (
+            not isinstance(source, tuple)
+            or len(source) != 2
+            or source[0] not in ("header", "cookie", "query")
+            or key.startswith("_")
+        ):
+            raise ValueError(
+                "Map public inputs to ('header', name), ('cookie', name) or ('query', name)."
+            )
+        sources[key] = (source[0], _word(source[1]))
+
     if timeout_ms is not None and (
         type(timeout_ms) is not int or not 1 <= timeout_ms <= 2_147_483_647
     ):
@@ -133,57 +177,37 @@ def _register(
         # Imported functions belong to the app that binds them. Do not retain frames.
         caller = sys._getframe(1)
         line = caller.f_lineno
-        entries = caller.f_globals.setdefault("__hug_bindings__", [])
-        if kind != "cli" and "{" in label:
-            from . import _native
-
-            for prefix, _ in caller.f_globals.get("__hug_assets__", ()):
-                if _native.route_overlap(label, prefix, True):
-                    raise ValueError("A route overlaps an asset mount.")
-        for previous in entries:
-            if previous.name != label:
-                if (
-                    kind != "cli"
-                    and previous.kind != "cli"
-                    and ("{" in label or "{" in previous.name)
-                ):
-                    from . import _native
-
-                    if _native.route_overlap(label, previous.name, False):
-                        raise _RegistrationConflict(
-                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
-                            caller.f_code.co_filename,
-                            previous.line,
-                            line,
-                        )
-                continue
-            for method in _METHODS[kind]:
-                if method in _METHODS[previous.kind]:
-                    raise _RegistrationConflict(
-                        f"Duplicate {method} {label} at lines {previous.line} and {line}. "
-                        "Give each registration a distinct name or path.",
-                        caller.f_code.co_filename,
-                        previous.line,
-                        line,
-                        method,
-                    )
-        entries.append(
-            Registration(
-                kind,
-                label,
-                function,
-                selection,
-                overrides,
-                output,
-                line,
-                template,
-                caller.f_globals.get("__file__"),
-                MappingProxyType(providers),
-                timeout_ms=timeout_ms,
-                title=title,
-                button=button,
-            )
+        entry = Registration(
+            kind,
+            label,
+            function,
+            selection,
+            overrides,
+            output,
+            line,
+            template,
+            caller.f_globals.get("__file__"),
+            MappingProxyType(providers),
+            timeout_ms=timeout_ms,
+            title=title,
+            button=button,
+            aliases=tuple(_word(a) for a in aliases),
+            callbacks=(callback,) if callback else (),
+            tags=tuple(tags),
+            operation_id=operation_id,
+            status=status,
+            responses=MappingProxyType(dict(responses or {})),
+            security=MappingProxyType(dict(security or {})),
+            inputs=MappingProxyType(sources),
         )
+        namespace = caller.f_globals
+        if group is None:
+            _extend(namespace, [entry])
+        else:
+            group._add([entry])
+            namespace.setdefault("__hug_group_entries__", []).append(
+                group.__hug_bindings__[-1]
+            )
         return function
 
     return attach
@@ -198,17 +222,49 @@ def cli(
     return _register("cli", name, defaults=defaults, output=output)
 
 
-def get(
-    path: str,
-    include: _Include | None = None,
-    *,
-    provide: Mapping[str, Callable] | None = None,
-    timeout_ms: int | None = None,
+def route(method: str, path: str, include=None, **options):
+    """Register one standard HTTP operation. HEAD and OPTIONS are explicit."""
+    kind = method.lower()
+    if kind not in _HTTP:
+        raise ValueError("Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.")
+    return _register(kind, path, include=include, **options)
+
+
+def get(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a GET operation."""
+    return route("get", path, include, **options)
+
+
+def post(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a POST operation."""
+    return route("post", path, include, **options)
+
+
+def put(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a PUT operation."""
+    return route("put", path, include, **options)
+
+
+def patch(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a PATCH operation."""
+    return route("patch", path, include, **options)
+
+
+def delete(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a DELETE operation."""
+    return route("delete", path, include, **options)
+
+
+def head(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+    """Register a HEAD operation."""
+    return route("head", path, include, **options)
+
+
+def options(
+    path: str, include: _Include | None = None, **options
 ) -> Callable[[_F], _F]:
-    """Register a GET path with optional public field selection and timeout in milliseconds."""
-    return _register(
-        "get", path, include=include, provide=provide, timeout_ms=timeout_ms
-    )
+    """Register a OPTIONS operation."""
+    return route("options", path, include, **options)
 
 
 def stream(
@@ -219,19 +275,6 @@ def stream(
 ) -> Callable[[_F], _F]:
     """Register a GET path returning one projected JSON value per line."""
     return _register("stream", path, include=include, provide=provide)
-
-
-def post(
-    path: str,
-    include: _Include | None = None,
-    *,
-    provide: Mapping[str, Callable] | None = None,
-    timeout_ms: int | None = None,
-) -> Callable[[_F], _F]:
-    """Register a POST path with optional public field selection and timeout in milliseconds."""
-    return _register(
-        "post", path, include=include, provide=provide, timeout_ms=timeout_ms
-    )
 
 
 def ui(
@@ -396,3 +439,230 @@ def prepare_site(module: ModuleType):
     return _native.prepare_site(
         pages, *module.__hug_site__, vars(module).get("__file__")
     )
+
+
+def _word(name):
+    if (
+        not isinstance(name, str)
+        or not name
+        or not name.isprintable()
+        or any(c.isspace() for c in name)
+    ):
+        raise ValueError("Use a nonempty name without whitespace.")
+    return name
+
+
+def _extend(namespace, additions):
+    """Check the whole inclusion before publishing any entry."""
+    entries = list(namespace.get("__hug_bindings__", ()))
+    for entry in additions:
+        label, kind, line = entry.name, entry.kind, entry.line
+        if kind != "cli" and "{" in label:
+            from . import _native
+
+            for prefix, _ in namespace.get("__hug_assets__", ()):
+                if _native.route_overlap(label, prefix, True):
+                    raise ValueError("A route overlaps an asset mount.")
+        names = (label, *entry.aliases)
+        if len(set(names)) != len(names):
+            raise ValueError(f"Duplicate alias for {label}")
+        for previous in entries:
+            if entry.operation_id and previous.operation_id == entry.operation_id:
+                raise ValueError(f"Duplicate operation ID {entry.operation_id}")
+            if previous.name != label:
+                if kind == previous.kind == "cli":
+                    if set(names).isdisjoint((previous.name, *previous.aliases)):
+                        continue
+                elif (
+                    kind != "cli"
+                    and previous.kind != "cli"
+                    and ("{" in label or "{" in previous.name)
+                ):
+                    from . import _native
+
+                    if _native.route_overlap(label, previous.name, False):
+                        raise _RegistrationConflict(
+                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
+                            entry.module_file,
+                            previous.line,
+                            line,
+                        )
+                    continue
+                else:
+                    continue
+            for method in _METHODS[kind]:
+                if method in _METHODS[previous.kind]:
+                    raise _RegistrationConflict(
+                        f"Duplicate {method} {label} at lines {previous.line} and {line}. "
+                        "Give each registration a distinct name or path.",
+                        entry.module_file,
+                        previous.line,
+                        line,
+                        method,
+                    )
+        entries.append(entry)
+    namespace.setdefault("__hug_bindings__", []).extend(additions)
+
+
+class Group:
+    """Collect explicit declarations without publishing them in the module."""
+
+    def __init__(
+        self,
+        name=None,
+        *,
+        prefix="",
+        tags=(),
+        provide=None,
+        callback=None,
+        title="Hug",
+        version="1.0",
+        docs=True,
+        openapi_url="/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+    ):
+        self.name = _word(name) if name is not None else ""
+        self.prefix = _prefix(prefix)
+        self.tags = tuple(tags)
+        self.provide = dict(provide or {})
+        if any(
+            not k.startswith("_") or not callable(v) for k, v in self.provide.items()
+        ):
+            raise ValueError("Bind providers to private parameters such as _actor.")
+        if callback is not None and not callable(callback):
+            raise TypeError("Use a callable group callback.")
+        self.callbacks = (callback,) if callback else ()
+        self.title, self.version = title, version
+        self.__hug_docs__ = (
+            {
+                "title": title,
+                "version": version,
+                "openapi_url": openapi_url,
+                "docs_url": docs_url,
+                "redoc_url": redoc_url,
+            }
+            if docs
+            else None
+        )
+        self.__hug_bindings__ = []
+        self._sealed = False
+
+    def _add(self, entries, prefix="", name=""):
+        if self._sealed:
+            raise ValueError(
+                "Declare all operations before including or mounting a group."
+            )
+        additions = []
+        command = " ".join(filter(None, (self.name, name)))
+        for entry in entries:
+            if entry.kind == "cli":
+
+                def nested(label):
+                    return f"{command} {label}" if command else label
+
+                entry = replace(
+                    entry,
+                    name=nested(entry.name),
+                    aliases=tuple(map(nested, entry.aliases)),
+                    callbacks=self.callbacks + entry.callbacks,
+                )
+            else:
+                path = self.prefix + prefix
+                entry = replace(
+                    entry,
+                    name=path if path and entry.name == "/" else path + entry.name,
+                    tags=self.tags + entry.tags,
+                    provide=MappingProxyType({**self.provide, **entry.provide}),
+                )
+            additions.append(entry)
+        _extend(vars(self), additions)
+
+    def include(self, group, *, prefix="", name=None, http=True, cli=True):
+        """Copy selected interfaces in declaration order. Child settings win."""
+        if group is self:
+            raise ValueError("A group cannot include itself.")
+        self._add(
+            _selected(group, http, cli),
+            _prefix(prefix),
+            _word(name) if name is not None else "",
+        )
+        group._sealed = True
+
+    def route(self, method, path, include=None, **options):
+        return route(method, path, include, group=self, **options)
+
+    def cli(self, name=None, *, defaults=None, output=None, aliases=(), callback=None):
+        return _register(
+            "cli",
+            name,
+            group=self,
+            defaults=defaults,
+            output=output,
+            aliases=aliases,
+            callback=callback,
+        )
+
+    def main(self, argv=None):
+        """Use as a standard console script entry point."""
+        from ._commands import main
+
+        return main(self, argv)
+
+    def get(self, path, include=None, **options):
+        return _register("get", path, include=include, group=self, **options)
+
+    def post(self, path, include=None, **options):
+        return _register("post", path, include=include, group=self, **options)
+
+    def put(self, path, include=None, **options):
+        return _register("put", path, include=include, group=self, **options)
+
+    def patch(self, path, include=None, **options):
+        return _register("patch", path, include=include, group=self, **options)
+
+    def delete(self, path, include=None, **options):
+        return _register("delete", path, include=include, group=self, **options)
+
+    def head(self, path, include=None, **options):
+        return _register("head", path, include=include, group=self, **options)
+
+    def options(self, path, include=None, **options):
+        return _register("options", path, include=include, group=self, **options)
+
+    def stream(self, path, include=None, **options):
+        return _register("stream", path, include=include, group=self, **options)
+
+
+def _prefix(value):
+    if value:
+        from . import _native
+
+        _native.check_route(value, "get", None)
+        if value.endswith("/"):
+            raise ValueError("Omit the trailing slash from a prefix.")
+    return value
+
+
+def _selected(group, http, cli):
+    if not isinstance(group, Group):
+        raise TypeError("Include an explicit hug.Group.")
+    if type(http) is not bool or type(cli) is not bool:
+        raise TypeError("Select interfaces with http=True or cli=True.")
+    return [e for e in bindings(group) if (cli if e.kind == "cli" else http)]
+
+
+def mount(group, *, http=True, cli=True):
+    """Publish the selected group in this entry module."""
+    namespace = sys._getframe(1).f_globals
+    selected = _selected(group, http, cli)
+    if (
+        http
+        and "__hug_docs__" in namespace
+        and namespace["__hug_docs__"] != group.__hug_docs__
+    ):
+        raise ValueError("Configure documentation on one root group.")
+    _extend(namespace, selected)
+    if http:
+        namespace["__hug_docs__"] = group.__hug_docs__
+    group._sealed = True

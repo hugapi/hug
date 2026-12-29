@@ -3,7 +3,7 @@
 import inspect
 
 from . import _native
-from ._registry import bindings
+from ._registry import declarations as bindings
 from ._signatures import signature
 
 
