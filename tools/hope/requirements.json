@@ -1378,19 +1378,22 @@
     "section": "Check one promise through selected adapters",
     "area": "Adapters",
     "category": "normative",
-    "description": "Compare explicit false against a nullable true default on seven adapters and detect a changed implementation.",
+    "description": "Compare explicit false against a nullable true default, detect a changed implementation and check an explicit float with a type-sensitive function across seven adapters.",
     "source": [
       "python/hug/_example_suite.py",
       "crates/hug-source/src/parse/adjacent.rs",
       "python/hug/_fixtures.py",
-      "tests/test_fixture_sessions.py"
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_examples.py",
+      "python/hug/_fixture_report.py"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_detect_changed_implementation",
-      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_bind_false_over_nullable_true_default"
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_bind_false_over_nullable_true_default",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_explicit_float_reaches_all_seven_adapters"
     ],
-    "gap": "Real rendering is a separate check."
+    "gap": "Requires terminal, Flutter, Flutter web loopback and MCP. Programmatic checks only."
   },
   {
     "id": "interactive-python-objects-aliases",
@@ -3202,17 +3205,19 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Check installed bytes, source inputs and the separately supplied Studio executable before crediting a candidate.",
+    "description": "Check installed bytes, source inputs and the separate Studio executable. Bind the saved-document widget to the installed core and browser accessibility checks to the selected renderer payload.",
     "source": [
       "tools/hope_status.py"
     ],
     "suite": "checkout",
     "tests": [
       "tests/test_hope_status.py::Evidence.test_exact_wheel_compares_installed_code_and_launcher",
+      "tests/test_hope_status.py::Evidence.test_saved_document_uses_installed_core",
+      "tests/test_hope_status.py::Evidence.test_renderer_payload_and_receipt_must_match_selected_wheel",
       "tests/test_hope_status.py::Evidence.test_release_snapshot_must_match_pinned_files",
       "tests/test_hope_status.py::Evidence.test_paired_studio_executable_changes_independently_of_core"
     ],
-    "gap": ""
+    "gap": "Synthetic packages and simulated client runs exercise receipt validation only."
   },
   {
     "id": "304-selected-overload",
@@ -3709,16 +3714,18 @@
     "section": "Command behavior",
     "area": "CLI",
     "category": "normative",
-    "description": "Offer the supported flags and preserve a plain greeting through invalid argument correction.",
+    "description": "Suggest the intended greeting flag. Inspect without import, allow live help to import and call the greeting only after correcting the arguments.",
     "source": [
       "docs/first-minutes.md",
       "tools/check_first_minutes.py",
       "crates/hug-cli/src/main.rs",
-      "python/hug/_worker.py"
+      "python/hug/_worker.py",
+      "crates/hug-core/src/lib.rs"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_first_minutes.py::FirstMinutes.test_greeting_and_recovery"
+      "tests/test_first_minutes.py::FirstMinutes.test_greeting_and_recovery",
+      "tests/test_first_minutes.py::FirstMinutes.test_inspection_is_static_and_help_only_imports"
     ],
     "gap": ""
   },
@@ -4505,16 +4512,18 @@
     "section": "One description, different uses",
     "area": "Examples",
     "category": "normative",
-    "description": "Keep example checking, documentation and help consistent with adjacent declarations. Report stale evidence and recommend an interface plan.",
+    "description": "Keep example checking, documentation and help consistent with adjacent declarations. Explain stale companion inputs and flag integer literals for float parameters without echoing the supplied number.",
     "source": [
       "crates/hug-cli/src/main.rs",
       "crates/hug-cli/src/static_tools.rs",
-      "crates/hug-source/src/parse/checks.rs"
+      "crates/hug-source/src/parse/checks.rs",
+      "crates/hug-source/src/parse/adjacent.rs"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_adjacent_consistency.py::AdjacentConsistency.test_saved_checks_and_guidance_share_the_inspected_contract",
-      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_help_and_run_report_only_unresolved_warnings"
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_help_and_run_report_only_unresolved_warnings",
+      "tests/test_checks.py::CheckTests.test_companion_rename_is_opt_in_and_never_runs_or_rewrites"
     ],
     "gap": ""
   },
@@ -5633,16 +5642,17 @@
     "section": "Test an expectation independently",
     "area": "Flutter",
     "category": "normative",
-    "description": "Keep the authored JSON text intact in function review, including integers outside double precision. After saving an assertion, offer the test command instead of the example command.",
+    "description": "Keep authored JSON intact through review, including integers outside double precision. Offer the saved assertion’s test command, ask users to check the pasted command and keep it available if copying fails.",
     "source": [
       "flutter/lib/workflow_function.dart",
-      "flutter/lib/object_workspace.dart"
+      "flutter/lib/object_workspace.dart",
+      "flutter/lib/explorer.dart"
     ],
     "suite": "flutter",
     "tests": [
       "flutter/test/object_workspace_test.dart::Example expectations retain the authored JSON through review"
     ],
-    "gap": "Widget checks only. Retain real window and browser interactions separately."
+    "gap": "Widget with a simulated clipboard. System clipboard contents and rendered clients require separate checks."
   },
   {
     "id": "330-adapt-recheck",
@@ -7468,16 +7478,23 @@
     "section": "Review and verification commands",
     "area": "CLI",
     "category": "normative",
-    "description": "Plan CLI and HTTP example checks without importing, then execute only on explicit request.",
+    "description": "Plan selected checks without importing, then execute only on explicit request. Identify integer-to-float notes by case and parameter position without disclosing the supplied values.",
     "source": [
       "crates/hug-cli/src/main.rs",
       "python/hug/_example_suite.py",
       "python/hug/_fixtures.py",
-      "tests/test_fixture_sessions.py"
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_examples.py",
+      "python/hug/_fixture_report.py",
+      "python/hug/_fixture_plan.py",
+      "examples/quotes/file.py",
+      "examples/quotes/file.quote_shipping.hug.json"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_fixture_examples.py::DirectExamples.test_cli_plans_without_import_then_executes_selected_examples"
+      "tests/test_fixture_examples.py::DirectExamples.test_cli_plans_without_import_then_executes_selected_examples",
+      "tests/test_fixture_plan.py::FixturePlan.test_quotes_match_the_selected_checks_and_do_not_print_values",
+      "tests/test_fixture_plan.py::FixturePlan.test_plan_rechecks_source_and_companion_changes"
     ],
     "gap": ""
   },
@@ -7677,19 +7694,25 @@
     "section": "Start with one answer",
     "area": "Adapters",
     "category": "normative",
-    "description": "Plan and run only selected return assertions. Exclude input-only cases and refuse invalid selections before importing.",
+    "description": "Run only selected return assertions and refuse invalid selections before import. Explain integer literals for float parameters in checks, plans and reports. Preserve the direct Python literal, reject booleans and leave omitted defaults alone.",
     "source": [
       "python/hug/_example_suite.py",
       "python/hug/_fixtures.py",
       "python/hug/_fixture_plan.py",
-      "tests/test_fixture_sessions.py"
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_examples.py",
+      "python/hug/_fixture_report.py",
+      "crates/hug-source/src/parse/checks.rs",
+      "crates/hug-source/src/parse/adjacent.rs"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_fixture_examples.py::DirectExamples.test_only_return_assertions_and_selected_adapters",
-      "tests/test_fixture_examples.py::DirectExamples.test_static_rejections_before_import"
+      "tests/test_fixture_examples.py::DirectExamples.test_static_rejections_before_import",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_integer_literal_guidance_keeps_direct_python_semantics",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_boolean_is_not_an_integer_example_and_defaults_stay_omitted"
     ],
-    "gap": "CLI and HTTP adapter fixtures only."
+    "gap": "Inline and adjacent annotations with Python, CLI and in-memory HTTP. Other adapters are planned only."
   },
   {
     "id": "327-example-rule",
@@ -8689,9 +8712,10 @@
     ],
     "suite": "checkout",
     "tests": [
-      "tests/test_hope_status.py::Evidence.test_changed_verifier_requires_fresh_execution"
+      "tests/test_hope_status.py::Evidence.test_changed_verifier_requires_fresh_execution",
+      "tests/test_hope_status.py::Evidence.test_receipt_identifies_verifier_at_startup"
     ],
-    "gap": "Changes between runs. Replacement during a running process remains untested."
+    "gap": "A test edits the running script on disk. The next report detects that the startup digest is stale."
   },
   {
     "id": "interactive-python-objects-async-receiver",
@@ -10523,11 +10547,13 @@
     "section": "A useful default for every state",
     "area": "Flutter",
     "category": "normative",
-    "description": "Limit the restart cue to top-level iterator cutoffs. Copy the current inputs to a fresh draft, cancel a take and read two consecutive pages in a terminal.",
+    "description": "Limit the restart cue to top-level iterator cutoffs. Copy current inputs to a fresh draft, cancel a take and read consecutive pages across inspection without losing items.",
     "source": [
       "python/hug/_explorer_call.py",
       "python/hug/_tui_explorer.py",
-      "python/hug/_tui_objects.py"
+      "python/hug/_tui_objects.py",
+      "python/hug/_presentation_objects.py",
+      "python/hug/_workspace.py"
     ],
     "suite": "installed",
     "tests": [
