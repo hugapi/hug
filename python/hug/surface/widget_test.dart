@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:APP_NAME/collection_store.dart';
 import 'package:APP_NAME/main.dart';
+import 'package:APP_NAME/feed.dart';
 
 void main() {
   testWidgets('empty board opens with an add action', (tester) async {
@@ -800,5 +801,103 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Orange sun'), findsOneWidget);
     expect(directory.listSync(), isEmpty);
+  });
+  test('readings retain only finite values and an optional CPU count', () {
+    expect(decodeReading('{"value":2.75,"cpus":3,"private":"not retained"}'), (
+      value: 2.75,
+      cpus: 3,
+    ));
+    expect(decodeReading('{"value":2}'), (value: 2.0, cpus: null));
+    for (final raw in [
+      '{}',
+      'null',
+      '{"value":1e999}',
+      '{"value":true}',
+      '{"value":0,"cpus":0}',
+      '{"value":0,"cpus":"3"}',
+    ]) {
+      expect(() => decodeReading(raw), throwsFormatException);
+    }
+  });
+  Widget monitor(Future<Reading> Function(Uri, HttpClient) read) => MaterialApp(
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: LiveFeed(
+          Uri.parse('https://example.test/api/sample'),
+          'units',
+          accent: Colors.green,
+          read: read,
+        ),
+      ),
+    ),
+  );
+  testWidgets('a paused feed ignores a late reply and resumes once', (
+    tester,
+  ) async {
+    final lateReply = Completer<Reading>();
+    var count = 0;
+    await tester.pumpWidget(
+      monitor((_, _) async {
+        if (++count == 1) return lateReply.future;
+        return (value: 3.0, cpus: 4);
+      }),
+    );
+    await tester.tap(find.text('Pause'));
+    lateReply.complete((value: 91.0, cpus: 8));
+    await tester.pump(const Duration(seconds: 10));
+    expect(count, 1);
+    expect(find.text('Paused'), findsOneWidget);
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(find.text('3.00'), findsOneWidget);
+    expect(find.text('1 / 60 samples'), findsOneWidget);
+    expect(count, 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 12));
+    expect(count, 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(count, 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('reconnect backs off, stops for denial and bounds history', (
+    tester,
+  ) async {
+    var count = 0;
+    await tester.pumpWidget(
+      monitor((_, _) async {
+        if (++count < 5) throw const SocketException('not public');
+        if (count == 5) throw const FeedStopped('Access denied');
+        return (value: count.toDouble(), cpus: null);
+      }),
+    );
+    await tester.pump();
+    expect(find.text('Reconnecting…'), findsOneWidget);
+    for (final seconds in [2, 4, 8, 8]) {
+      final before = count;
+      await tester.pump(Duration(milliseconds: seconds * 1000 - 1));
+      expect(count, before);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(count, before + 1);
+    }
+    await tester.pump(const Duration(seconds: 20));
+    expect(count, 5);
+    expect(find.text('Access denied'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pump();
+    expect(find.text('60 / 60 samples'), findsOneWidget);
+    expect(find.text('Low 7.00   High 66.00'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  test('adaptive monitoring rounds up without overflowing', () {
+    expect(feedCeiling([]), 5);
+    expect(feedCeiling([-1, 2.5, 5]), 5);
+    expect(feedCeiling([5.01, 10]), 10);
+    expect(feedCeiling([10.01]), 20);
+    expect(feedCeiling([double.maxFinite]), double.maxFinite);
   });
 }

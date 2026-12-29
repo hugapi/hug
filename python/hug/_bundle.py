@@ -133,6 +133,7 @@ def _build(args):
             args.android_arch,
             trusted_widgets=widgets,
             trusted_actions=args.trusted_action,
+            trusted_feeds=args.trusted_feed,
             trusted_android=channels if args.platform == "android" else None,
             trusted_ios=channels if args.platform == "ios" else None,
             unsigned=args.unsigned,
@@ -142,9 +143,10 @@ def _build(args):
         or args.trusted_channel
         or args.unsigned
         or args.trusted_action
+        or args.trusted_feed
     ):
         raise ValueError(
-            "Use --trusted-widget, --trusted-channel, --trusted-action or --unsigned with --platform"
+            "Use --trusted-widget, --trusted-channel, --trusted-action, --trusted-feed or --unsigned with --platform"
         )
 
     from ._stubs import find_stub, provenance
@@ -424,6 +426,13 @@ def _build_options(commands):
         default=[],
         metavar="URL",
         help="connect a native form to its reviewed full HTTPS endpoint, repeat per route",
+    )
+    build.add_argument(
+        "--trusted-feed",
+        action="append",
+        default=[],
+        metavar="URL",
+        help="allow repeated public GET samples from this exact native feed endpoint",
     )
     build.add_argument(
         "--trusted-channel",

@@ -18,7 +18,7 @@ activate a beta, publish a package or sign with personal keys.
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
 | Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
 | Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Native Linux and Android emulator switched essays. Search indexing unverified. |
-| Pulse | Live updates, disconnect and reconnect | Stopped and restarted the ASGI service. Live sampling resumed. |
+| Pulse | Live updates, disconnect and reconnect | Chromium, installed Linux and AOSP 35 resumed after service interruption. Native polling requires an explicit feed grant. |
 | Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. |
 | Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | See the platform matrix. Production distribution remains open. |
 | Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Installed CPython 3.11, wheel and sdist, paired Studio, Rust, Flutter, managed effects, six-interface and HOPE subsets exercised. See commands below. |
@@ -752,3 +752,35 @@ contracts. Richer projects continue to use their existing interfaces.
 Native builds require supported node kinds and separate services for
 connected actions. There is no automatic updater. The platform table
 distinguishes local results from hosted and physical-device checks.
+
+### Pulse monitoring
+
+[Pulse](../examples/unique/pulse/README.md) uses one feed declaration on
+web and native clients. The optional adaptive scale keeps low readings
+visible and the label shows the current ceiling. The default remains
+0–100. For native builds, review each polling route separately from form
+actions. The receipt lists feedEndpoints. The packaged monitor requires
+a running service and stores no history on disk.
+
+With a disposable copy of Pulse in APP and empty output paths, run the
+following from the source root with the wheel installed. The system
+interpreter needs the same isolated desktop tools as the other native
+checks. Keep loopback port 8732 free.
+
+```sh
+hug build "$APP" --platform web --output "$APP/site"
+hug build "$APP" --platform linux --output "$RUN/linux" --build-number 2 \
+  --trusted-feed http://127.0.0.1:8732/api/sample
+/usr/bin/python3 -I tools/check_pulse_linux.py "$(command -v python)" \
+  "$APP" "$RUN/linux/pulse-2.tar.gz" "$RUN/desktop"
+```
+
+The installed Linux test exercised pause, reconnect, denied access,
+redirect refusal, the 16 KiB limit and manual recovery through AT-SPI.
+Chromium covered the same response failures. The generated Linux project
+passed analysis and 29 Flutter tests. A disposable x86-64 AOSP 35 guest
+upgraded from build 1 to 2 with a development signature. The service
+resumed after a simulated outage on a private loopback mapping. The
+request count held at 59 during Pause and 63 while backgrounded in
+three-second observation windows. These are emulator observations.
+No physical phone, production signing or remote HTTPS service was used.

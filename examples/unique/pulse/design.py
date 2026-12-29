@@ -8,8 +8,9 @@ save(
         hug.column(
             hug.text("PULSE   /   LOCAL HOST"),
             hug.heading("System load"),
-            node("feed", action="/api/sample", unit="· 1 min average"),
+            node("feed", action="/api/sample", unit="1 min average", scale="adaptive"),
         ),
+        app_id="org.hugtrial.pulse",
         tokens={
             "icon": "wave",
             "paper": "#101215",

@@ -49,5 +49,5 @@ include flutter/check_managed_effects.py
 include examples/unique/*/surface.json examples/unique/bloom/leaf.jpg
 include examples/unique/dispatch/dispatch.toml examples/unique/dispatch/orders.json examples/unique/orbit/missions.json
 include examples/unique/plugins/pyproject.toml examples/unique/plugins/ledger_stamp/stamp.js examples/unique/plugins/ledger_stamp/stamp.dart examples/unique/plugins/ledger_stamp/stamp.kt
-include tools/check_pocket_linux.py tools/check_surface_forms.py tools/check_surface_linux.py browser_tests/unique_*.py
+include tools/check_pulse_linux.py tools/check_pocket_linux.py tools/check_surface_forms.py tools/check_surface_linux.py browser_tests/unique_*.py
 include examples/unique/ledger/client.js

@@ -123,6 +123,42 @@ def workflows(page, output):
     with serve("pulse", 8732):
         page.get_by_text("● Live").wait_for()
         page.screenshot(path=output / "pulse.png", full_page=True)
+        pause = page.get_by_role("button", name="Pause", exact=True)
+        pause.click()
+        bars = page.locator(".feed i")
+        prior = bars.count()
+        page.wait_for_timeout(1300)
+        assert bars.count() == prior
+        sample_calls = []
+
+        def respond(route):
+            sample_calls.append(route.request.url)
+            status, body = [
+                (403, '{"message":"not public"}'),
+                (307, "{}"),
+                (200, '{"value":2,"other":"' + "x" * 16384 + '"}'),
+                (200, '{"value":250,"cpus":4,"other":"not public"}'),
+            ][min(3, len(sample_calls) - 1)]
+            route.fulfill(
+                status=status,
+                body=body,
+                content_type="application/json",
+                headers={"Location": url + "/api/elsewhere"} if status == 307 else {},
+            )
+
+        page.route("**/api/*", respond)
+        page.get_by_role("button", name="Resume").click()
+        for i, text in enumerate(
+            ("Access denied", "Check endpoint", "Invalid sample"), 1
+        ):
+            page.get_by_text(text, exact=True).wait_for()
+            assert "not public" not in page.locator("body").inner_text()
+            assert sample_calls == [url + "/api/sample"] * i
+            page.get_by_role("button", name="Try again").click()
+        page.get_by_text("● Live").wait_for()
+        assert "not public" not in page.locator("body").inner_text()
+        assert "Scale 0–320" in page.locator(".feed small").inner_text()
+        page.unroute("**/api/*", respond)
     with serve("ink", 8733) as url:
         page.goto(url)
         page.get_by_text("A pocket of weather", exact=True).first.click()

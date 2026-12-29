@@ -158,6 +158,52 @@ class FormProjection(unittest.TestCase):
                 build(self.root, platform, self.root / "out", trusted_actions=[url])
             self.assertFalse((self.root / "out").exists())
 
+    def test_feed_and_form_grants_are_separate(self):
+        from hug.surface import document, node
+        from hug.surface.distribution import _form_endpoints
+
+        route = "/api/sample"
+        local = "http://127.0.0.1:8732" + route
+        save(
+            document(
+                "pulse",
+                "Pulse",
+                node("feed", action=route, unit="Load"),
+                app_id="org.hugtrial.pulse",
+            ),
+            self.root / "surface.json",
+        )
+        self.assertEqual(_form_endpoints({route}, [local], feed=True), {route: local})
+        with self.assertRaisesRegex(ValueError, "scale"):
+            document(
+                "pulse",
+                "Pulse",
+                node("feed", action=route, unit="Load", scale="unknown"),
+            )
+        for options in (
+            {},
+            {"trusted_actions": [local]},
+            {"trusted_feeds": [local, local]},
+            {"trusted_feeds": [local + "?key=secret"]},
+            {"trusted_feeds": ["http://example.test" + route]},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                build(self.root, "linux", self.root / "out", **options)
+            self.assertFalse((self.root / "out").exists())
+        with self.assertRaisesRegex(ValueError, "same-origin"):
+            build(self.root, "web", self.root / "out", trusted_feeds=[local])
+        result = subprocess.run(
+            [CLI, "build", ".", "--platform", "linux", "--output", "out"],
+            check=False,
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--trusted-feed", result.stderr + result.stdout)
+        self.assertFalse((self.root / "out").exists())
+        self.assertFalse((self.root / "imported").exists())
+
     def test_overrides_cannot_change_binding_or_route(self):
         base = json.loads(self.inspect("print_run", "--surface").stdout)
 

@@ -15,8 +15,10 @@ from . import load, save, web
 from .branding import icon, native_icons, token_asset
 
 
-def _form_endpoints(routes, urls):
+def _form_endpoints(routes, urls, *, feed=False):
     """Only the builder chooses hosts. A project cannot grant itself network access."""
+    purpose = "feed" if feed else "form"
+    option = "--trusted-feed" if feed else "--trusted-action"
     endpoints = {}
     for url in urls or ():
         if not isinstance(url, str) or not re.fullmatch(
@@ -39,12 +41,12 @@ def _form_endpoints(routes, urls):
         if parsed.port is not None and not 1 <= parsed.port <= 65535:
             raise ValueError("Choose a valid endpoint port")
         if parsed.path in endpoints or parsed.path not in routes:
-            raise ValueError("Each trusted endpoint must match one declared form route")
+            raise ValueError(
+                f"Each trusted endpoint must match one declared {purpose} route"
+            )
         endpoints[parsed.path] = url
     if endpoints.keys() != routes:
-        raise ValueError(
-            "A connected form requires --trusted-action URL for each route"
-        )
+        raise ValueError(f"A connected {purpose} requires {option} URL for each route")
     return endpoints
 
 
@@ -57,6 +59,7 @@ def build(
     *,
     trusted_widgets=None,
     trusted_actions=None,
+    trusted_feeds=None,
     trusted_android=None,
     trusted_ios=None,
     unsigned=False,
@@ -71,6 +74,8 @@ def build(
     if trusted_ios and platform != "ios":
         raise ValueError("iOS bindings require an iOS target")
     if platform == "web":
+        if trusted_feeds:
+            raise ValueError("Web feeds use same-origin reads only")
         if trusted_actions:
             raise ValueError("Web forms use same-origin actions only")
         web.build(source, output, trusted_modules=trusted_widgets)
@@ -81,6 +86,7 @@ def build(
     native_tags = set()
     photos = {}
     routes = set()
+    feeds = set()
 
     def check_native(item):
         if item["kind"] == "extension" and (
@@ -93,6 +99,8 @@ def build(
                 widgets[tag] = trusted_widgets[tag]
         if item["kind"] == "form" and item["action"] is not None:
             routes.add(item["action"])
+        if item["kind"] == "feed":
+            feeds.add(item["action"])
         if item["kind"] == "album":
             for row in item["items"]:
                 photos[row["photo"]] = token_asset(source, row["photo"])
@@ -107,6 +115,7 @@ def build(
             "board",
             "notebook",
             "story",
+            "feed",
             "extension",
         ):
             raise ValueError(f"{item['kind']} requires the web renderer")
@@ -115,6 +124,7 @@ def build(
 
     check_native(model["root"])
     endpoints = _form_endpoints(routes, trusted_actions)
+    samples = _form_endpoints(feeds, trusted_feeds, feed=True)
     if set(trusted_widgets or {}) != set(widgets):
         raise ValueError("Widget was not declared for this target")
     if set(trusted_android or trusted_ios or {}) - (native_tags & set(widgets)):
@@ -165,7 +175,13 @@ def build(
     )
     assets = Path(__file__).parent
     save(model, runner / "surface.json")
-    for module in ("main.dart", "collection_store.dart", "notebook.dart", "story.dart"):
+    for module in (
+        "main.dart",
+        "collection_store.dart",
+        "notebook.dart",
+        "story.dart",
+        "feed.dart",
+    ):
         shutil.copyfile(assets / module, runner / "lib" / module)
     (runner / "test").mkdir(exist_ok=True)
     (runner / "test/widget_test.dart").write_text(
@@ -183,6 +199,9 @@ def build(
             + [
                 "const endpoints=<String,String>"
                 + json.dumps(endpoints, sort_keys=True)
+                + ";",
+                "const feeds=<String,String>"
+                + json.dumps(samples, sort_keys=True)
                 + ";",
                 "final widgets=<String,Widget Function(Map<String,dynamic>)>{",
                 *entries,
@@ -218,7 +237,7 @@ def build(
         )
     native_icons(model, runner, platform)
     options = []
-    if platform == "macos" and endpoints:
+    if platform == "macos" and (endpoints or samples):
         for profile in ("DebugProfile", "Release"):
             entitlements = runner / f"macos/Runner/{profile}.entitlements"
             grants = plistlib.loads(entitlements.read_bytes())
@@ -258,7 +277,7 @@ def build(
                 f'android:label="{name.title()}" android:allowBackup="false"',
             )
         )
-        if endpoints:
+        if endpoints or samples:
             manifest.write_text(
                 manifest.read_text().replace(
                     "</manifest>",
@@ -321,6 +340,7 @@ def build(
         **verification,
         "widgets": sorted(widgets),
         "formEndpoints": endpoints,
+        "feedEndpoints": samples,
         "androidBindings": sorted(trusted_android or {}),
         "iosBindings": sorted(trusted_ios or {}),
         "artifact": str(artifact.relative_to(output)),

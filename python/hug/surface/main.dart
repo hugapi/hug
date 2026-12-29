@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'collection_store.dart';
 import 'notebook.dart';
 import 'story.dart';
+import 'feed.dart';
 import 'widgets.dart' as plugins;
 
 typedef Node = Map<String, dynamic>;
@@ -124,6 +125,15 @@ class Surface extends StatelessWidget {
           throw const FormatException('Unbound native action');
         }
         return PreviewForm(spec, endpoint: url == null ? null : Uri.parse(url));
+      case 'feed':
+        final url = plugins.feeds[spec['action']];
+        if (url == null) throw const FormatException('Unbound native feed');
+        return LiveFeed(
+          Uri.parse(url),
+          spec['unit'],
+          adaptive: spec['scale'] == 'adaptive',
+          accent: color(model['tokens']['accent'] ?? '#4242cc'),
+        );
       case 'story':
         return StoryReader(
           spec['items'],

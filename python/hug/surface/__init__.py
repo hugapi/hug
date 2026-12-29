@@ -54,7 +54,7 @@ _PROPS = {
     "notebook": {"items"},
     "album": {"items"},
     "story": {"items"},
-    "feed": {"action", "unit"},
+    "feed": {"action", "unit", "scale"},
     "form": {"fields", "button", "action"},
     "register": {"fields", "button", "action", "items", "persist", "currency"},
     "extension": {"tag", "props", "schema", "fallback", "trust", "targets"},
@@ -154,6 +154,10 @@ def _check_node(item):
         optional.update(("currency", "persist"))
     if kind == "text":
         optional.add("level")
+    if kind == "feed":
+        optional.add("scale")
+        if item.get("scale", "percent") not in ("adaptive", "percent"):
+            raise ValueError("Choose adaptive or percent scale for a feed")
     _public(item, {"kind", "children"} | (props - optional), optional)
     if not isinstance(item["children"], list) or (
         item["children"] and kind not in ("column", "row")

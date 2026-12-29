@@ -790,45 +790,138 @@ function album(spec, parent) {
   };
   draw();
 }
+async function readSample(response) {
+  if (response.status >= 500) throw Error("Service unavailable");
+  if (response.status === 401 || response.status === 403)
+    return "Access denied";
+  if (response.status !== 200) return "Check endpoint";
+  if (
+    response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+      "application/json" ||
+    !response.body
+  )
+    return "Invalid sample";
+  const reader = response.body.getReader(),
+    buffer = new Uint8Array(16384);
+  let used = 0;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    if (part.value.length > buffer.length - used) return "Invalid sample";
+    buffer.set(part.value, used);
+    used += part.value.length;
+  }
+  try {
+    const { value, cpus } = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        buffer.subarray(0, used),
+      ),
+    );
+    if (
+      Number.isFinite(value) &&
+      (cpus == null || (Number.isSafeInteger(cpus) && cpus > 0))
+    )
+      return { value, cpus };
+  } catch {}
+  return "Invalid sample";
+}
 function feed(spec, parent) {
   const stream = el("section", parent, null, "feed"),
-    state = el("span", stream),
+    controls = el("header", stream),
+    state = el("span", controls),
     value = el("strong", stream),
-    history = el("div", stream);
+    history = el("div", stream),
+    axis = el("small", stream);
   state.setAttribute("role", "status");
-  const axis = el("small", stream);
-  let delay = 1000;
+  history.setAttribute("role", "img");
+  history.setAttribute("aria-label", "No samples yet");
+  const samples = [];
+  let timer,
+    active,
+    delay = 1000,
+    paused = false,
+    stopped = "";
+  const control = button(controls, "Pause", () => {
+    if (stopped) stopped = "";
+    else paused = !paused;
+    restart();
+  });
+  function show(status, text = "—") {
+    if (state.textContent !== status) state.textContent = status;
+    value.textContent = text;
+    control.textContent = stopped ? "Try again" : paused ? "Resume" : "Pause";
+  }
+  function restart() {
+    clearTimeout(timer);
+    active?.abort();
+    active = null;
+    delay = 1000;
+    if (stopped || paused || document.hidden) return show(stopped || "Paused");
+    show("Connecting…");
+    sample();
+  }
   async function sample() {
+    const request = new AbortController();
+    active = request;
+    const timeout = setTimeout(() => request.abort(), 4000);
     try {
-      const r = await fetch(spec.action, {
+      const response = await fetch(spec.action, {
         cache: "no-store",
-        signal: AbortSignal.timeout(4000),
+        redirect: "manual",
+        signal: request.signal,
       });
-      if (!r.ok) throw Error();
-      const sample = await r.json();
-      const n = sample.value;
+      const reading = await readSample(response);
+      if (active !== request) return;
+      if (typeof reading === "string") {
+        stopped = reading;
+        show(stopped);
+        return;
+      }
+      const { value: n, cpus } = reading;
       const now = new Date().toLocaleTimeString();
-      axis.textContent =
-        "Scale 0–100 · " +
-        sample.cpus +
-        " logical CPUs · last 60 samples · updated " +
-        now;
-      if (!Number.isFinite(n)) throw Error();
-      value.textContent = n + " " + spec.unit;
-      state.textContent = "● Live";
+      samples.push(n);
+      if (samples.length > 60) samples.shift();
+      const range =
+        "Low " + Math.min(...samples) + " · High " + Math.max(...samples);
+      let ceiling = 100;
+      if (spec.scale === "adaptive") {
+        ceiling = 5;
+        const maximum = Math.max(...samples);
+        while (ceiling < maximum)
+          ceiling = ceiling > Number.MAX_VALUE / 2 ? maximum : ceiling * 2;
+      }
+      const scale = "Scale 0–" + ceiling;
+      history.setAttribute("aria-label", range + " · " + scale);
+      axis.textContent = [
+        scale,
+        range,
+        cpus ? cpus + " logical CPUs" : null,
+        samples.length + " / 60 samples",
+        "updated " + now,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      show("● Live", n + " " + spec.unit);
       const bar = el("i", history);
-      bar.style.height = Math.min(100, Math.max(1, n)) + "%";
       bar.title = now + " · " + n;
       if (history.children.length > 60) history.firstChild.remove();
+      for (const [i, mark] of [...history.children].entries())
+        mark.style.height =
+          Math.min(100, Math.max(1, (samples[i] / ceiling) * 100)) + "%";
       delay = 1000;
     } catch {
-      state.textContent = "Reconnecting…";
-      value.textContent = "—";
+      if (active !== request) return;
+      show("Reconnecting…");
       delay = Math.min(delay * 2, 8000);
+    } finally {
+      clearTimeout(timeout);
+      request.abort();
+      if (active === request) active = null;
     }
-    setTimeout(sample, delay);
+    timer = setTimeout(sample, delay);
   }
-  sample();
+  document.addEventListener("visibilitychange", restart);
+  restart();
 }
 function story(spec, parent) {
   const page = el("article", parent, null, "story");

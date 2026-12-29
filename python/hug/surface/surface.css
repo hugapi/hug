@@ -309,6 +309,22 @@ textarea {
   border: 1px solid #a7ffc655;
   border-radius: 8px;
 }
+.feed header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.feed header button:not(:hover) {
+  color: inherit;
+  background: transparent;
+  border-color: currentColor;
+}
+.feed strong,
+.feed small {
+  overflow-wrap: anywhere;
+}
 .feed span {
   color: var(--accent);
 }

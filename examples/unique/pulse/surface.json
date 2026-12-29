@@ -1,4 +1,5 @@
 {
+  "appId": "org.hugtrial.pulse",
   "version": "hug.surface/1",
   "name": "pulse",
   "title": "Pulse",
@@ -29,7 +30,8 @@
       {
         "kind": "feed",
         "action": "/api/sample",
-        "unit": "· 1 min average",
+        "unit": "1 min average",
+        "scale": "adaptive",
         "children": []
       }
     ]
