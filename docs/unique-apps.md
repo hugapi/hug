@@ -26,7 +26,7 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, Bloom visit, plugin, Dispatch and Orbit | Pocket 10–17, Dispatch and Orbit 1–2 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, Bloom visit, plugin, Dispatch and Orbit | Pocket 10–17, Dispatch, Orbit, bundled Ledger and Pulse 1–2 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom album and visit, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
@@ -1510,3 +1510,44 @@ They cover grant mismatch, denial before import, failed startup,
 one lifecycle, diagnostics, authorization, missing routes and oversized
 responses. The generated widget suite also starts a feed read and tries
 to submit an entry while the local worker is busy.
+
+### Linux recovery evidence through db610efb
+
+Installed the wheel outside the checkout and built Ledger and Pulse twice
+from copied examples. Both versions of each passed Flutter analysis and
+47 widget tests. Both apps ran under virtual KWin with Bubblewrap hiding
+host Python and isolating the network. A disposable test key signed the
+release statements. The separate updater verified and installed builds
+1 and 2 and switched offline to 1 and back to 2. No desktop registration
+or production signing took place.
+
+- Ledger rejected an over-limit amount before creating service state.
+  Python rejected zero and accepted −$1.25. During upgrade the rehearsal
+  temporarily replaced the installed handler with one that flushed a
+  receipt to disk and exited before replying. The client retained the
+  draft, reported an unknown outcome and waited for acknowledgement.
+  Exactly one receipt remained. After restoration and explicit submission,
+  the balance of $1,181.25 survived both switches.
+- Pulse paused and resumed. A missing worker script broke the pipe and
+  polling resumed when it returned. In a separate launch, module startup
+  wrote a marker and exited before signaling readiness. Only one marker
+  appeared. Pulse required reopening and hid the ineffective retry button.
+  The restored build received live readings on the next launch.
+
+Independent review of 2b8f5493 through 3369af9a identified the false
+conflict on a busy service, repeated startup effects and the interrupted
+write coverage gap. The follow-up through fc74927d requested the final
+startup interruption check and restart guidance. Review of the remaining
+delta through db610efb found no further issues. The reviewers inspected
+code. The runtime checks above were run separately.
+
+The combined run included 752 Rust tests, formatting, Clippy, wheel and
+sdist checks, 66 surface, 84 managed, 18 use-contract, 12 ASGI with
+lifespan support, 11 nullable, six temporal, four parity, nine source
+bundle, nine portable build, 13 Studio session, five host, 42 HOPE and
+12 uniqueness tests. The eight fixture session cases used paired and
+unpaired environments. The installed workflows, progression and plugin,
+12 browser accessibility reports, Chromium and Firefox offline and update
+checks, Pocket 16–17 rollback and both installed terminal rehearsals passed.
+Two independent Dispatch build directories yielded identical first archives.
+The wheel and these results precede this evidence-only edit.
