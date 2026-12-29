@@ -570,13 +570,21 @@ class Screen:
                     start -= 1
                     used += width(shown[start])
                 self.put(field, x + 3, " " + shown[start:], 3, inner)
-                hint = (
-                    "Ctrl+U  Clear   ·   Enter  Apply"
-                    if editing
-                    else "Enter  Confirm    Esc  Back"
-                )
-                if secret:
-                    hint = "Masked   ·   Enter to sign in"
+                hint = "Enter  Confirm    Esc  Back"
+                if editing:
+                    # The smallest editor has 20 cells for both shortcuts.
+                    hints = (
+                        "Ctrl+U  Clear   ·   Enter  Apply",
+                        "Ctrl+U Clear · Enter Apply",
+                        "^U Clear Enter Apply",
+                    )
+                    if secret:
+                        hints = (
+                            "Masked   ·   Enter to sign in",
+                            "Masked · Enter to sign in",
+                            "Masked Enter Sign in",
+                        )
+                    hint = next(item for item in hints if width(item) <= inner)
                 self.put(field + 1, x + 3, hint, 5, inner)
             elif len(body) > capacity:
                 line(h - 3, f"  ↑↓ PgUp/Dn  {offset + capacity}/{len(body)}", 5)
