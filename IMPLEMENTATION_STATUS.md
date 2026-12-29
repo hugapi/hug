@@ -1739,6 +1739,12 @@ Web uses an ephemeral loopback origin. See the [build](flutter/BUILD.md),
 [widget tests](flutter/test), [bridge tests](flutter/test_runtime.py)
 and [trial](PRIVATE_BETA.md#flutter-preview).
 
+The [desktop opening tests](tests/test_desktop_open.py) model an interactive
+parent for Ctrl+C. Background shells can pass ignored SIGINT through exec,
+letting the fixture time out with exit 2. With the installed b90f1445 and
+dc9a121e wheel pairs and a fake Linux peer, public and protected openings
+exit 130 and clean up. The runner's signal disposition is restored.
+
 Keep the established Qt and HTML paths available. Full studio editing,
 guarded pages, complex controls, navigation, offline mobile packaging,
 physical devices, broader accessibility and release packaging remain open.

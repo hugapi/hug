@@ -164,6 +164,23 @@ class DesktopOpen(unittest.TestCase):
             self.exercise("close-factory"), ["provider", "factory", "drained"]
         )
 
+    def interrupt(self, *, public=False):
+        # Background shells can ignore SIGINT, which survives exec even in
+        # a new session. Model a launch from an interactive terminal.
+        if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+            return self.exercise("interrupt", public=public)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        try:
+            return self.exercise("interrupt", public=public)
+        finally:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+
     def test_interrupt_during_opening_cleans_up(self):
-        self.assertEqual(self.exercise("interrupt", public=True), ["public"])
-        self.assertEqual(self.exercise("interrupt"), ["provider"])
+        self.assertEqual(self.interrupt(public=True), ["public"])
+        self.assertEqual(self.interrupt(), ["provider"])
+
+    def test_interrupt_from_background_test_runner_restores_signal(self):
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        self.assertEqual(self.interrupt(public=True), ["public"])
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
