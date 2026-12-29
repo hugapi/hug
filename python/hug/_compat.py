@@ -247,16 +247,49 @@ def version_path(target, pairs, default, entries, method, ordinary):
             and _route_rank(entry.version_route, "/" + rest) is not None
         ):
             explicit.append((entry, segment[1:]))
-    if not explicit and not implicit:
-        return target
+
+    def ordinary_owner(raw, minimum=()):
+        # Only the winning template can disqualify an encoded spelling.
+        # A less specific route may happen to contain the decoded value
+        # as a literal in a later segment.
+        decoded = unquote(raw)
+        best = minimum
+        chosen = None
+        for verb, template, accepts_version in ordinary:
+            if verb not in (method, owner):
+                continue
+            rank = _route_rank(template, decoded)
+            if rank and rank > best:
+                chosen = (template, accepts_version)
+                best = rank
+        if chosen and _route_rank(chosen[0], raw) is None:
+            raise ValueError("Use the literal operation path.")
+        return chosen
+
     # A concrete versioned registration owns its URL even if a broader
     # capture in another group could consume it as an implicit spelling.
-    exact = [
-        (entry, number) for entry, number in explicit if str(entry.version) == number
-    ]
     if explicit:
-        values.extend(number for _, number in exact or explicit)
-    elif not values and default is not None:
+        exact = [
+            (_route_rank(entry.name, path), number)
+            for entry, number in explicit
+            if str(entry.version) == number
+        ]
+        if exact:
+            values.append(max(exact)[1])
+        else:
+            values.extend(number for _, number in explicit)
+    elif not implicit:
+        if not values:
+            return target
+        winner = ordinary_owner(path)
+        if not winner or winner[1]:
+            return target
+    elif values:
+        winner = ordinary_owner(path, max(rank for _, rank in implicit))
+        if winner and winner[1]:
+            return target
+    use_default = not values and default is not None
+    if use_default:
         values.append(str(default))
     if not values:
         return target
@@ -264,30 +297,15 @@ def version_path(target, pairs, default, entries, method, ordinary):
         raise ValueError("Conflicting or invalid API versions.")
     query = "&".join(keep)
     suffix = "?" + query if query else ""
-    if explicit:
+    if explicit or not implicit:
         return path + suffix
-
-    def ordinary_rank(raw):
-        decoded = unquote(raw)
-        best = ()
-        for verb, template in ordinary:
-            if verb not in (method, owner):
-                continue
-            rank = _route_rank(template, decoded)
-            if rank and rank > best:
-                if _route_rank(template, raw) is None:
-                    raise ValueError("Use the literal operation path.")
-                best = rank
-        return best
-
     selected = [
         (entry, rank) for entry, rank in implicit if str(entry.version) == values[0]
     ]
-    # The default can name a version with no matching capture. Keep
-    # more specific ordinary routes reachable even in that case.
     best = max(rank for _, rank in selected or implicit)
-    if ordinary_rank(path) > best:
-        return path + suffix
+    winner = ordinary_owner(path, () if use_default and not selected else best)
+    if winner:
+        return target if winner[1] else path + suffix
     if not selected:
         return None
     prefixes = {entry.version_prefix for entry, rank in selected if rank == best}
@@ -295,11 +313,17 @@ def version_path(target, pairs, default, entries, method, ordinary):
         raise ValueError("Ambiguous version mount. Use an explicit version path.")
     prefix = prefixes.pop()
     rewritten = prefix + "/v" + values[0] + path[len(prefix) :]
-    # Do not redirect to a more specific unversioned registration under
-    # the new URL. Only the native router dispatches the selected handler.
     index = len(prefix.split("/"))
-    if ordinary_rank(rewritten) > best[:index] + (True,) + best[index:]:
+    published_rank = best[:index] + (True,) + best[index:]
+    # Do not redirect into a different operation, including a version
+    # under a mount whose prefix itself looks like a version segment.
+    if ordinary_owner(rewritten, published_rank):
         return None
+    for entry in entries:
+        if entry.kind in (method, owner) and entry.version_prefix != prefix:
+            rank = _route_rank(entry.name, rewritten)
+            if rank and rank > published_rank:
+                return None
     return rewritten + suffix
 
 

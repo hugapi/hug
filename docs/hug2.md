@@ -301,7 +301,11 @@ Version selectors follow the group prefix and precede the authored route.
 A default for GET leaves a POST-only sibling alone. A versioned capture
 cannot take over a more specific unversioned endpoint. When the same fixed
 route has both declarations, a selector chooses the matching versioned
-one. The selector is consumed before binding the remaining query inputs.
+one. If a default has no matching version, an existing unversioned route
+stays available. An explicit selector for an unavailable version of the
+same route returns 404. The selector is consumed before binding the
+remaining query inputs. An unversioned handler that declares its own
+`api_version` input keeps the value when it owns the request.
 An explicit mounted URL wins over an implicit capture in another group.
 If two mounts have the same implicit path, use the explicit versioned URL
 and compare their groups separately with `version_diff`.

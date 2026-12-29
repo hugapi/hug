@@ -2220,6 +2220,69 @@ hug.mount(routes)
         with hug.TestClient(parent) as client:
             self.assertEqual(client.get("/private").json(), "verified")
 
+    def test_decoded_version_owner(self):
+        app = hug.Group()
+
+        @app.get("/{user}/settings")
+        def preferences(user: str):
+            return "preferences"
+
+        @app.get("/teams/{name}", versions=1)
+        def team(name: str):
+            return name
+
+        @app.get("/health")
+        def health():
+            return "up"
+
+        @app.get("/report")
+        def report(api_version: int = 0):
+            return api_version
+
+        with hug.TestClient(app, default_version=1) as client:
+            for path in ("/teams/setting%73", "/v1/teams/setting%73"):
+                self.assertEqual(client.get(path).json(), "settings")
+            self.assertEqual(client.get("/health?api_version=1").json(), "up")
+            self.assertEqual(client.get("/report?api_version=7").json(), 7)
+
+    def test_reserved_mount_version(self):
+        root = hug.Group()
+        child = hug.Group(prefix="/v1")
+        calls = []
+
+        @root.get("/{a}/{b}", versions=1)
+        def root_item(a: str, b: str):
+            calls.append(1)
+            return b
+
+        @child.get("/{item}", versions=2)
+        def nested(item: str):
+            calls.append(2)
+            return item
+
+        root.include(child)
+        with hug.TestClient(root, default_version=1) as client:
+            self.assertEqual(client.get("/v2/x").status_code, 404)
+            self.assertEqual(client.get("/v1/v2/x").json(), "x")
+            self.assertEqual(client.get("/v1/a/x").json(), "x")
+        self.assertEqual(calls, [2, 1])
+
+    def test_missing_default_keeps_ordinary_route(self):
+        app = hug.Group()
+
+        @app.get("/shared")
+        def original():
+            return 1
+
+        @app.get("/shared", versions=2)
+        def changed():
+            return 2
+
+        with hug.TestClient(app, default_version=1) as client:
+            self.assertEqual(client.get("/shared").json(), 1)
+            self.assertEqual(client.get("/shared?api_version=1").status_code, 404)
+            self.assertEqual(client.get("/shared?api_version=2").json(), 2)
+
     def test_version_capture_priority(self):
         from enum import IntEnum
 
@@ -2333,6 +2396,10 @@ hug.mount(routes)
         def revised():
             return "revised"
 
+        @app.get("/report")
+        def report(api_version: int = 0):
+            return api_version
+
         @app.get("/v3/status")
         def unrelated():
             calls.append("wrong route")
@@ -2344,6 +2411,8 @@ hug.mount(routes)
                 client.get("/shared", headers={"X-API-Version": "1"}).json(), "original"
             )
             self.assertEqual(client.get("/health?api_version=2").json(), "up")
+            self.assertEqual(client.get("/report?api_version=1").json(), 1)
+            self.assertEqual(client.get("/report?api_version=7").json(), 7)
             self.assertEqual(
                 client.get(
                     "/health?api_version=2", headers={"X-API-Version": "1"}

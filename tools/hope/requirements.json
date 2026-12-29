@@ -11379,6 +11379,8 @@
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_managed.py::Managed.test_decoded_version_owner",
+      "tests/test_managed.py::Managed.test_reserved_mount_version",
       "tests/test_managed.py::Managed.test_version_ownership",
       "tests/test_managed.py::Managed.test_version_capture_priority",
       "tests/test_managed.py::Managed.test_version_rewrite_preserves_owner",

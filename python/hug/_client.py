@@ -66,7 +66,7 @@ def _unavailable(*args, **kwargs):
     raise PermissionError("Route requires migration.")
 
 
-def _routes(app, bridge):
+def _routes(app, bridge, version_inputs=None):
     from . import _worker
     from ._registry import bindings
     from ._signatures import signature
@@ -91,6 +91,18 @@ def _routes(app, bridge):
             plan = (_unavailable, fn.__name__, "Migration required", [])
         else:
             plan = _worker._handler(fn, sig, "dev", entry, bridge)
+        if (
+            version_inputs is not None
+            and entry.version is None
+            and (
+                ("query", "api_version") in entry.inputs.values()
+                or (
+                    "api_version" not in entry.inputs
+                    and any(field[0] == "api_version" for field in plan[3])
+                )
+            )
+        ):
+            version_inputs.add((entry.kind, entry.name))
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -217,19 +229,22 @@ class TestClient:
             from ._registry import bindings
 
             entries = bindings(self.app)
-            routes = _routes(self.app, bridge)
             self._versioned = tuple(e for e in entries if e.version is not None)
+            version_inputs = set()
+            routes = _routes(
+                self.app, bridge, version_inputs if self._versioned else None
+            )
             if self._versioned:
                 from ._registry import _METHODS
 
                 self._ordinary = {
-                    (method.lower(), e.name)
+                    (method.lower(), e.name, (e.kind, e.name) in version_inputs)
                     for e in entries
                     if e.http and e.version is None
                     for method in _METHODS[e.kind]
                 }
                 self._ordinary.update(
-                    ("get", name)
+                    ("get", name, False)
                     for kind, name, *_ in routes
                     if kind in ("schema", "docs")
                 )
