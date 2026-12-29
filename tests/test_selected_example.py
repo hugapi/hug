@@ -98,6 +98,87 @@ class SelectOneExample(unittest.TestCase):
                     self.calls.read_text().splitlines(), ["10 True", "10 False"]
                 )
 
+    def test_required_adjacent_numbers_and_flags_replay_exact_inputs(self):
+        for params, hints, inputs, expected in (
+            ("weight", "weight: int", "weight=0", "(0,)"),
+            ("rush", "rush: bool", "rush=False", "(False,)"),
+            (
+                "weight, count, rush",
+                "weight: float, count: int, rush: bool",
+                "weight=2.5, count=2, rush=True",
+                "(2.5, 2, True)",
+            ),
+        ):
+            with self.subTest(hints=hints):
+                self.file.write_text(
+                    "from pathlib import Path\nimport hug\n"
+                    f'@hug.example({inputs}).named("Order").returns(1)\n'
+                    f"def quote({params}):\n"
+                    f'    Path("calls").write_text(repr(({params},)))\n'
+                    "    return 1\n"
+                )
+                self.file.with_suffix(".pyi").write_text(f"def quote({hints}): ...")
+                self.invoke("Order")
+                self.assertEqual(self.calls.read_text(), expected)
+
+    def test_optional_float_rechecks_widening_and_live_defaults(self):
+        source = (
+            'from pathlib import Path\nPath("imported").touch()\nimport hug\n'
+            '@hug.example().named("Default").returns(2)\n'
+            'def quote(weight=2):\n    Path("calls").write_text(repr(weight))\n'
+            "    return weight\n"
+        )
+        self.file.write_text(source)
+        stub = self.file.with_suffix(".pyi")
+        valid = "def quote(weight: float = ...): ..."
+        self.companion(2.5, expected=2.5)
+        stub.write_text(valid)
+        with patch.dict(os.environ, HUG_STUB_PATH=str(self.root)):
+            self.invoke("zero", status=2)
+        self.assertFalse(self.imported.exists())
+        self.invoke("zero")
+        self.assertEqual(self.calls.read_text(), "2.5")
+        self.invoke("Default")
+        self.assertEqual(self.calls.read_text(), "2")
+        self.calls.unlink()
+        self.imported.unlink()
+        for stale in (
+            valid.replace("weight", "mass"),
+            valid.replace(" = ...", ""),
+            valid.replace("float", "int"),
+            valid + "\n" + valid,
+        ):
+            with self.subTest(stale=stale):
+                stub.write_text(stale)
+                self.invoke("zero", status=2)
+                self.assertFalse(self.imported.exists())
+        stub.write_text(valid)
+        self.file.write_text(source + "quote.__defaults__ = None\n")
+        self.invoke("zero", status=2)
+        self.assertTrue(self.imported.exists())
+        self.assertFalse(self.calls.exists())
+
+    def test_invalid_required_adjacent_inputs_never_import(self):
+        self.file.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            'def quote(weight):\n    Path("calls").touch()\n    return weight\n'
+        )
+        for kind, value in (
+            ("int", True),
+            ("int", 2.5),
+            ("bool", 1),
+            ("str", "plain"),
+            ("float | None", 2.5),
+        ):
+            with self.subTest(kind=kind, value=value):
+                self.file.with_suffix(".pyi").write_text(
+                    f"def quote(weight: {kind}): ..."
+                )
+                self.companion(value, expected=value)
+                self.invoke("zero", status=2)
+                self.assertFalse(self.imported.exists())
+                self.assertFalse(self.calls.exists())
+
     def test_invalid_adjacent_float_replay_never_imports(self):
         source = SOURCE.replace(
             "weight: float, international: bool", "weight, international"

@@ -70,6 +70,47 @@ fn with_stub_choices(source: Symbol) -> Result<Symbol, String> {
     Ok(target)
 }
 
+// Source resolution still selects the handler. Only borrow checked numeric
+// inputs for replay. Required text needs the separate live Literal check.
+fn replay_target(source: Symbol) -> Result<Symbol, String> {
+    if source.example_eligible
+        && !source
+            .fields
+            .iter()
+            .any(|field| field.inferred_from_default && field.literal_default == Some("int"))
+    {
+        return Ok(source);
+    }
+    let checked = hug_source::inspect_adjacent(source.clone());
+    let numeric = if source.example_eligible {
+        checked.fields.iter().any(|field| {
+            field.type_source == Some("adjacent")
+                && field.literal_default == Some("int")
+                && field.annotation.as_deref() == Some("float")
+        })
+    } else {
+        let mut required = checked
+            .fields
+            .iter()
+            .filter(|field| field.required && field.type_source == Some("adjacent"))
+            .peekable();
+        required.peek().is_some()
+            && required
+                .all(|field| matches!(field.annotation.as_deref(), Some("float" | "int" | "bool")))
+    };
+    if numeric
+        && checked.example_eligible
+        && checked.placeholder_line.is_none()
+        && checked.warnings.is_empty()
+    {
+        Ok(checked)
+    } else if source.example_eligible {
+        Ok(source)
+    } else {
+        with_stub_choices(source)
+    }
+}
+
 fn select(
     target: &str,
     replay: bool,
@@ -84,26 +125,8 @@ fn select(
         .map_err(|e| e.to_string())?;
     let word = crate::static_tools::command_word(target).unwrap_or_else(|| "TARGET".into());
     let mut target = resolve(&root, target)?;
-    if replay && !target.example_eligible {
-        // Resolve the handler from source first. Recheck examples with the
-        // same float evidence as inspection, including local type aliases.
-        // Bare text still requires independently verified Literal choices.
-        let checked = hug_source::inspect_adjacent(target.clone());
-        let mut required = checked
-            .fields
-            .iter()
-            .filter(|field| field.required && field.type_source == Some("adjacent"))
-            .peekable();
-        target = if checked.example_eligible
-            && checked.placeholder_line.is_none()
-            && checked.warnings.is_empty()
-            && required.peek().is_some()
-            && required.all(|field| field.annotation.as_deref() == Some("float"))
-        {
-            checked
-        } else {
-            with_stub_choices(target)?
-        };
+    if replay {
+        target = replay_target(target)?;
     }
     if !target.example_eligible || !target.authored_surfaces.is_empty() {
         return Err(
