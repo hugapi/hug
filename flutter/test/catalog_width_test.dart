@@ -127,6 +127,11 @@ void main() {
     expect(find.byTooltip('Objects').hitTestable(), findsOneWidget);
     expect(find.byTooltip('Launcher').hitTestable(), findsOneWidget);
     expect(find.text('No matches').hitTestable(), findsOneWidget);
+    final status = tester
+        .getSemantics(find.text('No matches'))
+        .getSemanticsData();
+    expect(status.label, 'No matches');
+    expect(status.flagsCollection.isLiveRegion, isTrue);
   });
 
   testWidgets(

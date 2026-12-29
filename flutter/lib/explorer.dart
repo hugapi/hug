@@ -1115,9 +1115,15 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                   if (!pin) SliverToBoxAdapter(child: search),
                   SliverToBoxAdapter(child: controls),
                   if (items.isEmpty)
-                    const SliverFillRemaining(
+                    SliverFillRemaining(
                       hasScrollBody: false,
-                      child: Center(child: Text('No matches')),
+                      child: Center(
+                        child: Semantics(
+                          container: true,
+                          liveRegion: true,
+                          child: const Text('No matches'),
+                        ),
+                      ),
                     )
                   else
                     SliverList.builder(
