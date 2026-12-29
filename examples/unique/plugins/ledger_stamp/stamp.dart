@@ -12,7 +12,7 @@ Widget render(Map<String, dynamic> props) {
       child: Chip(label: Text('JOURNAL / $label')),
     ),
   );
-  if (!Platform.isAndroid) return badge(code);
+  if (!Platform.isAndroid && !Platform.isIOS) return badge(code);
   return FutureBuilder<String?>(
     future: const MethodChannel('hug.surface/ledger-stamp')
         .invokeMethod<String>('currencyName', code),

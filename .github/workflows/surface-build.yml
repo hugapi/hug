@@ -78,3 +78,12 @@ jobs:
       - name: Check desktop installer
         if: matrix.target == 'linux' || matrix.target == 'windows' || matrix.target == 'macos'
         run: python -c "from pathlib import Path; import json; root=Path('trial'); p=root/json.loads((root/'build.json').read_text())['installer']; assert p.is_file() and p.stat().st_size"
+      - name: Compile the installed Swift and Dart plugin in an unsigned iOS app
+        if: matrix.target == 'ios'
+        shell: bash
+        run: |
+          python -m pip install --no-deps ./examples/unique/plugins
+          trial=$(mktemp -d)
+          cd "$trial"
+          python -I "$GITHUB_WORKSPACE/examples/unique/plugins/native_trial.py" --ios
+          python -c "import json, pathlib; root=pathlib.Path('client'); b=json.loads((root/'build.json').read_text()); assert b['iosBindings']==['ledger-stamp'] and (root/b['artifact']).is_dir()"

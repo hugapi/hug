@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from . import load, save, web
@@ -21,6 +22,7 @@ def build(
     *,
     trusted_widgets=None,
     trusted_android=None,
+    trusted_ios=None,
     unsigned=False,
 ):
     model = load(source / "surface.json")
@@ -30,13 +32,15 @@ def build(
         raise ValueError("Use --unsigned only for Android APKs")
     if trusted_android and platform != "android":
         raise ValueError("Android bindings require an Android target")
+    if trusted_ios and platform != "ios":
+        raise ValueError("iOS bindings require an iOS target")
     if platform == "web":
         web.build(source, output, trusted_modules=trusted_widgets)
         print(output / "index.html")
         return
 
     widgets = {}
-    android_tags = set()
+    native_tags = set()
     photos = {}
 
     def check_native(item):
@@ -44,8 +48,8 @@ def build(
             "flutter" in item["targets"] or platform in item["targets"]
         ):
             tag = item["tag"]
-            if "android" in item["targets"]:
-                android_tags.add(tag)
+            if platform in item["targets"]:
+                native_tags.add(tag)
             if tag in (trusted_widgets or {}):
                 widgets[tag] = trusted_widgets[tag]
         if item["kind"] == "album":
@@ -69,8 +73,8 @@ def build(
     check_native(model["root"])
     if set(trusted_widgets or {}) != set(widgets):
         raise ValueError("Widget was not declared for this target")
-    if set(trusted_android or {}) - (android_tags & set(widgets)):
-        raise ValueError("Declare Android support and bind a reviewed widget first")
+    if set(trusted_android or trusted_ios or {}) - (native_tags & set(widgets)):
+        raise ValueError(f"Declare {platform} support and bind a reviewed widget first")
     host = {
         "linux": "linux",
         "windows": "win32",
@@ -190,6 +194,8 @@ def build(
             )
         )
         options = ["--target-platform", android_arch]
+    if trusted_ios:
+        bind_ios(runner / "ios/Runner/AppDelegate.swift", trusted_ios)
     if platform in ("ios", "macos"):
         options = ["--no-codesign"] if platform == "ios" else []
     run("pub", "get", "--offline")
@@ -242,6 +248,7 @@ def build(
         "runtime": "flutter",
         "widgets": sorted(widgets),
         "androidBindings": sorted(trusted_android or {}),
+        "iosBindings": sorted(trusted_ios or {}),
         "artifact": str(artifact.relative_to(output)),
         "signing": "development" if platform == "android" else "unverified",
     }
@@ -253,6 +260,29 @@ def build(
         receipt["installer"] = package.name
     (output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(artifact)
+
+
+def bind_ios(delegate, handlers):
+    """Bind reviewed Swift method handlers in the existing Xcode source target."""
+    marker = "GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)"
+    template = delegate.read_text(encoding="utf-8")
+    if template.count(marker) != 1 or "FlutterImplicitEngineDelegate" not in template:
+        raise ValueError("Unsupported iOS AppDelegate template")
+    registrations = [marker]
+    for index, (tag, code) in enumerate(sorted(handlers.items())):
+        body = textwrap.indent(code.decode("utf-8").strip(), "      ")
+        if not body:
+            raise ValueError("Supply a Swift method handler")
+        registrations.append(
+            f"    let hugChannel{index} = FlutterMethodChannel(\n"
+            f'      name: "hug.surface/{tag}",\n'
+            "      binaryMessenger: engineBridge.applicationRegistrar.messenger())\n"
+            f"    hugChannel{index}.setMethodCallHandler {{ call, result in\n"
+            f"{body}\n    }}"
+        )
+    delegate.write_text(
+        template.replace(marker, "\n".join(registrations)), encoding="utf-8"
+    )
 
 
 def windows_prerequisites():

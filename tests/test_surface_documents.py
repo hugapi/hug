@@ -206,3 +206,44 @@ class SurfaceTests(unittest.TestCase):
         inputs["count"]["secret"] = "never publish"
         with self.assertRaises(ValueError):
             make("count")
+
+    def test_mobile_binding_requires_two_grants_and_matching_target(self):
+        from hug.surface.distribution import bind_ios
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tag = "sample-stamp"
+            output = root / "out"
+            for targets, widgets in [
+                (("flutter",), {tag: b"widget"}),
+                (("ios",), {}),
+            ]:
+                cap = Extension(tag, targets, {}, "No stamp")
+                save(
+                    document(
+                        "demo", "Demo", hug.column(cap.widget()), app_id="org.test.demo"
+                    ),
+                    root / "surface.json",
+                )
+                with self.assertRaisesRegex(ValueError, "Declare ios"):
+                    build(
+                        root,
+                        "ios",
+                        output,
+                        trusted_widgets=widgets,
+                        trusted_ios={tag: b"result(nil)"},
+                    )
+                self.assertFalse(output.exists())
+            with self.assertRaisesRegex(ValueError, "iOS target"):
+                build(root, "web", output, trusted_ios={tag: b"result(nil)"})
+            delegate = root / "AppDelegate.swift"
+            delegate.write_text("unknown template")
+            with self.assertRaisesRegex(ValueError, "template"):
+                bind_ios(delegate, {tag: b"result(nil)"})
+            self.assertEqual(delegate.read_text(), "unknown template")
+            delegate.write_text(
+                "FlutterImplicitEngineDelegate\nGeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)"
+            )
+            bind_ios(delegate, {tag: b"result(nil)"})
+            self.assertIn('name: "hug.surface/sample-stamp"', delegate.read_text())
+            self.assertEqual(delegate.read_text().count("result(nil)"), 1)

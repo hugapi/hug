@@ -12,7 +12,7 @@ activate a beta, publish a package or sign with personal keys.
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
-| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. iOS bridge open. |
+| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
 | Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
@@ -354,3 +354,22 @@ This checks the package ID and version against build.json, aligns a copy,
 signs it with an ephemeral key and verifies alignment and v2/v3 signatures.
 The command discards its key and signed copy. The local run used the earlier
 Canvas build 6. The manual workflow includes this check but has not run.
+
+## Mobile channel follow-up
+
+The installed ledger-stamp 1.1.0 wheel supplies Dart, Kotlin and Swift in
+addition to JavaScript. See [mobile method channels](../examples/unique/plugins/README.md#mobile-method-channels).
+The Linux CLI built the unsigned Android receipt from the installed Dart
+and Kotlin resources. A disposable signature rehearsal passed, then a
+separate debug-signed copy installed and cold-launched on a fresh isolated
+AOSP 35 x86-64 emulator. The accessibility dump and screenshot both showed
+US Dollar. The activity launch reported 842 ms. The simulator had no
+external network, physical USB or display access.
+
+The Swift handler was injected into an actual Flutter 3.50.1 iOS runner
+template. Generation is the only local evidence for iOS. A manual CI step
+builds the plugin on a macOS host. That step has not been run. The installed
+surface suite passed 28 with one skip, bundle tests passed nine, and the
+updated plugin passed Ledger progression, browser, CLI, ASGI and stdio MCP
+checks. The mobile bridge and signing checks postdate the independent
+review of a4e038de.

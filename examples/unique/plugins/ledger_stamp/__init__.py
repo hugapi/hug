@@ -6,7 +6,7 @@ from hug.surface.extensions import Extension
 
 stamp = Extension(
     "ledger-stamp",
-    ("web", "cli", "tui", "flutter", "android", "asgi", "mcp"),
+    ("web", "cli", "tui", "flutter", "android", "ios", "asgi", "mcp"),
     {"currency": "str"},
     "Currency in USD",
 )
@@ -26,3 +26,7 @@ def flutter_widget():
 
 def android_binding():
     return files(__package__).joinpath("stamp.kt").read_bytes()
+
+
+def ios_binding():
+    return files(__package__).joinpath("stamp.swift").read_bytes()

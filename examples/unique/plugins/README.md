@@ -55,3 +55,32 @@ channel: String)`. The runner sets the package and passes the channel
 `hug.surface/TAG`. The journal plugin uses platform currency names and
 falls back to the code. This runs with full host privileges. The build
 does not install Gradle dependencies or request device permissions.
+
+### Mobile method channels
+
+Version 1.1.0 includes the Swift currency handler. For the iOS trial on an
+Xcode host, install this wheel with Hug and run
+`python -I /path/to/plugins/native_trial.py --ios` from an empty directory.
+The build uses Flutter's unsigned iOS application target. The generated
+AppDelegate registers the handler on the implicit engine's messenger.
+The Swift file contains the body of a method handler. It receives
+`call: FlutterMethodCall` and `result: FlutterResult` and must reply once.
+Return FlutterMethodNotImplemented for unrecognized methods. Do not put
+imports or top-level declarations in the handler body.
+
+The Python build API takes `trusted_ios={stamp.name: ios_binding()}`.
+The document must declare ios and the same tag must have an explicit Dart
+widget binding. The same two grants are required for android. A fallback
+works without the channel. Never use the client to authorize a transaction.
+
+For CLI builds, use a copy of the generated surface.json in a fresh
+directory. Copy the reviewed stamp.dart, stamp.kt and stamp.swift from
+this package alongside it. Choose the command for the current host.
+
+```sh
+hug build . --platform ios --output apple --trusted-widget ledger-stamp=stamp.dart --trusted-channel ledger-stamp=stamp.swift
+hug build . --platform android --android-arch android-x64 --unsigned --output android --trusted-widget ledger-stamp=stamp.dart --trusted-channel ledger-stamp=stamp.kt
+```
+
+Inspect the build.json widgets and platform binding lists. An unsigned
+application still needs the platform signing and provisioning process.

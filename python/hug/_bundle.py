@@ -85,6 +85,26 @@ def _resolve(target):
     return path, function
 
 
+def _bindings(bindings, suffix):
+    widgets = {}
+    for binding in bindings:
+        tag, _, file = binding.partition("=")
+        path = Path(file)
+        if (
+            not re.fullmatch("[a-z][a-z0-9]*-[a-z0-9-]+", tag)
+            or tag in widgets
+            or path.suffix != suffix
+            or path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size > _LIMIT
+        ):
+            raise ValueError(
+                f"Choose a distinct tag and trusted {suffix} file up to two MiB"
+            )
+        widgets[tag] = path.read_bytes()
+    return widgets
+
+
 def _build(args):
     if args.platform:
         from .surface.distribution import build
@@ -97,23 +117,14 @@ def _build(args):
             or args.wheel
         ):
             raise ValueError("Keep source bundle options separate from --platform")
-        widgets = {}
-        for binding in args.trusted_widget:
-            tag, _, file = binding.partition("=")
-            path = Path(file)
-            suffix = ".js" if args.platform == "web" else ".dart"
-            if (
-                not re.fullmatch("[a-z][a-z0-9]*-[a-z0-9-]+", tag)
-                or tag in widgets
-                or path.suffix != suffix
-                or path.is_symlink()
-                or not path.is_file()
-                or path.stat().st_size > _LIMIT
-            ):
-                raise ValueError(
-                    f"Choose a distinct tag and trusted {suffix} file up to two MiB"
-                )
-            widgets[tag] = path.read_bytes()
+        widgets = _bindings(
+            args.trusted_widget, ".js" if args.platform == "web" else ".dart"
+        )
+        if args.trusted_channel and args.platform not in ("android", "ios"):
+            raise ValueError("Use --trusted-channel with android or ios")
+        channels = _bindings(
+            args.trusted_channel, ".kt" if args.platform == "android" else ".swift"
+        )
         return build(
             Path(args.target),
             args.platform,
@@ -121,10 +132,14 @@ def _build(args):
             args.build_number,
             args.android_arch,
             trusted_widgets=widgets,
+            trusted_android=channels if args.platform == "android" else None,
+            trusted_ios=channels if args.platform == "ios" else None,
             unsigned=args.unsigned,
         )
-    if args.trusted_widget or args.unsigned:
-        raise ValueError("Use --trusted-widget or --unsigned with --platform")
+    if args.trusted_widget or args.trusted_channel or args.unsigned:
+        raise ValueError(
+            "Use --trusted-widget, --trusted-channel or --unsigned with --platform"
+        )
 
     from ._stubs import find_stub, provenance
 
@@ -396,6 +411,13 @@ def _build_options(commands):
         default=[],
         metavar="TAG=FILE",
         help="enable reviewed JavaScript or Dart with application privileges",
+    )
+    build.add_argument(
+        "--trusted-channel",
+        action="append",
+        default=[],
+        metavar="TAG=FILE",
+        help="bind reviewed Kotlin or Swift to an explicitly enabled mobile widget",
     )
     build.add_argument(
         "--unsigned",
