@@ -390,7 +390,10 @@ def quote(weight: int):
             self.expect("Run datetime.date")
             termios.tcsetwinsize(slave, (32, 100))
             process.send_signal(signal.SIGWINCH)
-            self.send("wa[2024,2,29]\rr")
+            self.send("w")
+            # A slow workspace description accepts only Esc while loading.
+            self.expect("f] Edit inputs · [a] JSON arguments")
+            self.send("a[2024,2,29]\rr")
             self.expect("Type yes")
             self.send(" yes\r")
             self.expect("2024-02-29")
