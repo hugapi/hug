@@ -1,14 +1,17 @@
-"""Optional Pydantic v2 adapter for trusted runtime plans."""
+"""Public model fields and trusted JSON input plans."""
 
 import json
 import sys
 from typing import get_args, get_origin
 
+from . import _schema
 from ._errors import InputError
 from ._signatures import _sensitive
 
 
 def is_model(cls):
+    if _schema.is_schema(cls):
+        return True
     # A real subclass already loaded its base. Don't import Pydantic to
     # discover whether a scalar, dataclass or arbitrary Python class is one.
     module = sys.modules.get("pydantic.main")
@@ -22,6 +25,12 @@ def is_model(cls):
 
 
 def public_fields(cls):
+    if _schema.is_schema(cls):
+        return {
+            name: _schema.field_type(hint)
+            for name, hint in cls._schema_fields.items()
+            if not _sensitive(name)
+        }
     # Conditional exclusions cannot be evaluated during planning. Omit
     # such fields unconditionally, without calling user serializers.
     return {
@@ -133,7 +142,14 @@ def _correction(name, schema, error):
     return InputError(name, f"{problem} at {path}.")
 
 
-def request_model(annotation, name, kind):
+def request_model(annotation, name, kind, *, codec_context=None):
+    cls = (
+        get_args(annotation)[0]
+        if kind == "models" and get_origin(annotation) is list
+        else annotation
+    )
+    if _schema.is_schema(cls):
+        return _schema.request(cls, name, kind == "models", codec_context)
     from ._marshmallow import is_schema, request
 
     if is_schema(annotation):

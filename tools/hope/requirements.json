@@ -11280,6 +11280,7 @@
     "description": "Whole-body and named models share validation and projection.",
     "source": [
       "python/hug/_models.py",
+      "python/hug/_schema.py",
       "python/hug/_marshmallow.py",
       "python/hug/_worker.py",
       "crates/hug-python/src/web.rs"
@@ -11288,7 +11289,10 @@
     "tests": [
       "tests/test_pydantic_models.py::PydanticModels.test_whole_body_uses_same_model_and_projection_as_named_body",
       "tests/test_pydantic_models.py::PydanticModels.test_whole_body_nullable_list_and_duplicate_keys",
-      "tests/test_managed.py::Managed.test_schema_plan"
+      "tests/test_managed.py::Managed.test_schema_plan",
+      "tests/test_managed.py::Managed.test_mutable_schema",
+      "tests/test_managed.py::Managed.test_schema_wire_contract",
+      "tests/test_managed.py::Managed.test_schema_context"
     ],
     "gap": ""
   },

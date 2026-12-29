@@ -326,6 +326,50 @@ providers commit. If cleanup fails, the redirect is withheld. Keep request
 middleware on the declaring module. Serving only a group with module
 middleware is refused, even for handlers imported from another module.
 
+## Validate a mutable record
+
+Declare fields with converter instances, functions decorated with `@hug.type`
+or nested `hug.types.Schema` classes. A record can inherit one other record.
+
+```python
+import hug
+
+class Line(hug.types.Schema):
+    title = hug.types.text
+    units = hug.types.in_range(1, 10)
+
+@hug.local()
+@hug.post("/line")
+def save(item: Line) -> Line:
+    return item
+
+line = save({"title": "tools", "units": "3"})
+assert line.units == 3
+line.units = "4"
+assert Line(line) is line
+```
+
+Assignment validates before replacing a value. Omitted fields read as
+`None` in Python. Unknown keys and writes to private fields fail.
+For a converter that uses context, pass a fresh dictionary to each call
+so validation runs in that call's context. Reconstruct the record to
+change a contextual field.
+
+Send `{"item":{"title":"tools","units":3}}` to POST `/line`. JSON requires
+all declared fields and the documented scalar types. The upper limit is
+exclusive. Invalid input returns 400 before the handler runs. Custom
+converters without a known scalar shape receive text. For output, select
+fields with supported result types or return an explicit public record.
+Sensitive field names are refused on input and omitted from public results.
+The JSON plan accepts up to 16 nested levels and 512 expanded fields.
+Use `list[Line]` for up to 128 rows and `inputs={"items": ("body", "")}`
+for a whole-body array on a parameter named `items`.
+
+Only trusted Python construction accepts `Line(data, force=True)`. This
+skips conversion and keeps the values in private storage. Assign each
+forced field through its public name before passing the record to a
+managed call. Projecting an unvalidated or missing required field fails.
+
 ## Use a Marshmallow schema on a JSON operation
 
 The optional runtime adapter uses the same native JSON model binding as
@@ -415,10 +459,9 @@ modules and examples without an independent probe.
 
 45 of 51 observations match, including four local probes and a converter
 comparison. The archived type suite counts as a single differing observation.
-Hug 2 passes all 37 tests and Hug 3 passes 29. Eight tests cover the following gaps.
+Hug 2 passes all 37 tests and Hug 3 passes 30. Seven tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.
-* The old mutable `Schema` with `force=True` is unavailable. Use typed records or an explicit schema.
 * Process-wide Marshmallow context hooks are unsupported. Keep context local to an operation.
 * Three tests expect raw exception text, aggregated converter failures or repeated registrations of one route. Use explicit error messages and unique paths.
 * Two tests expect HTTP `args=` and `raise_on_invalid=`. Use annotations and handle validation responses.

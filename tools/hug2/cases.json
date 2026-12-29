@@ -327,7 +327,7 @@
       ],
       [
         "test_schema_type",
-        "failed"
+        "passed"
       ],
       [
         "test_marshmallow_schema",

@@ -265,7 +265,9 @@ def _fields(
                     codec_context=codec_context(name) if codec_context else None,
                 )
             else:
-                schema, converters[name] = request_model(annotation, name, model)
+                schema, converters[name] = request_model(
+                    annotation, name, model, codec_context=codec_context
+                )
             yield (
                 name,
                 model,
