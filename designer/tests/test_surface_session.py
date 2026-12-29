@@ -63,6 +63,29 @@ class SurfaceSession(unittest.TestCase):
         self.assertEqual(surface.child_orders(load(path)), {"stats": ["y", "x", "a"]})
 
     @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
+    def test_repair_keeps_created_layout_override(self):
+        path = self.session.source
+        model = load(path)
+        children = model["root"]["children"]
+        children.extend(node("text", key=k, value=k) for k in ("a", "b"))
+        save(model, path)
+        editor = Session(path.parent)
+        style = editor.review(editor.review()["style"], move=["a", "aside", "row"])[
+            "style"
+        ]
+        style["layouts"] = {"aside": "column"}
+        editor.save(editor.review(style, move=["b", "stats"])["ticket"])
+        children.pop()
+        save(model, path)
+        editor = Session(path.parent)
+        view = editor.review()
+        self.assertNotIn("Missing layouts", view["warning"])
+        self.assertEqual(view["inherited"]["aside"], "row")
+        del view["style"]["placements"]["b"]
+        editor.save(editor.review(view["style"])["ticket"])
+        self.assertEqual(surface.named_layouts(load(path))["aside"]["kind"], "column")
+
+    @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
     def test_repair_retains_independent_move(self):
         path = self.session.source
         model = load(path)

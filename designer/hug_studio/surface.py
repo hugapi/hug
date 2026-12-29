@@ -256,7 +256,6 @@ class Session:
                 placements=settings.get("placements"),
                 groups=settings.get("groups"),
             )
-        stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = [self.history.warning] if self.history.warning else []
         repair = None
         if stale_placements:
@@ -265,6 +264,7 @@ class Session:
                 # Both editors must order the children that will actually
                 # survive the repair, including retained incoming moves.
                 repair, groups = proposed
+                inherited.update(settings.get("groups", {}))
                 stale_orders = repair["orders"]
             action = (
                 "Review removal of stale moves for "
@@ -292,6 +292,7 @@ class Session:
             )
         if settings.get("base", base) != base:
             warnings.append("Base document changed. Review inherited settings.")
+        stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         if stale:
             warnings.append(
                 "Missing layouts ignored. Choose inherit to remove: " + ", ".join(stale)
