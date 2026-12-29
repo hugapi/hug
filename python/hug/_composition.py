@@ -353,7 +353,7 @@ async def _call_async(function, arguments):
                 await asyncio.shield(work)
             except asyncio.CancelledError:
                 continue
-            except Exception:
+            except Exception:  # noqa: BLE001 - preserve cancellation over a late worker failure
                 break
         if not work.cancelled():
             work.exception()

@@ -239,7 +239,7 @@ def read(article: str) -> str:
     def test_async_provider_projection(self):
         m = ModuleType("compose_demo")
         with patch.dict(sys.modules, compose_demo=m):
-            exec(
+            exec(  # noqa: S102 - isolated fixture module
                 """from contextlib import asynccontextmanager
 import hug
 from dataclasses import dataclass
@@ -298,6 +298,38 @@ async def view(article:str, *, _actor)->View:
         with self.assertRaises(hug.InputError) as caught:
             hug.call(use, from_addr="here")
         self.assertEqual(caught.exception.field, "from_addr.n")
+
+    def test_disconnect_waits_for_sync_loader(self):
+        import asyncio
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+        events = []
+
+        def blocked(code: int) -> str:
+            started.set()
+            release.wait(5)
+            events.append("finished")
+            raise ValueError("late failure")
+
+        @hug.inject(item=blocked)
+        async def use(item: str):
+            events.append("handler")
+
+        async def cancel():
+            task = asyncio.create_task(hug.call(use, code=42))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                task.cancel()
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+            finally:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(events, ["finished"])
+
+        asyncio.run(cancel())
 
     def test_effect_scope(self):
         events = []
