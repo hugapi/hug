@@ -5,6 +5,7 @@ import threading
 import time
 import unittest
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from types import ModuleType
 
@@ -16,6 +17,7 @@ from hug_graphql.server import Endpoint
 import hug
 
 closed = threading.Event()
+released = threading.Event()
 loads = []
 
 
@@ -54,7 +56,16 @@ def hello(name: str, _actor) -> str:
     return name + _actor
 
 
-@hug.graphql.subscription(provide={"_actor": member})
+@hug.provider(scope="request")
+@asynccontextmanager
+async def subscriber(request):
+    try:
+        yield member(request)
+    finally:
+        released.set()
+
+
+@hug.graphql.subscription(provide={"_actor": subscriber})
 async def changes(_actor) -> AsyncIterator[str]:
     try:
         yield _actor
@@ -97,16 +108,25 @@ class Loopback(unittest.TestCase):
             r = httpx.post(
                 self.url,
                 headers={"authorization": user},
-                json={"query": "{products{...F}} fragment F on Product {rating}"},
+                json={
+                    "query": "{products{...F}} fragment F on Product {rating again:rating}"
+                },
             )
             self.assertEqual(
                 r.json(),
-                {"data": {"products": [{"rating": i + 1} for i in range(100)]}},
+                {
+                    "data": {
+                        "products": [
+                            {"rating": i + 1, "again": i + 1} for i in range(100)
+                        ]
+                    }
+                },
             )
         self.assertEqual(loads, [list(range(100))] * 2)
 
     def test_cancel(self):
         closed.clear()
+        released.clear()
         with httpx.stream(
             "POST",
             self.url,
@@ -117,6 +137,7 @@ class Loopback(unittest.TestCase):
             self.assertEqual(next(lines), "event: next")
             self.assertEqual(next(lines), 'data: {"data":{"changes":"alice"}}')
         self.assertTrue(closed.wait(2))
+        self.assertTrue(released.wait(2))
 
     def test_client(self):
         interface = ModuleType("contract")

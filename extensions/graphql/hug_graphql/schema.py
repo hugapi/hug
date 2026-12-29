@@ -36,6 +36,21 @@ def checked(kind, value):
     return value
 
 
+def python_input(hint, value):
+    """Restore annotated collection types after graphql-core list coercion."""
+    if value is None:
+        return None
+    origin, args = t.get_origin(hint), t.get_args(hint)
+    if origin is t.Annotated:
+        return python_input(args[0], value)
+    if origin in (types.UnionType, t.Union) and type(None) in args:
+        return python_input(next(a for a in args if a is not type(None)), value)
+    if origin in (list, abc.Sequence, tuple, set):
+        collection = list if origin is abc.Sequence else origin
+        return collection(python_input(args[0], item) for item in value)
+    return value
+
+
 def registrations(module, explicit, prefix):
     entries = [
         (fn, binding)
@@ -111,9 +126,9 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
             raise TypeError(f"Unsupported GraphQL annotation {hint!r}")
         key = (hint, input)
         if key not in cache:
+            public = ext.record_fields(hint)
 
             def fields():
-                public = ext.record_fields(hint)
                 if input:
                     defaults = {f.name: f for f in dataclasses.fields(hint)}
                     try:
@@ -122,10 +137,20 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                         raise TypeError(
                             f"{hint.__name__}: construct input from public fields only: {error}"
                         ) from None
-                    return {
-                        k: input_field(v, defaults[k].default, g.GraphQLInputField)
-                        for k, v in public.items()
-                    }
+                    result = {}
+                    for name, annotation in public.items():
+                        field = defaults[name]
+                        default = field.default
+                        if any(
+                            field.default_factory is factory
+                            for factory in (list, set, tuple)
+                        ):
+                            # A wire default is copied into a fresh Python collection per call.
+                            default = []
+                        result[name] = input_field(
+                            annotation, default, g.GraphQLInputField
+                        )
+                    return result
 
                 read_public = ext.field_reader(hint)
 
@@ -140,11 +165,16 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                     for k, v in public.items()
                 } | extra
 
+            def construct(values):
+                return hint(
+                    **{k: python_input(public[k], v) for k, v in values.items()}
+                )
+
             cache[key] = (
                 g.GraphQLInputObjectType(
                     hint.__name__ + "Input",
                     fields,
-                    out_type=lambda values: hint(**values),
+                    out_type=construct,
                 )
                 if input
                 else g.GraphQLObjectType(
@@ -188,6 +218,10 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
         }
 
         def call(obj, info, values):
+            values = {
+                k: python_input(params[k].annotation, value)
+                for k, value in values.items()
+            }
             if parent:
                 values[parent] = obj
             return ext.invocation(

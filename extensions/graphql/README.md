@@ -92,7 +92,10 @@ keys and an async function returning a mapping. `page` implements bounded
 offset pagination from 1 to 100 items.
 
 Annotate public data with dataclasses, enums, ID, scalar or collection
-types. Optional annotations allow null. Give a default to distinguish
+types. GraphQL list inputs become Python lists, tuples or sets according to
+the annotation, including inside records. Built-in list, tuple and set
+factories supply fresh empty collections when omitted. Use explicit wire
+defaults for other factories. Optional annotations allow null. Give a default to distinguish
 omission. A nullable argument without a default receives None when omitted. Use `schema(module, scalars={Tag: codec})` with a graphql-core
 GraphQLScalarType. Private fields are excluded recursively. Expose a
 purpose-specific record if some public data must remain restricted.

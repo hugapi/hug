@@ -64,6 +64,30 @@ def optional(text:str|None="default")->str:return "null" if text is None else te
             },
         )
 
+    async def test_collection_inputs(self):
+        module = self.module("""
+from dataclasses import dataclass, field
+@dataclass
+class Filters:
+    rows: list[tuple[int, ...] | None]
+    tags: set[str] = field(default_factory=set)
+@query()
+def match(ids:tuple[int,...], filters:Filters)->int:
+    assert isinstance(ids,tuple)
+    assert filters.rows == [(1,2),None]
+    assert isinstance(filters.tags,set)
+    filters.tags.add("new")
+    return len(filters.tags)+sum(ids)
+""")
+        app = Endpoint(schema(module))
+        for tags, expected in (({}, 4), ({"tags": ["a", "a"]}, 5), ({}, 4)):
+            result = await self.request(
+                app,
+                "query($f:FiltersInput!){match(ids:[3],filters:$f)}",
+                variables={"f": {"rows": [[1, 2], None], **tags}},
+            )
+            self.assertEqual(result.json(), {"data": {"match": expected}})
+
     async def test_composition_and_stacking(self):
         module = self.module("""
 def lookup(code:int)->str:return str(code)
