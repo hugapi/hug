@@ -55,7 +55,9 @@ def exercise(page, folder, python):
     field("Python filename", "thumbnail.py")
     press("Save Python")
     expect(
-        page.get_by_text("Saved thumbnail.py in the launch folder.")
+        page.locator("flt-semantics").get_by_text(
+            "Saved thumbnail.py in the launch folder.", exact=True
+        )
     ).to_be_attached()
     script = folder / "thumbnail.py"
     source = script.read_text()
