@@ -1309,9 +1309,21 @@ def _adapter(
         )
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
-    project = compile_result(
-        signature.return_annotation, include=include, local_datetime=local_form
-    )
+    if action == "serve" or (
+        binding
+        and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
+    ):
+        from ._response import compile_response
+
+        finish = compile_response(signature.return_annotation, include, ensure, binding)
+    else:
+        project = compile_result(
+            signature.return_annotation, include=include, local_datetime=local_form
+        )
+
+        def finish(value, args, named):
+            public = project(value)
+            return ensure(public, args, named) if ensure else public
 
     # Classify only an explicit refusal from the operation. A provider,
     # converter, result projection or cleanup may fail after a write.
@@ -1330,8 +1342,7 @@ def _adapter(
                 raise error.correction(records) from None
             except Busy as error:
                 refuse(error)
-            public = project(value)
-            return ensure(public, args, named) if ensure else public
+            return finish(value, args, named)
     else:
 
         def invoke(**kwargs):
@@ -1360,8 +1371,7 @@ def _adapter(
                 raise
             except Busy as error:
                 refuse(error)
-            public = project(value)
-            return ensure(public, args, named) if ensure else public
+            return finish(value, args, named)
 
     if binding and binding.kind == "cli" and callable(binding.output):
         # A formatter can fail after a write. Never report this as a refusal.

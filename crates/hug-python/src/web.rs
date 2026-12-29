@@ -20,9 +20,10 @@ mod pages;
 mod paths;
 pub(crate) mod profile;
 pub(crate) mod pwa;
+mod response;
 mod stream;
 mod upload;
-use super::App;
+use super::{projected, App};
 use admission::Capacity;
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Request, State},
@@ -481,7 +482,7 @@ async fn submit(
                 None,
             )
         }
-        Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload).await {
+        Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload, projected).await {
             Ok(crate::Outcome::IncompleteLibraryResult) => {
                 return Err(StatusCode::INTERNAL_SERVER_ERROR)
             }
@@ -566,13 +567,14 @@ async fn submit(
     Ok((status, Html(html)).into_response())
 }
 
-async fn invoke(
+async fn invoke<T: Send + 'static>(
     site: &Shared,
     args: Inputs,
     auth: Option<String>,
     method: &'static str,
     upload: Option<Upload>,
-) -> Result<crate::Outcome, StatusCode> {
+    decode: fn(&pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<T>,
+) -> Result<crate::Outcome<T>, StatusCode> {
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
@@ -587,7 +589,7 @@ async fn invoke(
                 }
                 worker
                     .app
-                    .call_with_file(py, args, auth.as_deref(), upload)
+                    .call_with_file(py, args, auth.as_deref(), upload, decode)
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
@@ -814,7 +816,7 @@ async fn template(
             site.app.plan.bind_http(input, Source::Query, captures)
         })
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    match invoke(&site,bound,authorization(&headers)?,"GET",None).await? {
+    match invoke(&site,bound,authorization(&headers)?,"GET",None,projected).await? {
         crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
         crate::Outcome::Success(serde_json::Value::String(document))=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -834,7 +836,7 @@ async fn json_response(
     }) {
         Ok(args) => {
             let result =
-                match invoke(&site, args, auth, method, None).await {
+                match invoke(&site, args, auth, method, None, response::decode).await {
                     Ok(crate::Outcome::IncompleteLibraryResult) => return Ok((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(crate::incomplete_library_result()),
@@ -863,9 +865,7 @@ async fn json_response(
                         .into_response()),
                     Err(status) => return Err(status),
                 };
-            Ok(site.measure(method, "serialization", || {
-                axum::Json(result).into_response()
-            }))
+            Ok(site.measure(method, "serialization", || result.into_response()))
         }
         Err(errors) => Ok((
             StatusCode::BAD_REQUEST,
