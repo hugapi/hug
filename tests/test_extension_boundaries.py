@@ -42,6 +42,16 @@ class Boundary(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "widget.py:"):
                     check(root)
 
+    def test_alternate_studio_host(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "flutter").mkdir()
+        (root / "flutter/runtime.py").touch()
+        host = root / "designer/flutter/launch.py"
+        host.parent.mkdir(parents=True)
+        host.write_text("from hug import _native")
+        with self.assertRaisesRegex(SystemExit, "launch.py:1"):
+            runpy.run_path(str(TOOL))["check"](root)
+
     def test_distribution_files_without_import_or_extraction(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         wheel = root / "demo-1-py3-none-any.whl"

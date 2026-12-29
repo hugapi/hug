@@ -420,9 +420,9 @@ class Forms:
             for field in result["fields"]:
                 _preview_default(field)
                 if field["control"].removeprefix("nullable_") == "repeatable_text":
-                    from hug import _native
+                    from hug import rendering
 
-                    field["max_items"] = _native.MAX_ITEMS
+                    field["max_items"] = rendering.MAX_ITEMS
                 if "." in field["name"]:
                     field["record_label"] = " · ".join(
                         part.replace("_", " ").title()

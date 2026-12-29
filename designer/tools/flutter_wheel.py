@@ -111,6 +111,10 @@ def assemble(commit, bundle, out):
                 raise ValueError("Installed files differ from staged release")
             if not (archive.getinfo(RUNNER).external_attr >> 16 & 0o111):
                 raise ValueError("Missing executable permission")
+        checker = (
+            Path(__file__).resolve().parents[2] / "tools/check_extension_boundaries.py"
+        )
+        subprocess.run([sys.executable, "-I", checker, wheel.name], cwd=tmp, check=True)
         out.mkdir(exist_ok=True, parents=True)
         with (out / wheel.name).open("xb") as dest:
             dest.write(wheel.read_bytes())

@@ -467,9 +467,10 @@ button = "sibling-canary"
         self.assertEqual(nullable["fields"][0]["control"], "nullable_text")
         source.write_text("def distance(steps: list[str]): pass\n")
         self.api("rescan")
-        listed = self.api("open", target=saved["target"])
+        with patch("hug.rendering.MAX_ITEMS", 17):
+            listed = self.api("open", target=saved["target"])
         self.assertEqual(listed["fields"][0]["control"], "repeatable_text")
-        self.assertGreater(listed["fields"][0]["max_items"], 0)
+        self.assertEqual(listed["fields"][0]["max_items"], 17)
         source.write_text(
             "from dataclasses import dataclass\n@dataclass\nclass Parcel:\n    mass: float\ndef distance(parcel: Parcel): pass\n"
         )
