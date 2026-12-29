@@ -35,8 +35,54 @@ def _check(value):
         raise ValueError("Use a bare yield in a worker lifespan.")
 
 
+def _provider_hook(steps, bridge):
+    """Start only dependencies of selected routes, after explicit lifespan hooks."""
+    values = {}
+
+    @contextmanager
+    def private():
+        try:
+            yield
+        except Exception:  # noqa: BLE001 - do not disclose resource details
+            raise RuntimeError(
+                "Application provider startup or cleanup failed"
+            ) from None
+        finally:
+            values.clear()
+
+    def start():
+        failure = None
+        with private(), ExitStack() as stack:
+            for step in steps:
+                step.acquire(stack, values)
+            bridge.application_values = values
+            # Shut down normally as on the async path. A client assertion or
+            # server error must not be masked by resource error redaction.
+            try:
+                yield
+            except BaseException as error:  # noqa: BLE001 - re-raised after shutdown
+                failure = error
+        if failure is not None:
+            raise failure
+
+    async def start_async():
+        with private():
+            async with AsyncExitStack() as stack:
+                for step in steps:
+                    if step.asynchronous:
+                        await step.acquire_async(stack, values)
+                    else:
+                        step.acquire(stack, values)
+                bridge.application_values = values
+                yield
+
+    return start_async if any(step.asynchronous for step in steps) else start
+
+
 @contextmanager
 def resources(hooks, bridge):
+    if steps := getattr(bridge, "application_providers", {}):
+        hooks = (*hooks, _provider_hook(tuple(steps.values()), bridge))
     if not any(inspect.isasyncgenfunction(hook) for hook in hooks):
         with ExitStack() as stack:
             for hook in hooks:

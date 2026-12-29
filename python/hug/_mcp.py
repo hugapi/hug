@@ -12,6 +12,7 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._examples import examples
 from ._execution import source
+from ._providers import is_provider
 from ._registry import declarations as bindings
 from ._signatures import _hide_default, signature
 from ._snapshot import _shape
@@ -88,7 +89,7 @@ def _plan(module, node, bridge):
         or fn.__code__.co_firstlineno != (node.decorator_list or [node])[0].lineno
         or hasattr(fn, "__wrapped__")
         or hasattr(fn, "__signature__")
-        or any(fn is p for b in bindings(module) for p in b.provide.values())
+        or is_provider(bindings(module), fn)
         or _worker.registered(module)
     ):
         raise ValueError(

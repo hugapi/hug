@@ -89,3 +89,80 @@ that account rotates the token. A denial returns 403 without a draft or
 result. An already rendered page can remain visible until the next request.
 Run the registered application with `hug dev app.py`. The form session
 prevents cross-site submission and does not authenticate the visitor.
+
+## Share a resource across a graph
+
+A service can borrow a connection once, even when several providers need
+it. Declare those relationships on the providers themselves. Here the
+application owns a directory for the worker lifetime and checks access
+again for every request. The two consumers see the same membership result.
+Replace the fictional lookup with your own credential verification.
+
+```python
+import hug
+
+
+@hug.provider(scope="application")
+def directory():
+    return {"Ada": "North", "Lin": "South"}
+
+
+@hug.provider(scope="request", provide={"_directory": directory})
+def member(request, *, _directory):
+    name = request.member_from_env({"Ada": "ADA_TOKEN", "Lin": "LIN_TOKEN"})
+    if name not in _directory:
+        raise PermissionError
+    return name
+
+
+@hug.provider(provide={"_member": member, "_directory": directory})
+def region(request, *, _member, _directory):
+    return _directory[_member]
+
+
+@hug.get("/me", provide={"_member": member, "_region": region})
+def profile(*, _member, _region):
+    return {"name": _member, "region": _region}
+```
+
+Set each environment variable to a different value generated with
+`secrets.token_hex(32)`. Send one exact value in the Authorization header.
+The example denies missing, incorrect or duplicate credentials. It makes
+the access decision in `member`. Naming a parameter `_member` alone has
+no effect on access.
+
+| Scope | When the provider runs | Arguments |
+| --- | --- | --- |
+| `invocation` (default, including plain functions) | Once per use in the graph | Request, then declared private keywords |
+| `request` | Once per request, shared by callable identity | Request, then declared private keywords |
+| `application` | Once at startup per worker or test client, across selected routes | Declared private keywords only |
+
+Application providers may depend only on other application providers.
+They start after explicit lifespan hooks and close before those hooks,
+including on partial startup failure. Choose resources that support
+concurrent use. Never cache an actor or request data in an application
+resource. A new worker or client gets a fresh cache.
+
+Hug follows each mapping in order, acquiring dependencies first. It
+rejects cycles during planning. List blocking request acquisitions before
+asynchronous ones across the whole graph. For example, an async provider
+can borrow a synchronous dependency. A synchronous request provider cannot
+wait on an async request dependency. Put `@hug.provider(...)` above
+`@contextmanager` or `@asynccontextmanager`. Cleanup runs in reverse
+acquisition order, including on denial, exceptions and cancellation.
+Component pages and standalone forms still require one simple synchronous
+identity function.
+
+For a test, pass `overrides={member: lambda request: "Lin"}` to the
+client. The replacement skips the original provider's dependencies,
+inherits its scope unless decorated, and can declare its own dependencies.
+Other consumers of `directory` still acquire it. The original registration
+and other clients keep their own behavior. Keep separate tests with real
+access checks for each allowed user and a denied request.
+
+For OpenAPI, declare the credential format on the route with
+`security={"MemberToken": {"type": "apiKey", "in": "header", "name": "Authorization"}}`
+when accepting the raw header above. Use an HTTP bearer scheme only if
+your provider actually parses and verifies bearer credentials. Schema
+metadata documents how a client sends credentials. The application still
+checks the caller and decides what that caller may do.

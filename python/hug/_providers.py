@@ -1,10 +1,13 @@
 """Private arguments for registered HTTP operations. No implicit provider lookup."""
 
 import inspect
+from collections.abc import Callable
 from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from . import _native
+from ._signatures import shape
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,53 +64,180 @@ class Request:
         return matched
 
 
-def partition(providers, *, async_route):
-    """Keep blocking acquisition on the callback thread and preserve order."""
-    blocking = {}
-    asynchronous = {}
-    for name, provider in providers.items():
-        if inspect.isgeneratorfunction(provider) or inspect.isasyncgenfunction(
-            provider
-        ):
+def provider(*, scope="invocation", provide=None):
+    """Declare private dependencies and a lifetime without wrapping a callable."""
+    if scope not in ("invocation", "request", "application"):
+        raise ValueError("Choose invocation, request or application provider scope.")
+    dependencies = dict(provide or {})
+    if any(
+        not isinstance(key, str) or not key.startswith("_") or not callable(fn)
+        for key, fn in dependencies.items()
+    ):
+        raise ValueError("Bind dependencies to private parameters such as _db.")
+
+    def declare(function):
+        if not callable(function) or hasattr(function, "__hug_provider__"):
+            raise TypeError("Declare each provider once on a callable.")
+        function.__hug_provider__ = (scope, MappingProxyType(dependencies))
+        return function
+
+    return declare
+
+
+def is_provider(entries, function):
+    """Check transitive provider identity before selecting a standalone tool."""
+    pending = [fn for entry in entries for fn in entry.provide.values()]
+    seen = set()
+    while pending:
+        fn = pending.pop()
+        if fn is function:
+            return True
+        if id(fn) not in seen:
+            seen.add(id(fn))
+            pending.extend(getattr(fn, "__hug_provider__", (None, {}))[1].values())
+    return False
+
+
+def _async(function):
+    if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):
+        raise TypeError(
+            "Wrap a yielding provider with contextmanager or asynccontextmanager."
+        )
+    original = inspect.unwrap(function)
+    return (
+        inspect.iscoroutinefunction(function)
+        or inspect.iscoroutinefunction(original)
+        or inspect.isasyncgenfunction(original)
+        or inspect.iscoroutinefunction(type(function).__call__)
+    )
+
+
+@dataclass(eq=False, slots=True)
+class _Step:
+    function: Callable
+    dependencies: dict
+    asynchronous: bool
+
+    def call(self, values, *args):
+        return self.function(*args, **_arguments(self.dependencies, values))
+
+    def acquire(self, resources, values, *args):
+        value = self.call(values, *args)
+        if inspect.isawaitable(value):
+            if inspect.iscoroutine(value):
+                value.close()
+            raise TypeError("Use a synchronous provider")
+        if hasattr(type(value), "__aenter__") or inspect.isasyncgen(value):
+            raise TypeError("Use an async def provider to acquire async resources.")
+        if hasattr(type(value), "__enter__") and hasattr(type(value), "__exit__"):
+            value = resources.enter_context(value)
+        values[self] = value
+
+    async def acquire_async(self, resources, values, *args):
+        value = self.call(values, *args)
+        if inspect.isawaitable(value):
+            value = await value
+        if hasattr(type(value), "__aenter__"):
+            value = await resources.enter_async_context(value)
+        elif hasattr(type(value), "__enter__"):
+            raise TypeError("Use an async context manager for an async resource.")
+        values[self] = value
+
+
+def _arguments(dependencies, values):
+    return {name: values[step] for name, step in dependencies.items()}
+
+
+def plan(providers, bridge, *, async_route, identity=False):
+    """Compile dependency-first steps without acquiring any resources."""
+    overrides = getattr(bridge, "provider_overrides", {})
+    if any(not callable(k) or not callable(v) for k, v in overrides.items()):
+        raise TypeError("Override provider callables with callables.")
+    replacements = {id(k): v for k, v in overrides.items()}
+    application = getattr(bridge, "application_providers", {}).copy()
+    request = {}
+    active = {}
+    blocking = []
+    asynchronous = []
+
+    def visit(name, original, *, startup=False):
+        key = id(original)
+        function = replacements.get(key, original)
+        scope, dependencies = getattr(original, "__hug_provider__", ("invocation", {}))
+        if function is not original:
+            scope, dependencies = getattr(function, "__hug_provider__", (scope, {}))
+        if startup and scope != "application":
             raise TypeError(
-                "Wrap a yielding provider with contextmanager or asynccontextmanager."
+                f"{name}: application providers need application dependencies."
             )
-        original = inspect.unwrap(provider)
-        if (
-            inspect.iscoroutinefunction(provider)
-            or inspect.iscoroutinefunction(original)
-            or inspect.isasyncgenfunction(original)
-            or inspect.iscoroutinefunction(type(provider).__call__)
-        ):
+        if identity and (dependencies or scope == "application"):
+            raise TypeError(
+                "Use a simple request identity provider for pages and forms."
+            )
+        if key in active:
+            path = " -> ".join((*active.values(), name))
+            raise TypeError(f"Provider cycle: {path}")
+        if scope == "application" and key in application:
+            return application[key]
+        if scope == "request" and key in request:
+            return request[key]
+
+        startup = scope == "application"
+        signature = shape(function)
+        for field_name in dependencies:
+            parameter = signature.parameters.get(field_name)
+            if parameter is None or parameter.kind not in (
+                parameter.POSITIONAL_OR_KEYWORD,
+                parameter.KEYWORD_ONLY,
+            ):
+                raise TypeError(f"{field_name}: expected a private keyword parameter")
+        args = () if startup else (object(),)
+        signature.bind(*args, **dependencies)
+        active[key] = name
+        inputs = {
+            field: visit(field, fn, startup=startup)
+            for field, fn in dependencies.items()
+        }
+        del active[key]
+        step = _Step(function, inputs, _async(function))
+        if startup:
+            application[key] = step
+            return step
+        if scope == "request":
+            request[key] = step
+        if step.asynchronous:
             if not async_route:
                 raise TypeError(
                     "Use an async def JSON route with an async request provider."
                 )
-            asynchronous[name] = provider
+            asynchronous.append(step)
         elif asynchronous:
             raise TypeError("List synchronous providers before async providers.")
         else:
-            blocking[name] = provider
-    return blocking, asynchronous
+            blocking.append(step)
+        return step
+
+    roots = {name: visit(name, fn) for name, fn in providers.items()}
+    if application and bridge is not None:
+        bridge.application_providers = application
+    return roots, blocking, asynchronous
 
 
-async def _scoped(handler, providers, request, context, kwargs):
+async def _scoped(handler, steps, roots, values, request, context, kwargs):
+    import asyncio
+
     from ._async import begin_cleanup
 
     # The provider, application and cleanup share a task and ContextVars.
     async with AsyncExitStack() as resources:
         try:
-            for name, provider in providers.items():
-                value = provider(request)
-                if inspect.isawaitable(value):
-                    value = await value
-                if hasattr(type(value), "__aenter__"):
-                    value = await resources.enter_async_context(value)
-                elif hasattr(type(value), "__enter__"):
-                    raise TypeError(
-                        "Use an async context manager for an async resource."
-                    )
-                kwargs[name] = value
+            for step in steps:
+                await step.acquire_async(resources, values, request)
+                # A provider may finish acquisition after catching cancellation.
+                # Release it before any downstream provider or write can start.
+                if asyncio.current_task().cancelling():
+                    raise asyncio.CancelledError
+            kwargs.update(_arguments(roots, values))
             return await handler(*context, **kwargs)
         finally:
             begin_cleanup()
@@ -138,20 +268,20 @@ def protected_form(handler):
     return invoke
 
 
-def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
+def bind(handler, roots, blocking, asynchronous, bridge, *, page=False):
     if page:
-        if providers and set(providers) != {"_actor"}:
+        if roots and set(roots) != {"_actor"}:
             raise ValueError("Component pages accept one _actor provider")
 
         def build(authorization=None, /, **kwargs):
-            if not providers:
+            if not roots:
                 return None, handler(**kwargs)
-            actor = identify(providers["_actor"], authorization)
+            actor = identify(roots["_actor"].function, authorization)
             return actor, handler(_actor=actor, **kwargs)
 
         return build
 
-    if not providers and not asynchronous:
+    if not roots:
 
         def plain(_authorization=None, /, *context, **kwargs):
             return handler(*context, **kwargs)
@@ -168,22 +298,10 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
             raise RuntimeError("Protected operation failed") from None
 
     def execute(request, context, kwargs):
+        values = getattr(bridge, "application_values", {}).copy()
         with ExitStack() as resources:
-            for name, provider in providers.items():
-                value = provider(request)
-                if inspect.isawaitable(value):
-                    if inspect.iscoroutine(value):
-                        value.close()
-                    raise TypeError("Use a synchronous request provider")
-                if hasattr(type(value), "__aenter__") or inspect.isasyncgen(value):
-                    raise TypeError(
-                        "Use an async def provider to acquire async resources."
-                    )
-                if hasattr(type(value), "__enter__") and hasattr(
-                    type(value), "__exit__"
-                ):
-                    value = resources.enter_context(value)
-                kwargs[name] = value
+            for step in blocking:
+                step.acquire(resources, values, request)
                 # Acquisition can block beyond a deadline or disconnect. Check
                 # after registering cleanup and before the next provider or call.
                 if _native.cancelled():
@@ -191,7 +309,12 @@ def bind(handler, providers, *, page=False, asynchronous=None, bridge=None):
 
                     raise CancelledError
             if asynchronous:
-                return bridge(_scoped(handler, asynchronous, request, context, kwargs))
+                return bridge(
+                    _scoped(
+                        handler, asynchronous, roots, values, request, context, kwargs
+                    )
+                )
+            kwargs.update(_arguments(roots, values))
             return handler(*context, **kwargs)
         # A resource must never turn a suppressed denial into success.
         raise PermissionError("Provider suppressed an application exception")

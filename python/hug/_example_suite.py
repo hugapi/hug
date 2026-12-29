@@ -169,6 +169,7 @@ def observe():
 
     from . import _worker
     from ._fixtures import _equal, _json
+    from ._providers import is_provider
     from ._registry import declarations as bindings
 
     with os.fdopen(os.dup(1), "wb") as receipt:
@@ -176,7 +177,7 @@ def observe():
         case = json.load(sys.stdin)
         module = _worker._load(Path("case.py").resolve())
         function, _ = _worker._select(module, "serve", sys.argv[1])[0]
-        if any(function is p for b in bindings(module) for p in b.provide.values()):
+        if is_provider(bindings(module), function):
             raise ValueError
         status, media, body = _worker.fixture_http(function, json.dumps(case["inputs"]))
         if status != 200 or media.split(";")[0] != "application/json":

@@ -1088,11 +1088,20 @@ def _handler(
     destinations=(),
     local_form=False,
 ):
-    from ._providers import bind, partition
+    from ._providers import bind
+    from ._providers import plan as provider_plan
 
     providers = binding.provide if binding else {}
-    blocking, asynchronous = partition(
+    roots, blocking, asynchronous = provider_plan(
         providers,
+        await_result,
+        identity=bool(
+            binding
+            and (
+                binding.kind == "ui"
+                or (binding.kind == "page" and not binding.template)
+            )
+        ),
         async_route=bool(
             binding
             and (
@@ -1106,8 +1115,7 @@ def _handler(
         ),
     )
     if providers:
-        for key, provider in providers.items():
-            shape(provider).bind(object())
+        for key in providers:
             param = signature.parameters.get(key)
             if param is None or param.kind not in (
                 param.POSITIONAL_OR_KEYWORD,
@@ -1145,9 +1153,7 @@ def _handler(
 
         return protected_form(handler), name, doc, fields
     page = binding and binding.kind == "page" and not binding.template
-    bound = bind(
-        handler, blocking, page=page, asynchronous=asynchronous, bridge=await_result
-    )
+    bound = bind(handler, roots, blocking, asynchronous, await_result, page=page)
     if binding and binding.inputs:
         unknown = set(binding.inputs) - {field[0] for field in fields}
         if unknown:
