@@ -755,8 +755,14 @@ a renderer supplied by a wheel or load a project. The offscreen
 literal markup, removal on reopen and the untouched source. The [browser tests](tests/test_extension_panels.py)
 cover the same keyboard path, missing and disabled packages, authorization,
 plain text, narrow layout and malformed metadata. A browser session uses
-a launch snapshot. Restart the editor to refresh it. The separate Flutter
-Studio host does not yet provide this dialog.
+a launch snapshot. Restart the editor to refresh it. The separate Flutter Studio project editor
+uses F8 on the main toolbar after leaving the canvas. Its [widget test](flutter/test/panels_test.dart)
+checks failure recovery and keyboard traversal. The [web host](flutter/test_web_host.py)
+checks authority and library isolation. The [paired session test](flutter/test_page_host.py)
+rejects arguments on both transports. Run the [installed check](flutter/rehearse_panels.py)
+with the absolute path to the Flutter Studio environment's hug executable.
+Use `--desktop` with the Linux AT-SPI interpreter for a private KWin session
+and `--empty` in a disposable environment after removing the only panel provider.
 
 Run `python -IB designer/tests/task_interfaces.py /path/to/unpacked/examples`
 from Hug with Studio, Tasks, Flutter, MCP and Playwright Chromium installed.

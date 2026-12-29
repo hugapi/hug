@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `875af78dbdc63457f7dccc1075799a088aaee35b`. Both remain drafts.
+at HOPE revision `d68135b87e655ea505fab699ed39c8731db67f90`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -33,6 +33,8 @@ exercise `hug mcp --extension hug-tasks --preview` and SDK calls against
 a named plan without disclosing arguments. The [observer page](extensions/tasks/examples/dashboard/overview.py)
 uses a read-only widget in Flutter and the terminal. Native and browser Studio show
 declared documentation in [F8 panels](designer/tests/test_extension_panels.py).
+The [Flutter Studio rehearsal](designer/flutter/rehearse_panels.py) checks
+the project dialog before and after extension removal on a separate build.
 The [installed Studio driver](designer/tests/task_interfaces.py) reviews and
 runs one workflow case through nine adapter selections. Flutter and terminal
 session verdicts are separate from rendered UI checks. The [SQS tests](extensions/tasks/tests/test_sqs.py)
@@ -47,7 +49,9 @@ without Python on Tab. The other three shells have generation checks only.
 Install the matching development core before updating the task wheel.
 [MCP notifications](docs/mcp.md#follow-a-tool-call) send increasing
 fractions only to subscribers. The SDK test waits for the observer before
-completing the job. Cross-host scheduling, multi-tenant operation and live
+completing the job. The [cancellation regression](tests/test_mcp.py)
+checks that a second call can run in the same session after the first
+handler leaves its cleanup block. Cross-host scheduling, multi-tenant operation and live
 progress display in every client remain open. These changes have local
 evidence only.
 

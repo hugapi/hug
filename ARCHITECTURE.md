@@ -436,8 +436,11 @@ browser launcher passes a bounded JSON snapshot to its installed editor
 on stdin. The protected editor API serves the snapshot to this session
 only. Restart the browser editor after changing extensions. The snapshot
 omits file paths, target references, diagnostic details and source bodies.
-A catalog larger than 256 KiB produces a warning and no panels. Neither
-host supplies editing controls or executes panel callbacks.
+The separate Flutter Studio wheel asks its project host for a new snapshot
+on each opening via the same `extensionpanels` operation. The native pipe
+and authenticated browser path accept no arguments. The library browser
+has no such operation. A catalog larger than 256 KiB produces a warning
+and no panels. No host supplies editing controls or executes panel callbacks.
 
 ### Shell and editor completion
 
