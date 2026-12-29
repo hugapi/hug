@@ -16,10 +16,6 @@ from pathlib import Path
 
 _MAX_REQUEST = 256 * 1024
 _MAX_REPLY = 4 * 1024 * 1024
-_LIMIT_ERRORS = {
-    RuntimeError: "Operation limit reached. Export source and reset.",
-    ValueError: "Session source is too large. Export and reset first.",
-}
 
 
 def _error(message):
@@ -282,9 +278,11 @@ def _serve(fd):
     from ._object_description import ArgumentShapeError, SelectionError
     from ._objects import (
         CallFailed,
+        HistoryFull,
         ObjectSession,
         OneTimeRequired,
         SensitiveInput,
+        SourceFull,
         StaleSource,
     )
 
@@ -313,19 +311,14 @@ def _serve(fd):
                 if type(exc) in (
                     ArgumentShapeError,
                     CallFailed,
+                    HistoryFull,
                     OneTimeRequired,
                     SensitiveInput,
+                    SourceFull,
                     StaleSource,
                     SelectionError,
                 ):
                     message = str(exc)
-                elif (
-                    type(exc) in (RuntimeError, ValueError)
-                    and len(exc.args) == 1
-                    and type(exc.args[0]) is str
-                    and exc.args[0] == _LIMIT_ERRORS[type(exc)]
-                ):
-                    message = _LIMIT_ERRORS[type(exc)]
                 elif type(exc) is PermissionError:
                     message = (
                         "Review the selected callable and approve it before running."

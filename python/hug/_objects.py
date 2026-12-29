@@ -29,6 +29,16 @@ class OneTimeRequired(PermissionError):
         super().__init__("This operation may have effects. Approve once for each call.")
 
 
+class HistoryFull(RuntimeError):
+    def __init__(self):
+        super().__init__("Operation limit reached. Export source and reset.")
+
+
+class SourceFull(ValueError):
+    def __init__(self):
+        super().__init__("Session source is too large. Export and reset first.")
+
+
 class CallFailed(RuntimeError):
     """Only include reviewed names and the exception class, never its message."""
 
@@ -617,7 +627,7 @@ class ObjectSession:
     def _run(self, token, module, name, args, kwargs, approval, label, revision):
         with self._operation():
             if len(self._steps) >= self._limit:
-                raise RuntimeError("Operation limit reached. Export source and reset.")
+                raise HistoryFull()
             if not _public(name):
                 raise ValueError("Select a public, non-sensitive callable.")
             if type(kwargs) is dict and any(
@@ -685,7 +695,7 @@ class ObjectSession:
                 size += len(f" as {binding}")
             # Reserve room for the runner before resolving or executing the entry point.
             if self._source_size + size + len("_asyncio.run()") > 2 * 1024**2:
-                raise ValueError("Session source is too large. Export and reset first.")
+                raise SourceFull()
             target, grant = self._resolve(key, approval, len(args), selected)
             check_shape(target, args, kwargs, reviewed=replay == "review")
             asynchronous = _async_call(target)
