@@ -1,12 +1,26 @@
 # Household Clock
 
+## Try the actions with Python
+
+From the checkout with only Hug core installed, run
+
+```sh
+python -IB examples/household_clock/walkthrough.py
+```
+
+The script creates a temporary journal and removes it on exit. Two Paint
+logs total **240 ml**. It checks that rejecting **−10** leaves the entry
+unchanged, corrects one log to **150 ml** and marks it Checked. After
+renaming Paint to Glaze and reopening the journal, expect **270 ml**
+under Glaze, with **120 ml** Pending and **150 ml** Checked.
+
+## Check the day's paint use
+
 Use fictional entries in a fresh, writable folder containing only this
 example's app.py. The three clients below share demo.sqlite3 in that
 folder. Use one installed Hug environment with the paired Flutter client.
 If you already have a fictional journal from the earlier example, read
 **Upgrade a copy** before opening it with this version.
-
-## Check the day's paint use
 
 1. Run `hug tui app.py`. Press **4** for Activities. Use Tab to move and
    Enter to edit or submit. Create **Paint** with unit **ml**, leaving
