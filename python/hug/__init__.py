@@ -104,6 +104,7 @@ __all__ = [
     "post",
     "preview_image",
     "preview_table",
+    "provider",
     "put",
     "pwa",
     "redirect",
@@ -129,9 +130,14 @@ if TYPE_CHECKING:
     from ._commands import CliRunner as CliRunner
     from ._commands import Option as Option
     from ._openapi import openapi as openapi
+    from ._providers import provider as provider
 else:
 
     def __getattr__(name: str):
+        if name == "provider":
+            from ._providers import provider
+
+            return provider
         if name in ("CliRunner", "Option"):
             from . import _commands
 

@@ -1,0 +1,165 @@
+"""Public HTTP and command tests against the shared inventory example."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import patch
+
+import hug
+from test_runtime import HUG, server
+
+ROOT = Path(__file__).resolve().parents[1] / "examples" / "inventory"
+
+
+class Inventory(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(sys.modules))
+        self.enterContext(patch.object(sys, "path", [str(ROOT), *sys.path]))
+        import inventory
+        from inventory.items import identify, stockroom
+
+        self.app = inventory.app
+        self.actor = identify
+        stockroom.clear()
+
+    def test_public_schema(self):
+        schema = hug.openapi(self.app)
+        methods = schema["paths"]["/items/{sku}"]
+        self.assertEqual(set(methods), {"get", "put", "delete"})
+        self.assertEqual(methods["put"]["security"], [{"Demo": []}])
+        self.assertIn("201", methods["put"]["responses"])
+        self.assertNotIn("content", methods["delete"]["responses"]["204"])
+        self.assertNotIn("_editor", json.dumps(schema))
+        self.assertNotIn("_actor", json.dumps(schema))
+
+    def test_isolated_override(self):
+        with (
+            hug.TestClient(
+                self.app, overrides={self.actor: lambda request: "Lin"}
+            ) as first,
+            hug.TestClient(self.app) as other,
+        ):
+            response = first.put("/items/8", json={"stock": 3})
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.headers["Location"], "/items/8")
+            self.assertEqual(response.json(), {"sku": 8, "stock": 3})
+            self.assertEqual(other.get("/items/8").status_code, 403)
+            self.assertEqual(first.get("/items/8").status_code, 200)
+            self.assertEqual(first.delete("/items/8").content, b"")
+            self.assertEqual(first.get("/items/8").status_code, 404)
+
+    def test_socket_parity(self):
+        auth = {"Authorization": "Bearer demo"}
+        with (
+            server(ROOT, "app.py", dev=True) as host,
+            hug.TestClient(self.app) as client,
+        ):
+            for verb, data, headers, expected in [
+                ("GET", None, {}, 403),
+                ("PUT", {"stock": 5}, auth, 201),
+                ("PUT", {"stock": -1}, auth, 400),
+                ("GET", None, auth, 200),
+                ("PUT", {"stock": 9}, auth, 200),
+                ("OPTIONS", None, auth, 405),
+                ("DELETE", None, auth, 204),
+                ("GET", None, auth, 404),
+            ]:
+                with self.subTest(verb=verb, expected=expected):
+                    path = "/items/7"
+                    body = None if data is None else json.dumps(data)
+                    fields = {**headers, "Content-Type": "application/json"}
+                    local = client.request(verb, path, headers=fields, content=body)
+                    conn = HTTPConnection(host, timeout=5)
+                    try:
+                        conn.request(verb, path, body, fields)
+                        wire = conn.getresponse()
+                        self.assertEqual(wire.status, expected)
+                        self.assertEqual(local.status_code, wire.status)
+                        self.assertEqual(local.content, wire.read())
+                        self.assertEqual(
+                            local.headers.get("Location"), wire.getheader("Location")
+                        )
+                        self.assertNotIn(b"_editor", local.content)
+                    finally:
+                        conn.close()
+
+    def test_named_entry(self):
+        runner = hug.CliRunner(self.app)
+        for args, code in [
+            (["users", "list", "-s", "active"], 0),
+            (["users", "ls", "--status", "inactive"], 0),
+            (["users", "list", "--unknown"], 2),
+        ]:
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, code)
+            with tempfile.TemporaryDirectory() as cwd:
+                process = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        "from inventory import main; raise SystemExit(main())",
+                        *args,
+                    ],
+                    env=dict(os.environ, PYTHONPATH=str(ROOT)),
+                    cwd=cwd,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+            self.assertEqual(process.returncode, code)
+            self.assertEqual(process.stdout, result.stdout)
+            self.assertEqual(process.stderr, result.stderr)
+        self.assertEqual(
+            json.loads(runner.invoke(["users", "list", "-s", "active"]).stdout), ["Ada"]
+        )
+
+    def test_review(self):
+        result = subprocess.run(
+            [HUG, "inspect", "--runtime", "app.py"],
+            cwd=ROOT,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PUT /items/{sku}", result.stdout)
+        self.assertIn("CLI users list", result.stdout)
+        self.assertNotIn("_editor", result.stdout)
+
+
+class Client(unittest.TestCase):
+    def test_lifecycle_and_failures(self):
+        events = []
+        module = ModuleType("demo")
+        app = hug.Group(docs=False)
+
+        def lifespan():
+            events.append("start")
+            try:
+                yield
+            finally:
+                events.append("stop")
+
+        @app.get("/broken")
+        def broken():
+            raise RuntimeError("private details")
+
+        module.__hug_lifespans__ = [lifespan]
+        module.__hug_bindings__ = app.__hug_bindings__
+        with hug.TestClient(module) as client:
+            self.assertEqual(events, ["start"])
+            response = client.get("/broken")
+            self.assertEqual(response.status_code, 500)
+            self.assertNotIn("private details", response.text)
+            with self.assertRaises(ValueError):
+                client.get("https://invalid.example/")
+        self.assertEqual(events, ["start", "stop"])

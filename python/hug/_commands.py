@@ -11,7 +11,7 @@ from contextlib import (
     redirect_stderr,
     redirect_stdout,
 )
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, get_args, get_origin
@@ -240,10 +240,6 @@ def _dispatch(group, args, overrides, simulated):
             raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
         prefix += (args[depth],)
     entry = paths[prefix]
-    if overrides:
-        entry = replace(
-            entry, provide={k: overrides.get(v, v) for k, v in entry.provide.items()}
-        )
     args = args[len(prefix) :]
     with AsyncBridge() as bridge:
         bridge.provider_overrides = overrides
@@ -255,7 +251,9 @@ def _dispatch(group, args, overrides, simulated):
             _help(plan, options, prog)
             return 0
         tokens = _arguments(args, plan[3], options, shorts, simulated)
-        with redirect_stdout(sys.stderr):
+        from ._lifespan import resources
+
+        with redirect_stdout(sys.stderr), resources((), bridge):
             code, text = _native.run_command(plan, tokens, entry.output == "json")
     print(text, file=sys.stderr if code else sys.stdout)
     return code
