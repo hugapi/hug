@@ -216,6 +216,30 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         "${item['label']} passes through unchanged as ${item['type']}.";
   }
 
+  Widget _advice(String advice) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.tertiaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 18, color: colors.onTertiaryContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              advice,
+              style: TextStyle(color: colors.onTertiaryContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _parameter(ExplorerData p) {
     final String name = p['name'];
     final object = namedObjects[name];
@@ -233,7 +257,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                       () => setState(() => namedObjects.remove(name)),
                     ),
                     if (_referenceAdvice(p, object) case String advice)
-                      Semantics(liveRegion: true, child: Text(advice)),
+                      Semantics(liveRegion: true, child: _advice(advice)),
                   ],
                 ),
         ),
@@ -771,7 +795,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   for (final field in parameters)
                     if (namedObjects[field['name']] case ExplorerData item)
                       if (_referenceAdvice(field, item) case String advice)
-                        Text(advice),
+                        _advice(advice),
                   for (final ref in references)
                     Text("+ ${ref['label']} · ${ref['type']}"),
                   if (description?['replay'] == 'unknown')
@@ -792,7 +816,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     )
                   else
                     const Text(
-                      'Session approval applies to this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.',
+                      kIsWeb
+                          ? 'Session approval covers this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.'
+                          : 'Session approval covers this operation with other inputs until revoked or the session ends.',
                     ),
                 ],
               ),

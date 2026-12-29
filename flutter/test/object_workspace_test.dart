@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
@@ -311,6 +312,11 @@ void main() {
       expect(requests.map((r) => r['op']), ['list', 'describe']);
       await tap(tester, 'Review and run');
       expect(find.text('Use prior approval'), findsNothing);
+      expect(find.textContaining('Session approval covers'), findsOneWidget);
+      expect(
+        find.textContaining('private link'),
+        kIsWeb ? findsOneWidget : findsNothing,
+      );
       await tap(tester, 'Run once');
       expect(requests.last, {
         'op': 'call',
