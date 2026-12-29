@@ -61,6 +61,8 @@ if __name__ == "__main__":
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--empty", action="store_true")
     args = parser.parse_args()
+    # The Playwright driver may live outside the installed editor environment.
+    os.environ["HUG_PYTHON"] = str(args.cli.absolute().with_name("python"))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = root / "check.py"

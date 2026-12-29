@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `c9098e91cac4bace4c552830e1c2302de9abab6f`. Both remain drafts.
+at HOPE revision `45d5f0bb57ce97d81215162db710f1b3c7709189`. Both remain drafts.
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
@@ -40,6 +40,13 @@ public correction. A late correction interrupts the response without a
 separate server diagnostic. Python converter failures on protected routes
 can still produce a private 500 where a plain stream returns 400. Use a
 native field bound for validation before provider acquisition.
+
+The [import checker](tools/check_extension_boundaries.py) scans the
+checkout and accepts wheel and sdist patterns. The [regressions](tests/test_extension_boundaries.py)
+also run from the core source archive. The alternate Studio build checks
+the packaged editor before copying the wheel. The
+[host regression](designer/flutter/test_web_host.py) overrides the
+public `hug.rendering.MAX_ITEMS` to check repeatable text fields.
 
 The static extension inspector identifies direct annotations.
 Use explicit interface inputs to check the type's runtime constraints.
