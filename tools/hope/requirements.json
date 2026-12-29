@@ -11251,12 +11251,15 @@
     "description": "Root and leaf validation precede callbacks. Paths remain typed in mounted dispatch.",
     "source": [
       "python/hug/_commands.py",
-      "python/hug/_worker.py"
+      "python/hug/_worker.py",
+      "crates/hug-python/src/lib.rs"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_named_commands.py::FileCommands.test_invalid_root_or_leaf_never_runs_callbacks",
-      "tests/test_named_commands.py::FileCommands.test_mounted_path_matches_the_named_entry_point"
+      "tests/test_named_commands.py::FileCommands.test_mounted_path_matches_the_named_entry_point",
+      "tests/test_plain_command_metadata.py::PlainCommandMetadata.test_explicit_values_override_environment_and_default",
+      "tests/test_command_pipes.py::CommandPipes.test_result_write_and_flush"
     ],
     "gap": ""
   },
