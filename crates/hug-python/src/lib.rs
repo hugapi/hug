@@ -895,7 +895,13 @@ fn execute(
             }
             let (code, text) = command_result(py, &app, &args, json)?;
             if code == 0 {
-                println!("{text}");
+                use std::io::{ErrorKind, Write};
+
+                let mut out = std::io::stdout().lock();
+                match writeln!(out, "{text}").and_then(|()| out.flush()) {
+                    Err(error) if error.kind() == ErrorKind::BrokenPipe => return Ok(0),
+                    result => result?,
+                }
             } else {
                 eprintln!("{text}");
             }

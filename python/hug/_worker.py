@@ -983,8 +983,18 @@ def _application(
 def _print_command(bridge, code, text, silent=False):
     if not code and getattr(bridge, "command_status", 200) >= 400:
         code = 1
-    if code or not silent:
-        print(text, file=sys.stderr if code else sys.stdout)
+    if code:
+        print(text, file=sys.stderr)
+    elif not silent:
+        try:
+            print(text, flush=True)
+        except BrokenPipeError:
+            if sys.stdout is not sys.__stdout__:
+                raise
+            # The reader stopped early. Keep shutdown from flushing the
+            # same buffered bytes to the broken pipe a second time.
+            with open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), sys.stdout.fileno())
     return code
 
 
