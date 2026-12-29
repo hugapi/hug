@@ -8038,12 +8038,17 @@
     "source": [
       "crates/hug-source/src/adaptive/visual.rs",
       "crates/hug-source/src/adaptive/visual/blocks.rs",
-      "crates/hug-source/src/adaptive/visual/snapshot.rs"
+      "crates/hug-source/src/adaptive/visual/snapshot.rs",
+      "crates/hug-source/src/adaptive/visual/sources.rs",
+      "crates/hug-source/src/adaptive/visual/prefill.rs",
+      "crates/hug-source/src/parse/records.rs"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "The Rust checks are inline library tests. The verifier selects integration tests only. Exercise round trips, hidden writers and incompatible views through a supported selector.",
-    "state": "Implemented but unverified"
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/snapshot_layout.rs::reopening_rechecks_the_reader_and_last_visible_writer",
+      "crates/hug-source/tests/snapshot_layout.rs::snapshot_conflicts_identify_the_placement_and_preserve_saved_mappings"
+    ],
+    "gap": "Static layout planning and reopening with a passive reader. Explicit refresh, runtime reads and rendered Studio interactions are outside these checks."
   },
   {
     "id": "330-discard-mirror",
