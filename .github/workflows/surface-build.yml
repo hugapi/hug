@@ -108,6 +108,7 @@ jobs:
           for browser in chromium firefox; do
             python -I "$root/browser_tests/unique_projection.py" "projection-$browser" --browser "$browser"
             python -I "$root/browser_tests/unique_apps.py" "$root/examples/unique" "offline-$browser" --browser "$browser"
+            python -I "$root/browser_tests/unique_update.py" "$root/examples/unique/pocket" "upgrade-$browser" --browser "$browser"
           done
           python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"
           python "$root/browser_tests/unique_progression.py" "$root/examples/unique/ledger"

@@ -27,7 +27,12 @@ self.onactivate = (e) =>
   e.waitUntil(
     (async () => {
       for (const key of await caches.keys())
-        if (key.startsWith(prefix) && key !== cache) await caches.delete(key);
+        if (
+          key.startsWith(prefix) &&
+          key !== cache &&
+          /^[0-9a-f]{64}$/.test(key.slice(prefix.length))
+        )
+          await caches.delete(key);
       await clients.claim();
     })(),
   );

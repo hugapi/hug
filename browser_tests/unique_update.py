@@ -14,8 +14,8 @@ from hug.surface.web import build
 
 
 class Host(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=args[2].directory, **kwargs)
+    def __init__(self, request, client_address, server):
+        super().__init__(request, client_address, server, directory=server.directory)
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -83,6 +83,9 @@ def exercise(browser, server, root, output, first, second, mixed):
         }""")
 
     open_app("A")
+    # Another registration can have a path underneath our cache prefix.
+    sibling = app + "surface/surface/" + "a" * 64
+    page.evaluate("async name => {await caches.open(name)}", sibling)
     edit("Before update")
     state = update(mixed)
     print("Mixed release", state, flush=True)
@@ -105,7 +108,9 @@ def exercise(browser, server, root, output, first, second, mixed):
     activate()
     open_app("A")
     expect(note).to_have_value("Preserved across rollback")
-    assert len(page.evaluate("caches.keys()")) == 1
+    remaining = page.evaluate("caches.keys()")
+    assert sibling in remaining, remaining
+    assert len(remaining) == 2, remaining
     context.close()
     server.shutdown()
     server.server_close()
