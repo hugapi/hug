@@ -91,6 +91,10 @@
     "purpose": "Let site authors control URLs, semantic HTML and navigation while embedding selected tools.",
     "next": "Visit an authored page and its assets without scripts, submit its embedded tool and check that no explorer route was published."
   },
+  "static-and-hybrid-websites": {
+    "purpose": "Publish public pages as HTML and retain authority on runtime routes.",
+    "next": "Compare a clean export with an edited journal and submit the hybrid contact form."
+  },
   "309": {
     "purpose": "Compose forms and tables on a page with distinct identities and bounded navigation.",
     "next": "Page two tables independently, then submit one repeated form and check which record changed and whether both cursors survived."

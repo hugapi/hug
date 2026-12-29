@@ -18,6 +18,15 @@ application selection and wire compatibility before widening the HTTP host.
 Track native background work and duplex connections separately from the
 optional ASGI bridge.
 
+## Static and hybrid websites
+
+Follow the [publication walkthrough](docs/static-sites.md) and
+[companion draft](https://github.com/hugapi/HOPE/blob/1e9621d01b78f756ce75d52ea30ae79bcde0ec93/drafts/HOPE-9999--Static-and-Hybrid-Websites.md).
+Keep the HOPE 308 renderer shared with HTTP. Verify that public paths,
+static files and dynamic handlers agree on the same deployment prefix.
+Before broader support, check atomic exchange on macOS, Windows update
+semantics and native Studio support beyond Linux.
+
 ## Priority · first-class terminal applications
 
 [HOPE 336](https://github.com/hugapi/HOPE/blob/3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1/all/HOPE-336--First-Class-Terminal-Applications.md)

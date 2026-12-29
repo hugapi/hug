@@ -17,6 +17,9 @@ def assemble(commit, bundle, out):
     revision = git("rev-parse", "--verify", commit + "^{commit}").decode().strip()
     files = inputs(revision)
     for path in list(files):
+        # The publication workspace is shared with the source distribution.
+        if path == "hug_studio/publication.py":
+            continue
         if (
             path.startswith("hug_studio/")
             and path.endswith(".py")

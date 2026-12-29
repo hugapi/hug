@@ -72,7 +72,9 @@ def _routes(app, bridge):
     from ._signatures import signature
 
     plans = []
-    for entry in bindings(app):
+    entries = bindings(app)
+    destinations = tuple(e for e in entries if e.kind == "page")
+    for entry in entries:
         if not entry.http:
             continue
         fn = entry.function
@@ -90,7 +92,9 @@ def _routes(app, bridge):
             # fallback checks. Alternative spellings cannot reach the handler.
             plan = (_unavailable, fn.__name__, "Migration required", [])
         else:
-            plan = _worker._handler(fn, sig, "dev", entry, bridge)
+            plan = _worker._handler(
+                fn, sig, "dev", entry, bridge, destinations=destinations
+            )
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -229,7 +233,11 @@ class TestClient:
                         RuntimeWarning,
                         stacklevel=2,
                     )
-            router = _native.fixture_routes(routes)
+            from ._registry import prepare_site
+
+            router = _native.fixture_routes(
+                routes, prepare_site(self.app), vars(self.app).get("__hug_assets__")
+            )
             stack.enter_context(resources(registered(self.app), bridge))
             self._router = router
             self._stack = stack.pop_all()

@@ -38,3 +38,10 @@ def photo():
 
 Restart `hug dev examples/blog/blog.py` and open `/photo` at the printed
 address. Use `alt=""` only if an image is purely decorative.
+
+## Export Low Tide
+
+Review `hug build . --static --plan` without executing the journal.
+With the sites extra, run `hug build blog.py --static --base-url https://journal.example/repo/ --output stage/repo`.
+Serve stage on loopback. The journal, about page and stylesheet all live
+under /repo/. Try the shared layout and rebuild after editing a heading.

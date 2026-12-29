@@ -285,6 +285,20 @@
       "Review website styling"
     ]
   },
+  "static-and-hybrid-websites": {
+    "title": "Static and Hybrid Websites",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "1e9621d01b78f756ce75d52ea30ae79bcde0ec93",
+    "path": "drafts/HOPE-9999--Static-and-Hybrid-Websites.md",
+    "sha256": "c10f30f8f7a84653d70c7ac2ed5c92ea0443b125d5b76b0a598078db573f4b6b",
+    "sections": [
+      "A site before a service",
+      "Authority and inspection",
+      "Publication contract",
+      "Authoring and evidence"
+    ]
+  },
   "309": {
     "title": "Composable Interfaces",
     "status": "Accepted",

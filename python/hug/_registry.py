@@ -73,6 +73,8 @@ class Registration:
 
     declaring_namespace: dict = field(default_factory=dict, repr=False, compare=False)
     context_parents: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    static: bool | None = None
+    generate: Callable | None = None
     grouped: bool = False
     aliases: tuple[str, ...] = ()
     callbacks: tuple[Callable, ...] = ()
@@ -197,6 +199,8 @@ def _register(
     output=None,
     include=None,
     template=None,
+    static=None,
+    generate=None,
     provide=None,
     timeout_ms=None,
     title=None,
@@ -399,6 +403,8 @@ def _register(
             caller.f_globals.get("__file__"),
             MappingProxyType(providers),
             declaring_namespace=caller.f_globals,
+            static=static,
+            generate=generate,
             timeout_ms=timeout_ms,
             title=title,
             button=button,
@@ -677,6 +683,8 @@ def page(
     path: str,
     *,
     template: str | None = None,
+    static: bool | None = None,
+    generate: Callable | None = None,
     title: str | None = None,
     provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
@@ -702,7 +710,21 @@ def page(
             raise ValueError("Set the title in the template itself.")
         if type(title) is not str or not title.strip() or not title.isprintable():
             raise ValueError("Use nonempty single-line text for title.")
-    return _register("page", path, template=template, title=title, provide=provide)
+    if static is not None and type(static) is not bool:
+        raise TypeError("static must be True, False or None")
+    if generate is not None and (
+        not callable(generate) or static is False or "{" not in path
+    ):
+        raise ValueError("generate needs a callable and a parameterized public page")
+    return _register(
+        "page",
+        path,
+        template=template,
+        title=title,
+        provide=provide,
+        static=static,
+        generate=generate,
+    )
 
 
 def assets(prefix: str, *, directory: str) -> None:

@@ -1,0 +1,6 @@
+body.hug { color: #193c39; background: #faf7ec; font: 1.2rem/1.65 Georgia, serif; }
+.hug main { margin: 5vw auto; max-width: 41rem; padding: 6vw; border-top: .4rem solid #bd532c; }
+.hug h1 { font: 500 clamp(2.25rem, 7vw, 4.5rem)/1.07 Georgia, serif; letter-spacing: -.04em; }
+.hug a { color: #176056; text-underline-offset: .25em; }
+.hug pre { padding: 1rem; overflow: auto; font-size: .9rem; }
+.hug a:focus-visible { outline: .2rem solid #b14122; outline-offset: .2rem; }

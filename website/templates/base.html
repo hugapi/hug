@@ -1,0 +1,23 @@
+{% set spanish = spanish | default(false) -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<script src="/assets/copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{ 'Ir al contenido' if spanish else 'Skip to content' }}</a>
+<header>
+  <a class="brand" href="/">hug<span>3</span></a>
+  <nav aria-label="{{ 'Principal' if spanish else 'Main' }}">
+    <a href="/manual">Manual</a>
+    <a href="/search.html">{{ 'Buscar' if spanish else 'Search' }}</a>
+    <a href="{{ '/' if spanish else '/es' }}">{{ 'EN' if spanish else 'ES' }}</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1">{% block content %}{% endblock %}</main>
+<footer>Hug 3 &nbsp; / &nbsp; MIT &nbsp; · &nbsp; <a href="https://github.com/hugapi/hug">GitHub ↗</a></footer>
+</body>
+</html>

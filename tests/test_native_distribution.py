@@ -51,10 +51,24 @@ class NativeDistribution(unittest.TestCase):
             "studio": "hug-studio==0.1.0a1",
             "scripts": "packaging>=24.2",
             "templates": "Jinja2>=3.1.6",
+            "sites": (
+                "Jinja2>=3.1.6",
+                "Markdown>=3.6",
+                "Pygments>=2.17",
+                "beautifulsoup4>=4.12",
+                "Pillow>=11",
+                "PyYAML>=6",
+            ),
             "browser": "playwright>=1.49",
         }
         self.assertCountEqual(
             metadata.get_all("Provides-Extra", []), [*expected, "all"]
+        )
+        expected["all"] = set().union(
+            *(
+                (group,) if isinstance(group, str) else group
+                for group in expected.values()
+            )
         )
         # Allow either marker quote style. Never drop an unmarked requirement.
         actual = [
@@ -63,8 +77,11 @@ class NativeDistribution(unittest.TestCase):
         ]
         self.assertCountEqual(
             actual,
-            [f'{dep};extra=="{extra}"' for extra, dep in expected.items()]
-            + [f'{dep};extra=="all"' for dep in expected.values()],
+            [
+                f'{dep};extra=="{extra}"'
+                for extra, group in expected.items()
+                for dep in ((group,) if isinstance(group, str) else group)
+            ],
         )
 
     def setUp(self):

@@ -29,6 +29,11 @@
     "conflict": "An authored website and a browser-hosted application have different publication rules.",
     "decision": "Keep page rendering explicit and disable automatic explorer routes on sites."
   },
+  "static-and-hybrid-websites": {
+    "priority": "P1",
+    "conflict": "Page execution can read private data or write even when source inspection appears harmless.",
+    "decision": "Separate inert review from trusted builds. A provider or effect disqualifies public generation."
+  },
   "309": {
     "priority": "P1",
     "conflict": "Placing two tools on a page does not define their data dependencies.",

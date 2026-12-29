@@ -11,7 +11,9 @@ Use --construct to build a fresh receiver for a method or property.
 Reading an attribute or converting to text may execute library code at runtime.
 Review a Python wrapper for a library callable or save it in a new file.
 Check the import and its effects before running the generated application.",
-        "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
+        "build" => "Usage: hug build TARGET (--static | --hybrid) [--plan] [--output DIR] [--base-url URL] [--base-path /repo/]
+Site builds execute trusted Python. Use --plan for source inspection.
+       hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
 Use --standalone with --wheel FILE for each trusted offline wheel, including Hug.
 Add --runtime DIR for a movable Linux folder with a trusted python-build-standalone install tree.
 Package a Python source file or named function and explicit supporting files.

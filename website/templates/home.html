@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero">
+  <div>
+    <p class="eyebrow">PYTHON 3.11+ &nbsp; / &nbsp; {{ 'EN DESARROLLO' if spanish else 'DEVELOPER PREVIEW' }}</p>
+    <h1>{{ 'Empieza con una función.' if spanish else 'Start with a function.' }}</h1>
+    <p>{{ 'Usa el mismo código Python en la terminal, en la web o en una aplicación de escritorio.' if spanish else 'Write ordinary Python. Run it in a terminal, put it on the web, or give it a desktop interface.' }}</p>
+    <a class="button" href="/start">{{ 'Primera página' if spanish else 'Build your first page' }} →</a>
+  </div>
+  <img src="/assets/koala.png" alt="" width="360" height="360">
+</div>
+<section>
+  <h2>{{ 'Un archivo, dos formas de usarlo' if spanish else 'One file, two ways to use it' }}</h2>
+  <pre><code>def shipping(weight: float):
+    return weight * 1.25</code></pre>
+  <p>{{ 'Guarda el ejemplo en' if spanish else 'Save this as' }} <code>file.py</code>.</p>
+  <pre><code>hug run shipping 4
+hug web shipping</code></pre>
+  <a href="/manual">{{ 'Leer el manual' if spanish else 'Explore the manual' }} →</a>
+</section>
+{% endblock %}

@@ -569,10 +569,36 @@ fn serve_websockets(
     })?)
 }
 
+fn website_theme(
+    site: Option<PyRef<'_, PreparedSite>>,
+) -> PyResult<Option<std::sync::Arc<hug_render::PreparedSite>>> {
+    // CSS belongs only to a composed HTML site. Flutter and standalone
+    // registrations never need to open the site's presentation companion.
+    let site = if let Some(declared) = site {
+        let theme = declared.theme.clone();
+        Some(std::sync::Arc::new(
+            if let Some(source) = &declared.source {
+                theme.with_website(source).map_err(PyValueError::new_err)?
+            } else {
+                theme
+            },
+        ))
+    } else {
+        None
+    };
+    Ok(site)
+}
+
 #[pyfunction]
-fn fixture_routes(py: Python<'_>, routes: Vec<Route>) -> PyResult<web::HttpClient> {
-    let routes = compile_routes(py, routes, None, None)?;
-    Ok(web::HttpClient::new(routes)?)
+#[pyo3(signature=(routes,site=None,assets=None))]
+fn fixture_routes(
+    py: Python<'_>,
+    routes: Vec<Route>,
+    site: Option<PyRef<'_, PreparedSite>>,
+    assets: Option<Vec<(String, std::path::PathBuf)>>,
+) -> PyResult<web::HttpClient> {
+    let routes = compile_routes(py, routes, website_theme(site)?, None)?;
+    Ok(web::HttpClient::new(routes, assets.unwrap_or_default())?)
 }
 
 #[pyfunction]
@@ -600,20 +626,7 @@ fn dev(
     }
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
-    // CSS belongs only to a composed HTML site. Flutter and standalone
-    // registrations never need to open the site's presentation companion.
-    let site = if let Some(declared) = site {
-        let theme = declared.theme.clone();
-        Some(std::sync::Arc::new(
-            if let Some(source) = &declared.source {
-                theme.with_website(source).map_err(PyValueError::new_err)?
-            } else {
-                theme
-            },
-        ))
-    } else {
-        None
-    };
+    let site = website_theme(site)?;
     let routes = compile_routes(py, routes, site, install)?;
     if let Some(start) = started {
         eprintln!(

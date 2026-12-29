@@ -115,6 +115,7 @@ def verify_editor(wheel):
                 "sections",
                 "page_actions",
                 "site",
+                "publication",
                 "options",
                 "insert",
                 "new_function",
