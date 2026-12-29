@@ -996,7 +996,8 @@ def _print_command(bridge, code, text, silent=False):
         try:
             if not silent:
                 print(text)
-            sys.stdout.flush()
+            if sys.stdout is not None:
+                sys.stdout.flush()
         except BrokenPipeError:
             if sys.stdout is not sys.__stdout__:
                 raise
@@ -1217,7 +1218,7 @@ def _handler(
         if missing:
             raise ValueError(
                 f"Declare CLI provide= for {', '.join(sorted(missing))}. "
-                "HTTP providers cannot supply a command."
+                "Providers for other interfaces cannot supply a command."
             )
     roots, blocking, asynchronous = provider_plan(
         providers,

@@ -26,6 +26,19 @@ class Problem:
 
 
 class CommandResponses(unittest.TestCase):
+    def test_provider_diagnostic_names_the_private_binding(self):
+        app = hug.Group()
+
+        @app.cli("purge", provide={"_actor": lambda: "admin"})
+        def purge(_actor: str) -> str:
+            return _actor
+
+        result = hug.CliRunner(app).invoke(["purge", "--help"])
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn(
+            "Provider _actor expects a positional request argument", result.stderr
+        )
+
     def test_union_through_http_cli_and_cli_only_inclusion(self):
         items = hug.Group("items")
         calls = []

@@ -192,7 +192,13 @@ def plan(providers, bridge, *, async_route, identity=False):
             ):
                 raise TypeError(f"{field_name}: expected a private keyword parameter")
         args = () if startup else (object(),)
-        signature.bind(*args, **dependencies)
+        try:
+            signature.bind(*args, **dependencies)
+        except TypeError as exc:
+            contract = (
+                "no request argument" if startup else "a positional request argument"
+            )
+            raise TypeError(f"Provider {name} expects {contract}: {exc}") from exc
         active[key] = name
         inputs = {
             field: visit(field, fn, startup=startup)

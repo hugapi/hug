@@ -72,7 +72,9 @@ child HTTP providers win by name. Group providers apply only to HTTP.
 If a command takes a private parameter that matches a group provider,
 declare its own `@group.cli(..., provide={"_actor": local_identity})`.
 Registration rejects an implicit fallback, even with a Python default.
-CLI defaults belong on `@group.cli`.
+CLI defaults belong on `@group.cli`. Register a command with `@hug.cli()`
+or `@group.cli(...)` to use `hug.Option`. Direct selection of an unregistered
+function with `hug run app.py:func` uses its ordinary Python parameters.
 Use `@group.lifespan` on a zero-argument generator to acquire HTTP resources
 before yielding once and release them in a finally block. Including the
 same group twice runs the hook once per session. Module `@hug.lifespan`

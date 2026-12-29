@@ -23,6 +23,10 @@ def rows() -> str:
 app = hug.Group(version="1.2")
 app.cli("rows")(rows)
 
+@app.cli("write")
+def write() -> None:
+    rows()
+
 def plain() -> str:
     return rows()
 
@@ -61,6 +65,33 @@ class CommandPipes(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, b"")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file descriptors")
+    def test_absent_stdout_does_not_turn_a_write_into_failure(self):
+        (self.root / "count").write_text("1")
+        calls = self.root / "calls"
+        for arg in ("rows", "write", "--help", "--version"):
+            with self.subTest(arg=arg):
+                calls.write_text("")
+                result = subprocess.run(
+                    [
+                        "/bin/sh",
+                        "-c",
+                        'exec "$@" >&-',
+                        "sh",
+                        sys.executable,
+                        "inventory",
+                        arg,
+                    ],
+                    cwd=self.root,
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b"")
+                self.assertEqual(
+                    calls.read_text(), "" if arg.startswith("-") else "called\n"
+                )
 
     @unittest.skipUnless(os.name == "posix", "POSIX pipe semantics")
     def test_information_and_buffered_handler_output(self):
