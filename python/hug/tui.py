@@ -470,7 +470,7 @@ class Screen:
             accept = "Apply"
         while True:
             self.height, self.cols = win.getmaxyx()
-            w = min(60, self.cols - 4)
+            w = min(92 if review else 60, self.cols - 4)
             if w < 26 or self.height < 10:
                 if review is not None:
                     return self._paged_confirmation(title, [*lines, *review], remember)
@@ -508,6 +508,8 @@ class Screen:
                     for line in lines
                     for chunk in textwrap.wrap(clean(line), inner)
                 ]
+            if review:
+                body.extend(_review_rows(review, inner))
             if secret:
                 body = ["Authorization"]
             if remember is not None:
@@ -521,8 +523,8 @@ class Screen:
                 body.append("Type yes or click Confirm")
             h = min(self.height - 1, 7 + len(body) + (0 if info else 2))
             capacity = h - 7 - (0 if info else 2)
-            # Objects can supply additional review lines for the full-screen
-            # fallback. Other dialogs retain their existing size guard.
+            # Keep the same inputs and binding advice when the full review
+            # needs more space than the centered dialog can provide.
             if review is not None and (
                 len(body) > capacity
                 or any(width(row) > inner for row in body)

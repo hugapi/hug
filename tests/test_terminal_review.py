@@ -27,6 +27,19 @@ class SmallReview(unittest.TestCase):
         self.win.get_wch.side_effect = keys
         return self.screen.confirm_library("Run sample?", review=self.details)
 
+    def test_normal_dialog_includes_the_inputs_and_reference_advice(self):
+        self.win.getmaxyx.return_value = (24, 80)
+        self.details = [
+            'Inputs · {"s": {"$ref": "sales"}}',
+            "Check s: declared str. sales passes through unchanged as list.",
+            "Result name · prices",
+        ]
+        self.assertEqual(self.decide(" ", *"yes\n"), "once")
+        rendered = str(self.win.addstr.call_args_list)
+        for line in self.details:
+            self.assertIn(line, rendered)
+        self.assertIn("Type yes or click Confirm", rendered)
+
     def test_navigation_does_not_carry_or_accept_consent(self):
         self.assertIsNone(self.decide("\n", *" yes\n", curses.KEY_END, "\x1b"))
         self.assertNotIn("Type yes", str(self.win.addstr.call_args_list))
