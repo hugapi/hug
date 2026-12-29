@@ -22,6 +22,22 @@ fn caption(setting: &Value) -> Result<&str, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+// Printable Unicode includes combining marks and visually empty fillers.
+// Preserve accents and variation selectors when a base character exists.
+fn visible_choice(text: &str) -> bool {
+    use icu_properties::props::{GeneralCategory, GeneralCategoryGroup as Group};
+    use icu_properties::CodePointMapData;
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    crate::printable(text)
+        && !text.contains(char::REPLACEMENT_CHARACTER)
+        && text.chars().any(|c| {
+            !matches!(
+                c,
+                ' ' | '\u{115f}' | '\u{1160}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}'
+            ) && !Group::Mark.contains(categories.get(c))
+        })
+}
+
 /// Project the same JSON evidence for the standalone CLI and hug.surface.
 pub fn project(facts: &Value) -> Result<Value, String> {
     if facts["version"] != 1 || facts["evidence"] != "source" || facts["public"] != true {
@@ -79,12 +95,8 @@ pub fn project(facts: &Value) -> Result<Value, String> {
                 || !field["type"].is_string()
                 || field["type"] == "bool"
                 || choices.iter().any(|v| {
-                    !v.as_str().is_some_and(|s| {
-                        !s.trim().is_empty()
-                            && !s.contains(char::REPLACEMENT_CHARACTER)
-                            && crate::printable(s)
-                            && seen.insert(s)
-                    })
+                    !v.as_str()
+                        .is_some_and(|s| visible_choice(s) && seen.insert(s))
                 })
             {
                 return Err(

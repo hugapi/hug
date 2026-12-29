@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import unicodedata
 import warnings
 from pathlib import Path
 
@@ -140,6 +141,20 @@ def _check_calculation(item):
         bound(expr)
 
 
+def _visible_choice(text):
+    # Match the Rust projection. Combining marks need a visible base.
+    return (
+        isinstance(text, str)
+        and text.isprintable()
+        and "\ufffd" not in text
+        and any(
+            c not in " \u115f\u1160\u2800\u3164\uffa0"
+            and not unicodedata.category(c).startswith("M")
+            for c in text
+        )
+    )
+
+
 def _check_node(item):
     if (
         not isinstance(item, dict)
@@ -243,13 +258,7 @@ def _check_node(item):
                 if (
                     not isinstance(options, list)
                     or not options
-                    or any(
-                        not isinstance(token, str)
-                        or not token.strip()
-                        or not token.isprintable()
-                        or "\ufffd" in token
-                        for token in options
-                    )
+                    or not all(map(_visible_choice, options))
                     or len(set(options)) != len(options)
                 ):
                     raise ValueError("Choose distinct nonblank public text options")

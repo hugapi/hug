@@ -862,3 +862,48 @@ and process startup. They do not establish UI correctness, a clean OS
 without Python, production signing, or compatibility with physical phones.
 These three host trials have not run. Do not run the installers on a
 personal machine for this rehearsal.
+
+### Fresh frame checks and remaining review limits
+
+The independent review of 56883e63 through 38e3e846 confirmed the
+journal feedback and choice fixes. It also identified a false positive
+in the host rehearsal. A hung upgrade could outlive the process check
+while leaving the board untouched. Instrumented host builds now explicitly
+bind a test-only Flutter extension. Each launch must produce a new
+per-process signal after a frame with Add card and the expected attached
+card title. The check identifies the build and distinguishes the initial
+fixture from the retained card. It does not establish visual correctness.
+A missing, stale or incorrect signal fails the trial. A macOS sandbox
+consent prompt or a change of signing identity between builds can block
+this rehearsal. Do not bypass prompts or sign with a personal identity.
+
+On the isolated Linux desktop the installed instrumented clients displayed
+the fixture on build 1 and the retained card on build 2 and again on
+rollback to build 1. The application and installer ran in Bubblewrap
+without Python. To reproduce on the Linux test host, use the installed
+wheel and the prerequisites for the earlier isolated Linux trial.
+
+```sh
+export RUN="$(mktemp -d)"
+python -I - <<'PY'
+import os
+import runpy
+from pathlib import Path
+
+trial = Path(os.environ["RUN"])
+instrument = runpy.run_path(".github/scripts/surface_hosts.py")["instrument"]
+for version in (1, 2):
+    instrument("linux", trial / f"source{version}", trial / f"build{version}", version)
+PY
+/usr/bin/python3 -I .github/scripts/rehearse_board_probe.py "$RUN"
+python -I -m unittest discover -s .github/scripts -p test_surface_hosts.py
+```
+
+The uninstrumented Ledger build 3 passed 38 generated Flutter tests and
+the installed Linux checks. AOSP kept both prior transactions. Adding
+Clay for $6.25 and pressing Record again produced two required-field
+errors, no stale success message and just one POST. All three transactions
+reopened offline with a balance of $1,190.00. The choice format excludes
+nonprintable characters including zero-width joiners. An option consisting
+only of spaces, combining marks or blank fillers is invalid. A combining
+accent after a visible letter is preserved.

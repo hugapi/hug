@@ -3,6 +3,7 @@
 import json
 import os
 import plistlib
+import secrets
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,50 @@ def retained(file, first=False):
             stream.write(MARKER)
     if file.read_bytes() != MARKER:
         raise RuntimeError("The installed application changed the previous board")
+
+
+def ready(locations, signal, index, timeout=90):
+    """A stale process or file cannot satisfy a new launch."""
+    expected = ("1:fixture", "2:retained", "1:retained")[index]
+    deadline = time.monotonic() + timeout
+    while True:
+        for board in locations:
+            path = board.with_name("ready-" + signal)
+            if path.is_file() and path.read_bytes():
+                if path.read_text() != expected:
+                    raise RuntimeError("Wrong Canvas build or card rendered")
+                return board
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Canvas did not render the expected card")
+        time.sleep(0.25)
+
+
+def instrument(platform, source, root, version):
+    from hug.surface import load, save
+    from hug.surface.extensions import Extension
+
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "examples/unique/canvas", source
+    )
+    document = source / "surface.json"
+    model = load(document)
+    probe = Extension("board-probe", ("flutter",), {"version": "int"}, "No signal")
+    model["root"]["children"].append(probe.widget(version=version))
+    save(model, document)
+    code = Path(__file__).resolve().with_name("board_probe.dart")
+    run(
+        "hug",
+        "build",
+        source,
+        "--platform",
+        platform,
+        "--output",
+        root,
+        "--build-number",
+        str(version),
+        "--trusted-widget",
+        f"board-probe={code}",
+    )
 
 
 def desktop(platform, first, second):
@@ -105,16 +150,19 @@ def desktop(platform, first, second):
             for k, v in os.environ.items()
             if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV", "HUG_"))
         }
+        signal = secrets.token_hex(16)
+        env["HUG_CANVAS_TRIAL"] = signal
         env["PATH"] = ""
         with subprocess.Popen([executable], cwd=bundle, env=env) as process:
             try:
-                time.sleep(8)
+                current = ready(locations, signal, index)
+                if board is not None and current != board:
+                    raise RuntimeError("Canvas changed profile")
+                board = current
                 if process.poll() is not None:
                     raise RuntimeError(
                         f"Canvas exited during launch ({process.returncode})"
                     )
-                if not index:
-                    (board,) = [path for path in locations if path.parent.is_dir()]
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -125,9 +173,12 @@ def desktop(platform, first, second):
         )
 
 
-def sim(*args):
+def sim(*args, env=None):
     return subprocess.check_output(
-        ["xcrun", "simctl", *args], text=True, timeout=300
+        ["xcrun", "simctl", *args],
+        text=True,
+        env=env,
+        timeout=900 if args[0] == "bootstatus" else 300,
     ).strip()
 
 
@@ -185,9 +236,17 @@ def ios(first, second):
             )
             if index:
                 retained(board)
-            sim("launch", device, APP)
-            time.sleep(8)
-            sim("terminate", device, APP)
+            signal = secrets.token_hex(16)
+            sim(
+                "launch",
+                device,
+                APP,
+                env={**os.environ, "SIMCTL_CHILD_HUG_CANVAS_TRIAL": signal},
+            )
+            try:
+                ready([board], signal, index)
+            finally:
+                sim("terminate", device, APP)
             retained(board, first=index == 0)
             print(f"Simulator installation {index + 1} launched and board verified")
 
@@ -202,25 +261,9 @@ def main(platform):
         raise RuntimeError(
             "This installation trial requires a disposable hosted runner"
         )
-    first = Path("trial").resolve(strict=True)
-    second = Path("upgrade").absolute()
-    source = Path("canvas-update")
-    shutil.copytree("examples/unique/canvas", source)
-    document = source / "surface.json"
-    model = json.loads(document.read_bytes())
-    model["title"] = "Field trip revision two"
-    document.write_text(json.dumps(model), encoding="utf-8")
-    run(
-        "hug",
-        "build",
-        source,
-        "--platform",
-        platform,
-        "--output",
-        second,
-        "--build-number",
-        "2",
-    )
+    first, second = Path("first-install").absolute(), Path("upgrade").absolute()
+    instrument(platform, Path("canvas-first"), first, 1)
+    instrument(platform, Path("canvas-update"), second, 2)
     if platform == "ios":
         ios(first, second)
     else:

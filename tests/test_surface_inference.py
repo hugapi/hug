@@ -123,6 +123,11 @@ class FormProjection(unittest.TestCase):
         style["fields"]["paper.finish"]["control"] = "textarea"
         with self.assertRaises(ValueError):
             apply_style(model, style)
+        raw["fields"][0]["choices"] = ["Cafe\u0301", "Matte"]
+        self.assertEqual(
+            from_inspection(raw)["root"]["children"][1]["fields"][0]["choices"],
+            ["Cafe\u0301", "Matte"],
+        )
         for options in [
             None,
             [],
@@ -133,6 +138,10 @@ class FormProjection(unittest.TestCase):
             ["\u200b"],
             ["\u202eabc"],
             ["\ufffd"],
+            ["\u115f"],
+            ["\u2800"],
+            [" \u3164\u034f"],
+            ["\u034f"],
         ]:
             fields[0]["choices"] = options
             raw["fields"][0]["choices"] = options

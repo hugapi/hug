@@ -40,6 +40,21 @@ class TestTrial(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "changed"):
                 hosts.retained(board)
 
+    def test_fresh_frame_for_each_build_and_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            board = Path(d) / "trip.json"
+            board.write_bytes(hosts.MARKER)
+            for stage, value in enumerate(("1:fixture", "2:retained", "1:retained")):
+                signal = str(stage) * 32
+                with self.assertRaisesRegex(RuntimeError, "did not render"):
+                    hosts.ready([board], signal, stage, timeout=0)
+                marker = board.with_name("ready-" + signal)
+                marker.write_text("wrong")
+                with self.assertRaisesRegex(RuntimeError, "Wrong Canvas"):
+                    hosts.ready([board], signal, stage, timeout=0)
+                marker.write_text(value)
+                self.assertEqual(hosts.ready([board], signal, stage, timeout=0), board)
+
     def test_delete_only_the_created_simulator_after_boot_failure(self):
         listing = {
             "devices": {
