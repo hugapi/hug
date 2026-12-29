@@ -60,4 +60,35 @@ void main() {
     });
     await tester.pump();
   });
+
+  testWidgets('local arithmetic changes and resets without an action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Calculation({
+            'title': 'Print run',
+            'inputs': {
+              'copies': {'label': 'Copies', 'min': 1, 'max': 9, 'initial': 3},
+            },
+            'outputs': {
+              'Margin': [
+                '*',
+                'copies',
+                ['-', 30, 12],
+              ],
+            },
+          }),
+        ),
+      ),
+    );
+    expect(find.text('Margin · 54'), findsOneWidget);
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(find.text('Margin · 90'), findsOneWidget);
+    await tester.tap(find.text('Reset inputs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Margin · 54'), findsOneWidget);
+  });
 }

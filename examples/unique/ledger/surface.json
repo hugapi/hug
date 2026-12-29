@@ -56,6 +56,47 @@
         ],
         "persist": true,
         "currency": "USD"
+      },
+      {
+        "kind": "calculation",
+        "title": "Plan a print run",
+        "inputs": {
+          "copies": {
+            "label": "Copies",
+            "min": 1,
+            "max": 200,
+            "initial": 40
+          },
+          "price": {
+            "label": "Price per print (USD)",
+            "min": 5,
+            "max": 100,
+            "initial": 30
+          },
+          "cost": {
+            "label": "Cost per print (USD)",
+            "min": 1,
+            "max": 60,
+            "initial": 12
+          }
+        },
+        "outputs": {
+          "Sales (USD)": [
+            "*",
+            "copies",
+            "price"
+          ],
+          "Margin (USD)": [
+            "*",
+            "copies",
+            [
+              "-",
+              "price",
+              "cost"
+            ]
+          ]
+        },
+        "children": []
       }
     ]
   }

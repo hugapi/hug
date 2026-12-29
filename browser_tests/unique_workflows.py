@@ -85,6 +85,23 @@ def workflows(page, output):
         with urlopen(request) as response:
             assert json.load(response) == {"label": "Print", "cents": 123}
         page.goto(url)
+        copies = page.get_by_role("slider", name="Copies")
+        copies.wait_for()
+        calls = []
+        page.on(
+            "request",
+            lambda request: (
+                calls.append(request.url) if "/api/" in request.url else None
+            ),
+        )
+        margin = page.locator(".calculation dd").last
+        assert margin.inner_text() == "720"
+        copies.press("ArrowRight")
+        assert margin.inner_text() == "738" and copies.evaluate(
+            "e=>e===document.activeElement"
+        )
+        page.get_by_text("Reset inputs", exact=True).click()
+        assert margin.inner_text() == "720" and not calls
         page.get_by_label("Description").fill("Print")
         amount = page.get_by_label("Amount (USD)")
         amount.fill("1.25")

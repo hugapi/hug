@@ -24,3 +24,11 @@ belongs to the browser profile. It never charges a card or posts a payment.
    The journal stamp is a separately installed custom element.
 5. Copy client.html and client.js into the built site. Open /client.html on the same
    loopback origin. This client has no Hug imports and shares only the API.
+
+## Plan a print run
+
+The planner starts at 40 copies, a price of $30 and a cost of $12 each.
+Move Copies one step with the right arrow. Margin changes from $720 to
+$738. Reset inputs restores the starting scenario. These numbers stay
+separate from transactions and disappear on reload. The planner never
+calls record or writes to the journal.

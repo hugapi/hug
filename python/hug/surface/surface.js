@@ -661,8 +661,65 @@ function story(spec, parent) {
   show(0);
 }
 
+function calculation(spec, parent) {
+  const box = el("section", parent, null, "calculation");
+  el("h2", box, spec.title);
+  const controls = new Map();
+  function read(expr) {
+    if (typeof expr === "number") return expr;
+    if (typeof expr === "string")
+      return controls.get(expr).slider.valueAsNumber;
+    const [op, left, right] = expr,
+      a = read(left),
+      b = read(right);
+    switch (op) {
+      case "+":
+        return a + b;
+      case "-":
+        return a - b;
+      case "*":
+        return a * b;
+      default:
+        throw Error("Unsupported operation");
+    }
+  }
+  for (const [name, field] of Object.entries(spec.inputs)) {
+    const label = el("label", box, field.label);
+    const value = el("b", label);
+    value.setAttribute("aria-hidden", "true");
+    const slider = el("input", label);
+    Object.assign(slider, {
+      type: "range",
+      min: field.min,
+      max: field.max,
+      value: field.initial,
+    });
+    controls.set(name, { value, slider });
+    slider.oninput = draw;
+  }
+  const results = el("dl", box);
+  results.setAttribute("aria-live", "polite");
+  const outputs = Object.entries(spec.outputs).map(([label, expr]) => {
+    el("dt", results, label);
+    return [el("dd", results), expr];
+  });
+  function draw() {
+    for (const { value, slider } of controls.values())
+      value.textContent = slider.value;
+    for (const [value, expr] of outputs) value.textContent = String(read(expr));
+  }
+  button(box, "Reset inputs", () => {
+    for (const [name, control] of controls)
+      control.slider.value = spec.inputs[name].initial;
+    draw();
+  });
+  draw();
+}
+
 function mount(spec, parent) {
   switch (spec.kind) {
+    case "calculation":
+      return calculation(spec, parent);
     case "form":
       return fields(spec, parent);
     case "register":

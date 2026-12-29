@@ -469,3 +469,39 @@ nav button:not([aria-current="true"]):enabled:hover {
 .album article {
   color: #202328;
 }
+.calculation {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--gap, 20px);
+  align-items: center;
+  border-top: 1px solid currentColor;
+  font-variant-numeric: tabular-nums;
+}
+.calculation h2 {
+  grid-column: 1/-1;
+  margin-bottom: 0;
+}
+.calculation label b {
+  float: right;
+}
+.calculation input {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 12px 0;
+  accent-color: var(--activeAccent);
+}
+.calculation dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 6px 18px;
+  grid-column: 1/-1;
+  margin: 0;
+}
+.calculation dd {
+  font-size: 1.5rem;
+  font-weight: 650;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

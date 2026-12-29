@@ -2,7 +2,7 @@ import json
 import subprocess
 
 import hug
-from hug.surface import document, inferred, save
+from hug.surface import calculation, document, inferred, save
 
 facts = json.loads(
     subprocess.check_output(
@@ -25,6 +25,28 @@ def journal(header, entry, *, variant="register"):
     return hug.column(
         header,
         {**entry, "kind": variant, "items": rows, "persist": True, "currency": "USD"},
+        calculation(
+            "Plan a print run",
+            inputs={
+                "copies": {"label": "Copies", "min": 1, "max": 200, "initial": 40},
+                "price": {
+                    "label": "Price per print (USD)",
+                    "min": 5,
+                    "max": 100,
+                    "initial": 30,
+                },
+                "cost": {
+                    "label": "Cost per print (USD)",
+                    "min": 1,
+                    "max": 60,
+                    "initial": 12,
+                },
+            },
+            outputs={
+                "Sales (USD)": ["*", "copies", "price"],
+                "Margin (USD)": ["*", "copies", ["-", "price", "cost"]],
+            },
+        ),
     )
 
 

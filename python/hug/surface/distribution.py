@@ -52,6 +52,7 @@ def build(
             for row in item["items"]:
                 photos[row["photo"]] = token_asset(source, row["photo"])
         if item["kind"] not in (
+            "calculation",
             "album",
             "column",
             "row",

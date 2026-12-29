@@ -47,6 +47,7 @@ _PROPS = {
     "row": set(),
     "heading": {"value", "level"},
     "text": {"value", "level"},
+    "calculation": {"title", "inputs", "outputs"},
     "board": {"items"},
     "notebook": {"items"},
     "album": {"items"},
@@ -76,6 +77,64 @@ def _public(obj, required, optional=()):
         )
 
 
+def calculation(title, *, inputs, outputs):
+    """Declare local integer sliders and derived labels without a handler."""
+    item = node("calculation", title=title, inputs=inputs, outputs=outputs)
+    _check_node(item)
+    return item
+
+
+def _check_calculation(item):
+    inputs, outputs = item["inputs"], item["outputs"]
+    if not all(
+        isinstance(group, dict) and 1 <= len(group) <= 24 for group in (inputs, outputs)
+    ):
+        raise ValueError("Choose one to 24 inputs and outputs")
+    if not isinstance(item["title"], str) or not item["title"].strip():
+        raise ValueError("Name the calculation")
+    limits = {}
+    for name, slider in inputs.items():
+        _public(slider, {"label", "min", "max", "initial"})
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch("[a-z][a-z0-9_]*", name)
+            or not isinstance(slider["label"], str)
+            or not slider["label"].strip()
+            or any(type(slider[k]) is not int for k in ("min", "max", "initial"))
+            or not -1000000
+            <= slider["min"]
+            <= slider["initial"]
+            <= slider["max"]
+            <= 1000000
+            or not 1 <= slider["max"] - slider["min"] <= 10000
+        ):
+            raise ValueError("Choose a labelled integer range with up to 10000 steps")
+        limits[name] = max(abs(slider["min"]), abs(slider["max"]))
+
+    def bound(expr, depth=0):
+        if isinstance(expr, str) and expr in limits:
+            return limits[expr]
+        if type(expr) is int and abs(expr) <= 1000000:
+            return abs(expr)
+        if (
+            depth >= 8
+            or not isinstance(expr, list)
+            or len(expr) != 3
+            or expr[0] not in ("+", "-", "*")
+        ):
+            raise ValueError("Use named inputs, bounded integers and +, - or *")
+        a, b = bound(expr[1], depth + 1), bound(expr[2], depth + 1)
+        limit = a * b if expr[0] == "*" else a + b
+        if limit > 2**53 - 1:
+            raise ValueError("Calculation exceeds the safe integer range")
+        return limit
+
+    for label, expr in outputs.items():
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("Label each derived value")
+        bound(expr)
+
+
 def _check_node(item):
     if (
         not isinstance(item, dict)
@@ -95,6 +154,8 @@ def _check_node(item):
         item["children"] and kind not in ("column", "row")
     ):
         raise ValueError("Only layouts take children")
+    if kind == "calculation":
+        _check_calculation(item)
     if kind == "heading" and (
         type(item["level"]) is not int or not 1 <= item["level"] <= 6
     ):

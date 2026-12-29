@@ -164,3 +164,26 @@ class SurfaceTests(unittest.TestCase):
                 0,
             )
             self.assertEqual((dest / "current/demo").read_text(), "version one")
+
+    def test_local_calculation_bounds_and_projection(self):
+        from hug.surface import calculation
+
+        inputs = {"count": {"min": 1, "max": 10, "initial": 3, "label": "Count"}}
+
+        def make(expr):
+            return calculation("Subtotal", inputs=inputs, outputs={"Total": expr})
+
+        self.assertEqual(
+            make(["*", "count", 25])["outputs"]["Total"], ["*", "count", 25]
+        )
+        for bad in (
+            True,
+            "actor",
+            ["call", "count", 0],
+            ["*", 1000000, ["*", 1000000, 1000000]],
+        ):
+            with self.assertRaises(ValueError):
+                make(bad)
+        inputs["count"]["secret"] = "never publish"
+        with self.assertRaises(ValueError):
+            make("count")

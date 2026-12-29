@@ -86,6 +86,8 @@ class Surface extends StatelessWidget {
           spec['value'],
           style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 2),
         );
+      case 'calculation':
+        return Calculation(spec);
       case 'board':
       case 'album':
       case 'notebook':
@@ -582,4 +584,68 @@ class BoardPaper extends CustomPainter {
 
   @override
   bool shouldRepaint(BoardPaper oldDelegate) => false;
+}
+
+class Calculation extends StatefulWidget {
+  const Calculation(this.spec, {super.key});
+  final Node spec;
+  @override
+  State<Calculation> createState() => _CalculationState();
+}
+
+class _CalculationState extends State<Calculation> {
+  Node get inputs => widget.spec['inputs'];
+  final values = <String, int>{};
+  int read(dynamic expression) {
+    if (expression is int) return expression;
+    if (expression is String) {
+      return values[expression] ?? inputs[expression]['initial'];
+    }
+    final left = read(expression[1]), right = read(expression[2]);
+    return switch (expression[0]) {
+      '+' => left + right,
+      '-' => left - right,
+      '*' => left * right,
+      _ => throw const FormatException('Unknown operation'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Node outputs = widget.spec['outputs'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            widget.spec['title'],
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+        ),
+        for (final entry in inputs.entries) ...[
+          Text('${entry.value["label"]} · ${read(entry.key)}'),
+          Semantics(
+            label: entry.value['label'],
+            child: Slider(
+              value: read(entry.key).toDouble(),
+              min: entry.value['min'].toDouble(),
+              max: entry.value['max'].toDouble(),
+              divisions: entry.value['max'] - entry.value['min'],
+              onChanged: (v) => setState(() => values[entry.key] = v.round()),
+            ),
+          ),
+        ],
+        for (final entry in outputs.entries)
+          Semantics(
+            liveRegion: true,
+            child: Text('${entry.key} · ${read(entry.value)}'),
+          ),
+        TextButton(
+          onPressed: () => setState(values.clear),
+          child: const Text('Reset inputs'),
+        ),
+      ],
+    );
+  }
 }

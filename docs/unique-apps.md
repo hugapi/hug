@@ -11,7 +11,7 @@ activate a beta, publish a package or sign with personal keys.
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Native editor support open. |
-| State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Derived values use built-in components. No general expression editor. |
+| State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. iOS bridge open. |
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
 | Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
@@ -22,7 +22,7 @@ activate a beta, publish a package or sign with personal keys.
 | Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. |
 | Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | See the platform matrix. Production distribution remains open. |
 | Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Installed CPython 3.11, wheel and sdist, paired Studio, Rust, Flutter, managed effects, six-interface and HOPE subsets exercised. See commands below. |
-| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Integration review requested changes. Regression coverage added. No approval claimed. |
+| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Review approved c483286e at its documented scope after fixes. Subsequent refinements and local calculations are separately tested. |
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
@@ -272,3 +272,38 @@ The local trial used axe-core 4.14.1, headless Chromium, reduced motion,
 one Tab and widths 390 and 1320. The twelve initial views had no reported
 violations or horizontal overflow. This does not test screen reader speech,
 other browsers or every workflow state.
+
+## Local calculations
+
+Use `hug.surface.calculation` in a row or column to bind sliders to
+derived values on the web or Flutter. Each instance owns its inputs.
+Outputs reference the input names even when other instances use the same
+names. An expression is an integer, an input name or a list containing
+an operator and two expressions. The operators are addition, subtraction
+and multiplication. There is no Python evaluation or API route. Reloading
+resets the scenario. Revalidate any future submission in Python.
+
+```python
+from hug.surface import calculation
+
+budget = calculation(
+    "Print run",
+    inputs={"copies": {"label": "Copies", "min": 1, "max": 200, "initial": 40}},
+    outputs={"Margin (USD)": ["*", "copies", ["-", 30, 12]]},
+)
+```
+
+Use 1–24 named inputs and 1–24 labelled outputs. Each slider allows up
+to 10,000 unit steps. Constants and endpoints are bounded to one million
+in magnitude. Validation rejects trees deeper than eight operations and
+conservatively bounds intermediate integers for exact browser arithmetic.
+See Ledger for independently adjustable prices and costs. Flutter supports
+the calculation component in isolation. The complete Ledger journal still
+uses its web-only register and ASGI route.
+
+The later Ledger trial changed Copies from 40 to 41 by keyboard. Margin
+changed from 720 to 738 and reset to 720 without an API call. Focus stayed
+on the slider. The Flutter widget test exercised the same nested expression
+with a smaller range and checked reset. The native test ran in a generated
+runner using the updated Dart sources. The earlier Android and Linux
+application archives predate this calculation component.
