@@ -92,7 +92,17 @@ def tasks(args):
     parser = argparse.ArgumentParser(prog="hug tasks")
     parser.add_argument(
         "action",
-        choices=["list", "inspect", "logs", "cancel", "retry", "reconcile"],
+        choices=[
+            "list",
+            "inspect",
+            "logs",
+            "cancel",
+            "retry",
+            "reconcile",
+            "resume",
+            "dependencies",
+            "schedule",
+        ],
         nargs="?",
         default="list",
     )
@@ -113,6 +123,12 @@ def tasks(args):
         print(json.dumps(queue.cancel(job)))
     elif options.action == "logs":
         print(json.dumps(Future(queue, job).progress()))
+    elif options.action == "dependencies":
+        print(json.dumps(queue.dependencies(job)))
+    elif options.action == "schedule":
+        print(json.dumps(queue.schedule(job)))
+    elif options.action == "resume":
+        queue.resume(job)
     elif options.action == "reconcile":
         queue.reconcile(job, receipt=options.receipt)
     elif options.action == "retry":
@@ -147,7 +163,7 @@ def dashboard(queue):
             return
         try:
             command = input(
-                "Refresh [Enter] | logs N | cancel N | retry N | quit [q] > "
+                "Refresh [Enter] | logs N | dependencies N | schedule N | cancel N | retry N | resume N | quit [q] > "
             ).split()
             if command in (["q"], ["quit"]):
                 return
@@ -155,13 +171,20 @@ def dashboard(queue):
                 continue
             if (
                 len(command) != 2
-                or command[0] not in {"logs", "cancel", "retry"}
+                or command[0]
+                not in {"logs", "cancel", "retry", "resume", "schedule", "dependencies"}
                 or not 1 <= int(command[1]) <= len(jobs)
             ):
                 raise ValueError("Choose a listed row")
             job = jobs[int(command[1]) - 1]["id"]
             if command[0] == "logs":
                 print(json.dumps(queue.events(job)))
+            elif command[0] == "dependencies":
+                print(json.dumps(queue.dependencies(job)))
+            elif command[0] == "schedule":
+                print(json.dumps(queue.schedule(job)))
+            elif command[0] == "resume":
+                queue.resume(job)
             elif command[0] == "cancel":
                 queue.cancel(job)
             else:

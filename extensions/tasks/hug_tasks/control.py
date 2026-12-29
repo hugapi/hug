@@ -9,10 +9,29 @@ class Controls:
         self.authorize = authorize
         self.project_result = project_result
 
+    def list(self, actor):
+        """Only advertise jobs the caller may both discover and inspect."""
+        return [
+            job
+            for job in self.queue.list()
+            if self.authorize(actor, "list", job["id"]) is True
+            and self.authorize(actor, "inspect", job["id"]) is True
+        ]
+
     def request(self, actor, action, job):
         """Supply actor from trusted application context, never a form parameter."""
         if (
-            action not in {"inspect", "events", "result", "cancel", "retry"}
+            action
+            not in {
+                "inspect",
+                "events",
+                "result",
+                "cancel",
+                "retry",
+                "dependencies",
+                "schedule",
+                "resume",
+            }
             or self.authorize(actor, action, job) is not True
         ):
             raise PermissionError("Task access denied")
@@ -21,6 +40,17 @@ class Controls:
             return {
                 key: row[key] for key in ("id", "name", "state", "attempt", "cancelled")
             }
+        if action == "dependencies":
+            return [
+                self.request(actor, "inspect", parent)
+                for parent in self.queue.dependencies(job)
+                if self.authorize(actor, "inspect", parent) is True
+            ]
+        if action == "schedule":
+            return self.queue.schedule(job)
+        if action == "resume":
+            self.queue.resume(job)
+            return True
         if action == "events":
             return self.queue.events(job)
         if action == "result":

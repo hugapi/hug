@@ -38,7 +38,7 @@ registered. `hug task FILE.py:NAME --dry-run` lists literal declarations
 without loading handlers. Use `hug tasks --project DIR` for another queue.
 The dashboard accepts Enter to refresh, logs N, cancel N, retry N and q.
 Cancellation targets one job. Parents can have other consumers and continue
-until cancelled individually. Blocked children need a fresh submission.
+until cancelled individually. Blocked children can resume after successful recovery.
 A policy mismatch ends the job as incompatible. After external verification
 use `hug tasks reconcile ID --receipt REFERENCE` to archive an uncertain
 attempt without running it or promoting its result.
@@ -96,3 +96,21 @@ Use each registered function once per plan. A shared prerequisite runs
 once. Cycles, duplicate functions, missing handlers and positional binding
 errors prevent submission. Runtime validation and authorization still apply
 when each worker executes. Reusing a key with changed inputs is an error.
+
+## Inspect and resume a workflow
+
+Use `hug tasks dependencies ID` to inspect prerequisite IDs and
+`hug tasks schedule ID` for the next due Unix timestamp, if any.
+After a known repeatable failure, explicitly retry the failed parent.
+When all parents have succeeded, `hug tasks resume ID` releases a blocked
+child that has never started. Cancel a blocked child to prevent resume.
+The same actions accept row numbers in the dashboard.
+
+For a network or GUI adapter, use `Controls.list(actor)` and
+`Controls.request(actor, action, job)`. Listing requires both list and
+inspect permission. Dependency results include only inspectable parents.
+Authorize schedule, retry, resume and cancellation separately. Use a
+trusted identity provider and isolate each principal's database.
+Run `hug test manage --interfaces` in examples to exercise cancellation,
+retry, resume, schedule inspection and event history with synthetic data.
+Each example owns a new workflow. No external writes or services are needed.

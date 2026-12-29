@@ -339,7 +339,7 @@ class Queue:
     def cancel(self, job):
         with self.transaction() as db:
             changed = db.execute(
-                "update jobs set cancelled=1,state=case when state='queued' then 'cancelled' else state end where id=? and state in ('running','queued') and cancelled=0",
+                "update jobs set cancelled=1,state=case when state in ('queued','blocked') then 'cancelled' else state end where id=? and state in ('running','queued','blocked') and cancelled=0",
                 (job,),
             ).rowcount
             if changed:
@@ -414,6 +414,55 @@ class Queue:
             db.execute("update jobs set state='queued', available=0 where id=?", (job,))
             self.event(db, job, "manual_retry")
 
+    @staticmethod
+    def _parents(row):
+        args, kwargs, parents = json.loads(row["request"])
+        return tuple(
+            dict.fromkeys(
+                [
+                    *parents,
+                    *(
+                        value
+                        for tag, value in [*args, *kwargs.values()]
+                        if tag == "future"
+                    ),
+                ]
+            )
+        )
+
+    def dependencies(self, job):
+        """Immediate job IDs only. Never expose inputs through graph inspection."""
+        return self._parents(self.get(job))
+
+    def schedule(self, job):
+        """Read the foreground scheduler's next poll target for this task name."""
+        name = self.get(job)["name"]
+        with self.transaction(read=True) as db:
+            row = db.execute("select due from timers where name=?", (name,)).fetchone()
+            return row["due"] if row else None
+
+    def resume(self, job):
+        """Release a never-started blocked job after all its parents succeed."""
+        with self.transaction() as db:
+            row = db.execute("select * from jobs where id=?", (job,)).fetchone()
+            if (
+                not row
+                or row["state"] != "blocked"
+                or row["attempt"]
+                or row["cancelled"]
+                or row["dirty"]
+            ):
+                raise ValueError("Only a blocked, unstarted task can resume")
+            if not all(
+                db.execute(
+                    "select 1 from jobs where id=? and state='done'", (parent,)
+                ).fetchone()
+                for parent in self._parents(row)
+            ):
+                raise ValueError("All prerequisites must succeed before resuming")
+            db.execute("update jobs set state='queued' where id=?", (job,))
+            self.event(db, job, "resumed")
+
     def claim(self, only=None):
         with self.transaction() as db:
             now = time.time()
@@ -436,10 +485,8 @@ class Queue:
                     )
                     self.event(db, row["id"], "incompatible")
                     continue
-                args, kwargs, parents = json.loads(row["request"])
-                refs = parents + [
-                    v for tag, v in [*args, *kwargs.values()] if tag == "future"
-                ]
+                args, kwargs, _ = json.loads(row["request"])
+                refs = self._parents(row)
                 deps = {
                     key: db.execute(
                         "select state,result from jobs where id=?", (key,)

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "example": "Cancel",
+      "adapters": [
+        "python",
+        "cli",
+        "http",
+        "browser",
+        "native",
+        "tui",
+        "mcp"
+      ]
+    },
+    {
+      "example": "Resume",
+      "adapters": [
+        "python",
+        "cli",
+        "http",
+        "browser",
+        "native",
+        "tui",
+        "mcp"
+      ]
+    },
+    {
+      "example": "History",
+      "adapters": [
+        "python",
+        "cli",
+        "http",
+        "browser",
+        "native",
+        "tui",
+        "mcp"
+      ]
+    }
+  ]
+}

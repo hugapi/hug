@@ -10,13 +10,18 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("desktop", "web"))
 parser.add_argument("cli", type=Path)
+parser.add_argument("--resume", action="store_true")
 args = parser.parse_args()
 cli = args.cli.resolve()
-result = "done · 100% · 3 rows"
+target, field, value, result = (
+    ("manage", "Action", "resume", "publish done · 100% · 3 rows")
+    if args.resume
+    else ("report", "Rows", "3", "done · 100% · 3 rows")
+)
 with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
     folder = Path(temp)
     shutil.copy(
-        Path(__file__).resolve().parents[1] / "extensions/tasks/examples/report.py",
+        Path(__file__).resolve().parents[1] / f"extensions/tasks/examples/{target}.py",
         folder / "app.py",
     )
     if args.mode == "desktop":
@@ -25,9 +30,9 @@ with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
         isolate(folder, stack)
         os.environ.update(TMPDIR=str(folder), HUG_PYTHON=str(cli.with_name("python")))
         ui = controls("org.hugapi.hug_flutter")
-        with running(cli, "ui", "--flutter", "report"):
-            ui.enter("Rows", "3")
-            ui.tap("button", "Report")
+        with running(cli, "ui", "--flutter", target):
+            ui.enter(field, value)
+            ui.tap("button", target.title())
             wait(
                 lambda: any(result in (n.get_name() or "") for n in ui.nodes()), result
             )
@@ -38,10 +43,10 @@ with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
         with sync_playwright() as driver:
             browser = driver.chromium.launch()
             with session(
-                browser, [cli, "web", "--flutter"], folder, "report", width=900
+                browser, [cli, "web", "--flutter"], folder, target, width=900
             ) as (page, _):
-                type_in(page, "Rows", "3")
-                click(page, "Report")
+                type_in(page, field, value)
+                click(page, target.title())
                 expect(
                     page.locator("flt-semantics").get_by_text(result)
                 ).to_be_visible()

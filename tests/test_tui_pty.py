@@ -71,6 +71,19 @@ class Terminal(unittest.TestCase):
     @unittest.skipUnless(
         importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
     )
+    def test_task_resume(self):
+        path = (
+            Path(__file__).resolve().parents[1] / "extensions/tasks/examples/manage.py"
+        )
+        with self.launch("manage", path.read_text()):
+            self.expect("Action")
+            self.send("\t\rresume\r\r")
+            self.expect("3 rows")
+            self.send("q")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
+    )
     def test_task_report(self):
         path = (
             Path(__file__).resolve().parents[1] / "extensions/tasks/examples/report.py"

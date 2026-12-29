@@ -370,3 +370,56 @@ class Jobs(unittest.TestCase):
             finished.set()
             self.assertEqual(children[0].result(5), 7)
             self.assertFalse(parent.queue.get(parent.id)["dirty"])
+
+    def test_authorized_resume(self):
+        @hug.task(repeatable=True)
+        def load():
+            if not checkpoint():
+                checkpoint(True)
+                raise ValueError("private")
+            return 42
+
+        @hug.task()
+        def save(value: int):
+            return value
+
+        parent = self.q.submit(load)
+        child = self.q.submit(save, parent)
+        discarded = self.q.submit(save, parent)
+        self.q.drain()
+        view = hug_tasks.Controls(
+            self.q,
+            authorize=lambda actor, action, key: (
+                actor == "owner"
+                or (
+                    actor == "child"
+                    and key == child.id
+                    and action in {"list", "inspect", "dependencies"}
+                )
+            ),
+        )
+        self.assertEqual([j["id"] for j in view.list("child")], [child.id])
+        self.assertEqual(view.request("child", "dependencies", child.id), [])
+        self.assertEqual(
+            view.request("owner", "dependencies", child.id)[0]["state"], "failed"
+        )
+        with self.assertRaises(PermissionError):
+            view.request("child", "resume", child.id)
+        with self.assertRaises(ValueError):
+            view.request("owner", "resume", child.id)
+        self.assertTrue(discarded.cancel())
+        view.request("owner", "retry", parent.id)
+        self.q.drain()
+        self.assertEqual(child.status(), "blocked")
+        view.request("owner", "resume", child.id)
+        for future in (discarded, child):
+            with self.assertRaises(ValueError):
+                self.q.resume(future.id)
+        self.q.drain()
+        self.assertEqual(child.result(1), 42)
+        self.assertEqual(discarded.status(), "cancelled")
+        self.assertEqual(
+            [e["kind"] for e in child.progress()],
+            ["queued", "blocked", "resumed", "running", "done"],
+        )
+        self.assertNotIn("private", str(view.request("owner", "events", parent.id)))
