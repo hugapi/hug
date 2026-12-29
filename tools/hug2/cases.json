@@ -1210,6 +1210,30 @@
           "www-authenticate": "basic realm=\"simple\""
         }
       ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Authentication header is improperly formed"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
       {
         "committed": [],
         "users": 1
@@ -1217,21 +1241,51 @@
     ],
     "candidate": [
       [
-        501,
+        401,
         {
-          "error": "This operation requires migration."
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
         }
       ],
       [
-        501,
+        401,
         {
-          "error": "This operation requires migration."
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Authentication header is improperly formed"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
         }
       ],
       {
@@ -1239,7 +1293,7 @@
         "users": 1
       }
     ],
-    "match": false
+    "match": true
   },
   "quick_start/first_step_1": {
     "oracle": [

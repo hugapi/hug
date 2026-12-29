@@ -62,6 +62,38 @@ def check_served_validation(entry):
         )
 
 
+def _migration_response(scheme, path, pairs):
+    """Reject a reserved route without parsing its body or invoking user code."""
+    from ._local import Request
+    from .authentication import _Challenge, _credentials
+
+    fields = Message()
+    fields["content-type"] = "application/json; charset=utf-8"
+    fields["cache-control"] = "no-store"
+    if scheme:
+        # This response precedes native binding. Keep the ASGI header budget
+        # and reject ambiguous credentials here as on a live operation.
+        if (
+            len(pairs) > 100
+            or any(not isinstance(v, str) for _, v in pairs)
+            or sum(len(k) + len(v) for k, v in pairs) > 16384
+        ):
+            return TestResponse(400, fields, b"")
+        request = Request(path, pairs)
+        if (
+            len(request.headers) != len(pairs)
+            or (scheme == "api_key" and "authorization" in request.headers)
+            or any(not v.isascii() or not v.isprintable() for _, v in pairs)
+        ):
+            return TestResponse(400, fields, b"")
+        try:
+            _credentials(scheme, request)
+        except _Challenge as error:
+            failure, fields["www-authenticate"] = error.response()
+            return TestResponse(401, fields, _json.dumps(failure).encode())
+    return TestResponse(501, fields, b'{"error":"This operation requires migration."}')
+
+
 def _unavailable(*args, **kwargs):
     raise PermissionError("Route requires migration.")
 
@@ -85,7 +117,12 @@ def _routes(app, bridge, version_inputs=None):
         if issue:
             if vars(app).get("__hug_docs__"):
                 raise ValueError(f"{entry.name}: {issue}")
-            bridge.issues[entry.kind.upper(), entry.name] = issue
+            from ._local import raw
+            from .authentication import _first_scheme
+
+            key = (entry.kind.upper(), entry.name)
+            bridge.issues[key] = issue
+            bridge.migration_auth[key] = _first_scheme(raw(fn))
             # Keep the path in the native router for overlap, method and
             # fallback checks. Alternative spellings cannot reach the handler.
             plan = (_unavailable, fn.__name__, "Migration required", [])
@@ -214,6 +251,7 @@ class TestClient:
             bridge.raise_validation = self.legacy_http and self._caller_thread
             bridge.documents = set()
             bridge.issues = {}
+            bridge.migration_auth = {}
             bridge.public_cors = set()
             bridge.public_cors_allowed = (
                 not any(
@@ -393,15 +431,10 @@ class TestClient:
                     return TestResponse(404, Message(), b"")
                 else:
                     path = selected
-            if (
-                unavailable is None
-                and (method.upper(), path.partition("?")[0]) in self.legacy_issues
-            ):
-                fields = Message()
-                fields["content-type"] = "application/json; charset=utf-8"
-                fields["cache-control"] = "no-store"
-                return TestResponse(
-                    501, fields, b'{"error":"This operation requires migration."}'
+            route = (method.upper(), path.partition("?")[0])
+            if unavailable is None and route in self.legacy_issues:
+                return _migration_response(
+                    self._bridge.migration_auth[route], route[1], pairs
                 )
             content, pairs = decode(
                 content or b"",

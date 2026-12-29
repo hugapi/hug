@@ -38,6 +38,9 @@ Typed clients compare string Literal and Enum choices before submission.
 Local and HTTP accept explicit flat Pydantic inputs without dumping the
 model. MCP advertises the allowed return choices. Client stubs use Literal
 without importing the service. Model reconstruction remains unsupported.
+Reserved legacy routes with a leading built-in credential requirement
+challenge missing or malformed headers without invoking application code.
+The four SQLAlchemy creation denials now match, with no database writes.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

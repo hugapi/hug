@@ -2186,6 +2186,80 @@ def dumped()->Sample():return {"n":2,"internal":1}
             self.assertGreaterEqual(client.post("/log%69n", json={}).status_code, 400)
         self.assertFalse(invoked)
 
+    def test_reserved_route_challenges(self):
+        from functools import wraps
+
+        events = []
+        app = hug.Group(docs=False)
+
+        def verifier(*credentials):
+            events.append("verify")
+            return True
+
+        def policy(request):
+            events.append("policy")
+            return False
+
+        basic = hug.auth.basic(verifier)
+
+        @wraps(basic)
+        def wrapped(request):
+            events.append("wrapper")
+            return False
+
+        @app.post("/basic", requires=basic)
+        @hug.local()
+        def basic_login(password: str):
+            events.append("basic")
+
+        @app.post("/mixed", requires=(policy, basic))
+        def mixed(password: str):
+            events.append("mixed")
+
+        @app.post("/wrapped", requires=wrapped)
+        def custom(password: str):
+            events.append("custom")
+
+        @app.get("/key", requires=hug.auth.api_key(verifier))
+        def key_login(password: str):
+            events.append("key")
+
+        @app.post("/token", requires=hug.auth.token(verifier))
+        def token_login(password: str):
+            events.append("token")
+
+        with (
+            self.assertWarns(RuntimeWarning),
+            hug.TestClient(app, legacy_http=True) as client,
+        ):
+            for path, headers, status in [
+                ("/basic", {}, 401),
+                ("/basic?password=private", {"authorization": "Basic !!!"}, 401),
+                ("/basic", {"authorization": "Basic YTpi"}, 501),
+                ("/basic", [("authorization", "a"), ("Authorization", "b")], 400),
+                ("/basic", {"Authorization": "Basic " + "x" * 16384}, 400),
+                ("/mixed", {}, 501),
+                ("/wrapped", {}, 501),
+                ("/token", {}, 401),
+                ("/token", {"Authorization": "opaque"}, 501),
+            ]:
+                with self.subTest(path=path, status=status):
+                    response = client.post(path, headers=headers, content=b"private")
+                    self.assertEqual(response.status_code, status)
+                    self.assertEqual(
+                        "www-authenticate" in response.headers, status == 401
+                    )
+                    self.assertEqual(response.headers["cache-control"], "no-store")
+                    self.assertNotIn("private", response.text)
+            self.assertEqual(client.get("/key").status_code, 401)
+            self.assertEqual(
+                client.get("/key", headers={"X-Api-Key": "demo"}).status_code, 501
+            )
+            self.assertEqual(
+                client.get("/key", headers={"Authorization": "demo"}).status_code, 400
+            )
+        self.assertFalse(events)
+
     def test_legacy_context_and_challenges(self):
         api = ModuleType("mounted_legacy_api")
         parent = ModuleType("mounted_legacy_parent")

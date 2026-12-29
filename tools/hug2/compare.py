@@ -55,6 +55,8 @@ CASES = {
     "sqlalchemy_create": [
         ("/create_user", {"body": {}}),
         ("/create_user2", {"body": {}}),
+        ("/create_user", {"body": {}, "headers": {"Authorization": "Basic"}}),
+        ("/create_user2", {"body": {}, "headers": {"Authorization": "Basic !!!"}}),
     ],
     "quick_start/first_step_1": [],
     "quick_start/first_step_2": [("/happy_birthday", {"name": "HUG", "age": "1"})],

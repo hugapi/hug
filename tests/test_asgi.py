@@ -233,6 +233,47 @@ def sink():
             )
         self.assertEqual(seen, ["bad", "ok", "ok", 3])
 
+    async def test_reserved_route_challenges(self):
+        app = hug.Group(docs=False)
+        events = []
+
+        def verify(token):
+            events.append("verify")
+            return True
+
+        @app.post("/signup", versions=2, requires=hug.auth.bearer(verify))
+        def signup(password: str):
+            events.append("signup")
+
+        server = Application(app, host="testserver", legacy_http=True)
+        with self.assertWarnsRegex(RuntimeWarning, "/v2/signup unavailable"):
+            await self.start(server)
+        for auth, status in [
+            (None, 401),
+            (b"Basic invalid", 401),
+            (b"Bearer fixture", 501),
+        ]:
+            headers = (
+                HOST,
+                (b"x-api-version", b"2"),
+                (b"content-type", b"application/json"),
+            )
+            if auth:
+                headers += ((b"authorization", auth),)
+            result = await http(
+                server,
+                {"type": "http.request", "body": b'{"password":"private"}'},
+                path="/signup",
+                method="POST",
+                headers=headers,
+            )
+            self.assertEqual(result[0]["status"], status)
+            fields = dict(result[0]["headers"])
+            self.assertEqual(fields[b"cache-control"], b"no-store")
+            self.assertEqual(b"www-authenticate" in fields, status == 401)
+            self.assertNotIn(b"private", result[-1]["body"])
+        self.assertFalse(events)
+
     async def test_patch_omission_keeps_provider_and_validation(self):
         events = []
         routes = hug.Group()

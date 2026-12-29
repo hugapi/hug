@@ -3,6 +3,7 @@
 import base64
 import hmac
 import inspect
+import weakref
 
 
 def verify(user, password):
@@ -46,6 +47,53 @@ class _Challenge(PermissionError):
         return {"errors": {title: description}}, f'{scheme} realm="simple"'
 
 
+def _credentials(scheme, request):
+    """Check header syntax without running application verification."""
+    value = request.get_header("X-Api-Key" if scheme == "api_key" else "Authorization")
+    if not value:
+        raise _Challenge(scheme, "missing")
+    args = (value,)
+    if scheme in ("basic", "bearer"):
+        kind, separator, token = value.partition(" ")
+        if scheme == "basic" and not separator:
+            raise _Challenge(scheme, "Authentication header is improperly formed")
+        if kind.lower() != scheme or not token or " " in token:
+            raise _Challenge(scheme, "invalid")
+        if scheme == "basic":
+            try:
+                name, password = (
+                    base64.b64decode(token, validate=True).decode().split(":", 1)
+                )
+            except ValueError:
+                raise _Challenge(
+                    scheme,
+                    "Unable to determine user and password with provided encoding",
+                ) from None
+            args = (name, password)
+        else:
+            args = (token,)
+    return args
+
+
+def _first_scheme(fn):
+    """Only a leading built-in requirement can challenge without app code."""
+    from types import FunctionType
+
+    checks = getattr(fn, "__hug_checks__", ())
+    if checks and type(checks[0]) is FunctionType:
+        first = checks[0]
+        # A wrapper can copy the marker without preserving the requirement.
+        marker = getattr(first, "__hug_auth__", None)
+        if (
+            isinstance(marker, tuple)
+            and len(marker) == 2
+            and type(marker[0]) is weakref.ReferenceType
+            and marker[0]() is first
+        ):
+            return marker[1]
+    return None
+
+
 def _auth(scheme, verify_user):
     try:
         parameters = inspect.signature(verify_user).parameters
@@ -61,31 +109,7 @@ def _auth(scheme, verify_user):
     def require(request, **kwargs):
         if request is None:
             raise PermissionError
-        value = request.get_header(
-            "X-Api-Key" if scheme == "api_key" else "Authorization"
-        )
-        if not value:
-            raise _Challenge(scheme, "missing")
-        args = (value,)
-        if scheme in ("basic", "bearer"):
-            kind, separator, token = value.partition(" ")
-            if scheme == "basic" and not separator:
-                raise _Challenge(scheme, "Authentication header is improperly formed")
-            if kind.lower() != scheme or not token or " " in token:
-                raise _Challenge(scheme, "invalid")
-            if scheme == "basic":
-                try:
-                    name, password = (
-                        base64.b64decode(token, validate=True).decode().split(":", 1)
-                    )
-                except ValueError:
-                    raise _Challenge(
-                        scheme,
-                        "Unable to determine user and password with provided encoding",
-                    ) from None
-                args = (name, password)
-            else:
-                args = (token,)
+        args = _credentials(scheme, request)
         if context_parameter is not None and (
             context_parameter.kind is inspect.Parameter.KEYWORD_ONLY
             or list(parameters).index("context") >= len(args)
@@ -101,6 +125,7 @@ def _auth(scheme, verify_user):
             raise _Challenge(scheme, "invalid")
         request.context["user"] = user
 
+    require.__hug_auth__ = (weakref.ref(require), scheme)
     require.scheme = scheme
     return require
 
