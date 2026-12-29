@@ -900,6 +900,22 @@ def _application(
 
     try:
         return _async_worker(execute)
+    except ModuleNotFoundError as exc:
+        if action != "run" or proxy is not None:
+            raise
+        line = _missing_import_line(selected[0][0], exc)
+        if line is None:
+            raise
+        print(
+            f"HUG-IMPORT-001: {name} at line {line} could not import {exc.name!a}.\n"
+            "Check the spelling and the app's Python environment. "
+            "For a shared app, ask the sender for a complete copy rebuilt with "
+            "--include for a local file or --wheel for the trusted distribution "
+            "that provides the module. Distribution and import names can differ.\n"
+            "Check for partial changes before retrying.",
+            file=sys.stderr,
+        )
+        return 1
     except KeyboardInterrupt:
         return 0 if action in ("dev", "ui", "serve") else 130
     except _native.PlanError as exc:
@@ -912,6 +928,35 @@ def _application(
             raise
         print(f"{name}: {exc}", file=sys.stderr)
         return 1
+
+
+def _missing_import_line(function, error):
+    """Only diagnose a missing root at the selected function's own import."""
+    import dis
+
+    if type(error) is not ModuleNotFoundError or type(error.name) is not str:
+        return None
+    if error.__context__ is not None or error.__cause__ is not None:
+        return None
+    frame = error.__traceback__
+    while frame.tb_next:
+        frame = frame.tb_next
+    if (
+        not inspect.isfunction(function)
+        or frame.tb_frame.f_code is not function.__code__
+    ):
+        return None
+    # A raise, dynamic lookup or failure inside an imported package is an
+    # application error. Keep its traceback and never retry the import.
+    for instruction in dis.get_instructions(function):
+        if instruction.offset == frame.tb_lasti:
+            if (
+                instruction.opname == "IMPORT_NAME"
+                and instruction.argval.partition(".")[0] == error.name
+            ):
+                return frame.tb_lineno
+            break
+    return None
 
 
 def _select(target, action, name):
