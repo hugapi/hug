@@ -5,12 +5,13 @@ use axum::{
     http::{response::Parts, Request},
 };
 use pyo3::prelude::*;
+use tokio::runtime::{Builder, Runtime};
 use tower::ServiceExt;
 
 const HOST: &str = "127.0.0.1:0";
 
-// Only the synchronous compatibility tester opts in. This runtime
-// belongs to one fixture dispatch, never to a listener or another client.
+// Only the synchronous compatibility tester opts in. This flag belongs
+// to one dispatch, even when timed routes share a client runtime.
 tokio::task_local! {
     static CALLER_THREAD: bool;
 }
@@ -25,76 +26,80 @@ fn dispatch(
     limit: usize,
     send: Option<Py<PyAny>>,
     caller_thread: bool,
+    runtime: Option<&Runtime>,
 ) -> io::Result<(Parts, Bytes)> {
     if CALLER_THREAD.try_with(|_| ()).is_ok() {
         return Err(io::Error::other(
             "Cannot start a second fixture on the same runtime thread. Use a separate thread for a nested client.",
         ));
     }
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(CALLER_THREAD.scope(caller_thread && send.is_none(), async {
-            let pending = router.oneshot(request);
-            tokio::pin!(pending);
-            let response = if let Some(callback) = &send {
-                // A producer may be awaiting its first item when the peer leaves.
-                loop {
-                    match tokio::time::timeout(std::time::Duration::from_millis(200), &mut pending)
-                        .await
-                    {
-                        Ok(reply) => break reply,
-                        Err(_) => {
-                            Python::attach(|py| callback.call1(py, (py.None(),)))
-                                .map_err(io::Error::other)?;
-                        }
+    let local;
+    let runtime = match runtime {
+        Some(runtime) => runtime,
+        None => {
+            local = Builder::new_current_thread().enable_all().build()?;
+            &local
+        }
+    };
+    runtime.block_on(CALLER_THREAD.scope(caller_thread && send.is_none(), async {
+        let pending = router.oneshot(request);
+        tokio::pin!(pending);
+        let response = if let Some(callback) = &send {
+            // A producer may be awaiting its first item when the peer leaves.
+            loop {
+                match tokio::time::timeout(std::time::Duration::from_millis(200), &mut pending)
+                    .await
+                {
+                    Ok(reply) => break reply,
+                    Err(_) => {
+                        Python::attach(|py| callback.call1(py, (py.None(),)))
+                            .map_err(io::Error::other)?;
                     }
                 }
-            } else {
-                pending.await
             }
-            .expect("infallible router");
-            let (parts, body) = response.into_parts();
-            if let Some(send) =
-                send.filter(|_| parts.extensions.get::<super::stream::Streaming>().is_some())
-            {
-                use futures_core::Stream;
-                use std::{future::poll_fn, pin::Pin};
-                let mut stream = body.into_data_stream();
-                let fields: Headers = parts
-                    .headers
-                    .iter()
-                    .map(|(key, v)| {
-                        (
-                            key.to_string(),
-                            v.as_bytes().iter().copied().map(char::from).collect(),
-                        )
-                    })
-                    .collect();
-                Python::attach(|py| send.call1(py, (fields,))).map_err(io::Error::other)?;
-                loop {
-                    let next = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx));
-                    let item =
-                        match tokio::time::timeout(std::time::Duration::from_millis(200), next)
-                            .await
-                        {
-                            Ok(Some(item)) => item,
-                            Ok(None) => break,
-                            Err(_) => {
-                                Python::attach(|py| send.call1(py, (py.None(),)))
-                                    .map_err(io::Error::other)?;
-                                continue;
-                            }
-                        };
-                    let chunk = item.map_err(io::Error::other)?;
-                    Python::attach(|py| send.call1(py, (pyo3::types::PyBytes::new(py, &chunk),)))
-                        .map_err(io::Error::other)?;
-                }
-                return Ok((parts, Bytes::new()));
+        } else {
+            pending.await
+        }
+        .expect("infallible router");
+        let (parts, body) = response.into_parts();
+        if let Some(send) =
+            send.filter(|_| parts.extensions.get::<super::stream::Streaming>().is_some())
+        {
+            use futures_core::Stream;
+            use std::{future::poll_fn, pin::Pin};
+            let mut stream = body.into_data_stream();
+            let fields: Headers = parts
+                .headers
+                .iter()
+                .map(|(key, v)| {
+                    (
+                        key.to_string(),
+                        v.as_bytes().iter().copied().map(char::from).collect(),
+                    )
+                })
+                .collect();
+            Python::attach(|py| send.call1(py, (fields,))).map_err(io::Error::other)?;
+            loop {
+                let next = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx));
+                let item =
+                    match tokio::time::timeout(std::time::Duration::from_millis(200), next).await {
+                        Ok(Some(item)) => item,
+                        Ok(None) => break,
+                        Err(_) => {
+                            Python::attach(|py| send.call1(py, (py.None(),)))
+                                .map_err(io::Error::other)?;
+                            continue;
+                        }
+                    };
+                let chunk = item.map_err(io::Error::other)?;
+                Python::attach(|py| send.call1(py, (pyo3::types::PyBytes::new(py, &chunk),)))
+                    .map_err(io::Error::other)?;
             }
-            let bytes = to_bytes(body, limit).await.map_err(io::Error::other)?;
-            Ok((parts, bytes))
-        }))
+            return Ok((parts, Bytes::new()));
+        }
+        let bytes = to_bytes(body, limit).await.map_err(io::Error::other)?;
+        Ok((parts, bytes))
+    }))
 }
 
 #[pyclass]
@@ -148,7 +153,8 @@ impl Client {
         let request = request
             .body(Body::from(body.unwrap_or_default()))
             .map_err(io::Error::other)?;
-        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024, None, false)?;
+        let (response, bytes) =
+            dispatch(self.router.clone(), request, 1024 * 1024, None, false, None)?;
         if let Some(value) = header_value(&response.headers, "set-cookie") {
             self.cookie = value.split(';').next().map(str::to_owned);
         }
@@ -178,13 +184,25 @@ impl Client {
 
 /// A complete registered application. Cookie policy and redirect handling
 /// belong to the caller. Preserve repeated headers and arbitrary body bytes.
-#[pyclass(frozen)]
+#[pyclass]
 pub struct HttpClient {
     router: Router,
+    runtime: Option<Runtime>,
+}
+
+impl Drop for HttpClient {
+    fn drop(&mut self) {
+        // Explicit close drains before lifespan teardown. A Python finalizer
+        // must never wait for a callback that needs the interpreter lock.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
 }
 
 impl HttpClient {
-    pub(crate) fn new(routes: Vec<(String, String, App)>) -> io::Result<Self> {
+    pub(crate) fn new(routes: Vec<(String, String, App)>, defer_cleanup: bool) -> io::Result<Self> {
+        let timed = defer_cleanup && routes.iter().any(|(_, _, app)| app.timeout.is_some());
         let router = build_router(
             routes,
             false,
@@ -194,7 +212,19 @@ impl HttpClient {
             None,
             Default::default(),
         )?;
-        Ok(Self { router })
+        // A per-request runtime joins blocking tasks on drop and would
+        // withhold a 504 until a timed-out synchronous callback finishes.
+        let runtime = if timed {
+            Some(
+                Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_all()
+                    .build()?,
+            )
+        } else {
+            None
+        };
+        Ok(Self { router, runtime })
     }
 }
 
@@ -202,6 +232,12 @@ type Headers = Vec<(String, String)>;
 
 #[pymethods]
 impl HttpClient {
+    fn close(&mut self, py: Python<'_>) {
+        if let Some(runtime) = self.runtime.take() {
+            py.detach(move || drop(runtime));
+        }
+    }
+
     fn request(
         &self,
         py: Python<'_>,
@@ -249,6 +285,7 @@ impl HttpClient {
                 16 * 1024 * 1024,
                 send,
                 caller_thread,
+                self.runtime.as_ref(),
             )
         })?;
         let headers = parts

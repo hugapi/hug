@@ -353,7 +353,16 @@ def http_context_owner(fn, binding, owner):
     return None
 
 
-def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
+def guard(
+    handler,
+    fn,
+    binding,
+    injections,
+    *,
+    owner=None,
+    legacy_http=False,
+    codec_context=None,
+):
     """Apply the same requirements before any provider or handler runs."""
     checks = getattr(fn, "__hug_checks__", ())
     module = sys.modules.get(fn.__module__)
@@ -378,16 +387,25 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
 
     def checked(authorization=None, /, *args, **kwargs):
         if binding and binding.http:
-            if len(args) != 3:
-                raise PermissionError("HTTP requirements need request metadata.")
-            path, fields, context = args
+            request = http_request(args)
             args = ()
-            request = Request(path, fields)
-            request.method = binding.kind.upper()
-            if context is not None:
-                request.context = context
         else:
             request = None
+        with authorized(request) as context:
+            return execute(context, request, authorization, args, kwargs)
+
+    def http_request(args):
+        if len(args) != 3:
+            raise PermissionError("HTTP requirements need request metadata.")
+        path, fields, context = args
+        request = Request(path, fields)
+        request.method = binding.kind.upper()
+        if context is not None:
+            request.context = context
+        return request
+
+    @contextmanager
+    def authorized(request, issues=None):
         factory = (
             vars(context_module).get("__hug_context_factory__")
             if context_module
@@ -416,15 +434,29 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
             if delete:
 
                 def release(kind, exc, tb):
-                    _supply(delete, {"exception": exc}, context)
+                    outcome = {"exception": exc}
+                    if issues is not None and exc is None:
+                        outcome["errors"] = dict(issues)
+                    _supply(delete, outcome, context)
 
                 stack.push(release)
-            return execute(context, request, authorization, args, kwargs)
+            require(context, request)
+            yield context
 
-    def execute(context, request, authorization, args, kwargs):
+    def check_active(request):
+        if request is not None:
+            from . import _native
+
+            if _native.cancelled():
+                from concurrent.futures import CancelledError
+
+                raise CancelledError
+
+    def require(context, request):
         from .authentication import _Challenge
 
         legacy = request is not None and isinstance(request.context, _LegacyContext)
+        check_active(request)
         for check in checks:
             try:
                 denied = _supply(
@@ -444,6 +476,10 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                 request.context.basic_verified = True
             if denied is False or (denied and denied is not True):
                 raise PermissionError
+            check_active(request)
+
+    def execute(context, request, authorization, args, kwargs):
+        legacy = request is not None and isinstance(request.context, _LegacyContext)
         with ExitStack() as directives:
             for p in injections:
                 info = {
@@ -463,6 +499,7 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                         obj.cleanup(exception=exc)
 
                     directives.push(cleanup)
+                check_active(request)
             if codec_context is not None:
                 directives.callback(codec_context.reset, codec_context.set(context))
             if raise_invalid:
@@ -478,6 +515,16 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                     raise
             return handler(authorization, *args, **kwargs)
 
+    if legacy_http and binding and binding.http and (checks or http_hooks):
+
+        def check_invalid(path, fields, context, issues):
+            # Native field rejection must still pass the same requirements.
+            # Never construct directives, providers or the handler for this path.
+            request = http_request((path, fields, context))
+            with authorized(request, issues):
+                pass
+
+        checked.__hug_check_invalid__ = check_invalid
     checked.__hug_request__ = True
     if api_key:
         checked.__hug_api_key__ = True

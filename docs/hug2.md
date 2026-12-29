@@ -221,6 +221,36 @@ This also applies to application errors matching that shape. Duplicate or
 unaddressed errors stay in list form. Use an explicit offset for new APIs.
 Keep `hug.type(error_text=...)` messages suitable for public display.
 
+A legacy request with missing or invalid fields must pass `requires=`
+before the caller receives field errors. For example, a protected quote
+needs a credential even when the client forgets the quantity.
+
+```python
+import hug
+
+quotes = hug.Group()
+
+@quotes.get("/quote", requires=hug.auth.api_key(lambda key: key == "fixture"))
+def quote(quantity: int) -> int:
+    return quantity * 5
+
+with hug.test.Client(quotes) as client:
+    assert client.get("/quote").status_code == 401
+    headers = {"X-Api-Key": "fixture"}
+    assert client.get("/quote", headers=headers).status_code == 400
+    assert client.get("/quote", headers=headers, quantity=3).data == 15
+```
+
+The example uses a fixed test key. Supply your own verifier for real
+requests. The native binder collects field errors without running application
+code. Legacy mode checks the requirements once before returning these errors,
+skips directives and providers on binding failure and releases the context.
+A `delete_context` hook can accept `errors=None` to receive the native field
+messages after successful authorization. Malformed transport data, invalid
+input locations and unsupported routes can still fail earlier. Ordinary Hug 3
+keeps its validation order. See [callback deadlines](deadlines.md) for
+capacity and cleanup when a verifier blocks.
+
 Use `with hug.test.Client(app) as client:` to reuse a single router and
 lifespan across calls. Outside the block each request opens and closes its own
 lifespan. Untimed synchronous test handlers run on the calling thread,
@@ -513,11 +543,11 @@ modules and examples without an independent probe.
 | SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes require migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 | Matplotlib | The Agg backend produces the same PNG length and SHA-256 in both pinned environments. |
-| TinyDB | Each process starts with an empty database. Basic and API key challenges match when fields are present. With a missing job ID, Hug 3 validates first and returns 400. Hug 2 returns 401. No user or key is created. |
+| TinyDB | Each process starts with an empty database. Basic and API key challenges match, including 401 with a missing job ID. No user or key is created. |
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-46 of 52 observations match, including four local probes and a converter
+47 of 52 observations match, including four local probes and a converter
 comparison. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 

@@ -80,6 +80,7 @@ impl Site {
         // File decoders can put samples of the uploaded bytes in an
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
+            || self.app.http_inputs.request
             || !self.app.http_inputs.is_empty()
             || self.app.form_identity.is_some()
             || self.path.contains('{')
@@ -645,6 +646,26 @@ async fn invoke<T: Send + 'static>(
     upload: Option<Upload>,
     decode: fn(&pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<T>,
 ) -> Result<crate::Outcome<T>, StatusCode> {
+    run_callback(site, method, move |py, app| {
+        app.call_with_file(
+            py,
+            args,
+            auth.authorization.as_deref(),
+            auth.request,
+            upload,
+            decode,
+        )
+    })
+    .await
+}
+
+// Both normal calls and legacy checks on rejected inputs own one slot
+// through cleanup. The synchronous tester retains its thread-affinity option.
+async fn run_callback<T: Send + 'static>(
+    site: &Shared,
+    method: &'static str,
+    callback: impl FnOnce(Python<'_>, &App) -> pyo3::PyResult<T> + Send + 'static,
+) -> Result<T, StatusCode> {
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
@@ -657,16 +678,7 @@ async fn invoke<T: Send + 'static>(
                 if deadline.is_some_and(|end| Instant::now() >= end) {
                     return Err(StatusCode::GATEWAY_TIMEOUT);
                 }
-                worker
-                    .app
-                    .call_with_file(
-                        py,
-                        args,
-                        auth.authorization.as_deref(),
-                        auth.request,
-                        upload,
-                        decode,
-                    )
+                callback(py, &worker.app)
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
@@ -1011,11 +1023,24 @@ async fn json_response(
             }
             Ok(response)
         }
-        Err(errors) => Ok((
-            StatusCode::BAD_REQUEST,
-            axum::Json(serde_json::json!({"errors":errors})),
-        )
-            .into_response()),
+        Err(errors) => {
+            let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
+                let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
+                run_callback(&site, method, move |py, _| {
+                    let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
+                    check.call1(py, (path, headers, context.as_deref(), issues))?;
+                    Ok(errors)
+                })
+                .await?
+            } else {
+                errors
+            };
+            Ok((
+                StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({"errors":errors})),
+            )
+                .into_response())
+        }
     }
 }
 

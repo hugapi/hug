@@ -86,6 +86,42 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_legacy_auth_field_rejections(self):
+        app = hug.Group()
+        seen = []
+
+        def identify(key):
+            seen.append(key)
+            return "buyer" if key == "ok" else None
+
+        @app.get("/quote", requires=hug.auth.bearer(identify))
+        def quote(n: int, user: hug.directives.user) -> int:
+            seen.append(n)
+            return n
+
+        server = Application(app, host="testserver", legacy_http=True)
+        await self.start(server)
+        self.assertFalse(seen)
+        for key, query, status in [
+            (None, b"", 401),
+            ("bad", b"n=x", 401),
+            ("ok", b"n=x", 400),
+            ("ok", b"n=3", 200),
+        ]:
+            headers = (
+                (HOST,)
+                if key is None
+                else (HOST, (b"authorization", b"Bearer " + key.encode()))
+            )
+            result = await http(
+                server, path="/quote", query_string=query, headers=headers
+            )
+            self.assertEqual(result[0]["status"], status)
+            self.assertEqual(
+                b"www-authenticate" in dict(result[0]["headers"]), status == 401
+            )
+        self.assertEqual(seen, ["bad", "ok", "ok", 3])
+
     async def test_http_args_use_route_signature(self):
         routes = hug.Group()
         calls = []
@@ -245,6 +281,56 @@ def sealed():
         self.assertEqual((await http(app, chunk, chunk))[0]["status"], 413)
         self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
         self.assertEqual(events, [])
+
+    async def test_callback_deadline_and_lifespan_drain(self):
+        routes = hug.Group()
+        release = threading.Event()
+        checking = threading.Event()
+        events = []
+
+        @routes.lifespan
+        def resource():
+            events.append("open")
+            yield
+            events.append("close")
+
+        def check():
+            checking.set()
+            release.wait(10)
+            events.append("checked")
+
+        @routes.get("/slow", requires=check, timeout_ms=500)
+        def slow(n: int) -> int:
+            events.append("called")
+            return n
+
+        server = Application(routes, host="testserver")
+        messages, replies = asyncio.Queue(), asyncio.Queue()
+        lifespan = asyncio.create_task(
+            server({"type": "lifespan"}, messages.get, replies.put)
+        )
+        await messages.put({"type": "lifespan.startup"})
+        self.assertEqual(
+            (await asyncio.wait_for(replies.get(), 5))["type"],
+            "lifespan.startup.complete",
+        )
+        try:
+            result = await asyncio.wait_for(
+                http(server, path="/slow", query_string=b"n=1"), 4
+            )
+            self.assertTrue(checking.is_set())
+            self.assertEqual(result[0]["status"], 504)
+            self.assertEqual(events, ["open"])
+        finally:
+            await messages.put({"type": "lifespan.shutdown"})
+            try:
+                done, _ = await asyncio.wait([lifespan], timeout=0.05)
+                self.assertFalse(done)
+            finally:
+                release.set()
+                await asyncio.wait_for(lifespan, 5)
+        self.assertEqual((await replies.get())["type"], "lifespan.shutdown.complete")
+        self.assertEqual(events, ["open", "checked", "close"])
 
     async def test_cancel_queued_request_and_drain_running_call(self):
         events = []

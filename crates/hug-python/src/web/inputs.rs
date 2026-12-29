@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Locations {
     pub(super) api_key: bool,
     pub(super) request: bool,
+    pub(super) check_invalid: Option<std::sync::Arc<Py<PyAny>>>,
     pub(super) version: Option<String>,
     fields: BTreeMap<String, Location>,
     pub(super) body: Option<String>,
@@ -37,6 +38,9 @@ impl App {
             .transpose()?;
         self.http_inputs.request = function.hasattr("__hug_request__")?;
         self.http_inputs.api_key = function.hasattr("__hug_api_key__")?;
+        self.http_inputs.check_invalid = function
+            .getattr_opt("__hug_check_invalid__")?
+            .map(|check| std::sync::Arc::new(check.unbind()));
         let Some(declared) = function.getattr_opt("__hug_http_inputs__")? else {
             return Ok(());
         };

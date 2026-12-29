@@ -570,9 +570,14 @@ fn serve_websockets(
 }
 
 #[pyfunction]
-fn fixture_routes(py: Python<'_>, routes: Vec<Route>) -> PyResult<web::HttpClient> {
+#[pyo3(signature=(routes, *, defer_cleanup=false))]
+fn fixture_routes(
+    py: Python<'_>,
+    routes: Vec<Route>,
+    defer_cleanup: bool,
+) -> PyResult<web::HttpClient> {
     let routes = compile_routes(py, routes, None, None)?;
-    Ok(web::HttpClient::new(routes)?)
+    Ok(web::HttpClient::new(routes, defer_cleanup)?)
 }
 
 #[pyfunction]

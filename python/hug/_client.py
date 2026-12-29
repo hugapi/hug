@@ -229,8 +229,13 @@ class TestClient:
                         RuntimeWarning,
                         stacklevel=2,
                     )
-            router = _native.fixture_routes(routes)
+            # Compatibility middleware shares mutable request state with the
+            # callback. Finish it before invoking response hooks in that case.
+            router = _native.fixture_routes(
+                routes, defer_cleanup=not vars(self.app).get("__hug_middleware__")
+            )
             stack.enter_context(resources(registered(self.app), bridge))
+            stack.callback(router.close)
             self._router = router
             self._stack = stack.pop_all()
         return self
@@ -501,6 +506,7 @@ class TestClient:
         if (
             self.legacy_http
             and self._caller_thread
+            and status != 504
             and isinstance(request.context, _LegacyContext)
             and request.context.validation is not None
         ):

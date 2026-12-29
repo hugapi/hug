@@ -676,14 +676,15 @@
         }
       ],
       [
-        400,
+        401,
         {
           "errors": {
-            "job_id": "job_id is required."
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
           }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
         }
       ],
       [
@@ -699,7 +700,7 @@
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "force_https": {
     "oracle": {

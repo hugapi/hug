@@ -98,8 +98,15 @@ rewrite requests, so use only trusted middleware.
   Synchronous generators must yield or return for cleanup to proceed.
   Stream apps reject compatibility middleware and negotiation. Wrap the ASGI
   app with ordinary ASGI middleware instead. Set handler deadlines separately.
-* Ordinary provider cleanup finishes before the ASGI response. Streaming providers stay open during iteration. Shutdown queues
-  resource cleanup behind outstanding native calls.
+* Ordinary provider cleanup finishes before the ASGI response except on
+  [callback timeout](deadlines.md). A 504 may arrive while the callback is
+  still finishing. Later requests can overlap that work. No write is retried.
+  Lifespan shutdown waits for outstanding callbacks before releasing application
+  resources. Streaming providers stay open during iteration.
+* Hug compatibility middleware shares a mutable request context with the
+  callback. When installed, the bridge waits for callback cleanup before
+  running response hooks, so delivery of a 504 can be delayed. Use outer
+  ASGI middleware when the client needs an immediate timeout response.
 
 ## Opt into post-response work and WebSockets
 

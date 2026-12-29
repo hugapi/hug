@@ -1604,6 +1604,171 @@ def apis():
                 self.assertEqual(api.events, [("check", "ctx"), ("end", False)])
                 self.assertNotIn("internal", str(failure.data))
 
+    def test_legacy_requirement_before_field_errors(self):
+        mod = ModuleType("auth_before_fields")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - explicit lifecycle fixture
+                """import hug
+events=[]
+@hug.context_factory()
+def begin(api_version):
+    events.append(("begin",api_version))
+    return {"id":api_version}
+
+@hug.delete_context()
+def finish(context, exception=None, errors=None):
+    events.append(("close",context["id"],isinstance(exception,PermissionError),sorted(errors or {})))
+
+def verify(key,context):
+    events.append(("verify", context["id"]))
+    if key == "error":
+        raise RuntimeError("private failure")
+    return "buyer" if key == "ok" else None
+
+def allow(request,context):
+    events.append(("require",context["id"]))
+    return request.get_header("X-Blocked") is None
+
+def provide(request):
+    events.append("provider")
+    return 1
+
+@hug.get(("/order", "/order/{count}"), versions=range(1,3), requires=hug.auth.api_key(verify))
+def order(count:int,user:hug.directives.user)->str:
+    events.append(("run",count))
+    return user
+
+@hug.post("/reserve",versions=1,requires=allow,provide={"_db":provide})
+def reserve(count:int,*,_db)->int:
+    events.append(("run",count))
+    return count + _db
+""",
+                vars(mod),
+            )
+            with hug.test.Client(mod) as client:
+                self.assertEqual(mod.events, [])
+                for path in ("/v2/order", "/v2/order?count=bad", "/v2/order/bad"):
+                    with self.subTest(path=path):
+                        mod.events.clear()
+                        denial = client.get(path)
+                        self.assertEqual(denial.status_code, 401)
+                        self.assertNotIn("count", str(denial.data))
+                        self.assertIn("www-authenticate", denial.headers_dict)
+                        self.assertEqual(
+                            mod.events, [("begin", 2), ("close", 2, True, [])]
+                        )
+                        mod.events.clear()
+                        invalid = client.get(path, headers={"X-Api-Key": "ok"})
+                        self.assertEqual(invalid.status_code, 400)
+                        self.assertIn("count", invalid.data["errors"])
+                        self.assertEqual(
+                            mod.events,
+                            [
+                                ("begin", 2),
+                                ("verify", 2),
+                                ("close", 2, False, ["count"]),
+                            ],
+                        )
+                for key, status in (("bad", 401), ("error", 500)):
+                    mod.events.clear()
+                    denied = client.get("/v1/order", headers={"X-Api-Key": key})
+                    self.assertEqual(denied.status_code, status)
+                    self.assertNotIn("private", str(denied.data))
+                    self.assertEqual(
+                        mod.events,
+                        [("begin", 1), ("verify", 1), ("close", 1, status == 401, [])],
+                    )
+                mod.events.clear()
+                self.assertEqual(
+                    client.get("/v1/order/2", headers={"X-Api-Key": "ok"}).data, "buyer"
+                )
+                self.assertEqual(
+                    mod.events,
+                    [("begin", 1), ("verify", 1), ("run", 2), ("close", 1, False, [])],
+                )
+                mod.events.clear()
+                self.assertEqual(
+                    client.post(
+                        "/v1/reserve", {}, headers={"X-Blocked": "1"}
+                    ).status_code,
+                    403,
+                )
+                self.assertEqual(
+                    mod.events, [("begin", 1), ("require", 1), ("close", 1, True, [])]
+                )
+                mod.events.clear()
+                self.assertEqual(client.post("/v1/reserve", {}).status_code, 400)
+                self.assertEqual(
+                    mod.events,
+                    [("begin", 1), ("require", 1), ("close", 1, False, ["count"])],
+                )
+                mod.events.clear()
+                self.assertEqual(client.post("/v1/reserve", {"count": 2}).data, 3)
+                self.assertEqual(
+                    mod.events,
+                    [
+                        ("begin", 1),
+                        ("require", 1),
+                        "provider",
+                        ("run", 2),
+                        ("close", 1, False, []),
+                    ],
+                )
+            mod.events.clear()
+            with hug.TestClient(mod) as regular:
+                self.assertEqual(regular.get("/v2/order").status_code, 400)
+            self.assertFalse(mod.events)
+
+    def test_legacy_invalid_admission(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        app = hug.Group()
+        release = threading.Event()
+        entered = threading.Semaphore(0)
+        finished = threading.Semaphore(0)
+        seen = []
+
+        def require(request):
+            seen.append(request.path)
+            entered.release()
+            try:
+                if not release.wait(10):
+                    raise RuntimeError("test stalled")
+            finally:
+                finished.release()
+
+        @app.get("/slow", requires=require, timeout_ms=500)
+        def slow(n: int):
+            raise AssertionError("invalid handler")
+
+        @app.get("/blocked", requires=require)
+        def blocked(n: int):
+            raise AssertionError("invalid handler")
+
+        with (
+            hug.TestClient(app, legacy_http=True) as client,
+            ThreadPoolExecutor(max_workers=16) as pool,
+        ):
+            try:
+                task = pool.submit(client.get, "/slow")
+                self.assertTrue(entered.acquire(timeout=5))
+                self.assertEqual(task.result(timeout=5).status_code, 504)
+                # The timed-out check retains its permit until it unwinds.
+                jobs = []
+                for _ in range(15):
+                    jobs.append(pool.submit(client.get, "/blocked"))
+                    self.assertTrue(entered.acquire(timeout=5))
+                self.assertEqual(client.get("/blocked").status_code, 503)
+                self.assertEqual(seen, ["/slow"] + ["/blocked"] * 15)
+            finally:
+                release.set()
+            for task in jobs:
+                self.assertEqual(task.result(timeout=5).status_code, 400)
+            for _ in range(16):
+                self.assertTrue(finished.acquire(timeout=5))
+            self.assertEqual(client.get("/blocked").status_code, 400)
+            self.assertEqual(len(seen), 17)
+
     def test_legacy_thread_affinity(self):
         app = hug.Group()
         owner = threading.get_ident()

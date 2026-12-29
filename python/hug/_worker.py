@@ -1644,6 +1644,7 @@ def _handler(
         binding,
         injections,
         owner=getattr(await_result, "context_owner", None),
+        legacy_http=getattr(await_result, "legacy_http", False),
         codec_context=codec_context,
     )
     if respond:

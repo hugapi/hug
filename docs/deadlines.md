@@ -52,3 +52,18 @@ a deadline for review.
 
 These deadlines currently apply to registered JSON handlers. A stream,
 page or temporary function endpoint has its own lifecycle.
+
+## In-process requests and ASGI
+
+A long-lived `hug.TestClient` or ASGI lifespan with timed routes keeps a
+runtime open between requests. A blocked synchronous callback keeps its
+slot after HTTP 504. Closing the client waits for it to exit before releasing
+application resources. This includes timed requirements on legacy requests
+whose fields would otherwise return 400. A requirement that finishes after
+cancellation stops before invoking the next requirement or handler.
+
+Hug request and response middleware can share state with the callback.
+With this middleware installed, the fixture waits for cleanup before
+processing the response. A one-shot `hug.test` helper or WSGI request
+also closes its client before returning. In these cases delivery of 504
+can wait for a blocked dependency. Give the dependency its own timeout.
