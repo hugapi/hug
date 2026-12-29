@@ -50,6 +50,14 @@ class Checkout(unittest.TestCase):
             with self.assertRaises(hug.EffectError):
                 self.app.checkout(True)
 
+    def test_preview_cannot_drift_from_grant(self):
+        proposal = hug.preview(self.app.charge_card, inputs={"cents": 100}, **WHO)
+        with self.assertRaises(TypeError):
+            proposal.inputs["cents"] = 50
+        with self.assertRaises(AttributeError):
+            proposal.destination = "different"
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
     def test_denial_and_reuse(self):
         ticket = hug.preview(
             self.app.charge_card, inputs={"cents": 100}, **WHO
@@ -271,6 +279,41 @@ class Checkout(unittest.TestCase):
         replay("123")
         self.assertFalse(db.exists())
 
+    def test_caught_invalid_calls_cannot_replay_as_success(self):
+        (self.root / "caught.py").write_text("""import hug
+@hug.effect(default=lambda n:n,public=True)
+def pay(n:int)->int: ...
+@hug.effects(pay)
+def caught(n:int)->int:
+    if n < 0:
+        try:
+            pay(True)
+        except hug.EffectError:
+            pass
+    return pay(abs(n))
+""")
+
+        def invoke(command, n, flag, fixture):
+            return subprocess.run(
+                [HUG, command, "caught", str(n), flag, fixture],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        good = invoke("run", 10, "--record", "good.json")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for command, flag, fixture in (
+            ("run", "--record", "bad.json"),
+            ("test", "--replay", "good.json"),
+        ):
+            denied = invoke(command, -10, flag, fixture)
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn('"status":"denied"', denied.stderr)
+        self.assertNotEqual(invoke("test", 10, "--replay", "bad.json").returncode, 0)
+
     def test_static_helpers_and_redaction(self):
         (self.root / "flow.py").write_text("""from helpers import helper
 def order(token:str)->str:
@@ -435,7 +478,17 @@ def settle(n:int)->int:
 def pay(n:int)->int: ...
 @hug.effects(pay)
 def purchase(n:int)->int:
-    return pay(n)
+    with hug.handle({pay: substitute}):
+        with hug.handle(pay=alternate):
+            return pay(n)
+def substitute(n:int)->int:
+    return n
+def alternate(n:int)->int:
+    return n
+def decide(n:int)->int:
+    return n
+def _policy():
+    return hug.effect_policy(actor="test",destination="demo",revision="1",authorize=decide)
 """)
         from hug._surfaces import review
 

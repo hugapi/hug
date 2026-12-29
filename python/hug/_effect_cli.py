@@ -167,7 +167,11 @@ def run(action, path, name, args, application):
             if flag == "--replay" and session.index != len(events):
                 raise EffectError("Replay has unused events.")
             if stream is not None:
-                payload = _encode({"version": 1, "target": target, "events": events})
+                document = {"version": 1, "target": target, "events": events}
+                if code or session.failed:
+                    # A caught denial or a failed body must not leave a valid prefix.
+                    document["failed"] = True
+                payload = _encode(document)
                 if len(payload) > _LIMIT:
                     raise EffectError("Recording exceeds 256 KiB.")
                 stream.write(payload)

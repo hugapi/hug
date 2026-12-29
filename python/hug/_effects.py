@@ -8,8 +8,10 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar, copy_context
+from dataclasses import dataclass, field
 from functools import wraps
 from threading import Lock
+from types import MappingProxyType
 from typing import get_type_hints
 from uuid import uuid4
 from weakref import WeakKeyDictionary, WeakSet, ref
@@ -219,21 +221,28 @@ class Approval:
             self._binding = None
 
 
+@dataclass(frozen=True, slots=True, repr=False)
 class Intent:
-    def __init__(self, op, values, actor, destination, revision):
-        self.operation = op.identity
-        self.kind = op.kind
-        self.actor = actor
-        self.destination = destination
-        self.revision = revision
-        self.inputs = dict(values)
-        self._binding = (
-            op,
-            _handler(op),
+    operation: str
+    kind: str
+    actor: str
+    destination: str
+    revision: str
+    inputs: MappingProxyType
+    _binding: tuple = field(compare=False)
+
+    @classmethod
+    def create(cls, op, values, actor, destination, revision):
+        if not all(type(v) is str and v for v in (actor, destination)):
+            raise ValueError("Supply trusted actor and destination strings.")
+        return cls(
+            op.identity,
+            op.kind,
             actor,
             destination,
             revision,
-            _encode(values),
+            MappingProxyType(dict(values)),
+            (op, _handler(op), actor, destination, revision, _encode(values)),
         )
 
     def approve(self, seconds=30):
@@ -249,7 +258,7 @@ def _revision(value):
 
 def preview(operation, /, *, actor, destination, revision, inputs):
     """Validate a proposed operation without calling a handler or business body."""
-    return Intent(
+    return Intent.create(
         operation,
         operation.bind(**inputs).arguments,
         actor,
@@ -287,8 +296,6 @@ def _dispatch(op, args, kwargs):
         _session is None or _session.pid != os.getpid()
     ):
         raise EffectError("Managed fixture sessions cannot cross processes.")
-    bound = op.bind(*args, **kwargs)
-    values = bound.arguments
     policy = _scope.get()
     session = _session
     event = {
@@ -328,6 +335,8 @@ def _dispatch(op, args, kwargs):
         bounds = _bounds.get()
         if bounds is not None and op not in bounds:
             raise EffectError(f"Undeclared effect {op.identity}.")
+        bound = op.bind(*args, **kwargs)
+        values = bound.arguments
         handler = _handler(op)
         if session and session.mode != "record":
             handler = session.substitute(op, values)
@@ -336,7 +345,7 @@ def _dispatch(op, args, kwargs):
                 f"Unhandled effect {op.identity}. Supply an explicit handler."
             )
         elif policy:
-            intent = Intent(op, values, *policy[:2], _revision(policy[2]))
+            intent = Intent.create(op, values, *policy[:2], _revision(policy[2]))
             grant = policy[3](intent)
             if type(grant) is not Approval:
                 raise EffectError(f"Denied {op.identity}.")

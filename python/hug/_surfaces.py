@@ -474,6 +474,7 @@ def _callbacks(tree, functions, blocked, aliases):
         if call.args and qualified in components:
             protect(call.args[0], reason)
         elif call.args and qualified in (
+            "hug.handle",
             "hug.action",
             "hug.button",
             "hug.require",
@@ -488,7 +489,12 @@ def _callbacks(tree, functions, blocked, aliases):
             ):
                 protect(kw.value, reason)
             elif (
-                (qualified == "hug.effect" and kw.arg in ("default", "simulate"))
+                qualified == "hug.handle"
+                or (
+                    qualified == "hug.effect_policy"
+                    and kw.arg in ("authorize", "audit", "revision")
+                )
+                or (qualified == "hug.effect" and kw.arg in ("default", "simulate"))
                 or (qualified == "hug.effects" and kw.arg in ("audit", "policy"))
                 or (qualified, kw.arg) == ("hug.Response", "background")
                 or kw.arg
