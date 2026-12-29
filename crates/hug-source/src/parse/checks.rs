@@ -53,6 +53,7 @@ struct Checks<'a> {
     findings: Vec<Diagnostic>,
     editor: Option<EditorIndex>,
     functions: BTreeMap<&'a str, &'a StmtFunctionDef>,
+    compositions: BTreeMap<&'a str, Vec<crate::StaticField>>,
     file_targets: BTreeMap<&'a str, TextRange>,
     forms: siblings::Fields<'a>,
     readers: BTreeMap<&'a str, Rc<siblings::Reader>>,
@@ -412,14 +413,25 @@ impl<'a> Checks<'a> {
                 .chain(&params.args)
                 .chain(&params.kwonlyargs)
                 .find(|arg| arg.parameter.name.as_str() == *name);
-            let supported = input.map_or(Some(false), |arg| {
-                if arg.default.is_some() {
-                    return Some(false);
-                }
-                arg.parameter
-                    .annotation()
-                    .map_or(Some(false), |hint| self.path_scalar(hint))
-            });
+            let supported = if let Some(fields) = self.compositions.get(function.name.as_str()) {
+                fields
+                    .iter()
+                    .find(|f| f.name == *name)
+                    .map_or(Some(false), |field| {
+                        field.annotation.as_deref().map(|ty| {
+                            field.required && matches!(ty, "str" | "int" | "float" | "bool")
+                        })
+                    })
+            } else {
+                input.map_or(Some(false), |arg| {
+                    if arg.default.is_some() {
+                        return Some(false);
+                    }
+                    arg.parameter
+                        .annotation()
+                        .map_or(Some(false), |hint| self.path_scalar(hint))
+                })
+            };
             if supported != Some(true) {
                 self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},
                     span, input.map(|arg| arg.range()),
@@ -832,6 +844,7 @@ fn analyze(
         findings: vec![],
         editor: editor.as_ref().map(|_| EditorIndex::default()),
         functions: BTreeMap::new(),
+        compositions: BTreeMap::new(),
         file_targets: BTreeMap::new(),
         forms: BTreeMap::new(),
         readers: BTreeMap::new(),
@@ -909,10 +922,14 @@ fn analyze(
             checks.hints = aliases::collect(body, &exports, &mut bindings);
             if text.contains("inject") {
                 for f in body.iter().filter_map(Stmt::as_function_def_stmt) {
-                    if let Some(reason) =
-                        super::composition::expand(f, body, &checks.hints, &mut vec![])
-                            .and_then(|c| c.unresolved)
-                    {
+                    let mut fields = vec![];
+                    let Some(review) =
+                        super::composition::expand(f, body, &checks.hints, &mut fields)
+                    else {
+                        continue;
+                    };
+                    checks.compositions.insert(f.name.as_str(), fields);
+                    if let Some(reason) = review.unresolved {
                         checks.report(
                             "HUG-COMPOSE-001",
                             "unresolved",

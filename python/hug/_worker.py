@@ -1416,13 +1416,18 @@ def _handler(
 
     function = raw(function)
     if getattr(function, "__hug_inject__", None):
-        from ._composition import Plan
-
-        composition = Plan(function)
+        composition = getattr(signature, "plan", None)
+        if composition is None or composition.function is not function:
+            raise ValueError(
+                "Resolve the composed signature before binding the operation."
+            )
         if binding and binding.kind in ("page", "stream"):
             raise ValueError("Compose eager operations only.")
         if signature.parameters.keys() != composition.fields.keys():
-            raise ValueError("Composition inputs changed. Review the loader declarations.")
+            raise ValueError(
+                "Composition inputs changed. Review the loader declarations."
+            )
+
         def composed(**kwargs):
             return composition.invoke(kwargs)
     else:

@@ -29,7 +29,10 @@ class Composition(unittest.TestCase):
 
         before = inspect.signature(comments), comments.__annotations__, comments.__doc__
         self.assertIs(hug.inject(article=load_article)(comments), comments)
-        self.assertEqual(before, (inspect.signature(comments), comments.__annotations__, comments.__doc__))
+        self.assertEqual(
+            before,
+            (inspect.signature(comments), comments.__annotations__, comments.__doc__),
+        )
         article = Article(42)
         self.assertEqual(comments(article), ["42"])
         with self.assertRaises(TypeError):
@@ -56,8 +59,10 @@ class Composition(unittest.TestCase):
         def location(city: str, *, country: str = "US") -> str:
             return city + country
 
-        @hug.inject(origin=hug.bind(location, prefix="from_"),
-                    destination=hug.bind(location, prefix="to_"))
+        @hug.inject(
+            origin=hug.bind(location, prefix="from_"),
+            destination=hug.bind(location, prefix="to_"),
+        )
         @hug.local()
         def journey(origin: str, destination: str) -> str:
             return origin + destination
@@ -70,7 +75,8 @@ class Composition(unittest.TestCase):
     def test_provider_and_spoofing(self):
         mod = ModuleType("composition_fixture")
         with patch.dict(sys.modules, {mod.__name__: mod}):
-            exec("""import hug
+            exec(  # noqa: S102 - isolated fixture module
+                """import hug
 events = []
 def identify(request):
     if request.authorization != "allowed":
@@ -84,13 +90,179 @@ def load(article_id: int, *, _actor) -> str:
 @hug.local()
 def comments(article: str) -> str:
     return article
-""", vars(mod))
+""",
+                vars(mod),
+            )
             with self.assertRaises(PermissionError):
                 mod.comments(article="spoof")
             with hug.TestClient(mod) as client:
                 for extra in ({"article": "spoof"}, {"_actor": "spoof"}):
-                    self.assertEqual(client.post("/comments", json={"article_id": 2, **extra}).status_code, 400)
-                self.assertEqual(client.post("/comments", json={"article_id": 2}).status_code, 403)
+                    self.assertEqual(
+                        client.post(
+                            "/comments", json={"article_id": 2, **extra}
+                        ).status_code,
+                        400,
+                    )
+                self.assertEqual(
+                    client.post("/comments", json={"article_id": 2}).status_code, 403
+                )
                 self.assertEqual(mod.events, [])
-                self.assertEqual(client.post("/comments", json={"article_id": 2}, headers={"Authorization": "allowed"}).json(), "2")
+                self.assertEqual(
+                    client.post(
+                        "/comments",
+                        json={"article_id": 2},
+                        headers={"Authorization": "allowed"},
+                    ).json(),
+                    "2",
+                )
                 self.assertEqual(mod.events, ["trusted"])
+
+    def test_registration_order_identity_and_denial(self):
+        for outside in (True, False):
+            mod = ModuleType("stack")
+            with patch.dict(sys.modules, stack=mod):
+                decorators = [
+                    "@hug.local()",
+                    "@hug.cli()",
+                    '@hug.post("/read")',
+                    "@hug.inject(article=load)",
+                ]
+                if outside:
+                    decorators.reverse()
+                exec(  # noqa: S102 - isolated fixture module
+                    """import hug
+events = []
+def load(article_id: int) -> str:
+    events.append(article_id)
+    return str(article_id)
+"""
+                    + "\n".join(decorators)
+                    + """
+def read(article: str) -> str:
+    return article
+""",
+                    vars(mod),
+                )
+                self.assertEqual(mod.read(article_id="42"), "42")
+                with hug.TestClient(mod) as client:
+                    self.assertEqual(
+                        client.post("/read", json={"article_id": 3}).json(), "3"
+                    )
+                self.assertEqual(mod.events, [42, 3])
+
+        def identity(n: int = 1) -> int:
+            """An ordinary function."""
+            return n
+
+        for register in (
+            hug.require(lambda n: n > 0, field="n", message="Positive"),
+            hug.ensure(lambda result: result > 0),
+            hug.cli(),
+            hug.post("/identity"),
+        ):
+            self.assertIs(register(identity), identity)
+            self.assertEqual(identity(-2), -2)
+            self.assertEqual(identity.__defaults__, (1,))
+
+        @hug.local(requires=lambda: False)
+        @hug.inject(article=article_lookup)
+        def denied(article: Article):
+            return article
+
+        with self.assertRaises(PermissionError):
+            denied(Article(42))
+
+    def test_invalid_graph(self):
+        def pair(a: Article, b: Article):
+            pass
+
+        with self.assertRaisesRegex(ValueError, "pair.a.*pair.b.*prefix"):
+            hug.call(hug.inject(a=article_lookup, b=article_lookup)(pair))
+
+        def recursive(item: Article) -> Article:
+            return item
+
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            hug.call(hug.inject(item=recursive)(recursive))
+
+        def wrong(item: str):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "wrong.item"):
+            hug.call(hug.inject(item=article_lookup)(wrong))
+
+    def test_async_validation_cleanup_and_aliases(self):
+        import asyncio
+
+        events = []
+
+        @hug.require(
+            lambda offset: offset >= 0, field="offset", message="Use zero or more"
+        )
+        async def pagination(*, offset: int = 0, limit: int = 20) -> int:
+            events.append((offset, limit))
+            return offset + limit
+
+        @hug.inject(page=hug.bind(pagination, aliases={"offset": "start"}))
+        def end(page: int) -> int:
+            return page
+
+        with self.assertRaises(hug.InputError) as error:
+            asyncio.run(hug.call(end, start="-1"))
+        self.assertEqual(error.exception.field, "start")
+        self.assertEqual(events, [])
+        self.assertEqual(asyncio.run(hug.call(end, start="1")), 21)
+        self.assertEqual(events, [(1, 20)])
+
+        async def load(code: int) -> str:
+            try:
+                events.append(code)
+                await asyncio.Event().wait()
+            finally:
+                events.append("closed")
+
+        @hug.local()
+        @hug.inject(item=load)
+        async def use(item: str):
+            events.append("handler")
+
+        async def cancel():
+            task = asyncio.create_task(use(code=3))
+            await asyncio.sleep(0)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(cancel())
+        self.assertEqual(events[-2:], [3, "closed"])
+
+    def test_effect_scope(self):
+        events = []
+
+        @hug.effect(
+            kind="read", default=lambda key_id: events.append(key_id) or "available"
+        )
+        def fetch(key_id: int) -> str:
+            events.append(key_id)
+            return "available"
+
+        def lookup(key_id: int) -> str:
+            return fetch(key_id)
+
+        @hug.inject(result=lookup)
+        @hug.effects(fetch, audit=events.append)
+        def show(result: str) -> str:
+            return result
+
+        self.assertEqual(hug.call(show, key_id=42), "available")
+        self.assertEqual(events.count(42), 1)
+        self.assertEqual(
+            [event["status"] for event in events if isinstance(event, dict)].count(
+                "started"
+            ),
+            1,
+        )
+
+
+def article_lookup(article_id: int) -> Article:
+    return Article(article_id)

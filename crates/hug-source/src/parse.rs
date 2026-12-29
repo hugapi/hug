@@ -374,8 +374,21 @@ fn select_body(
         // Only resolved examples and fixed relationships preserve the
         // signature. Opaque wrappers still need a trusted check.
         let dependencies = dependencies::count(&fields);
+        let known = function
+            .decorator_list
+            .iter()
+            .filter(|d| {
+                composition.is_some()
+                    && hug_import.is_some_and(|start| start < function.start())
+                    && matches!(
+                        d.expression.as_call_expr().and_then(checks::member),
+                        Some("inject" | "local")
+                    )
+            })
+            .count();
         if function.decorator_list.len()
             != dependencies
+                + known
                 + examples
                     .iter()
                     .filter(|case| case.source == "decorator")

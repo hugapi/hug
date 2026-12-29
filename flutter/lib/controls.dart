@@ -1611,13 +1611,27 @@ class _HugFormState extends State<HugForm> {
               liveRegion: true,
               child: Text('Loaded $_loaded. No submission yet.'),
             ),
-          for (final field in _fields)
+          for (final (index, field) in _fields.indexed) ...[
+            if (field['group'] is String &&
+                (index == 0 ||
+                    _fields.elementAt(index - 1)['group'] != field['group']))
+              Semantics(
+                header: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Text(
+                    field['group'],
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
             KeyedSubtree(
               key: ObjectKey(_focus[field['name']]),
               child: widget.inert && widget.fieldBuilder != null
                   ? widget.fieldBuilder!(field['name'], _control(field))
                   : _control(field),
             ),
+          ],
           if (widget.form['destructive'] == true)
             Text(
               'Destructive action',

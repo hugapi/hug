@@ -91,6 +91,24 @@ pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
 
 fn inspect(original: &Symbol) -> Option<Symbol> {
     let path = &original.path;
+    if original.composition.is_some() {
+        let text = source::read(path).ok()?;
+        let (parsed, metadata) = parse_source(path, &text).ok()?;
+        let body = example_body(path, &parsed.syntax().body)?;
+        let mut result = select_body(
+            path,
+            &text,
+            &body,
+            metadata,
+            false,
+            |name| name == original.name,
+            (super::Inputs::Disk, None),
+        )
+        .ok()?
+        .pop()?;
+        mark_fields(&mut result, original);
+        return Some(result);
+    }
     let declarations = declarations(path)?;
     let types = StubTypes::collect(&declarations.body);
     if !types.names.unique(&original.name) {

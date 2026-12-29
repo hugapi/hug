@@ -70,9 +70,7 @@ pub(super) fn expand(
     hints: &Aliases<'_>,
     fields: &mut Vec<StaticField>,
 ) -> Option<Composition> {
-    if calls(f).next().is_none() {
-        return None;
-    }
+    calls(f).next()?;
     let mut review = Composition {
         local: f
             .decorator_list
@@ -170,6 +168,13 @@ impl Tree<'_, '_> {
         {
             return Err(format!("{path}: use named parameters"));
         }
+        if binding.aliases.keys().any(|key| {
+            key.starts_with('_')
+                || links.contains_key(key)
+                || !f.parameters.iter().any(|p| p.name().as_str() == *key)
+        }) {
+            return Err(format!("{path}: alias only public loader leaves"));
+        }
         let (_, raw) = signature_with_aliases(f, self.hints);
         for p in f.parameters.iter().filter(|p| !p.name().starts_with('_')) {
             let name = p.name().as_str();
@@ -185,6 +190,18 @@ impl Tree<'_, '_> {
                     .ok_or_else(|| format!("{origin}: unresolved loader"))?;
                 if matches.next().is_some() || loader.start() >= f.start() {
                     return Err(format!("{origin}: cycle or ambiguous loader declaration"));
+                }
+                if let (Some(want), Some(actual)) = (
+                    p.annotation().and_then(super::annotation),
+                    loader.returns.as_deref().and_then(super::annotation),
+                ) {
+                    let simple =
+                        |ty: &str| matches!(ty, "str" | "bool" | "int" | "float" | "bytes");
+                    if simple(&want) && simple(&actual) && want != actual {
+                        return Err(format!(
+                            "{origin}: expected {want}, loader returns {actual}"
+                        ));
+                    }
                 }
                 let label = if child.name.starts_with('_') {
                     "private loader"
