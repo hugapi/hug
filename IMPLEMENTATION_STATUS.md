@@ -3,7 +3,7 @@
 **Bespoke applications · partial, experimental.** The [acceptance matrix](docs/unique-apps.md) separates the eight local trials, independent review findings, simulated phones and unverified platforms. The two HOPE-9999 proposals are drafts.
 The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
 omission, an explicit None and typed values for public scalar inputs and
-choices. Projection stays import-free. The form needs an explicit route
+choices, including [local dates and times](docs/temporal.md#compose-a-form). Projection stays import-free. The form needs an explicit route
 before submission.
 Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
 It uses a local release directory and caches verified builds for offline rollback.

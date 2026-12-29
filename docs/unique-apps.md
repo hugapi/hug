@@ -9,7 +9,7 @@ activate a beta, publish a package or sign with personal keys.
 | --- | --- | --- |
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. AOSP upgrades 5 through 9, cold boots, search, delete, Undo and continued typing passed. |
-| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields, including nullable values. Existing interfaces still have their own representations. |
+| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields, including nullable values and local dates and times. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
@@ -26,10 +26,10 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10–17 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, Bloom visit, plugin | Pocket 10–17 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
-| Android | Canvas, Pocket, Ink, Bloom, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| Android | Canvas, Pocket, Ink, Bloom album and visit, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
 | Web | six sites | — | offline cache on two, Pocket upgrade and rollback | headless Chromium and Firefox | simulated phone and desktop, no hosted deployment |
 
@@ -1131,7 +1131,7 @@ restores its draft. Enter value applies the field's rules to the typed
 value, including an empty string. Python checks requests independently.
 A journal entry always needs a label and integer cents. Its fields cannot
 be nullable. This trial covers public scalar and text-choice controls.
-Dates, lists, dependencies and private inputs remain outside this projection.
+Lists, dependencies and private inputs remain outside this projection.
 
 ### Public scalar limits
 
@@ -1333,3 +1333,39 @@ The separate Ledger progression, installed plugin, independent client,
 failure cases and 12 Chromium accessibility and overflow checks passed.
 The hosted workflow has not been run. The web tests used simulated widths
 and the Linux trials used isolated virtual displays.
+
+### Local calendar and clock controls
+
+With the installed a7b795f0 wheel, the [Bloom visit planner](../examples/unique/bloom/README.md#plan-a-care-visit)
+used the same function for static inspection and the live route. No temporal
+defaults appeared in the projection. Browser Studio previewed a datetime
+field, saved a label edit without changing its control, then undid it.
+To reproduce the browser checks in a fresh profile, run
+
+```sh
+for engine in chromium firefox; do
+  python -I browser_tests/unique_temporal.py examples/unique/bloom "visit-$engine" --browser "$engine"
+done
+```
+
+Both engines submitted values through the installed ASGI binder, including
+a wall time inside a daylight saving gap. They distinguished default omission
+from JSON null. Python rejected impossible dates, offsets and an end before
+the start. The private Linux runner rejected 2100-02-29 locally and retained
+2028-02-29 after picker cancellation. On an isolated AOSP 35 emulator, the
+x86-64 APK passed v2 verification with a disposable development identity.
+The calendar opened on the typed leap day. Confirming 09:30 on the clock
+kept 01.125 seconds. A finish of 10:30:01.456 returned 60 whole minutes.
+The accessibility tree and two service requests confirmed both submissions.
+The service ran separately on loopback through an emulator reverse port.
+This was a clean install and cold launch. No physical device trial or
+production signature is claimed.
+
+Local checks passed 752 Rust tests, workspace formatting and Clippy,
+58 installed surface, 84 managed, 18 use-contract, six temporal, 11 nullable,
+four parity, five host fixtures, 13 Studio session and 46 Flutter runner
+tests. Flutter analysis, the HOPE index and the wheel installation check
+passed. Both engines repeated the projection, offline and upgrade trials.
+Chromium repeated the eight workflows including the PTY, 12 accessibility
+and overflow checks, failure cases and the Ledger progression. The previous
+independent review does not cover these calendar controls.
