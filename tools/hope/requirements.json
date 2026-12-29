@@ -3718,6 +3718,7 @@
     "source": [
       "docs/first-minutes.md",
       "tools/check_first_minutes.py",
+      "tests/test_runtime.py",
       "crates/hug-cli/src/main.rs",
       "python/hug/_worker.py",
       "crates/hug-core/src/lib.rs"
@@ -4353,7 +4354,7 @@
     "section": "Explain every suggested control",
     "area": "Flutter",
     "category": "normative",
-    "description": "Offer only relevant result conversions for image, bytes, table and array declarations before invocation.",
+    "description": "Offer only relevant result conversions for image, bytes, table and array declarations before invocation. Show the index warning only for the DataFrame among those choices.",
     "source": [
       "flutter/lib/adaptation.dart"
     ],
@@ -4423,7 +4424,7 @@
     "section": "Style the same screen at several sizes",
     "area": "Flutter",
     "category": "normative",
-    "description": "Reflow a pair of private image previews without replaying the form and retain selectable text when a preview is malformed or oversized.",
+    "description": "Keep the author heading when revealing text below two images. Reflow without replaying the form and retain the heading and selectable text for malformed or oversized previews.",
     "source": [
       "flutter/lib/controls.dart",
       "flutter/lib/image_proof.dart"
@@ -5340,7 +5341,7 @@
     "section": "Keep four decisions separate",
     "area": "Time",
     "category": "example",
-    "description": "Order both occurrences of a repeated hour by instant, include the 23-hour day, and bound previous days, leap February and a week spanning New Year.",
+    "description": "Order both occurrences of a repeated hour by instant, page within transition days, include the 23-hour day, and bound previous days, leap February and a week spanning New Year.",
     "source": [
       "examples/household_clock/app.py"
     ],
@@ -6326,11 +6327,13 @@
     "category": "guidance",
     "description": "Reopen authored applications after external source changes.",
     "source": [
-      "designer/ARCHITECTURE.md"
+      "designer/ARCHITECTURE.md",
+      "designer/compat/653a1b15-repair.patch",
+      "docs/designer.md"
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Verify a conflicting rename, repair, undo and independent run.",
+    "gap": "Verify readable old and new field names in both Studio hosts, explicit order and mapping choices, undo, stale refusal and an independent run after reopening. The repair widget tests live in a patch for the paired editor.",
     "state": "Partial"
   },
   {
@@ -7202,7 +7205,7 @@
     "section": "A field stays together",
     "area": "Presentation",
     "category": "normative",
-    "description": "Bring invalid adaptation fields into view with focus and an error before allowing preview.",
+    "description": "Bring invalid adaptation fields into view with focus and an error before allowing preview. Keep the example input editor mounted when the expected result fails validation again.",
     "source": [
       "flutter/lib/adaptation.dart"
     ],
@@ -8118,7 +8121,6 @@
     "category": "normative",
     "description": "Reopen an exported image function after a hand edit, resolve a stale save and run the edited application independently of Studio.",
     "source": [
-      "designer/compat/rehearse_owned.py",
       "python/hug/_workflow_function.py",
       "designer/tools/check_form.py",
       "tests/owned_image.py",
@@ -8299,7 +8301,7 @@
     "section": "One reviewed call at a time",
     "area": "Authoring",
     "category": "normative",
-    "description": "Offer explicit table conversions for a pandas DataFrame factory returning Self. Request records only after selecting the conversion and previewing. Withhold the records choice for Series, an unrelated module or a static method.",
+    "description": "Offer explicit table conversions for a pandas DataFrame factory returning Self. Explain index loss and reset_index() before preview. Request records only after selection and preview. Withhold the warning and records choice for Series, an unrelated module or a static method.",
     "source": [
       "flutter/lib/adaptation.dart"
     ],
@@ -10599,5 +10601,135 @@
       "browser_tests/test_flutter_accessibility.py::FlutterAccessibility.test_transferred_draft_descriptions"
     ],
     "gap": "Installed Flutter renderer and Pillow in Chromium. The description signals presence only. Literal values before focus and screen reader speech are unverified."
+  },
+  {
+    "id": "309-clock-readers",
+    "hope": "309",
+    "section": "Public tables and pagination",
+    "area": "Persistence",
+    "category": "example",
+    "description": "Follow catalog, recent and timer continuations to the last page with the installed CLI. Filter the timeline and identify invalid cursor and limit fields. Reject malformed paging inputs in all four Python readers without masking a store error.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/store.py",
+      "python/hug/_components.py",
+      "python/hug/_worker.py",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_clock.py::ClockTests.test_installed_readers_follow_continuations",
+      "tests/test_household_clock.py::ClockTests.test_reject_invalid_paging_without_hiding_store_failures"
+    ],
+    "gap": "Disposable local journal. No rendered tables or concurrent writes."
+  },
+  {
+    "id": "311-table-heading",
+    "hope": "311",
+    "section": "Style the same screen at several sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep one author heading and hint for a table with or without two images. Place the heading above the images and retain accessible cells after resizing without another submission.",
+    "source": [
+      "flutter/lib/controls.dart",
+      "flutter/lib/image_proof.dart",
+      "flutter/test/image_proof_test.dart"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Run “Table heading with two images” and “Table heading with no images” separately. Their conditional Dart title is outside the supported single-variable selector syntax. The image-only checks do not exercise a table.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "311-adapt-focus",
+    "hope": "311",
+    "section": "Style the same screen at several sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep the focused example inputs and expected result visible as the window shrinks. Tab through Preview and back to the first action. Keep Edit and Save above copy feedback and save only on activation.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Keep the active example visible through resize and Tab wrap",
+      "flutter/test/adaptation_test.dart::Copy feedback leaves keyboard Save visible until activation"
+    ],
+    "gap": "Widget tests with simulated bridge and clipboard. No system clipboard or window manager check."
+  },
+  {
+    "id": "328-index-warning",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Adaptation",
+    "category": "guidance",
+    "description": "Explain DataFrame index loss and reset_index() in target help without creating files. Show the warning before the terminal guide asks for a result choice.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_adapt_guide.py",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt.py::AdaptTests.test_target_help_explains_table_index_loss",
+      "tests/test_adapt_guide.py::AdaptGuide.test_review_correct_and_approve"
+    ],
+    "gap": "Requires a pseudo-terminal. The guide uses math.sqrt to check the general result prompt."
+  },
+  {
+    "id": "328-index-export",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Adaptation",
+    "category": "example",
+    "description": "Warn in generated Python that record and column conversions omit a named DataFrame index. Check both outputs before and after an explicit reset_index() edit and preserve the index in the raw result.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_adapt_guide.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_table_choices_omit_named_index_until_explicit_python_edit"
+    ],
+    "gap": "Requires pandas. One named index with no column name collision."
+  },
+  {
+    "id": "321-greeting-source",
+    "hope": "321",
+    "section": "One installation, native startup",
+    "area": "Packaging",
+    "category": "example",
+    "description": "Accept a complete source archive fixture and reject omission of the greeting test, its recovery driver or the native smoke helper.",
+    "source": [
+      "MANIFEST.in",
+      "tools/check_wheel.py",
+      "tests/test_first_minutes.py",
+      "tools/check_first_minutes.py",
+      "flutter/native_smoke.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_packaging_sdist.py::SourceExercises.test_setuptools_metadata_and_directories_are_allowed",
+      "tests/test_packaging_sdist.py::SourceExercises.test_missing_workspace_and_exercise_inputs"
+    ],
+    "gap": "Synthetic archive only. Check a built source distribution separately. No renderer is launched."
+  },
+  {
+    "id": "333-owned-image-browser",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Studio",
+    "category": "example",
+    "description": "Check the visible structured-example error and failed refresh in Studio. Run the saved image application separately and check the labelled result before and after loading an example.",
+    "source": [
+      "designer/compat/rehearse_owned.py",
+      "designer/flutter/rehearse.py",
+      "tests/owned_image.py",
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The paired Chromium rehearsal needs separate Studio helpers and an application launcher. The installed protocol test does not inspect the dialog or rendered results.",
+    "state": "Implemented but unverified"
   }
 ]
