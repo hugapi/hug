@@ -5,7 +5,7 @@ Follow [hug's pinned proposals](../ROADMAP.md), especially
 [HOPE 326](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires evidence from both desktop and browser for each applicable gate.
 Native is the default for `hug design` and `hug ui`. Check the default
-with Qt installed and absent, `hug design --web`, `hug web`, and URL-only `--no-open`.
+with the matched Flutter wheels and with a missing renderer, `hug design --web`, `hug web`, and URL-only `--no-open`.
 A missing desktop dependency must give instructions without opening a browser.
 These gates belong to hug studio. hug tracks its own gates. Work can
 overlap. A gate needs evidence for the whole outcome, including failure

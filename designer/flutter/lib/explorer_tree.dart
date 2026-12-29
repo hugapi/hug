@@ -147,6 +147,16 @@ class _TreeState extends State<_Tree> {
   @override
   Widget build(BuildContext context) {
     final module = view['module'] as String;
+    final enabled =
+        widget.initial['project_browser'] == true &&
+        view['project_browser'] == true;
+    final package = !enabled || results != null
+        ? null
+        : switch (view['module_kind']) {
+            'project' when module.isEmpty => '',
+            'package' || 'namespace' => _packageName(module, '.'),
+            _ => null,
+          };
     final calls = _items(view['callables']);
     final allSurfaces = {for (final call in calls) ..._authored(view, call)};
     final query = text.text;
@@ -224,6 +234,18 @@ class _TreeState extends State<_Tree> {
                             label: const Text('Edit project'),
                             onPressed: busy ? null : () => load(() => expand()),
                           ),
+                          if (package != null)
+                            LaunchActions.project(
+                              key: ValueKey(('picker', package)),
+                              call: widget.request,
+                              package: package,
+                              busy: busy,
+                            )
+                          else if (enabled)
+                            LaunchActions.status(
+                              call: widget.request,
+                              busy: busy,
+                            ),
                         ],
                       ),
                       if (busy) const LinearProgressIndicator(),

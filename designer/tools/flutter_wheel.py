@@ -28,7 +28,7 @@ def assemble(commit, bundle, out):
         return git("show", f"{revision}:designer/flutter/{name}.py")
 
     files["hug_studio/__main__.py"] = source("entry")
-    for name in ("launch", "web_host"):
+    for name in ("launch", "web_host", "website"):
         data = source(name)
         if (bundle / (name + ".py")).read_bytes() != data:
             raise ValueError("Rebuild Flutter from this revision.")

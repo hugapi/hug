@@ -83,8 +83,8 @@ provider changes on disk, reopen the page and review access again.
 ## What can be shared
 
 Use a public, undecorated function in the same module. It can take no
-arguments or [named text inputs](components.md). Keep its body to a literal return of headings, text, rows
-or columns. The [hug section guide](../../docs/sections.md) describes
+arguments or [named text inputs](components.md). Return headings, text,
+rows, columns, fixed page links and mounted images. The [hug section guide](../../docs/sections.md) describes
 the recognized calls. Restrict insertion and shared edits to simple ASCII
 function names. Computed content and actions stay in Python.
 
@@ -95,6 +95,34 @@ in other projects yourself. Previews for one shared change have a
 combined 16 MiB limit. Stale files, unsupported references, unresolved
 providers and ambiguous placements require another review or an edit
 in Python.
+
+## Reuse a map and a page link
+
+In a file that already mounts `/media` and defines a public page at
+`/details`, put this column inside a public page layout.
+
+```python
+hug.column(
+    hug.heading("Tool map", level=2),
+    hug.image("/media/plan.png", alt="Floor plan"),
+    hug.link("View tools", "/details"),
+)
+```
+
+Open the file in hug studio. Choose **Create shared section** on this
+column and name it `guide`. Check the link destination and alternative
+text in **Review Python**. Save, then choose **Insert shared section**
+on another group and select `guide`. The page calls the same Python
+helper at both locations. **Detach section** turns one call back into
+local components. Change its image or link independently.
+
+**Compare page sizes** shows an image placeholder and a disabled link.
+The editor does not load the file. Flutter apps need a local PNG. Use an
+empty alternative only for decoration. Each destination checks its own
+access. For public pages, **Design** opens the destination in the editor.
+Follow the return link with the placement number to find the exact call.
+For a protected destination, [review the protected link](run.md#test-a-protected-link)
+on the saved placement.
 
 ## Repair a missing menu destination
 

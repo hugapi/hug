@@ -1,21 +1,21 @@
 # hug studio for hug 3
 
-Open an existing Python function, select its controls, and review the change
-before saving. For a literal hug page, inspect the layout and follow the
-relationships between a form and its readers. hug studio is an optional
-local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
-and [known limitations](BACKLOG.md) before using it on a project.
+Open a project with `hug design .` or `hug design --web .`. Select a form,
+field or result on one canvas. Switch between **Desktop**, **Tablet** and
+**Phone**, or choose **Compare** to see the same draft at two sizes.
+Styles apply to all platforms unless you set an explicit override.
+[Try the activities walkthrough](VISUAL_AUTHORING.md) or
+[start with a blank folder](flutter/README.md). Preview is static.
+Run imports trusted Python and may have lasting effects.
 
-**Desktop is the default.** For the [native editor](docs/native.md), use a
-fresh virtual environment and a trusted wheelhouse with matching protocol
-28 wheels for hug and hug studio, plus PySide6-Essentials and shiboken6.
+The private Linux build uses Flutter for both hosts. Install a matched
+set of hug, hug-studio and hug-flutter wheels in a fresh environment.
 
 ```sh
-python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[app,studio]"
 ```
 
-For a browser-only installation, use `"hug[studio]"`. Run these commands
-from the project directory. Replace `TARGET` with a function name such as
+Run these commands from the project directory. Replace `TARGET` with a function name such as
 `calculate_shipping` or a page module such as `board.py`.
 
 | Task | Desktop | Browser |
@@ -25,7 +25,7 @@ from the project directory. Replace `TARGET` with a function name such as
 
 Either editor can launch a desktop window or a browser app for an
 ordinary function or composed page. The [run guide](docs/run.md) covers
-registered forms and access checks. Desktop use requires Qt. To inspect
+registered forms and access checks. To inspect
 an ordinary form without importing Python, try `hug web --preview TARGET`.
 For older development builds,
 follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
@@ -165,6 +165,42 @@ Moving past the boundary of **Parcel** moves the entire parcel.
 In a page form, choose an individual input for clear or focus after success.
 A group has no single input to receive focus.
 
+## Format numbers in a result
+
+Select the result for a list of records. Choose **Automatic**, **Table**,
+**Cards**, **List** or **Grid**. Under **Number display**, set decimal
+places for a visible integer or float. **Original** shows the source
+number. The display uses a decimal point and rounds ties away from zero.
+Search matches the visible text on the loaded page. The underlying
+numbers stay unchanged.
+
+Try two decimal places in **Shared**, then **Original** in **Narrow**.
+A target override replaces the full set of number formats for that target.
+**Reset decimals** returns to inheritance. Review the layout diff to see
+exactly which fields change.
+
+## Reuse a result view
+
+Suppose `stock()` and `reserved()` return lists of the same dataclass.
+Choose the table, card or custom view for **Stock Result**. Select
+**Reserved Result**, choose **Use another result view**, then **Follow
+stock**. The reserved results now use the stock display rules at every
+width. The link replaces the previous mapping on the destination. Check
+the columns in each preview, especially any that were previously hidden.
+
+The link shares presentation only. Each function keeps its own access
+checks, records and refresh schedule. In the running app you can search
+one table without filtering the other. Use **Edit view on stock** to
+change both. Choose **Detach and keep appearance** to make a separate
+copy, then edit it independently.
+
+Both readers must be visible in the same module with matching public
+field names, order and types. Studio offers only readers with a saved
+or drafted view. Disconnect prefills first. You cannot follow a reader
+that already follows another. If a type changes, review the proposed
+unlink before saving. An automatic replacement view can show additional
+public fields. Missing or ambiguous readers can require a manual edit.
+
 ## Inspect the post board
 
 ```sh
@@ -174,7 +210,20 @@ cd "$WORK/board"
 hug design --web board.py:home
 ```
 
-Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
+Select the form. Choose **Show table** to follow its connection. With
+one writer, use **Connect form**. With several writers, **Table events**
+lets you check every form that should trigger a read. Choose **Mark stale**
+and one form to show a notice instead. Polling continues independently.
+**Disconnect** removes all success connections to this table. Review
+the Python diff before saving. A table that notifies other signed-in
+users needs a Python edit so you can check who receives the notice.
+
+To trace a fixed public destination in the same file, choose **Design**
+by the form or link. The destination lists its incoming connections.
+Choose **Show success from** or **Show link from** to return to the
+exact component. These controls inspect source without submitting forms.
+
+Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
 to choose which fields clear and where focus returns. Follow the link
 to the table. [Table options](docs/table.md) lets you reorder columns,
 change the page size and adjust automatic refresh. To let visitors choose a category,

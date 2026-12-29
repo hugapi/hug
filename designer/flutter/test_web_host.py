@@ -6,6 +6,7 @@ import os
 import sys
 import sysconfig
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
@@ -279,6 +280,7 @@ class WebHost(unittest.TestCase):
             "run",
             "libraryrun",
             "adaptive_run",
+            "project_browser_start",
             "interfacetest",
             "exampletest",
             "create",
@@ -297,6 +299,104 @@ class WebHost(unittest.TestCase):
         self.pipe.request.side_effect = RuntimeError("private traceback")
         self.assertNotIn("private", self.api("open", expected=500))
         self.assertEqual(self.pipe.request.call_count, 2)
+
+    def test_rename_needs_a_prior_open_and_an_exact_reviewed_mapping(self):
+        project = self.root / "shipping"
+        project.mkdir()
+        source = project / "rates.py"
+        settings = project / "rates.hug.toml"
+        original = SOURCE.replace(b"weight: float", b"weight: float, express: bool")
+        renamed = original.replace(b"weight", b"mass")
+        saved = b"""[fee]
+button = "Estimate"
+order = ["express", "weight"]
+[fee.fields.weight]
+label = "Mass (kg)"
+hint = "Include packaging"
+[sibling]
+button = "sibling-canary"
+"""
+        settings.write_bytes(saved)
+        scripts = Path(sysconfig.get_path("scripts"))
+
+        def connect():
+            session = self.enterContext(
+                Session(
+                    scripts / "hug-studio",
+                    [
+                        "--project",
+                        str(project),
+                        "--hug",
+                        str(scripts / "hug"),
+                        "--hug-protocol",
+                        PROTOCOL_TAG,
+                    ],
+                    native=True,
+                )
+            )
+            self.server.session = Forms(session, directory=True)
+            self.api("project")
+
+        source.write_bytes(renamed)
+        connect()
+        self.api("open", target=0, expected=409)
+        source.write_bytes(original)
+        self.api("rescan")
+        self.api("open", target=0)
+        for extra in (True, False):
+            code = (
+                renamed.replace(b"mass: float", b"mass: float, volume: float")
+                if extra
+                else renamed
+            )
+            source.write_bytes(code)
+            self.api("rescan")
+            doc = self.api("open", target=0)
+            self.assertEqual(
+                doc["repair"]["candidates"], ["mass", "volume"] if extra else ["mass"]
+            )
+            draft = {"target": 0, "revision": doc["revision"]}
+            self.assertEqual(self.api("status", target=0)["revision"], doc["revision"])
+            self.api("review", overrides={}, expected=409, **draft)
+            order = "reset" if extra else "remap"
+            for fields in (
+                {},
+                {"weight": None},
+                {"weight": "express"},
+                {"weight": "unknown"},
+            ):
+                self.api(
+                    "repair",
+                    mode="review",
+                    plan={"fields": fields, "order": order},
+                    expected=409,
+                    **draft,
+                )
+            plan = {"fields": {"weight": "mass"}, "order": order}
+            self.api("repair", mode="save", plan=plan, expected=409, **draft)
+            review = self.api("repair", mode="review", plan=plan, **draft)
+            self.assertIn("mass", review["diff"])
+            self.assertNotIn("sibling-canary", json.dumps(review))
+            save = dict(draft, mode="save", digest=review["digest"])
+            if extra:
+                other = {"fields": {"weight": "volume"}, "order": order}
+                self.api("repair", plan=other, expected=409, **save)
+                source.write_bytes(renamed)
+                self.api("repair", plan=plan, expected=409, **save)
+            self.assertEqual(settings.read_bytes(), saved)
+            self.assertEqual(source.read_bytes(), renamed)
+        result = self.api("repair", plan=plan, **save)
+        self.assertEqual(result["overrides"]["order"], ["express", "mass"])
+        self.api("repair", plan=plan, expected=409, **save)
+        connect()
+        reopened = self.api("open", target=0)
+        self.assertEqual(reopened["overrides"], result["overrides"])
+        self.assertEqual(
+            tomllib.loads(settings.read_text()),
+            tomllib.loads(saved.replace(b"weight", b"mass").decode()),
+        )
+        self.assertEqual(source.read_bytes(), renamed)
+        self.assertCountEqual(project.iterdir(), [source, settings])
 
     def test_create_only_a_reviewed_function_in_a_directory(self):
         project = self.root / "empty"
@@ -330,9 +430,14 @@ class WebHost(unittest.TestCase):
             "result": "float",
         }
         self.server.session = Forms(session)
+        self.api("sketch_signature", expected=409, signature=signature)
         self.api("stub", expected=409, signature=signature, mode="review")
         self.server.session = Forms(session, directory=True)
         self.assertTrue(self.api("project")["can_create"])
+        self.api("sketch_signature", expected=409, signature=signature, mode="save")
+        self.assertEqual(
+            self.api("sketch_signature", signature=signature), {"valid": True}
+        )
         self.api("stub", expected=409, signature=signature, mode="review", page={})
         plan = self.api("stub", signature=signature, mode="review")
         self.assertIn("raise NotImplementedError", plan["diff"])
@@ -376,6 +481,92 @@ class WebHost(unittest.TestCase):
         self.api("open", target=saved["target"], expected=409)
         self.api("review", target=saved["target"], expected=409)
 
+    def test_sketch_review_save_open_and_content_only_run_review(self):
+        project = self.root / "blank"
+        project.mkdir()
+        scripts = Path(sysconfig.get_path("scripts"))
+        suffix = ".exe" if os.name == "nt" else ""
+        session = self.enterContext(
+            Session(
+                scripts / ("hug-studio" + suffix),
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / ("hug" + suffix)),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        draft = {
+            "record": "Activity",
+            "path": "activities.py",
+            "reader": "activities",
+            "writer": "create_activity",
+            "parameter": "activity",
+            "fields": [{"name": "title", "kind": "str"}],
+            "timestamp": "recorded",
+            "visual": {
+                "members": [],
+                "blocks": [
+                    {
+                        "id": "intro",
+                        "kind": "card",
+                        "children": [
+                            {"id": "hello", "kind": "heading", "text": "My journal"}
+                        ],
+                    }
+                ],
+            },
+        }
+        self.server.session = Forms(session)
+        self.api("sketch", mode="review", expected=409, **draft)
+        self.server.session = Forms(session, directory=True)
+        self.assertTrue(self.api("project")["can_create"])
+        self.api("sketch", mode="review", expected=409, acknowledged=True, **draft)
+        preview = self.api("sketch", mode="preview", **draft)
+        self.assertTrue(preview["visual"]["sketch"])
+        self.assertNotIn("digest", preview)
+        approved = self.api("sketch", mode="review", **draft)
+        self.assertIn("raise NotImplementedError", approved["diff"])
+        self.assertIn("hug.layout.toml", approved["diff"])
+        save = {**draft, "mode": "save", "digest": approved["digest"]}
+        self.api("sketch", expected=409, **save)
+        self.assertEqual(list(project.iterdir()), [])
+        saved = self.api("sketch", acknowledged=True, **save)
+        target = saved["target"]
+        self.api("location", target=target, revision="blank", expected=409)
+        opened = self.api("open", target=target)
+        location = self.api("location", target=target, revision=opened["revision"])
+        self.assertEqual(location["line"], saved["body_line"])
+        scope = "activities.py"
+        view = self.api("rescan")["adaptive"]
+        self.assertIsNone(view["run_scope"])
+        self.assertEqual(view["visual"]["design"]["members"], [])
+        self.assertTrue(view["visual"]["nested"])
+        run = {"scope": scope, "surface": "flutter_web"}
+        self.api("adaptive_run_review", expected=409, **run)
+        source = project / scope
+        self.assertEqual(source.read_text(), approved["source"])
+        source.write_text(
+            'from pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
+            + approved["source"].replace(
+                "raise NotImplementedError", "_items.append(activity)"
+            )
+        )
+        visual = self.api("rescan")["adaptive"]["visual"]
+        self.assertEqual(visual["sections"], [])
+        self.assertEqual(visual["design"]["blocks"], draft["visual"]["blocks"])
+        self.api("adaptive_run_review", expected=409, visual_revision="stale", **run)
+        review = self.api(
+            "adaptive_run_review", visual_revision=visual["revision"], **run
+        )
+        self.assertEqual(review["functions"], [])
+        self.assertEqual(review["visual_revision"], visual["revision"])
+        self.assertFalse((project / "imported").exists())
+
     def test_project_approval_recovery_and_deferred_discovery(self):
         forms = Forms(self.pipe, directory=True)
         self.server.session = forms
@@ -390,7 +581,7 @@ class WebHost(unittest.TestCase):
         self.assertEqual(state["targets"][0]["target"], 1)
         self.assertFalse(state["can_create"])
         self.pipe.request.reset_mock()
-        for op in ("open", "stub", "create", "exampletest"):
+        for op in ("open", "stub", "sketch", "create", "exampletest"):
             self.api(op, expected=409)
         self.api("library", expected=403)
         self.pipe.request.assert_not_called()
@@ -403,11 +594,135 @@ class WebHost(unittest.TestCase):
         self.server.session = Forms(self.pipe, library=True)
         self.assertTrue(self.api("project")["library"])
         self.api("stub", expected=403)
+        self.api("sketch_signature", expected=403)
+        self.api("sketch", expected=403)
         self.api("libraryrun", approval="stale", expected=409)
         self.api("libraryinspect", trust=True, expected=409)
         self.pipe.request.assert_not_called()
         self.api("library", module="calendar")
         self.pipe.request.assert_called_once_with("library", module="calendar")
+
+    def test_helper_retirement_cancels_the_pending_launch(self):
+        project = self.root / "scope"
+        project.mkdir()
+        source = project / "app.py"
+        original = b"""import hug
+from pathlib import Path
+Path("imported").touch()
+
+def write(note: str) -> str:
+    return note
+
+def notes():
+    return hug.column(hug.heading("New"), hug.form(write,key="entry"))
+
+@hug.page("/desk")
+def desk():
+    return hug.column(hug.heading("Desk"), notes())
+"""
+        source.write_bytes(original)
+        scripts = Path(sysconfig.get_path("scripts"))
+        suffix = ".exe" if os.name == "nt" else ""
+        session = self.enterContext(
+            Session(
+                scripts / ("hug-studio" + suffix),
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / ("hug" + suffix)),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        self.server.session = Forms(session)
+
+        def page(catalog):
+            return next(
+                t.get("target", i)
+                for i, t in enumerate(catalog["targets"])
+                if t["name"] == "desk" and not t.get("removed")
+            )
+
+        index = page(self.api("project"))
+        for event in ("rescan", "actors"):
+            selected = {
+                "target": index,
+                "revision": self.api("open", target=index)["revision"],
+                "focus_node": "0.1.1/field/note",
+            }
+            review = self.api("runreview", surface="flutter_web", **selected)
+            self.assertEqual(review["page_context"]["focus"]["section"], "notes")
+            source.write_bytes(original.replace(b"notes()", b"new_notes()"))
+            self.assertEqual(page(self.api(event)), index)
+            source.write_bytes(original)
+            self.assertEqual(page(self.api("rescan")), index)
+            self.assertEqual(
+                self.api("open", target=index)["revision"], selected["revision"]
+            )
+            self.api(
+                "run",
+                expected=409,
+                approval=review["approval"],
+                trust=True,
+                target=index,
+                revision=selected["revision"],
+            )
+            self.assertFalse(self.api("runstatus")["running"])
+            self.assertEqual(set(project.iterdir()), {source})
+
+    def test_read_only_public_default_previews(self):
+        source = self.root / "inputs.py"
+        source.write_text(
+            "from pathlib import Path\n"
+            "from typing import Literal\n"
+            "Path(__file__).with_name('imported').touch()\n"
+            "def convert(strict: bool = True, other: bool | None = False, "
+            "amount: int = 9007199254740993, minimum: int | None = 0, "
+            "rate: float = 0.25, mode: Literal['slow', 'fast'] | None = 'fast', "
+            "missing: bool | None = None, key: int = 12345, "
+            "word: str = 'private text', computed: int = calculate()):\n"
+            "    Path(__file__).with_name('called').touch()\n"
+        )
+        scripts = Path(sysconfig.get_path("scripts"))
+        session = self.enterContext(
+            Session(
+                scripts / "hug-studio",
+                [
+                    "--source",
+                    str(source),
+                    "--hug",
+                    str(scripts / "hug"),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        self.server.session = Forms(session)
+        target = self.api("project")["targets"][0]["target"]
+        doc = self.api("open", target=target)
+        self.assertEqual(doc["preview_choices"], {"mode": 1})
+        for field in doc["fields"]:
+            self.assertNotIn("default", field)
+        self.assertEqual(
+            {
+                f["name"]: f["preview_default"]
+                for f in doc["fields"]
+                if "preview_default" in f
+            },
+            {
+                "strict": True,
+                "other": False,
+                "amount": "9007199254740993",
+                "minimum": "0",
+                "rate": "0.25",
+            },
+        )
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse((self.root / "called").exists())
 
     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
         project = self.root / "project"

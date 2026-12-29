@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import sysconfig
@@ -41,10 +42,15 @@ PROJECT = frozenset(
         "actors",
         "open",
         "status",
+        "repair",
         "review",
         "preview",
         "save",
+        "sketch_signature",
+        "sketch_functions",
+        "sketch_functions_undo",
         "stub",
+        "sketch",
         "location",
         "jump",
         "runreview",
@@ -53,14 +59,24 @@ PROJECT = frozenset(
         "stop",
         "project_tree",
         "project_search",
+        "project_browser_review",
+        "project_browser_start",
         "adaptive_scope",
         "adaptive_layout",
+        "adaptive_refresh",
+        "reference_label",
+        "reference_link",
         "adaptive_undo",
         "adaptive_run_review",
         "adaptive_run",
         "create",
         "suggest",
         "manage",
+        "image_preview",
+        "website",
+        "websiteundo",
+        "page_style",
+        "page_style_undo",
         "layout",
         "reverse",
         "history",
@@ -71,7 +87,13 @@ PROJECT = frozenset(
         "interfacetest",
     ]
 )
-RESTRICTED = {"run", "libraryrun", "adaptive_run", "libraryinspect"}
+RESTRICTED = {
+    "run",
+    "libraryrun",
+    "adaptive_run",
+    "libraryinspect",
+    "project_browser_start",
+}
 
 
 def check_tools():
@@ -128,6 +150,26 @@ def session_args(target):
     return ["--source", str(path), *(["--function", name] if separator else []), *tail]
 
 
+def _preview_default(field):
+    # Always strip raw defaults. Core has already redacted sensitive names
+    # and computed values. Only carry public checkbox states and numeric
+    # display text to Flutter, preserving integers beyond JS precision.
+    value = field.pop("default", None)
+    if (
+        field.get("required") is not False
+        or field.get("reference")
+        or not isinstance(value, str)
+    ):
+        return
+    control = field["control"].removeprefix("nullable_")
+    if control == "checkbox" and value in ("True", "False"):
+        field["preview_default"] = value == "True"
+    elif control in ("number", "integer") and re.fullmatch(
+        r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
+    ):
+        field["preview_default"] = value
+
+
 class Forms:
     """One session for both hosts. Never evaluate project Python on open."""
 
@@ -136,6 +178,8 @@ class Forms:
         self.library = library
         self.session = session
         self.opened = set()
+        self.repairs = {}
+        self.preview = None
         self.pending = False
         self.initial_tree = directory
         self.operations = LIBRARY | {"project"} if library else PROJECT
@@ -145,6 +189,17 @@ class Forms:
             raise StudioError("This operation is unavailable in this workspace.")
         if self.library and op == "project":
             return {"library": True, "targets": []}
+        if self.preview and op in (
+            "website",
+            "websiteundo",
+            "page_style",
+            "page_style_undo",
+            "open",
+            "rescan",
+            "actors",
+        ):
+            self.preview.closed.set()
+            self.preview = None
         if op in ("project", "rescan", "actors"):
             if op == "project" and self.initial_tree and not payload:
                 self.initial_tree = False
@@ -155,6 +210,7 @@ class Forms:
             self.pending = bool(result.get("recovery"))
             if self.pending or op != "project":
                 self.opened.clear()
+                self.repairs.clear()
             return {
                 **result,
                 "can_create": self.directory and not self.pending,
@@ -166,14 +222,63 @@ class Forms:
             }
         if self.pending and op not in ("stop", "runstatus"):
             raise StudioError("Review the interrupted save and refresh the project.")
+        if (
+            op in ("project_browser_start", "project_browser_review")
+            and not self.directory
+        ):
+            raise StudioError("Open a project directory to browse packages.")
         if op in RESTRICTED and (
             payload.get("trust") is not True or not payload.get("approval")
         ):
             raise StudioError("Review this action and confirm trust first.")
-        if op in ("libraryreview", "adaptive_run_review", "runreview") and payload.get(
-            "surface"
-        ) not in ("flutter_web", "flutter_native"):
-            raise StudioError("Select a Flutter application surface.")
+        if op in (
+            "libraryreview",
+            "adaptive_run_review",
+            "project_browser_review",
+            "runreview",
+        ):
+            surface = payload.get("surface")
+            if surface == "terminal" and op == "runreview":
+                # Rust checks the fixed route, provider and module revision.
+                if (
+                    payload.get("focus_node") is not None
+                    or payload.get("page_param") is not None
+                ):
+                    raise StudioError("Choose a fixed public page for Terminal.")
+            elif surface not in ("flutter_web", "flutter_native"):
+                raise StudioError("Select a supported application surface.")
+        if op == "sketch":
+            if not self.directory:
+                raise StudioError("Open a project folder to create an application.")
+            if payload.get("mode") == "save":
+                if payload.get("acknowledged") is not True or not payload.get("digest"):
+                    raise StudioError("Review the Python and layout before saving.")
+            elif (
+                payload.get("mode") not in ("preview", "review")
+                or "digest" in payload
+                or "acknowledged" in payload
+            ):
+                raise StudioError("Preview or review the draft before saving.")
+            # Rust accepts a typed design only and rechecks every destination
+            # and dependency. A generated ID does not open a form for access.
+            return self.session.request(op, **payload)
+        if op in ("sketch_functions", "sketch_functions_undo"):
+            if not self.directory:
+                raise StudioError("Create functions from a project directory.")
+            saving = "digest" in payload
+            if op == "sketch_functions" and payload.get("mode") != (
+                "save" if saving else "review"
+            ):
+                raise StudioError("Review all functions before saving.")
+            if saving and (
+                payload.get("acknowledged") is not True or not payload["digest"]
+            ):
+                raise StudioError("Review and confirm the exact Python change.")
+            return self.session.request(op, **payload)
+        if op == "sketch_signature":
+            if not self.directory or payload.keys() != {"signature"}:
+                raise StudioError("Sketch inputs from a project directory.")
+            return self.session.request(op, **payload)
         if op == "stub":
             keys = {"mode", "signature"}
             if payload.get("mode") == "save":
@@ -194,6 +299,12 @@ class Forms:
             }
         if op not in (
             "open",
+            "repair",
+            "image_preview",
+            "website",
+            "websiteundo",
+            "page_style",
+            "page_style_undo",
             "preview",
             "review",
             "save",
@@ -205,21 +316,72 @@ class Forms:
         ):
             return self.session.request(op, **payload)
         target = payload.get("target")
-        if type(target) is not int or (op != "open" and target not in self.opened):
+        if type(target) is not int:
+            raise StudioError("Open the form again before editing it.")
+        if op == "repair":
+            # Flutter only offers explicit remaps. Rust owns candidate membership,
+            # collisions, revision checks and the reviewed write.
+            plan = payload.get("plan")
+            fields = plan.get("fields") if isinstance(plan, dict) else None
+            if (
+                target not in self.repairs
+                or self.repairs[target] != payload.get("revision")
+                or not isinstance(fields, dict)
+                or not fields
+                or not all(isinstance(name, str) for name in fields.values())
+                or plan.get("order") not in (None, "reset", "remap")
+            ):
+                raise StudioError(
+                    "Open the repair and choose a replacement for each input."
+                )
+        elif op == "status" and target in self.repairs:
+            return self.session.request(op, **payload)
+        elif op != "open" and target not in self.opened:
             raise StudioError("Open the form again before editing it.")
         if op == "open":
             self.opened.discard(target)
+            self.repairs.pop(target, None)
+        if op in ("website", "websiteundo"):
+            saving = payload.get("mode") == "save" or "digest" in payload
+            if saving and (
+                not payload.get("digest") or payload.get("acknowledged") is not True
+            ):
+                raise StudioError("Review the HTML settings before saving.")
         result = self.session.request(op, **payload)
-        if op in ("open", "save"):
+        if op == "website" and payload.get("mode") == "preview":
+            if __package__:
+                from .website import Preview
+            else:
+                # The native launch also runs with -I from a release bundle.
+                if str(HERE) not in sys.path:
+                    sys.path.insert(0, str(HERE))
+                from website import Preview
+            self.preview = Preview(result.get("website_document"))
+            return {"url": self.preview.url, "website": result["website"]}
+        if op == "repair" and payload.get("mode") == "review":
+            return {"diff": result["diff"], "digest": result["digest"]}
+        if op in ("open", "save", "repair"):
+            self.repairs.pop(target, None)
             if result.get("source_only"):
                 raise StudioError(result["source_only"])
             if result.get("page") is not None:
+                if result.get("asset_prefixes"):
+                    result["local_png_preview"] = os.name == "posix"
                 self.opened.add(target)
                 return result
-            if result.get("repair"):
-                raise StudioError(
-                    "The saved settings need repair. Compare them with the Python signature."
-                )
+            if repair := result.get("repair"):
+                stale = repair["stale"]
+                if (
+                    not stale
+                    or any(name in repair["fields"] for name in stale)
+                    or len(repair["candidates"]) < len(stale)
+                ):
+                    raise StudioError(
+                        "Compare the saved settings with the Python signature. "
+                        "This repair needs a text editor."
+                    )
+                self.repairs[target] = result["revision"]
+                return result
             if result.get("surfaces") or "defaults" not in result:
                 raise StudioError("This registration has no editable standalone form.")
             if result.get("warnings") or any(
@@ -227,11 +389,16 @@ class Forms:
                 not in (
                     "text",
                     "email",
+                    "date",
+                    "time",
+                    "datetime-local",
                     "number",
                     "integer",
                     "checkbox",
                     "select",
                     "repeatable_text",
+                    "repeatable_record",
+                    "textarea",
                 )
                 or any(
                     not part or part.startswith("_")
@@ -243,10 +410,8 @@ class Forms:
                     "This editor supports scalar inputs, text choices, string lists and supported records. "
                     "Check the source for uploads or unresolved controls."
                 )
-            # The default can contain a secret. Keep only the reviewed
-            # static metadata needed by the inert form.
             for field in result["fields"]:
-                field.pop("default", None)
+                _preview_default(field)
                 if field["control"].removeprefix("nullable_") == "repeatable_text":
                     from hug import _native
 

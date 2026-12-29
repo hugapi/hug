@@ -22,8 +22,24 @@ pub enum Direction {
 
 impl Direction {
     fn of(tx: &Transaction) -> Result<Self, String> {
-        let [change] = tx.changes() else {
-            return Err(STALE.into());
+        let change = match tx.changes() {
+            [change] => change,
+            [first, second] => {
+                let (layout, page) = if first.path == Path::new(crate::transaction::LAYOUT) {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                if layout.path != Path::new(crate::transaction::LAYOUT)
+                    || layout.before.is_none()
+                    || layout.after.is_none()
+                    || page.path.extension().is_none_or(|ext| ext != "py")
+                {
+                    return Err(STALE.into());
+                }
+                page
+            }
+            _ => return Err(STALE.into()),
         };
         match (&change.before, &change.after) {
             (Some(_), None) => Ok(Self::Undo),

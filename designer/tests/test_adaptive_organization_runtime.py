@@ -303,6 +303,31 @@ class Organization(unittest.TestCase):
             )
         self.assert_inert()
 
+    def test_reset_reviews_live_hides_and_refuses_stale_curation(self):
+        before = (
+            b"[modules.'parcel/tools.py']\norder = ['parcel/tools.py:gone']\n"
+            b"hidden = ['parcel/tools.py:gone', 'parcel/tools.py:quote']\n"
+        )
+        reset = CHANGE | {"organization": EMPTY}
+        self.layout.write_bytes(before)
+        with self.launch() as url:
+            review = api(url, "adaptive_layout", **reset)
+            change = review["membership"]
+            self.assertEqual(change["before"]["included"], [DAYS, SUM])
+            self.assertEqual(change["after"]["included"], [DAYS, QUOTE, SUM])
+            self.assertNotIn("gone", str(change))
+            self.assertEqual(self.layout.read_bytes(), before)
+            stale = before + (
+                b"[visual.'parcel/tools.py']\nversion = 1\n"
+                b"members = ['parcel/tools.py:gone']\n"
+            )
+            self.layout.write_bytes(stale)
+            api(url, "adaptive_layout", digest=review["digest"], status=409, **reset)
+            api(url, "rescan")
+            api(url, "adaptive_layout", status=409, **reset)
+            self.assertEqual(self.layout.read_bytes(), stale)
+        self.assert_inert()
+
     def test_new_tool_is_visible_and_does_not_join_an_authored_group(self):
         self.layout.write_bytes(b"[packages.parcel]\norder = ['parcel/tools.py:sum']\n")
         with self.launch() as url:

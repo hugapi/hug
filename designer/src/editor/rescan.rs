@@ -139,6 +139,7 @@ impl Project {
                     || old.fields != target.fields
                     || old.filters != target.filters
                     || old.table_columns != target.table_columns
+                    || old.has_private_input != target.has_private_input
                     || old.standalone_only != target.standalone_only
                     || old.success_inputs != target.success_inputs
                     || old.surfaces != target.surfaces
@@ -178,6 +179,7 @@ impl Project {
                     filters: vec![],
                     table_columns: vec![],
                     standalone_only: false,
+                    has_private_input: false,
                     success_inputs: vec![],
                     surfaces: vec![],
                     baseline: Arc::default(),
@@ -196,6 +198,7 @@ impl Project {
                 let mut item = json!({
                     "name":target.name, "file":file.to_string_lossy(), "line":target.line,
                     "surfaces":target.surfaces, "fields":target.fields, "filters":target.filters,
+                    "has_private_input":target.has_private_input,
                     "standalone_only":target.standalone_only, "success_inputs":target.success_inputs,
                     "removed":target.removed.load(Ordering::Relaxed)
                 });
@@ -207,6 +210,9 @@ impl Project {
             .collect::<Result<_, &str>>()?;
         let mut response = json!({"version":1,"targets":items,"recovery":recovery});
         if recovery.is_empty() {
+            if self.scope.recursive() {
+                response["project_browser"] = json!(true);
+            }
             if let Some(mut model) = self
                 .overview
                 .lock()
@@ -220,6 +226,8 @@ impl Project {
                     model["editable"] = json!(false);
                 }
                 response["adaptive"] = model;
+            } else if let Some(history) = self.arrangement.lock().map_err(|_| STALE)?.history() {
+                response["adaptive_history"] = json!(history);
             }
         }
         if refresh {
@@ -414,7 +422,10 @@ def decorated() -> list[Entry]: pass
         fs::rename(&file, file.with_file_name("previous.py")).unwrap();
         fs::create_dir(&file).unwrap();
         assert!(single.catalog(true).is_err());
-        assert_eq!(single.catalog(false).unwrap(), original);
+        let cached = single.catalog(false).unwrap();
+        assert_eq!(cached["targets"], original["targets"]);
+        assert!(cached["adaptive"]["visual_warning"].is_string());
+        assert!(cached["adaptive"]["run_scope"].is_null());
         let moved = tempfile::tempdir().unwrap();
         let other = moved.path().join("moved");
         fs::rename(&project.root, &other).unwrap();
@@ -447,6 +458,22 @@ def decorated() -> list[Entry]: pass
         assert!(api(&project, save).is_err());
         assert!(!file.with_extension("hug.toml").exists());
         assert_eq!(fs::read_to_string(file).unwrap(), EXTRA);
+    }
+
+    #[test]
+    fn signature_checks_do_not_reserve_or_replace_files() {
+        let (_dir, file) = directory();
+        let project = Project::one(&file, "quote").unwrap();
+        let before = fs::read(&file).unwrap();
+        let mut request = json!({"op":"sketch_signature","signature":{
+            "path":file.file_name().unwrap().to_str().unwrap(),"name":"order","fields":[]}});
+        assert_eq!(
+            api(&project, request.clone()).unwrap(),
+            json!({"valid":true})
+        );
+        request["signature"]["name"] = json!("not valid");
+        assert!(api(&project, request).is_err());
+        assert_eq!(fs::read(&file).unwrap(), before);
     }
 
     #[test]

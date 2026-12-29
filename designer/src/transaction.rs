@@ -18,7 +18,7 @@ const STALE: &str =
 const UNSAFE: &str = "Use regular, unlinked project files and a writable project directory.";
 const WRITE: &str = "Cannot stage the reviewed changes. Check permissions and available space.";
 const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
-pub const RECOVERY: &str = "Wait for any active save to finish. For an interrupted save on desktop, cancel the dialog and choose File → Recovery. On the web, open the project picker and choose Refresh list, then Review recovery steps.";
+pub const RECOVERY: &str = "Wait for active saves to finish. For an interrupted save, keep your draft open and reopen this project in another hug studio window. Follow Review interrupted saves before retrying.";
 const MANIFEST: &str = "review.json";
 
 // Retire a matched approval before checking files. After a conflict, even
@@ -210,12 +210,27 @@ pub struct Transaction {
     layout: Option<LayoutInputs>,
 }
 
+pub(crate) struct SketchImports {
+    pub timestamp: bool,
+    pub sqlite: bool,
+    pub typing: bool,
+}
+
 /// The inspected modules and their possible import names. An ordinary page
 /// preview may know just its imports. Management also inspects all sibling
 /// callers, so its set of Python filenames must stay complete.
 pub(crate) struct ModuleNames {
     files: BTreeSet<String>,
     stems: BTreeSet<String>,
+    // An unpublished sketch must not adopt sidecars or local shadows of
+    // Python's imports between review and publication (or during undo).
+    sketch: Option<(String, SketchImports)>,
+    single_source: Option<BTreeSet<String>>,
+}
+
+enum FileKind {
+    Directory,
+    Regular { executable: bool },
 }
 
 impl ModuleNames {
@@ -227,7 +242,12 @@ impl ModuleNames {
             .map(str::to_ascii_lowercase)
             .collect();
         stems.insert("hug".to_owned());
-        Self { files, stems }
+        Self {
+            files,
+            stems,
+            sketch: None,
+            single_source: None,
+        }
     }
 
     pub(crate) fn unambiguous(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
@@ -248,7 +268,56 @@ impl ModuleNames {
 
     // seal() checks every known source and companion. Only new Python
     // names and potential import shadows require a directory scan.
-    fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
+    fn permits(&self, name: &OsStr, kind: impl FnOnce() -> Option<FileKind>) -> bool {
+        if let Some(databases) = &self.single_source {
+            let Some(filename) = name.to_str() else {
+                return false;
+            };
+            // Do not guess which other files might consume a Python record.
+            // Publication itself creates a recovery directory after the clear check.
+            return match kind() {
+                Some(FileKind::Directory) => {
+                    matches!(filename, "." | ".." | ".git" | "__pycache__")
+                        || matches!(candidate(name, false), Some(Entry::Group))
+                }
+                Some(FileKind::Regular { executable }) => {
+                    self.files.contains(filename)
+                        || (!executable
+                            && (matches!(filename, ".git" | ".gitignore" | ".guibuilder.lock")
+                                || ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
+                                    filename
+                                        .strip_suffix(suffix)
+                                        .is_some_and(|db| databases.contains(db))
+                                })))
+                }
+                None => false,
+            };
+        }
+        let regular = || matches!(kind(), Some(FileKind::Regular { .. }));
+        if let Some((module, imports)) = &self.sketch {
+            let lower = name.to_string_lossy().to_ascii_lowercase();
+            let (stem, ext) = lower.split_once('.').unwrap_or((&lower, ""));
+            // Reserve the new database by directory entry alone. Never
+            // inspect, stage, adopt or remove a user's SQLite files.
+            if imports.sqlite && module == stem && (ext == "sqlite3" || ext.starts_with("sqlite3-"))
+            {
+                return false;
+            }
+            if ((stem == "dataclasses"
+                || (imports.typing && stem == "typing")
+                || (imports.timestamp && stem == "datetime")
+                || (imports.sqlite && stem == "sqlite3"))
+                && (matches!(ext, "" | "py")
+                    || matches!(ext.rsplit('.').next(), Some("so" | "pyd" | "pyc" | "pyi"))))
+                || (module == stem
+                    && (ext.is_empty()
+                        || ext.ends_with(".examples.json")
+                        || ext.ends_with(".hug.json")
+                        || matches!(ext.rsplit('.').next(), Some("pyi" | "pyc"))))
+            {
+                return false;
+            }
+        }
         self.unambiguous(name, regular)
             && (Path::new(name).extension().is_none_or(|ext| ext != "py")
                 || name.to_str().is_some_and(|file| self.files.contains(file)))
@@ -319,6 +388,185 @@ impl Transaction {
         Self::review(root, changes, dependencies)
     }
 
+    /// A new form reference is limited to an isolated module. Check the
+    /// same inventory at review, commit and both history directions.
+    pub(crate) fn single_source(mut self) -> Result<Self, String> {
+        let [change] = self.changes.as_slice() else {
+            return Err(STALE.into());
+        };
+        let source =
+            std::str::from_utf8(change.before.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
+        let databases = crate::model_edit::link::databases(&change.path, source).ok_or(STALE)?;
+        self.modules.as_mut().ok_or(STALE)?.single_source = Some(databases);
+        self.verify_current()?;
+        Ok(self)
+    }
+
+    pub(crate) fn isolated(root: &Path, file: &str, source: &str) -> bool {
+        let Some(databases) = crate::model_edit::link::databases(Path::new(file), source) else {
+            return false;
+        };
+        let mut modules = ModuleNames::new(std::iter::once(&file.to_owned()));
+        modules.single_source = Some(databases);
+        Directory::open(root)
+            .and_then(|dir| dir.verify_modules(&modules))
+            .is_ok()
+    }
+
+    fn sketch_names(&self) -> ModuleNames {
+        let mut names = ModuleNames::new(std::iter::empty());
+        for path in self
+            .dependencies
+            .iter()
+            .map(|(p, _)| p)
+            .chain([&self.changes[0].path])
+        {
+            if let Some(stem) = path.to_str().and_then(|p| p.strip_suffix(".py")) {
+                names.files.insert(format!("{stem}.py"));
+                names.stems.insert(stem.to_ascii_lowercase());
+            }
+        }
+        names
+    }
+
+    /// Creating or undoing sketched functions changes just their module.
+    /// The root layout stays a dependency, including when initially absent.
+    pub(crate) fn sketched_functions(
+        root: &Path,
+        change: Change,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        let tx = Self::prepare(root, vec![change], dependencies)?;
+        let names = tx.sketch_names();
+        let tx = tx.bind_layout()?.with_modules(names);
+        tx.verify_current()?;
+        Ok(tx)
+    }
+
+    /// Bind a Python-only proposal to the layout that selected its controls.
+    pub(crate) fn bind_layout(mut self) -> Result<Self, String> {
+        self.dependencies
+            .push((LAYOUT.into(), read_layout(&self.root)?));
+        self.digest = self.seal(&Directory::open(&self.root).map_err(|_| UNSAFE)?)?;
+        Ok(self)
+    }
+
+    /// Promote the canvas layout already bound to this page operation. The
+    /// caller derives both directions from the same checked Python and TOML.
+    pub(crate) fn with_promotion_layout(mut self, after: Vec<u8>) -> Result<Self, String> {
+        let [page] = self.changes.as_slice() else {
+            return Err(INVALID.into());
+        };
+        name(&page.path, true)?;
+        let index = match (&page.before, &page.after) {
+            // Commit reverses publication order for its inverse. A fresh
+            // removal must reproduce that exact order for history checks.
+            (None, Some(_)) => 1,
+            (Some(_), None) => 0,
+            _ => return Err(INVALID.into()),
+        };
+        let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
+        if self.seal(&dir)? != self.digest {
+            return Err(STALE.into());
+        }
+        let (path, before) = self.dependencies.pop().ok_or(INVALID)?;
+        if path != Path::new(LAYOUT)
+            || before.is_none()
+            || self.dependencies.iter().any(|(other, _)| *other == path)
+        {
+            return Err(INVALID.into());
+        }
+        let change = Self::layout_change(before, Some(after))?;
+        let tag = check(&dir, &path, change.before.as_deref(), true)?.ok_or(STALE)?;
+        self.executable.insert(index, tag.executable);
+        self.original.insert(index, Some(tag));
+        self.changes.insert(index, change);
+        self.digest = self.seal(&dir)?;
+        Ok(self)
+    }
+
+    /// Create a new module alongside its exact reviewed layout, or bind
+    /// an unchanged layout as a dependency. Never grant a generic mixed
+    /// destination to the Python-only constructor.
+    pub(crate) fn sketch(
+        root: &Path,
+        module: &Path,
+        source: Vec<u8>,
+        imports: SketchImports,
+        before: Option<Vec<u8>>,
+        layout: Vec<u8>,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        let stem = name(module, true)?
+            .strip_suffix(".py")
+            .ok_or(INVALID)?
+            .to_owned();
+        if stem == "dataclasses"
+            || (imports.typing && stem == "typing")
+            || (imports.timestamp && stem == "datetime")
+            || (imports.sqlite && stem == "sqlite3")
+        {
+            return Err("Choose a module name that does not shadow its Python imports.".into());
+        }
+        let change = Change {
+            path: module.to_owned(),
+            before: None,
+            after: Some(source),
+        };
+        let mut tx = Self::prepare(root, vec![change], dependencies)?;
+        let mut names = tx.sketch_names();
+        names.sketch = Some((stem, imports));
+        if before.as_deref().unwrap_or_default() == layout {
+            tx.dependencies.push((LAYOUT.into(), before));
+        } else {
+            tx.changes.push(Self::layout_change(before, Some(layout))?);
+        }
+        let tx = Self::review(root, tx.changes, tx.dependencies)?.with_modules(names);
+        tx.verify_current()?;
+        Ok(tx)
+    }
+
+    /// Website CSS replaces only FILE.hug.toml. Bind the exact source
+    /// and sibling inventory on initial write, undo and redo.
+    pub(crate) fn website(
+        root: &Path,
+        module: &Path,
+        source: Vec<u8>,
+        after: Option<Vec<u8>>,
+        mut dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        let path = module.with_extension("hug.toml");
+        let index = dependencies
+            .iter()
+            .position(|(p, _)| p == &path)
+            .ok_or(INVALID)?;
+        let (_, before) = dependencies.remove(index);
+        if before == after {
+            return Err("No website CSS changed. Edit a rule or use Reset.".into());
+        }
+        dependencies.push((module.to_owned(), Some(source)));
+        let mut seen = BTreeSet::from([name(&path, false)?]);
+        let mut files = Vec::new();
+        for (dependency, _) in &dependencies {
+            if !seen.insert(name(dependency, false)?) {
+                return Err(INVALID.into());
+            }
+            if dependency.extension().is_some_and(|ext| ext == "py") {
+                files.push(dependency.to_str().ok_or(INVALID)?.to_string());
+            }
+        }
+        let change = Change {
+            path,
+            before,
+            after,
+        };
+        let tx = Self::review(root, vec![change], dependencies)?
+            .with_modules(ModuleNames::new(files.iter()));
+        tx.verify_current()?;
+        Ok(tx)
+    }
+
     /// A reviewed companion write can target only the given function. The
     /// caller checks its declaration and cases. The source remains a guard
     /// on save, undo and redo, never a participant in the write.
@@ -354,6 +602,86 @@ impl Transaction {
         after: Option<Vec<u8>>,
         dependencies: Vec<Dependency>,
     ) -> Result<Self, String> {
+        let change = Self::layout_change(before, after)?;
+        let mut transaction = Self::review(root, vec![change], vec![])?;
+        transaction.layout = Some(LayoutInputs::capture(root, dependencies)?);
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
+    /// Only a sibling presentation and the root layout can participate.
+    /// The written companion belongs in the change set, never in the
+    /// immutable project inventory (which is rechecked after publication).
+    pub(crate) fn layout_fields(
+        root: &Path,
+        module: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        companion: (Option<Vec<u8>>, Vec<u8>),
+        sources: Vec<Dependency>,
+        recursive: bool,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        if !sources
+            .iter()
+            .any(|(path, data)| path == module && data.is_some())
+            || sources
+                .iter()
+                .any(|(path, _)| !path.extension().is_some_and(|ext| ext == "py"))
+            || (!recursive && sources.len() != 1)
+        {
+            return Err(INVALID.into());
+        }
+        let (original, candidate) = companion;
+        if original.as_deref().unwrap_or_default() == candidate {
+            return Err("No shared field settings changed. Check the selected inputs.".into());
+        }
+        let mut changes = vec![Change {
+            path: module.with_extension("hug.toml"),
+            before: original,
+            after: Some(candidate),
+        }];
+        let mut dependencies = Vec::new();
+        if before == after {
+            dependencies.push((LAYOUT.into(), before));
+        } else {
+            changes.push(Self::layout_change(before, after)?);
+        }
+        if !recursive {
+            dependencies.extend(sources);
+            return Self::review(root, changes, dependencies);
+        }
+        let mut transaction = Self::review(root, changes, dependencies)?;
+        transaction.layout = Some(LayoutInputs::capture(root, sources)?);
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
+    /// An explicit FILE.py launch never scans a directory. Bind a module-only
+    /// design to exactly the chosen source, its settings and the root layout.
+    pub(crate) fn module_layout(
+        root: &Path,
+        module: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        source: Vec<u8>,
+        companion: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        let change = Self::layout_change(before, after)?;
+        Self::review(
+            root,
+            vec![change],
+            vec![
+                (module.to_owned(), Some(source)),
+                (module.with_extension("hug.toml"), companion),
+            ],
+        )
+    }
+
+    fn layout_change(before: Option<Vec<u8>>, after: Option<Vec<u8>>) -> Result<Change, String> {
         if before == after {
             return Err("There are no project layout changes to save.".into());
         }
@@ -362,16 +690,11 @@ impl Transaction {
                 return Err(LAYOUT_TEXT.into());
             }
         }
-        let change = Change {
+        Ok(Change {
             path: LAYOUT.into(),
             before,
             after,
-        };
-        let mut transaction = Self::review(root, vec![change], vec![])?;
-        transaction.layout = Some(LayoutInputs::capture(root, dependencies)?);
-        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
-        transaction.digest = transaction.seal(&dir)?;
-        Ok(transaction)
+        })
     }
 
     // Only the constructors above validate or derive project filenames.
@@ -416,13 +739,29 @@ impl Transaction {
             }
         }
         if let Some(modules) = &self.modules {
-            dir.verify_modules(modules).map_err(|_| STALE)?;
+            dir.verify_modules(modules).map_err(|_| {
+                if modules.sketch.as_ref().is_some_and(|(_, imports)| imports.sqlite) {
+                    "A project name changed or the SQLite database or a sidecar already exists. Choose an unused module name for a new collection. Existing data stays untouched."
+                } else {
+                    STALE
+                }
+            })?;
         }
         Ok(())
     }
 
     pub fn changes(&self) -> &[Change] {
         &self.changes
+    }
+
+    /// Use the exact layout bound to a Python change for its effects and history.
+    /// An absent file is a reviewed dependency, distinct from no dependency.
+    pub(crate) fn reviewed_layout(&self) -> Result<Option<&[u8]>, String> {
+        self.dependencies
+            .iter()
+            .find(|(path, _)| path == Path::new(LAYOUT))
+            .map(|(_, bytes)| bytes.as_deref())
+            .ok_or_else(|| STALE.into())
     }
 
     pub fn digest(&self) -> &str {
@@ -933,9 +1272,14 @@ mod platform {
                 let entry = entry?;
                 let name = OsStr::from_bytes(entry.file_name().to_bytes());
                 if !modules.permits(name, || {
-                    statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|info| {
-                        FileType::from_raw_mode(info.st_mode) == FileType::RegularFile
-                    })
+                    let info = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+                    match FileType::from_raw_mode(info.st_mode) {
+                        FileType::Directory => Some(super::FileKind::Directory),
+                        FileType::RegularFile => Some(super::FileKind::Regular {
+                            executable: info.st_mode & 0o111 != 0,
+                        }),
+                        _ => None,
+                    }
                 }) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
@@ -1153,7 +1497,14 @@ mod platform {
             for entry in fs::read_dir(&self.0)? {
                 let entry = entry?;
                 if !modules.permits(&entry.file_name(), || {
-                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                    let kind = entry.file_type().ok()?;
+                    if kind.is_dir() {
+                        Some(super::FileKind::Directory)
+                    } else if kind.is_file() {
+                        Some(super::FileKind::Regular { executable: false })
+                    } else {
+                        None
+                    }
                 }) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
@@ -1296,6 +1647,142 @@ mod tests {
             layout_sources(root).unwrap(),
         )
         .unwrap()
+    }
+
+    fn promotion(root: &Path, removing: bool) -> Transaction {
+        Transaction::prepare(
+            root,
+            vec![edit(
+                "home.py",
+                removing.then_some(NEW),
+                (!removing).then_some(NEW),
+            )],
+            vec![("quote.py".into(), Some(OLD.to_vec()))],
+        )
+        .unwrap()
+        .bind_layout()
+        .unwrap()
+        .with_promotion_layout(if removing { FIRST_LAYOUT } else { NEXT_LAYOUT }.to_vec())
+        .unwrap()
+    }
+
+    #[test]
+    fn promotion_replans_exact_inverse_and_rechecks_every_input() {
+        let (_dir, root) = project();
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        let undo = promotion(&root, false).commit().unwrap();
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), NEXT_LAYOUT);
+        let fresh = promotion(&root, true);
+        assert_eq!(undo.digest(), fresh.digest());
+        let redo = fresh.commit().unwrap();
+        assert!(!root.join("home.py").exists());
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), FIRST_LAYOUT);
+        assert_eq!(redo.digest(), promotion(&root, false).digest());
+        for file in ["home.hug.toml", "quote.py", LAYOUT] {
+            let tx = promotion(&root, false);
+            let path = root.join(file);
+            let original = fs::read(&path).ok();
+            fs::write(&path, b"external").unwrap();
+            assert!(tx.commit().is_err());
+            assert!(!root.join("home.py").exists());
+            assert_eq!(fs::read(&path).unwrap(), b"external");
+            match original {
+                Some(data) => fs::write(path, data).unwrap(),
+                None => fs::remove_file(path).unwrap(),
+            }
+        }
+    }
+
+    #[test]
+    fn promotion_requires_one_page_and_its_unchanged_bound_layout() {
+        let (_dir, root) = project();
+        let bind = || create(&root).bind_layout().unwrap();
+        assert!(bind().with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        for tx in [
+            create(&root),
+            bind().bind_layout().unwrap(),
+            update(&root).bind_layout().unwrap(),
+            Transaction::prepare(&root, vec![edit("quote.py", Some(OLD), Some(NEW))], vec![])
+                .unwrap()
+                .bind_layout()
+                .unwrap(),
+        ] {
+            assert!(tx.with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        }
+        for data in [
+            FIRST_LAYOUT.to_vec(),
+            vec![0xff],
+            vec![b' '; LAYOUT_LIMIT + 1],
+        ] {
+            assert!(bind().with_promotion_layout(data).is_err());
+        }
+        let stale = bind();
+        fs::write(root.join(LAYOUT), b"external").unwrap();
+        assert!(stale.with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), b"external");
+        assert!(!root.join("home.py").exists());
+    }
+
+    #[test]
+    fn promotion_preserves_the_source_inventory_guard() {
+        let (_dir, root) = project();
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        let names = ModuleNames::new(["home.py".to_owned(), "quote.py".to_owned()].iter());
+        let tx = create(&root)
+            .with_modules(names)
+            .bind_layout()
+            .unwrap()
+            .with_promotion_layout(NEXT_LAYOUT.to_vec())
+            .unwrap();
+        let mut undo = tx.commit().unwrap();
+        fs::write(root.join("other.py"), b"import home").unwrap();
+        assert!(undo.commit_in_place().is_err());
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), NEXT_LAYOUT);
+    }
+
+    #[test]
+    fn promotion_rolls_back_both_directions_and_preserves_external_edits() {
+        for removing in [false, true] {
+            for (fail, outside) in [(0, false), (1, false), (2, false), (2, true)] {
+                let (_dir, root) = project();
+                fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+                if removing {
+                    promotion(&root, false).commit().unwrap();
+                }
+                let mut tx = promotion(&root, removing);
+                let result = tx.commit_with(|step| {
+                    if step == fail {
+                        if outside {
+                            fs::write(root.join(LAYOUT), b"external").unwrap();
+                        }
+                        return Err("stop".into());
+                    }
+                    Ok(())
+                });
+                assert!(result.is_err());
+                assert_eq!(
+                    fs::read(root.join("home.py")).ok().as_deref(),
+                    removing.then_some(NEW)
+                );
+                let before = if removing { NEXT_LAYOUT } else { FIRST_LAYOUT };
+                let folders = pending(&root, false).unwrap();
+                if outside {
+                    assert_eq!(folders.len(), 1);
+                    let folder = root.join(&folders[0]);
+                    let manifest = fs::read_to_string(folder.join(MANIFEST)).unwrap();
+                    assert!(manifest.contains("home.py") && manifest.contains(LAYOUT));
+                    let prior = if removing { "0.old" } else { "1.old" };
+                    assert_eq!(fs::read(folder.join(prior)).unwrap(), before);
+                    assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), b"external");
+                } else {
+                    assert!(folders.is_empty());
+                    assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), before);
+                }
+            }
+        }
     }
 
     #[test]
@@ -1482,6 +1969,51 @@ mod tests {
         inverse.verify_current().unwrap();
         inverse.commit_in_place().unwrap();
         assert_eq!(read_layout(&root).unwrap(), None);
+    }
+
+    #[test]
+    fn shared_fields_roll_back_after_each_publication_and_retain_external_changes() {
+        for (index, outside) in [(0, false), (1, false), (2, false), (1, true)] {
+            let (_dir, root) = project();
+            let file = root.join("quote.hug.toml");
+            fs::write(&file, b"# saved").unwrap();
+            fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+            let mut tx = Transaction::layout_fields(
+                &root,
+                Path::new("quote.py"),
+                Some(FIRST_LAYOUT.to_vec()),
+                Some(NEXT_LAYOUT.to_vec()),
+                (Some(b"# saved".to_vec()), b"# reviewed".to_vec()),
+                layout_sources(&root).unwrap(),
+                true,
+            )
+            .unwrap();
+            assert!(tx
+                .commit_with(|step| {
+                    if step == index {
+                        if outside {
+                            fs::write(&file, b"# external").unwrap();
+                        }
+                        return Err("interrupted".into());
+                    }
+                    Ok(())
+                })
+                .is_err());
+            assert_eq!(read_layout(&root).unwrap().unwrap(), FIRST_LAYOUT);
+            assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+            let markers = pending(&root, true).unwrap();
+            if outside {
+                assert_eq!(markers.len(), 1);
+                let folder = root.join(&markers[0]);
+                let manifest = fs::read_to_string(folder.join(MANIFEST)).unwrap();
+                assert!(manifest.contains("quote.hug.toml") && manifest.contains(LAYOUT));
+                assert_eq!(fs::read(folder.join("0.old")).unwrap(), b"# saved");
+                assert_eq!(fs::read(&file).unwrap(), b"# external");
+            } else {
+                assert!(markers.is_empty());
+                assert_eq!(fs::read(&file).unwrap(), b"# saved");
+            }
+        }
     }
 
     #[test]
@@ -1808,6 +2340,121 @@ mod tests {
         }
     }
 
+    const LINK: &[u8] = br#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+@dataclass
+class Activity:
+    title: str
+db = hug.store.sqlite('journal.sqlite3')
+activities = db.collection('activities', Activity)
+ActivityID = Annotated[int, hug.Reference(activities, label='title')]
+@dataclass
+class Draft:
+    activity: int
+def choose(draft: Draft) -> int: return draft.activity
+"#;
+
+    fn link_tx(root: &Path) -> Transaction {
+        fs::write(root.join("quote.py"), LINK).unwrap();
+        let text = std::str::from_utf8(LINK).unwrap();
+        let updated = text.replace("activity: int", "activity: ActivityID");
+        assert!(Transaction::isolated(root, "quote.py", text));
+        Transaction::sketched_functions(
+            root,
+            edit("quote.py", Some(LINK), Some(updated.as_bytes())),
+            vec![],
+        )
+        .unwrap()
+        .single_source()
+        .unwrap()
+    }
+
+    #[test]
+    fn input_link_checks_non_module_consumers_during_save_and_history() {
+        let text = std::str::from_utf8(LINK).unwrap();
+        for extra in [
+            "seed",
+            "seed.ipynb",
+            "seed.py",
+            "seed.pyz",
+            "draft.toml",
+            "other.db",
+            "journal.sqlite3.sh",
+            "journal.sqlite3-wal.py",
+            "__pycache__",
+        ] {
+            for boundary in [None, Some(0), Some(1)] {
+                let (_dir, root) = project();
+                let mut tx = link_tx(&root);
+                for _ in 0..3 {
+                    let path = root.join(extra);
+                    let before = fs::read(root.join("quote.py")).unwrap();
+                    let add = || {
+                        fs::write(
+                            &path,
+                            b"from quote import db, Draft\ndrafts = db.collection('drafts', Draft)",
+                        )
+                        .unwrap()
+                    };
+                    if boundary.is_none() {
+                        add()
+                    }
+                    let result = tx.commit_with(|index| {
+                        if boundary == Some(index) {
+                            add()
+                        };
+                        Ok(())
+                    });
+                    assert_eq!(result.err().as_deref(), Some(STALE), "{extra} {boundary:?}");
+                    assert_eq!(fs::read(root.join("quote.py")).unwrap(), before);
+                    assert!(!Transaction::isolated(&root, "quote.py", text));
+                    assert!(pending(&root, false).unwrap().is_empty());
+                    fs::remove_file(path).unwrap();
+                    tx.commit_in_place().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn input_link_allows_declared_sqlite_and_publication_metadata_without_reading_them() {
+        let (_dir, root) = project();
+        let mut tx = link_tx(&root);
+        for name in [".git", "__pycache__"] {
+            fs::create_dir(root.join(name)).unwrap()
+        }
+        for name in [
+            ".gitignore",
+            ".guibuilder.lock",
+            "journal.sqlite3",
+            "journal.sqlite3-journal",
+            "journal.sqlite3-shm",
+            "journal.sqlite3-wal",
+        ] {
+            fs::write(root.join(name), b"opaque").unwrap()
+        }
+        tx.commit_in_place().unwrap();
+        fs::write(root.join("journal.sqlite3"), b"changed").unwrap();
+        tx.commit_in_place().unwrap();
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), LINK);
+        assert_eq!(fs::read(root.join("journal.sqlite3")).unwrap(), b"changed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn input_link_refuses_linked_or_executable_database_names() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let (_dir, root) = project();
+        let mut tx = link_tx(&root);
+        let path = root.join("journal.sqlite3");
+        symlink("quote.py", &path).unwrap();
+        assert!(tx.verify_current().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, b"#!/usr/bin/python").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(tx.commit_in_place().is_err());
+    }
     fn managed(root: &Path) -> Transaction {
         fs::write(root.join("policy.py"), OLD).unwrap();
         Transaction::prepare(

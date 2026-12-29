@@ -1270,6 +1270,24 @@ def quote(weight, international=False):
         self.assertNotIn("913572", json.dumps(form))
         self.assertFalse(self.calls.exists())
 
+    def test_named_form_reviews_both_bare_and_stubbed_inputs(self):
+        self.source.write_text("def cost(weight, note): return [weight * 1.25, note]\n")
+        self.source.with_suffix(".pyi").write_text(
+            "def cost(weight: float, note): ...\n"
+        )
+        self.start("cost")
+        weight, note = self.send(OPEN)["root"]["fields"]
+        self.assertEqual(weight["kind"], "float")
+        self.assertIn("Python type unknown", note.get("hint") or "")
+        reply = self.send(
+            {
+                "action": "submit",
+                "id": "cost",
+                "values": {"weight": "10", "note": "001"},
+            }
+        )
+        self.assertEqual(json.loads(reply["result"]), [12.5, "001"])
+
     def test_named_greeting_preserves_raw_text_and_missing_is_distinct(self):
         from hug import _worker
 

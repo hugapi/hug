@@ -102,4 +102,173 @@ def home():
             .unwrap()
             .is_none());
     }
+    const INCOMING: &str = r#"import hug
+from pathlib import Path
+
+Path(__file__).with_suffix('.ran').touch()
+
+def record(title: str): raise RuntimeError("do not call")
+
+@hug.page("/")
+def home():
+    submit = hug.form(record, navigate_on_success="/archive")
+    return hug.column(hug.link("Private label", "/archive"), hug.row(submit))
+
+@hug.page("/archive")
+def archive(): return hug.text("History")
+
+@hug.page("/more")
+def more(): return hug.link("Other label", "/archive")
+"#;
+
+    fn incoming(project: &Project) -> serde_json::Value {
+        let id = project
+            .targets
+            .lock()
+            .unwrap()
+            .iter()
+            .position(|t| t.name == "archive")
+            .unwrap();
+        project.open_target(id).unwrap()["incoming_navigation"].clone()
+    }
+
+    #[test]
+    fn appearance_is_scoped_to_the_selected_page_and_ancestors() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        let layout = file.with_file_name("hug.layout.toml");
+        std::fs::write(&file, INCOMING).unwrap();
+        std::fs::write(
+            &layout,
+            r##"[appearance.project]
+version=1
+rules={shared={scale=110}}
+[appearance."site_app.py:archive"]
+version=1
+rules={narrow={scale=120}}
+[appearance."site_app.py:other_private_page"]
+version=1
+rules={wide={accent="#123456"}}
+"##,
+        )
+        .unwrap();
+        let project = Project::one(&file, "archive").unwrap();
+        let doc = project.open_target(0).unwrap();
+        assert_eq!(doc["appearance"][0]["rules"]["shared"]["scale"], 110);
+        assert_eq!(doc["appearance"][2]["rules"]["narrow"]["scale"], 120);
+        assert!(!doc.to_string().contains("other_private_page"));
+        std::fs::write(&layout, "[appearance.other_private_page]\nbad=0").unwrap();
+        let doc = project.open_target(0).unwrap();
+        assert!(doc["appearance_error"].is_string() && doc.get("appearance").is_none());
+        assert!(!doc.to_string().contains("other_private_page"));
+        assert!(!file.with_extension("ran").exists());
+    }
+
+    #[test]
+    fn incoming_navigation_only_shares_visible_same_module_addresses() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        std::fs::write(&file, INCOMING).unwrap();
+        std::fs::write(file.with_file_name("other.py"), INCOMING).unwrap();
+        let expected = json!([
+            {"name":"home","route":"/","node":"0.0","kind":"link"},
+            {"name":"home","route":"/","node":"0.1.0","kind":"success"},
+            {"name":"more","route":"/more","node":"0","kind":"link"}
+        ]);
+        assert_eq!(incoming(&Project::file(&file).unwrap()), expected);
+        assert_eq!(
+            incoming(&Project::discover(file.parent().unwrap()).unwrap()),
+            expected
+        );
+        assert_eq!(
+            incoming(&Project::one(&file, "archive").unwrap()),
+            json!([])
+        );
+        assert!(!file.with_extension("ran").exists());
+        assert!(!file.with_file_name("other.ran").exists());
+    }
+
+    #[test]
+    fn incoming_links_in_shared_groups_point_to_the_exact_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        let source = r#"import hug
+def menu():
+    return hug.column(hug.link("One", "/archive"), hug.link("Two", "/archive"))
+
+@hug.page("/")
+def home(): return hug.row(menu(), hug.column(menu()))
+
+@hug.page("/archive")
+def archive(): return hug.text("History")
+"#;
+        std::fs::write(&file, source).unwrap();
+        assert_eq!(
+            incoming(&Project::file(&file).unwrap()),
+            serde_json::json!([
+                {"name":"home","route":"/","node":"0.0","kind":"section_link","section":"menu"},
+                {"name":"home","route":"/","node":"0.1.0","kind":"section_link","section":"menu"}
+            ])
+        );
+        assert_eq!(
+            incoming(&Project::one(&file, "archive").unwrap()),
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn incoming_navigation_excludes_opaque_guarded_and_overlapping_routes() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        let inspect = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            incoming(&Project::file(&file).unwrap())
+        };
+        for claim in ["@hug.get('/archive')", "@hug.get('/{slug}')"] {
+            assert_eq!(
+                inspect(&format!(
+                    "{INCOMING}\n{claim}\ndef competing(): return {{}}\n"
+                )),
+                json!([])
+            );
+        }
+        let guarded = INCOMING.replace("from pathlib", "from policy import member\nfrom pathlib");
+        std::fs::write(
+            file.with_file_name("policy.py"),
+            "def member(request) -> str: return account(request)\n",
+        )
+        .unwrap();
+        assert_eq!(
+            inspect(&guarded.replace(
+                r#"@hug.page("/archive")
+def archive():"#,
+                r#"@hug.page("/archive", provide={"_actor": member})
+def archive(*, _actor):"#,
+            )),
+            json!([])
+        );
+        for source in [
+            guarded.replace(
+                r#"@hug.page("/more")
+def more():"#,
+                r#"@hug.page("/more", provide={"_actor": member})
+def more(*, _actor):"#,
+            ),
+            INCOMING.replace(
+                "def more(): return hug.link",
+                "def more(): return unknown() or hug.link",
+            ),
+            format!("{INCOMING}\n@hug.get('/more')\ndef duplicate(): return 1\n"),
+        ] {
+            assert_eq!(
+                inspect(&source),
+                json!([
+                    {"name":"home","route":"/","node":"0.0","kind":"link"},
+                    {"name":"home","route":"/","node":"0.1.0","kind":"success"}
+                ])
+            );
+        }
+    }
 }

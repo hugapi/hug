@@ -1,11 +1,38 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'dart:convert' show base64Decode, jsonEncode;
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
+import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
+import 'visual_block.dart' show HugHeading, HugVisualBlock;
+import 'visual_preview.dart' show VisualPreview, previewFilter;
+import 'visual_style.dart' show VisualStyle;
+import 'explorer.dart' show explore;
+import 'launch_actions.dart';
 import 'projection.dart';
+import 'storage_inspector.dart';
+import 'data_model.dart';
 
 part 'page_canvas.dart';
+part 'page_comparison.dart';
 part 'page_components.dart';
+part 'page_connections.dart';
+part 'page_copy.dart';
+part 'page_events.dart';
+part 'page_filters.dart';
+part 'page_form_focus.dart';
+part 'page_image.dart';
+part 'page_routes.dart';
+part 'page_row.dart';
 part 'page_settings.dart';
+part 'page_sketch_links.dart';
+part 'page_section.dart';
+part 'page_styles.dart';
+part 'page_website.dart';
 
 /// Requests use the same unwrapped Rust replies as the form editor.
 /// A true result tells the caller to refresh its target catalog.
@@ -14,10 +41,14 @@ Future<bool?> editPages(
   Request request,
   Data project, {
   int? target,
+  ValueChanged<int>? onSelected,
+  Data? sketchRoot,
+  Data? promotion,
 }) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => _Pages(request, project, target),
+    builder: (_) =>
+        _Pages(request, project, target, onSelected, sketchRoot, promotion),
   ),
 );
 
@@ -42,10 +73,19 @@ Iterable<_Layer> _layers(Data node, [List<int> path = const []]) sync* {
 }
 
 class _Pages extends StatefulWidget {
-  const _Pages(this.request, this.project, this.target);
+  const _Pages(
+    this.request,
+    this.project,
+    this.target,
+    this.onSelected,
+    this.sketchRoot,
+    this.promotion,
+  );
   final Request request;
   final Data project;
   final int? target;
+  final Data? sketchRoot, promotion;
+  final ValueChanged<int>? onSelected;
 
   @override
   State<_Pages> createState() => _PagesState();
@@ -55,12 +95,19 @@ class _PagesState extends State<_Pages> {
   final scroll = ScrollController();
   late int? selected = widget.target;
   late Data catalog = widget.project;
+  // Keep the sketch across retries, but never seed another new page with it.
+  late Data? pendingSketch = widget.sketchRoot;
   Data? opened;
+  _PageConnections? connections;
   _Draft? draft;
   bool busy = true, wrote = false;
   String? problem, notice;
   // Keep just the current inverse. Its digest is issued anew on every review.
   Data? inverse;
+  // Browsing is reversible. Show history on return to the original page,
+  // until a successful write replaces it. The host rechecks the saved bytes.
+  int? inverseTarget;
+  bool get canReverse => inverse != null && inverseTarget == selected;
   bool redo = false;
 
   @override
@@ -84,11 +131,17 @@ class _PagesState extends State<_Pages> {
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
-  Future<void> _load(int? target, {bool creating = false}) async {
+  Future<void> _load(
+    int? target, {
+    bool creating = false,
+    bool fromProject = false,
+  }) async {
     setState(() {
       draft = null;
       selected = target;
+      if (target != null) pendingSketch = null;
       opened = null;
+      connections = null;
       problem = null;
       busy = true;
     });
@@ -101,6 +154,19 @@ class _PagesState extends State<_Pages> {
       }
       catalog = data;
       if (target != null) {
+        // Project can refresh its catalog. Only hand off a stable ID still
+        // present as a plain function in this launch's refreshed scope.
+        if (fromProject &&
+            targets.any(
+              (item) =>
+                  item['target'] == target &&
+                  item['removed'] != true &&
+                  _names(item['surfaces']).isEmpty,
+            )) {
+          widget.onSelected!(target);
+          Navigator.pop(context, wrote);
+          return;
+        }
         if (!pages.any((t) => t['target'] == target)) {
           throw const FormatException(
             'This page is no longer visible. Check the file and reopen it.',
@@ -114,9 +180,15 @@ class _PagesState extends State<_Pages> {
                 'Open a literal page in Python to inspect this layout.',
           );
         }
+        connections = _PageConnections(doc);
         opened = doc;
       } else if (creating && canCreate) {
-        draft = _Draft('create', catalog);
+        draft = _Draft(
+          'create',
+          catalog,
+          sketchRoot: pendingSketch,
+          promotion: pendingSketch == null ? null : widget.promotion,
+        );
       }
     } catch (e) {
       problem = _message(e);
@@ -162,31 +234,133 @@ class _PagesState extends State<_Pages> {
       });
       _top();
     } else {
+      if (opened != null && selected != null)
+        widget.onSelected?.call(selected!);
       Navigator.pop(context, wrote);
     }
+  }
+
+  Future<void> _project() async {
+    if (!await _leaveDraft() || !mounted) return;
+    final choice = await explore(context, widget.request, catalog);
+    if (!mounted) return;
+    final target = choice ?? selected;
+    await _load(
+      target,
+      creating: target == null && canCreate,
+      fromProject: choice != null,
+    );
+  }
+
+  Widget _navigation() {
+    final picker = _pick<int>('Open page', selected, {
+      for (final page in pages) page['target']: _title(page),
+    }, (id) => _switch(id));
+    if (widget.onSelected == null ||
+        !targets.any(
+          (item) => item['removed'] != true && _names(item['surfaces']).isEmpty,
+        )) {
+      return picker;
+    }
+    final project = OutlinedButton.icon(
+      onPressed: busy ? null : _project,
+      icon: const Icon(Icons.account_tree_outlined),
+      label: const Text('Project'),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 460 ||
+            MediaQuery.textScalerOf(context).scale(14) > 21) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [picker, project],
+          );
+        }
+        return Row(
+          spacing: 12,
+          children: [
+            Expanded(child: picker),
+            project,
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _switch(int? target) async {
     if (!await _leaveDraft() || !mounted) return;
     notice = null;
-    if (target != selected) inverse = null;
     await _load(target, creating: target == null);
   }
 
-  void _edit(String action, _Layer layer, {int? gap, Data? function}) {
+  Future<void> _follow(_Visit visit) async {
+    if (busy || draft != null) return;
+    notice = null;
+    await _load(visit.target);
+    if (!mounted || opened == null || selected != visit.target) return;
+    final doc = opened!;
+    final path = visit.node;
+    final links = connections!;
+    if (!visit.matches(doc, pages)) {
+      setState(
+        () => problem =
+            'The page connection changed on disk. Check the reopened page.',
+      );
+      return;
+    }
+    if (path == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && connections == links && draft == null) links.focus(path);
+    });
+  }
+
+  void _edit(
+    String action,
+    _Layer layer, {
+    int? gap,
+    String? sourceForm,
+    Data? function,
+  }) {
     if (busy || draft != null) return;
     setState(() {
       problem = notice = null;
       draft = _Draft(
-        action,
+        action == 'placement_style' ? 'page_style' : action,
         catalog,
+        placement: action == 'placement_style'
+            ? _placementKey(opened!, layer)
+            : null,
         doc: opened,
         layer: layer,
         gap: gap,
         function: function,
+        sourceForm: sourceForm,
       );
     });
     _top();
+  }
+
+  Future<void> _previewWebsite(_Draft draft) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = notice = null;
+    });
+    try {
+      final result = await widget.request({
+        ...draft.command(selected),
+        'mode': 'preview',
+      });
+      if (!mounted) return;
+      setState(() => busy = false);
+      await _showWebsite(context, result);
+    } catch (e) {
+      if (!mounted) return;
+      problem = _message(e);
+      _top();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _submit({bool reversing = false}) async {
@@ -200,7 +374,7 @@ class _PagesState extends State<_Pages> {
     try {
       final command = reversing ? inverse! : current!.command(selected);
       final op = command['op'];
-      final planned = const ['create', 'manage', 'layout'].contains(op);
+      final planned = const ['create', 'manage', 'website'].contains(op);
       final review = await widget.request({
         ...command,
         if (planned) 'mode': 'review',
@@ -211,7 +385,7 @@ class _PagesState extends State<_Pages> {
           diff.trim().isEmpty ||
           digest is! String ||
           digest.isEmpty ||
-          (op != 'layout' && _names(review['review']).isEmpty)) {
+          _names(review['review']).isEmpty) {
         throw const FormatException(
           'No verified change to save. Check the choices and review again.',
         );
@@ -234,11 +408,14 @@ class _PagesState extends State<_Pages> {
         ...command,
         if (planned) 'mode': 'save',
         'digest': digest,
-        if (op != 'layout' && op != 'history') 'acknowledged': true,
+        if (op != 'history') 'acknowledged': true,
       });
       if (!mounted) return;
       wrote = true;
-      final target = op == 'layout' ? selected : result['target'];
+      final styles = op == 'page_style' || op == 'page_style_undo';
+      final target = styles
+          ? (result['saved'] == true ? selected : null)
+          : result['target'];
       inverse = null;
       if (target is! int || target < 0) {
         throw const FormatException(
@@ -246,26 +423,27 @@ class _PagesState extends State<_Pages> {
         );
       }
       redo = reversing && !redo;
-      if (op == 'create' || op == 'history') {
-        inverse = {'op': 'history', 'target': target};
-      } else if (op == 'layout') {
-        final revision = result['revision'];
-        if (revision is String && revision != command['revision']) {
-          final edit = _items(command['edits']).single;
-          final path = List<int>.from(edit['path']);
-          final layer = _layers(opened!['page']['root'])
-              .firstWhere((l) => _address(l.path) == _address(path));
-          final old = _property(layer.node, edit['op']);
-          if (old != null) {
-            inverse = {
-              ...command,
-              'revision': revision,
-              'edits': [
-                {...edit, 'value': old},
-              ],
-            };
-          }
+      if (styles) {
+        if (result['reverse'] is! String || result['reverse'].isEmpty) {
+          throw const FormatException(
+            'Reopen the saved page before editing again.',
+          );
         }
+        inverse = {
+          'op': 'page_style_undo',
+          'target': target,
+          'reverse': result['reverse'],
+        };
+      } else if (op == 'create' || op == 'history') {
+        inverse = {'op': 'history', 'target': target};
+      } else if ((op == 'website' || op == 'websiteundo') &&
+          result['reverse'] is String) {
+        inverse = {
+          'op': 'websiteundo',
+          'target': target,
+          'token': result['reverse'],
+        };
+        redo = result['redo'] == true;
       } else if (result['reverse'] is String && result['reverse'].isNotEmpty) {
         inverse = {'op': 'reverse', 'token': result['reverse']};
         redo = result['redo'] == true;
@@ -274,6 +452,7 @@ class _PagesState extends State<_Pages> {
       notice = removed
           ? 'Removed the page file.'
           : (result['warning'] ?? 'Saved. Reopened the page from disk.');
+      inverseTarget = removed ? null : target;
       await _load(removed ? null : target);
     } catch (e) {
       if (!mounted) return;
@@ -288,6 +467,16 @@ class _PagesState extends State<_Pages> {
   @override
   Widget build(BuildContext context) {
     final edit = draft, doc = opened;
+    final launchDoc = doc == null
+        ? null
+        : {
+            ...doc,
+            'file': pages
+                .where((p) => p['target'] == selected && p['removed'] != true)
+                .firstOrNull?['file'],
+          };
+    final back = edit != null && doc != null;
+    final backLabel = back ? 'Back to page' : 'Close pages';
     final title = edit?.title ?? doc?['name'] ?? 'Pages';
     return PopScope<bool>(
       canPop: false,
@@ -299,15 +488,14 @@ class _PagesState extends State<_Pages> {
           leading: IconButton(
             onPressed: busy ? null : _leave,
             icon: Icon(
-              edit != null && doc != null ? Icons.arrow_back : Icons.close,
+              back ? Icons.arrow_back : Icons.close,
+              semanticLabel: kIsWeb ? null : backLabel,
             ),
-            tooltip: edit != null && doc != null
-                ? 'Back to page'
-                : 'Close pages',
+            tooltip: backLabel,
           ),
           title: Text(title, overflow: TextOverflow.ellipsis),
           actions: [
-            if (inverse != null && edit == null)
+            if (canReverse && edit == null)
               TextButton.icon(
                 onPressed: busy ? null : () => _submit(reversing: true),
                 label: Text(redo ? 'Redo' : 'Undo'),
@@ -316,7 +504,10 @@ class _PagesState extends State<_Pages> {
             IconButton(
               tooltip: 'Reload from disk',
               onPressed: busy ? null : () => _switch(selected),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(
+                Icons.refresh,
+                semanticLabel: kIsWeb ? null : 'Reload from disk',
+              ),
             ),
           ],
         ),
@@ -332,10 +523,21 @@ class _PagesState extends State<_Pages> {
                       onPressed: busy ? null : _leave,
                       child: const Text('Cancel'),
                     ),
+                    if (edit.kind == 'website')
+                      TextButton.icon(
+                        onPressed: busy ? null : () => _previewWebsite(edit),
+                        icon: const Icon(Icons.open_in_browser),
+                        label: const Text('Preview HTML'),
+                      ),
                     FilledButton.icon(
                       onPressed: busy ? null : () => _submit(),
                       icon: const Icon(Icons.difference_outlined),
-                      label: const Text('Review Python'),
+                      label: Text(switch (edit.kind) {
+                        'page_style' => 'Review styles',
+                        'reset_result' => 'Review reset',
+                        'website' => 'Review CSS',
+                        _ => 'Review Python',
+                      }),
                     ),
                   ],
                 ),
@@ -362,11 +564,7 @@ class _PagesState extends State<_Pages> {
                                 _banner(problem!, error: true),
                               if (notice != null) _banner(notice!),
                               if (edit == null || selected == null) ...[
-                                if (pages.isNotEmpty)
-                                  _pick<int>('Open page', selected, {
-                                    for (final page in pages)
-                                      page['target']: _title(page),
-                                  }, (id) => _switch(id)),
+                                if (pages.isNotEmpty) _navigation(),
                                 if (canCreate && edit == null)
                                   Align(
                                     alignment: Alignment.centerLeft,
@@ -378,13 +576,41 @@ class _PagesState extends State<_Pages> {
                                   ),
                               ],
                               if (edit != null)
-                                _Editor(key: ObjectKey(edit), draft: edit)
+                                _Editor(
+                                  key: ObjectKey(edit),
+                                  draft: edit,
+                                  previewImage:
+                                      edit.kind == 'set_image' &&
+                                          doc?['local_png_preview'] == true
+                                      ? () => widget.request({
+                                          'op': 'image_preview',
+                                          'target': selected,
+                                          'revision': doc!['revision'],
+                                          'path': edit.path,
+                                        })
+                                      : null,
+                                )
                               else if (doc != null) ...[
-                                if (inverse?['op'] == 'layout')
-                                  const Text(
-                                    'Undo restores the previous text in a new reviewed edit. Python quoting may change.',
+                                _Canvas(
+                                  doc,
+                                  catalog: catalog,
+                                  connections: connections,
+                                  routes: _PageRoutes(
+                                    doc,
+                                    pages,
+                                    selected,
+                                    _follow,
+                                    widget.request,
                                   ),
-                                _Canvas(doc, catalog: catalog, edit: _edit),
+                                  edit: _edit,
+                                  run: (path) => LaunchActions(
+                                    call: widget.request,
+                                    target: selected,
+                                    document: launchDoc,
+                                    busy: busy,
+                                    focusNode: path,
+                                  ),
+                                ),
                               ] else if (!busy &&
                                   problem == null &&
                                   pages.isEmpty)
@@ -421,18 +647,27 @@ class _ReviewState extends State<_Review> {
   @override
   Widget build(BuildContext context) {
     final data = widget.review;
-    final settings = data['settings'] ?? widget.current?['settings'];
-    final candidate = <String, dynamic>{
-      if (widget.op == 'layout') ...?widget.current,
-      ...data,
-    };
+    final website = widget.op == 'website' || widget.op == 'websiteundo';
+    final styles = widget.op == 'page_style' || widget.op == 'page_style_undo';
+    final settings = styles
+        ? 'hug.layout.toml'
+        : data['settings'] ?? widget.current?['settings'];
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Review Python'),
+          title: Text(
+            styles
+                ? 'Review page styles'
+                : website
+                ? 'Review website CSS'
+                : 'Review Python',
+          ),
           leading: IconButton(
             tooltip: 'Back to choices',
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(
+              Icons.arrow_back,
+              semanticLabel: kIsWeb ? null : 'Back to choices',
+            ),
             onPressed: () => Navigator.pop(context, false),
           ),
         ),
@@ -463,10 +698,7 @@ class _ReviewState extends State<_Review> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _heading('${widget.title} · $settings'),
-                    if (widget.op == 'layout')
-                      const Text(
-                        'Change the selected literal in Python. Check access and behavior before running.',
-                      ),
+                    if (website) ..._websiteReview(data),
                     for (final item in _names(data['review']))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -499,7 +731,12 @@ class _ReviewState extends State<_Review> {
                       ),
                     ],
                     for (final preview in [
-                      candidate,
+                      if (widget.op == 'create' &&
+                          _items(data['pages']).isNotEmpty)
+                        for (final page in _items(data['pages']))
+                          <String, dynamic>{...data, 'page': page}
+                      else
+                        data,
                       ..._items(data['affected']),
                     ])
                       if (preview['page']?['root'] != null)
@@ -509,8 +746,12 @@ class _ReviewState extends State<_Review> {
                         ),
                     CheckboxListTile(
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'I reviewed the Python, access and effects.',
+                      title: Text(
+                        styles
+                            ? 'I reviewed the page styles and affected previews.'
+                            : website
+                            ? 'I reviewed the CSS, affected pages and resource loads.'
+                            : 'I reviewed the Python, access and effects.',
                       ),
                       value: checked,
                       onChanged: (v) => setState(() => checked = v == true),

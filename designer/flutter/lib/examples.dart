@@ -290,12 +290,42 @@ class _AuthorState extends State<_Author> {
       e.key: jsonEncode(e.value),
   };
   String? error;
-  Object? scalar(String raw) {
-    final value = jsonDecode(raw);
-    if (value is List ||
-        value is Map ||
-        value is num && (!value.isFinite || value.abs() >= 9007199254740992)) {
-      throw const FormatException();
+  Object? scalar(String raw, {bool isReturn = false}) {
+    final Object? value;
+    try {
+      value = jsonDecode(raw);
+    } on FormatException {
+      throw const FormatException(
+        'Enter valid JSON. Use double quotes for text.',
+      );
+    }
+    if (value is List || value is Map) {
+      if (!isReturn) {
+        throw const FormatException(
+          'Studio example inputs must be strings, numbers, booleans or null.',
+        );
+      }
+      // Only show a command with a concrete target for simple project-relative names.
+      final path = widget.doc['file'];
+      final name = widget.doc['name'];
+      final target =
+          path is String &&
+              name is String &&
+              RegExp(r'^([A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py$').hasMatch(path) &&
+              RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)
+          ? '$path:$name'
+          : 'FILE.py:FUNCTION';
+      throw FormatException(
+        'Studio accepts only scalar returns. For an array or object, use '
+        'hug example $target --ui from the project folder. '
+        'Enter one JSON value per field in a new interface case. '
+        'Your draft stays in this dialog.',
+      );
+    }
+    if (value is num && (!value.isFinite || value.abs() >= 9007199254740992)) {
+      throw const FormatException(
+        'Keep numbers within the exact editor range.',
+      );
     }
     return value;
   }
@@ -319,15 +349,15 @@ class _AuthorState extends State<_Author> {
           'expectation': <String, dynamic>{
             'kind': kind,
             if (kind != 'input')
-              'value': kind == 'returns' ? scalar(result) : result,
+              'value': kind == 'returns'
+                  ? scalar(result, isReturn: true)
+                  : result,
           },
         },
       };
       Navigator.pop(context, edit);
-    } on FormatException {
-      setState(
-        () => error = 'Enter one JSON value per input and return. Use quotes for text and keep numbers within the exact editor range.',
-      );
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
     }
   }
 
@@ -378,7 +408,7 @@ class _AuthorState extends State<_Author> {
             result,
             (v) => result = v,
           ),
-        if (error != null) Text(error!),
+        if (error != null) Semantics(liveRegion: true, child: Text(error!)),
       ],
     ),
     actions: [

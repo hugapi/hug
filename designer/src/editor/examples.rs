@@ -170,7 +170,7 @@ pub(super) fn selected(
     if snapshot.revision() != revision {
         return Err(STALE.into());
     }
-    let symbol = find(&target.source, &target.name)?;
+    let symbol = hug_source::inspect_adjacent(find(&target.source, &target.name)?);
     if form_boundary(&symbol, &snapshot)?.is_some() || !symbol.example_eligible {
         return Err(CHANGED.into());
     }
@@ -328,7 +328,7 @@ impl super::Project {
         if snapshot.revision() != revision {
             return Err(STALE.into());
         }
-        let symbol = find(&t.source, &t.name)?;
+        let symbol = hug_source::inspect_adjacent(find(&t.source, &t.name)?);
         let companion = snapshot.examples(&t.name);
         let mut status = json!({});
         observe(&mut status, &companion);

@@ -82,4 +82,80 @@ void main() {
       expect(requests.length, 4);
     },
   );
+  testWidgets(
+    'Structured returns keep the draft and point to interface cases',
+    (tester) async {
+      final requests = <Data>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Examples(
+            (request) async {
+              requests.add(request);
+              return {};
+            },
+            3,
+            {
+              'file': 'app.py',
+              'name': 'resize_sample',
+              'fields': [
+                {'name': 'width'},
+              ],
+              'example_editable': true,
+            },
+          ),
+        ),
+      );
+      Future<void> tap(String text) async {
+        await tester.tap(find.text(text).last);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('New example');
+      await tap('Inputs only');
+      await tap('Returns');
+      final field = find.byKey(const ValueKey('Expected return'));
+      final width = find.byKey(const ValueKey('width'));
+      await tester.enterText(width, '[37]');
+      await tap('Review example');
+      expect(find.textContaining('Studio example inputs'), findsOneWidget);
+      expect(requests, isEmpty);
+      await tester.enterText(width, '37');
+      for (final raw in ['["RGB",[37,53],[65,105,225]]', '{"width":37}']) {
+        await tester.enterText(field, raw);
+        await tap('Review example');
+        expect(
+          find.textContaining('hug example app.py:resize_sample --ui'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel(RegExp('Studio accepts only scalar returns')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<EditableText>(
+                find.descendant(of: field, matching: find.byType(EditableText)),
+              )
+              .controller
+              .text,
+          raw,
+        );
+        expect(requests, isEmpty);
+      }
+      for (final raw in ['[', '9007199254740992']) {
+        await tester.enterText(field, raw);
+        await tap('Review example');
+        expect(find.textContaining('hug example'), findsNothing);
+        expect(
+          find.textContaining(raw == '[' ? 'valid JSON' : 'exact editor range'),
+          findsOneWidget,
+        );
+        expect(requests, isEmpty);
+      }
+      await tester.enterText(field, '"RGB"');
+      await tap('Review example');
+      expect(requests.single['op'], 'examplechange');
+      expect(requests.single['edit']['case']['expectation']['value'], 'RGB');
+    },
+  );
 }

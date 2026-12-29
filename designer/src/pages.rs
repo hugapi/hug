@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
 
+mod incoming;
 mod watch;
 pub(crate) use watch::Watch;
 
@@ -198,9 +199,30 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         .as_deref()
         .is_some_and(|path| !hug_source::literal_route(path))
     {
+        let module = local_name(path)?;
+        if let Some(numeric) = hug_source::numeric_pages_from_text(module, text)?
+            .into_iter()
+            .find(|p| {
+                !inputs.ambiguous
+                    && p.layout.name == name
+                    && p.layout.route == page.route
+                    && p.layout.root.kind != "opaque"
+            })
+        {
+            let mut doc = document(path, &inputs.revision, &numeric.layout,
+                Some(format!("Read-only template. Choose Run app and enter a public {} for this launch. Computed content stays in Python.",numeric.parameter)));
+            doc["numeric_focus"] = json!(crate::run::numeric_focus(
+                module,
+                text,
+                &numeric.layout.root,
+                &doc["page"]["root"]
+            ));
+            doc["page_parameter"] = json!(numeric.parameter);
+            return Ok(Some(doc));
+        }
         return Ok(Some(json!({
             "revision": inputs.revision, "name":page.name,"line":page.line,
-            "surfaces":["page"], "overrides":{},
+            "surfaces":["page"], "overrides":{}, "incoming_navigation":[],
             "source_only":"This page needs a concrete address. Review the route parameters in Python and use hug dev with a trusted project."
         })));
     }
@@ -301,6 +323,24 @@ fn include_site(
 ) -> Result<(), String> {
     let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(name.to_owned(), source.to_owned());
+    // Scope these facts to this module. A matching function name in a
+    // sibling file does not establish an association with a placement.
+    if let Ok(Some(replica)) = hug_source::modeling::replica_from_workspace(path, source, &files) {
+        result["modeling"] = json!(replica.modeling);
+        result["modeling"]["module"] = json!(replica.module);
+        result["storage"] = json!(replica.collections);
+    } else {
+        attach_modeling(result, path, source);
+    }
+    if let Ok(collections) = hug_source::storage::describe(source) {
+        if !collections.is_empty() {
+            if let Some(existing) = result["storage"].as_array_mut() {
+                existing.extend(collections.iter().map(|c| json!(c)));
+            } else {
+                result["storage"] = json!(collections);
+            }
+        }
+    }
     if let Ok(prefixes) = hug_author::asset_prefixes(&files, name) {
         if !prefixes.is_empty() {
             result["asset_prefixes"] = json!(prefixes);
@@ -314,7 +354,11 @@ fn include_site(
                 style = Some(site);
             }
             match crate::editor::site_routes(&files, name) {
-                Ok(routes) => result["site_routes"] = json!(routes),
+                Ok(routes) => {
+                    result["incoming_navigation"] =
+                        incoming::navigation(name, source, page, catalog, &routes);
+                    result["site_routes"] = json!(routes);
+                }
                 Err(reason) => result["site_error"] = json!(reason),
             }
         }
@@ -393,6 +437,7 @@ fn include_site(
                         let line = files.get(&control.path).and_then(|t| t.get(..control.definition.start))
                             .map(|prefix| 1 + prefix.bytes().filter(|c| *c == b'\n').count());
                         item[role] = json!({"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor});
+                        item[role]["node"] = json!(control.node);
                     }
                     if let Some(help) = s.designer_help() {
                         item["help"] = json!(help);
@@ -427,8 +472,52 @@ fn include_site(
 
 // Keep executable defaults, annotations and unselected filters out of
 // the page model. The public control vocabulary comes from hug-source.
+
+// Construct only display facts. Never include executable defaults, live
+// references, validation messages, entered values or unreviewed examples.
+pub(crate) fn input_hints(field: &hug_source::StaticField, input: &mut Value) {
+    if let Some(kind @ ("bool" | "bool | None")) = field.annotation.as_deref() {
+        input["type"] = json!(kind);
+    }
+    if let Some(rule) = &field.requirement {
+        input["requirement"] = json!(rule);
+    }
+    if let Some(unit) = field.duration_unit {
+        input["duration_unit"] = json!(unit);
+    }
+    if let Some(source) = &field.requires_positive {
+        input["requires_positive"] = json!(source);
+    }
+    if field.reference {
+        input["reference"] = json!(true);
+    }
+    if let Some(bounds) = &field.bounds {
+        input["bounds"] = json!(bounds);
+    }
+    match field.control.map(|s| s.trim_start_matches("nullable_")) {
+        Some("repeatable_text") => input["max_items"] = json!(hug_core::MAX_ITEMS),
+        Some("repeatable_record") => {
+            input["max_items"] = json!(hug_core::MAX_ROWS);
+            input["item_fields"]=field.item_fields.iter().map(|child|{
+                if child.name.starts_with('_')||child.has_file_hint()||child.reference|| !child.item_fields.is_empty(){return Value::Null;}
+                let mut item=json!({"name":child.name,"control":child.control,"required":child.required,
+                   "type":child.annotation,"choices":child.choices,"rows":child.rows});
+                input_hints(child,&mut item);
+                item
+            }).collect();
+        }
+        _ => (),
+    }
+}
+
 fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
     if node.kind == "form" {
+        if let Some(inputs) = node.row_inputs() {
+            model["row_inputs"] = inputs
+                .iter()
+                .map(|field| json!({"name":field.name, "can_identify":field.choices.is_empty()}))
+                .collect();
+        }
         model["preview_inputs"] = node
             .form_fields()
             .iter()
@@ -436,9 +525,11 @@ fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
                 let Some(kind) = f.control.filter(|_| !f.has_file_hint()) else {
                     return json!({"name":f.name});
                 };
-                json!({"name":f.name,"control":kind,"required":f.required,
+                let mut input = json!({"name":f.name,"control":kind,"required":f.required,
                 "integer": f.annotation.as_deref().is_some_and(|a| a.starts_with("int")),
-                "choices":f.choices,"selected":f.default_choice,"rows":f.rows})
+                "choices":f.choices,"selected":f.default_choice,"rows":f.rows});
+                input_hints(f, &mut input);
+                input
             })
             .collect();
     } else if node.kind == "table" {
@@ -462,6 +553,14 @@ pub(crate) fn section_model(root: &hug_source::LayoutNode) -> Value {
     let mut model = json!(root);
     controls(root, &mut model);
     model
+}
+
+pub(crate) fn attach_modeling(view: &mut Value, path: &Path, source: &str) {
+    if let Ok(description) = hug_source::modeling::describe(path, source) {
+        if !description.records.is_empty() {
+            view["modeling"] = json!(description);
+        }
+    }
 }
 
 pub(crate) fn page_model(page: &PageLayout) -> Value {
@@ -501,7 +600,7 @@ fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<Str
     let mut filters = json!({});
     choices(&page.root, "0", &mut fields, &mut filters);
     json!({
-        "success_inputs":fields,"available_filters":filters,
+        "success_inputs":fields,"available_filters":filters,"incoming_navigation":[],
         "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
         "html": preview::page(page), "page":page_model(page), "readonly":readonly,

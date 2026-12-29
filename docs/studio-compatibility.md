@@ -4,7 +4,9 @@ Build the Studio editor with the same shared Rust crates as Core. The
 Flutter editor and its controls still come from Studio
 `653a1b156e4b0364bf9e88d1de3aa5e716be1179`. Its original prebuilt wheel
 can disagree with Core about adjacent stubs and snapshot placement.
-The older editor in this checkout also lacks newer authoring features.
+The hug3 branch includes the paired editor in `designer/`. The compatibility
+build reproduces that snapshot from the pin and patches, so later edits in
+`designer/` need separate verification against the packaged editor.
 
 From a full Git checkout on Linux x86-64, with Python 3.12, a Rust
 toolchain, cached Cargo and Flutter dependencies, pip, setuptools,

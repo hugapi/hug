@@ -351,9 +351,7 @@ def variable(*names): pass
         return inspect.signature(shipping), help_text, failure, schema
 
     def live_form(self):
-        with server(
-            self.project, HUG, "web", "--html", "--no-open", NAME, python=RUNTIME
-        ) as url:
+        with server(self.project, HUG, "web", "--html", "--no-open", NAME, python=RUNTIME) as url:
             html, cookie = request(url)
             token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
             headers = {

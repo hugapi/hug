@@ -12,15 +12,20 @@ mod adaptive;
 mod creation;
 mod examples;
 mod filters;
+#[cfg(unix)]
+mod image;
 mod management;
+mod page_styles;
 pub(crate) use management::{check_imports, preview_page, provider, workspace_inputs};
 mod rescan;
 mod reversal;
 mod signature;
 mod site;
+mod sketch_functions;
 pub(crate) use hug_author::existing_site;
 pub(crate) use site::site_routes;
 mod stub_save;
+mod website;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -38,9 +43,22 @@ pub enum Action {
     ProjectSearch {
         query: String,
     },
+    #[serde(rename = "project_browser_review")]
+    ProjectBrowserReview {
+        package: String,
+        surface: crate::run::Surface,
+    },
+    #[serde(rename = "project_browser_start")]
+    ProjectBrowserStart {
+        package: String,
+        approval: String,
+        trust: bool,
+    },
     #[serde(rename = "adaptive_run_review")]
     AdaptiveRunReview {
+        focus: Option<crate::run::Focus>,
         scope: String,
+        visual_revision: Option<String>,
         surface: crate::run::Surface,
     },
     #[serde(rename = "adaptive_run")]
@@ -55,16 +73,19 @@ pub enum Action {
         scope_revision: Option<String>,
     },
     #[serde(rename = "adaptive_layout")]
-    AdaptiveLayout {
-        scope: Option<String>,
-        layout: String,
-        order: Vec<usize>,
-        organization: Option<hug_source::adaptive::settings::Organization>,
-        digest: Option<String>,
-    },
+    AdaptiveLayout(Box<adaptive::Edit>),
+    #[serde(rename = "adaptive_refresh")]
+    AdaptiveRefresh(adaptive::RefreshEdit),
+    #[serde(rename = "reference_label")]
+    ReferenceLabel(adaptive::LabelEdit),
+    #[serde(rename = "reference_link")]
+    ReferenceLink(adaptive::LinkEdit),
+    Sketch(Box<adaptive::Sketch>),
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
         digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
     },
     Library {
         module: Option<String>,
@@ -92,8 +113,33 @@ pub enum Action {
         approval: String,
         trust: bool,
     },
+    #[serde(rename = "page_style")]
+    PageStyle(page_styles::Edit),
+    #[serde(rename = "page_style_undo")]
+    PageStyleUndo(page_styles::Undo),
+    Website(website::Edit),
+    WebsiteUndo(website::Reverse),
     Project,
     Rescan {},
+    #[serde(rename = "sketch_signature")]
+    SketchSignature {
+        signature: signature::Signature,
+    },
+    #[serde(rename = "sketch_functions")]
+    SketchFunctions {
+        signatures: Vec<signature::Signature>,
+        mode: pages::Mode,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    #[serde(rename = "sketch_functions_undo")]
+    SketchFunctionsUndo {
+        signatures: Vec<signature::Signature>,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
     Stub {
         signature: signature::Signature,
         page: Option<stub_save::Page>,
@@ -111,6 +157,13 @@ pub enum Action {
     },
     Create {
         intent: hug_author::Intent,
+        promotion: Option<Box<creation::Promotion>>,
+        #[serde(default)]
+        siblings: Vec<hug_author::Intent>,
+        #[serde(default)]
+        navigation: Vec<(String, String)>,
+        #[serde(default)]
+        include_controls: bool,
         #[serde(default)]
         filters: Vec<filters::Selection>,
         actor: Option<hug_author::Target>,
@@ -126,6 +179,13 @@ pub enum Action {
         digest: Option<String>,
         #[serde(default)]
         acknowledged: bool,
+    },
+    #[cfg(unix)]
+    #[serde(rename = "image_preview")]
+    ImagePreview {
+        target: usize,
+        revision: String,
+        path: Vec<usize>,
     },
     Manage {
         target: usize,
@@ -199,6 +259,8 @@ pub enum Action {
         id: String,
     },
     RunReview {
+        page_param: Option<String>,
+        focus_node: Option<String>,
         surface: Option<crate::run::Surface>,
         target: usize,
         revision: String,
@@ -261,7 +323,10 @@ pub struct Project {
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
     example_undo: Mutex<Option<examples::Undo>>,
+    page_styles: Mutex<page_styles::State>,
+    website: Mutex<website::State>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
+    functions: Mutex<sketch_functions::State>,
     page_baseline: Mutex<Option<management::Baseline>>,
     watch: Mutex<pages::Watch>,
 }
@@ -276,6 +341,7 @@ struct Target {
     filters: Vec<String>,
     table_columns: Vec<String>,
     standalone_only: bool,
+    has_private_input: bool,
     success_inputs: Vec<String>,
     surfaces: Vec<&'static str>,
     baseline: Arc<Mutex<Option<repair::Baseline>>>,
@@ -307,6 +373,7 @@ impl From<Symbol> for Target {
             line: s.line,
             removed: std::sync::atomic::AtomicBool::new(false),
             retired_by_scan: false,
+            has_private_input: s.has_private_input,
             standalone_only: s.fields.iter().any(|f| f.has_file_hint()),
             success_inputs: s
                 .fields
@@ -348,7 +415,10 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -382,7 +452,10 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -404,7 +477,10 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -460,13 +536,31 @@ impl Project {
         };
         let (id, revision, overrides, digest) = match action {
             Action::RunReview {
+                page_param,
+                focus_node,
                 target,
                 revision,
                 surface,
             } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                return runner.review(target, &t.source, &t.name, &revision, surface);
+                return runner.review_local(
+                    target,
+                    &t.source,
+                    &t.name,
+                    &revision,
+                    surface,
+                    crate::run::Local {
+                        sections: focus_node
+                            .as_ref()
+                            .map(|_| self.visible_sections(&t))
+                            .transpose()?
+                            .unwrap_or_default(),
+                        page_param,
+                        focus_node,
+                        root: self.scope.recursive().then_some(self.root.as_path()),
+                    },
+                );
             }
             Action::Run {
                 target,
@@ -482,6 +576,37 @@ impl Project {
             }
             Action::RunStatus => return control()?.status(),
             Action::Stop { id } => return control()?.stop(&id),
+            Action::SketchSignature { signature } => {
+                // No path reservation or save receipt until an explicit stub review.
+                let stub = signature::generate(&signature)?;
+                signature::symbol(&signature, &stub)?;
+                return Ok(serde_json::json!({"valid":true}));
+            }
+            Action::SketchFunctions {
+                signatures,
+                mode,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.sketch_functions(&signatures, mode, digest.as_deref(), acknowledged);
+            }
+            Action::SketchFunctionsUndo {
+                signatures,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.reverse_functions(&signatures, digest.as_deref(), acknowledged);
+            }
             Action::Stub {
                 signature,
                 page,
@@ -504,6 +629,10 @@ impl Project {
             } => return self.suggest_page(&path, &name, &route, &targets),
             Action::Create {
                 intent,
+                promotion,
+                siblings,
+                navigation,
+                include_controls,
                 filters,
                 actor,
                 mode,
@@ -516,7 +645,26 @@ impl Project {
                 } else {
                     None
                 };
-                let draft = if actor.is_some() || !filters.is_empty() {
+                let linked = include_controls || !siblings.is_empty() || !navigation.is_empty();
+                let draft = if let Some(promotion) = promotion {
+                    if linked || actor.is_some() || !filters.is_empty() {
+                        return Err("Copy the saved tools to one public page without filters or a provider.".into());
+                    }
+                    creation::Draft::Promoted {
+                        intent,
+                        promotion: *promotion,
+                    }
+                } else if linked {
+                    if actor.is_some() || !filters.is_empty() {
+                        return Err("Connected pages cannot include a provider or filters.".into());
+                    }
+                    creation::Draft::Connected {
+                        intent,
+                        siblings,
+                        navigation,
+                        include_controls,
+                    }
+                } else if actor.is_some() || !filters.is_empty() {
                     creation::Draft::Configured {
                         intent,
                         actor,
@@ -541,6 +689,41 @@ impl Project {
                     return self.reverse_stub(&token, digest, acknowledged);
                 }
                 return self.reverse(&token, digest, acknowledged);
+            }
+            Action::PageStyle(edit) => {
+                let _guard = grouped()?;
+                return self.page_style(edit);
+            }
+            Action::PageStyleUndo(edit) => {
+                let _guard = grouped()?;
+                return self.page_style_undo(edit);
+            }
+            Action::Website(edit) => {
+                let _guard = if matches!(edit.mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.edit_website(edit);
+            }
+            Action::WebsiteUndo(edit) => {
+                let _guard = if edit.digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.reverse_website(edit);
+            }
+            #[cfg(unix)]
+            Action::ImagePreview {
+                target,
+                revision,
+                path,
+            } => {
+                require_clear()?;
+                let thumbnail = self.image_preview(target, &revision, &path)?;
+                require_clear()?;
+                return Ok(thumbnail);
             }
             Action::Manage {
                 target,
@@ -607,7 +790,18 @@ impl Project {
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
             }
-            Action::AdaptiveRunReview { scope, surface } => {
+            Action::ProjectBrowserReview { .. } | Action::ProjectBrowserStart { .. } => {
+                if !self.scope.recursive() {
+                    return Err("Open a project directory to browse packages.".into());
+                }
+                return crate::folder::picker(&self.root, action, runner);
+            }
+            Action::AdaptiveRunReview {
+                focus,
+                scope,
+                surface,
+                visual_revision,
+            } => {
                 require_clear()?;
                 let mut runner = control()?;
                 let functions = self.module_functions(&scope)?;
@@ -617,6 +811,7 @@ impl Project {
                     surface,
                     &functions,
                     self.scope.recursive(),
+                    (visual_revision.as_deref(), focus),
                 );
             }
             Action::AdaptiveRun {
@@ -634,25 +829,32 @@ impl Project {
                 require_clear()?;
                 return self.adaptive_scope(&scope, scope_revision.as_deref());
             }
-            Action::AdaptiveLayout {
-                scope,
-                layout,
-                order,
-                organization,
+            Action::Sketch(draft) => {
+                let _guard = grouped()?;
+                return self.sketch(*draft);
+            }
+            Action::AdaptiveRefresh(edit) => {
+                let _guard = grouped()?;
+                return self.edit_declaration(adaptive::SourceEdit::Refresh(edit));
+            }
+            Action::ReferenceLink(edit) => {
+                let _guard = grouped()?;
+                return self.edit_declaration(adaptive::SourceEdit::Link(edit));
+            }
+            Action::ReferenceLabel(edit) => {
+                let _guard = grouped()?;
+                return self.edit_declaration(adaptive::SourceEdit::Label(edit));
+            }
+            Action::AdaptiveLayout(edit) => {
+                let _guard = grouped()?;
+                return self.arrange(edit);
+            }
+            Action::AdaptiveUndo {
                 digest,
+                acknowledged,
             } => {
                 let _guard = grouped()?;
-                return self.arrange(
-                    scope.as_deref().unwrap_or("project"),
-                    &layout,
-                    &order,
-                    organization,
-                    digest,
-                );
-            }
-            Action::AdaptiveUndo { digest } => {
-                let _guard = grouped()?;
-                return self.reverse_arrangement(digest);
+                return self.reverse_arrangement(digest, acknowledged);
             }
             Action::ProjectTree { module } if module.is_empty() => {
                 return Ok(json!({"deferred":false}))
@@ -666,7 +868,14 @@ impl Project {
                 // the picker's stable IDs, launch scope and grouped save lock.
                 let mut runner = control()?;
                 let mut catalog = self.catalog(true)?;
-                runner.retain_review(|id| self.target(id).is_ok());
+                runner.retain_review(|id, helper| {
+                    self.target(id).is_ok_and(|target| {
+                        helper.is_none_or(|name| {
+                            self.visible_sections(&target)
+                                .is_ok_and(|sections| sections.contains(name))
+                        })
+                    })
+                });
                 if matches!(action, Action::Actors) {
                     catalog["actors"] = self.actors()?;
                 }
@@ -971,6 +1180,13 @@ fn form_model(symbol: &Symbol, names: &[String], overrides: Value) -> Value {
         "preview_choices":fields.iter().filter_map(|f| f.default_choice.map(|index| (&f.name,index))).collect::<std::collections::BTreeMap<_,_>>(),
         "preview_rows":fields.iter().filter_map(|f| f.rows.map(|rows| (&f.name,rows))).collect::<std::collections::BTreeMap<_,_>>(),
     });
+    if let Some(items) = result["fields"].as_array_mut() {
+        for (field, item) in fields.iter().zip(items) {
+            if !field.item_fields.is_empty() {
+                crate::pages::input_hints(field, item);
+            }
+        }
+    }
     result["overrides"] = overrides;
     result
 }
@@ -980,14 +1196,17 @@ impl Target {
     // Keep that choice out of project discovery, examples and page planning.
     fn selected_form(&self) -> Result<Symbol, String> {
         let symbol = find(&self.source, &self.name)?;
-        Ok(hug_source::selected_text(&symbol))
+        Ok(hug_source::selected_text(&hug_source::inspect_adjacent(
+            symbol,
+        )))
     }
 
     fn open(&self) -> Result<Value, String> {
         let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
         let before = Snapshot::read(&self.source)?;
         let symbol = self.selected_form()?;
-        if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
+        if let Some(mut page) = pages::describe(&self.source, &self.name, &before)? {
+            website::attach(&mut page, before.toml());
             *baseline = None;
             return Ok(page);
         }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
+import 'reset_button.dart';
 import 'pages.dart';
 import 'explorer.dart';
 import 'launch_actions.dart';
@@ -48,6 +49,7 @@ class Studio extends StatelessWidget {
         fillColor: Colors.white,
       ),
     ),
+    builder: (_, child) => LaunchStatus(child: child!),
     home: Editor(request: request),
   );
 }
@@ -74,8 +76,17 @@ class _EditorState extends State<Editor> {
   int generation = 0;
   bool busy = false;
   bool canCreate = false;
-  bool get dirty =>
-      doc != null && jsonEncode(draft) != jsonEncode(doc!['overrides']);
+  Data? get repair => doc?['repair'];
+  Data get original =>
+      repair == null ? doc!['overrides'] : {'fields': <String, dynamic>{}};
+  bool get dirty => doc != null && jsonEncode(draft) != jsonEncode(original);
+  bool get canReview {
+    final issue = repair;
+    if (issue == null) return dirty;
+    return !changed &&
+        (draft['fields'] as Data).length == (issue['stale'] as Data).length &&
+        (issue['order'] == null || draft['order'] != null);
+  }
 
   @override
   void initState() {
@@ -156,7 +167,7 @@ class _EditorState extends State<Editor> {
   void install(Data? next) {
     changed = false;
     doc = next;
-    draft = next == null ? {} : copy(next['overrides']);
+    draft = next == null ? {} : copy(original);
     history.clear();
     future.clear();
     editing = null;
@@ -209,7 +220,7 @@ class _EditorState extends State<Editor> {
     if (mounted && pageDoc != null && !refresh) await pages(selected);
   });
 
-  Future<void> browse() async {
+  Future<void> browse({bool enterPage = true}) async {
     final pick = await explore(context, call, project);
     if (!mounted) return;
     if (pick == null && project['deferred'] == true) {
@@ -221,13 +232,35 @@ class _EditorState extends State<Editor> {
     }
     if (pick != null) selected = pick;
     await open();
-    if (mounted && pick != null && pageDoc != null) await pages(selected);
+    if (enterPage && mounted && pick != null && pageDoc != null)
+      await pages(selected);
+  }
+
+  Future<void> startBlank() async {
+    if (!canCreate || dirty || targets.isNotEmpty) return;
+    final pick = await designModule(context, call, blankPlan(project));
+    if (!mounted) return;
+    if (pick != null) selected = pick;
+    await open(refresh: true);
+  }
+
+  Future<void> openCanvas() async {
+    final pick = await designModule(context, call, project['adaptive']);
+    if (!mounted) return;
+    if (pick != null) selected = pick;
+    await open();
   }
 
   Data? pageDoc;
   Future<void> pages(int? target) async {
     if (dirty) return;
-    await editPages(context, call, project, target: target);
+    await editPages(
+      context,
+      call,
+      project,
+      target: target,
+      onSelected: (id) => selected = id,
+    );
     if (mounted) await open(refresh: true);
   }
 
@@ -257,22 +290,25 @@ class _EditorState extends State<Editor> {
         targets = [];
         return;
       }
-      if (first &&
-          !refresh &&
-          project['adaptive'] != null &&
-          targets.length > 1 &&
-          !targets.any((t) => (t['surfaces'] as List).contains('page')) &&
-          mounted) {
-        await browse();
-        return;
+      final authored = targets.where(
+        (t) => (t['surfaces'] as List).contains('page'),
+      );
+      if (first && !refresh && mounted && authored.isEmpty) {
+        if (canDesign(project['adaptive'])) {
+          await openCanvas();
+          return;
+        }
+        if (project['adaptive'] != null && targets.length > 1) {
+          await browse(enterPage: false);
+          return;
+        }
       }
       if (!targets.any((t) => t['target'] == selected)) {
+        // Keep all page choices in the page editor, even when a helper
+        // function appears before the first page in this module.
         final available = targets.where((t) => (t['surfaces'] as List).isEmpty);
-        final authored = targets.where(
-          (t) => (t['surfaces'] as List).contains('page'),
-        );
         selected =
-            ((authored.length == 1 ? authored.first : null) ??
+            (authored.firstOrNull ??
             available.firstOrNull ??
             targets.firstOrNull)?['target'];
       }
@@ -291,7 +327,7 @@ class _EditorState extends State<Editor> {
       pageDoc = result;
       return;
     }
-    projection(result, result['overrides']);
+    if (result['repair'] == null) projection(result, result['overrides']);
     install(result);
   }
 
@@ -324,13 +360,18 @@ class _EditorState extends State<Editor> {
   }
 
   Future<void> review() => protect(() async {
-    if (!dirty) return;
+    if (!canReview) return;
+    final repairing = repair != null;
     final payload = {
       'target': selected,
       'revision': doc!['revision'],
-      'overrides': copy(draft),
+      if (repairing) 'plan': copy(draft) else 'overrides': copy(draft),
     };
-    final result = await call({...payload, 'op': 'review'});
+    final result = await call({
+      ...payload,
+      'op': repairing ? 'repair' : 'review',
+      if (repairing) 'mode': 'review',
+    });
     if (!mounted) return;
     final diff = result['diff'] as String;
     if (diff.isEmpty) {
@@ -371,13 +412,18 @@ class _EditorState extends State<Editor> {
       'Save changes',
     );
     if (!ok || !mounted) return;
-    final previous = copy(doc!['overrides']);
+    final previous = repairing ? null : copy(original);
     final saved = await call({
       ...payload,
-      'op': 'save',
+      'op': repairing ? 'repair' : 'save',
+      if (repairing) 'mode': 'save',
       'digest': result['digest'],
     });
     install(saved);
+    if (previous == null) {
+      notice = 'Saved ${saved['settings']}. The form now uses the new inputs.';
+      return;
+    }
     history.add(previous);
     notice = 'Saved ${saved['settings']}. Undo prepares a draft for review.';
   });
@@ -404,12 +450,12 @@ class _EditorState extends State<Editor> {
         labelText: label,
         suffixIcon: value == null
             ? null
-            : IconButton(
+            : resetButton(
                 tooltip: 'Reset $label',
                 onPressed: busy
                     ? null
                     : () => change(null, (d) => write(d, field, key, null)),
-                icon: const Icon(Icons.restart_alt, size: 20),
+                size: 20,
               ),
       ),
       onChanged: (text) => change(
@@ -474,6 +520,88 @@ class _EditorState extends State<Editor> {
     ),
   );
 
+  Widget repairPanel(Data issue) {
+    final stale = issue['stale'] as Data;
+    final choices = draft['fields'] as Data;
+    final order = issue['order'] as List?;
+    final keepOrder = order?.length == (issue['fields'] as List).length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: panel(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            heading('Repair renamed inputs'),
+            Text(
+              'Choose where to move each saved setting in ${doc!['settings']}. Review the changes before saving. Python stays untouched.',
+            ),
+            for (final old in stale.keys) ...[
+              Text('$old · ${(stale[old] as List).join(', ')}'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final name in issue['candidates'] as List)
+                    ChoiceChip(
+                      label: Text('$old to $name'),
+                      selected: choices[old] == name,
+                      onSelected:
+                          busy ||
+                              (choices[old] != name &&
+                                  choices.containsValue(name))
+                          ? null
+                          : (selected) => change(null, (d) {
+                              if (selected) {
+                                d['fields'][old] = name;
+                              } else {
+                                d['fields'].remove(old);
+                              }
+                            }),
+                    ),
+                ],
+              ),
+            ],
+            if (order != null) ...[
+              Text('Saved order: ${order.join(', ')}'),
+              if (!keepOrder)
+                const Text(
+                  'The number of inputs changed. Use Python order to include every input.',
+                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final option in {
+                    if (keepOrder) 'remap': 'Keep saved order',
+                    'reset': 'Use Python order',
+                  }.entries)
+                    ChoiceChip(
+                      label: Text(option.value),
+                      selected: draft['order'] == option.key,
+                      onSelected: busy
+                          ? null
+                          : (_) => change(null, (d) => d['order'] = option.key),
+                    ),
+                ],
+              ),
+            ],
+            TextButton(
+              onPressed: busy || !dirty
+                  ? null
+                  : () => setState(() {
+                      draft = copy(original);
+                      history.clear();
+                      future.clear();
+                      notice = problem = null;
+                    }),
+              child: const Text('Cancel repair'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget recovery() => panel(
     Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -487,11 +615,13 @@ class _EditorState extends State<Editor> {
           'Check these project-relative names in your file manager. Never follow links, execute commands or automatically replay recovery files.',
         ),
         for (final name in project['recovery'])
-          SelectableText(
-            jsonEncode(name).replaceAllMapped(
-              RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
-              (match) =>
-                  '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+          SelectionArea(
+            child: Text(
+              jsonEncode(name).replaceAllMapped(
+                RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
+                (match) =>
+                    '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+              ),
             ),
           ),
         const Text(
@@ -506,6 +636,18 @@ class _EditorState extends State<Editor> {
       ],
     ),
   );
+  // The icon names the button. Keep both the tooltip and its visible
+  // overlay out of the accessible name when a new field moves under the mouse.
+  Widget moveButton(String label, IconData icon, VoidCallback? onPressed) =>
+      Tooltip(
+        excludeFromSemantics: true,
+        richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
+        child: IconButton(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18, semanticLabel: label),
+        ),
+      );
+
   Widget settings() {
     final names = orderOf(doc!, draft);
     final explanations = {
@@ -534,17 +676,17 @@ class _EditorState extends State<Editor> {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Move $name up',
-                  onPressed: busy || index == 0 ? null : () => move(index, -1),
-                  icon: const Icon(Icons.arrow_upward, size: 18),
+                moveButton(
+                  'Move $name up',
+                  Icons.arrow_upward,
+                  busy || index == 0 ? null : () => move(index, -1),
                 ),
-                IconButton(
-                  tooltip: 'Move $name down',
-                  onPressed: busy || index == names.length - 1
+                moveButton(
+                  'Move $name down',
+                  Icons.arrow_downward,
+                  busy || index == names.length - 1
                       ? null
                       : () => move(index, 1),
-                  icon: const Icon(Icons.arrow_downward, size: 18),
                 ),
               ],
             ),
@@ -630,10 +772,7 @@ class _EditorState extends State<Editor> {
           submit: (_) => throw StateError('A preview cannot submit.'),
         ),
       ),
-      const Text(
-        'Sample inputs only. Preview never runs your Python.',
-        style: TextStyle(color: muted),
-      ),
+      const Text(previewNotice, style: TextStyle(color: muted)),
     ],
   );
 
@@ -645,6 +784,8 @@ class _EditorState extends State<Editor> {
           label: label,
           button: true,
           enabled: activate != null,
+          excludeSemantics: true,
+          onTap: activate,
           child: IconButton(onPressed: activate, icon: Icon(icon)),
         ),
       );
@@ -670,6 +811,12 @@ class _EditorState extends State<Editor> {
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (canDesign(project['adaptive']))
+          TextButton.icon(
+            onPressed: busy || dirty ? null : () => protect(openCanvas),
+            icon: const Icon(Icons.dashboard_outlined),
+            label: const Text('Canvas'),
+          ),
         if (canCreate ||
             project['adaptive'] != null ||
             project['deferred'] == true)
@@ -678,7 +825,7 @@ class _EditorState extends State<Editor> {
             icon: const Icon(Icons.account_tree_outlined),
             label: const Text('Project'),
           ),
-        if (project['version'] != null)
+        if (project['version'] != null && repair == null)
           LaunchActions(
             call: call,
             target: selected,
@@ -692,9 +839,10 @@ class _EditorState extends State<Editor> {
             icon: const Icon(Icons.dashboard_customize_outlined),
             label: const Text('New page'),
           ),
-        if (doc?['example_editable'] == true ||
-            doc?['examples'] != null ||
-            doc?['example_issues'] != null)
+        if (repair == null &&
+            (doc?['example_editable'] == true ||
+                doc?['examples'] != null ||
+                doc?['example_issues'] != null))
           TextButton.icon(
             onPressed: busy || dirty || changed
                 ? null
@@ -735,7 +883,7 @@ class _EditorState extends State<Editor> {
           busy || future.isEmpty ? null : () => restore(future, history),
         ),
         FilledButton(
-          onPressed: busy || !dirty ? null : review,
+          onPressed: busy || !canReview ? null : review,
           child: const Text('Review changes'),
         ),
       ],
@@ -887,7 +1035,12 @@ class _EditorState extends State<Editor> {
                             label: const Text('Edit page'),
                           ),
                         ),
-                      if (doc != null)
+                      if (repair != null)
+                        if (wide && !tiny)
+                          Expanded(child: scroll(repairPanel(repair!)))
+                        else
+                          repairPanel(repair!)
+                      else if (doc != null)
                         if (wide && !tiny)
                           Expanded(
                             child: Padding(
@@ -925,15 +1078,36 @@ class _EditorState extends State<Editor> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 14,
                               children: [
-                                heading('Start with a Python function'),
-                                const Text(
-                                  'Create a typed function here or add a Python file and refresh. Use New page to combine functions and tables.',
+                                heading(
+                                  canCreate
+                                      ? 'Start an application'
+                                      : 'Start with a Python function',
                                 ),
-                                if (canCreate)
-                                  FilledButton.icon(
-                                    onPressed: create,
-                                    label: const Text('New function'),
-                                    icon: const Icon(Icons.add),
+                                if (canCreate) ...[
+                                  const Text(
+                                    'Arrange content on a blank canvas or start with a typed Python function. Review the files before saving.',
+                                  ),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 8,
+                                    children: [
+                                      FilledButton.icon(
+                                        onPressed: () => protect(startBlank),
+                                        label: const Text('Blank canvas'),
+                                        icon: const Icon(
+                                          Icons.dashboard_outlined,
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: create,
+                                        label: const Text('New function'),
+                                        icon: const Icon(Icons.add),
+                                      ),
+                                    ],
+                                  ),
+                                ] else
+                                  const Text(
+                                    'Add a function to the Python file and refresh.',
                                   ),
                                 const Text('Or try this in file.py'),
                                 const SelectableText(

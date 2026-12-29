@@ -102,7 +102,7 @@ impl Runner {
         name: &str,
         revision: &str,
     ) -> Result<Value, String> {
-        self.review(target, source, name, revision, Some(Surface::Web))?;
+        self.review(target, source, name, revision, Some(Surface::Web), None)?;
         let mut review = self.review.take().ok_or(STALE)?;
         if review.kind != "web" || review.page {
             return Err("Choose a standalone function for interface checks.".into());

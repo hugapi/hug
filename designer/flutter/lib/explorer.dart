@@ -6,11 +6,52 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'launch_actions.dart';
 import 'projection.dart';
+import 'storage_inspector.dart';
+import 'data_model.dart';
+import 'pages.dart' show editPages;
+import 'new_function.dart';
+import 'visual_binding.dart';
+import 'visual_design.dart';
+import 'visual_inspector.dart';
+import 'visual_properties.dart' show VisualProperties;
+import 'visual_preview.dart';
+import 'visual_record.dart';
+import 'visual_style.dart';
+import 'visual_palette.dart';
 
+part 'explorer_modules.dart';
+part 'visual_canvas.dart';
+part 'visual_move.dart';
+part 'visual_bind_picker.dart';
+part 'sketch_module.dart';
+part 'visual_modules.dart';
+part 'visual_connections.dart';
 part 'explorer_layout.dart';
 part 'explorer_tree.dart';
 part 'explorer_library.dart';
 part 'explorer_binding.dart';
+
+/// A blank canvas has no project identity, discovered tools or Run target.
+/// Only a reviewed proposal can create its first files.
+Data blankPlan(Data project) => <String, dynamic>{
+  if (project['adaptive_history'] != null)
+    'history': project['adaptive_history'],
+  'visual': <String, dynamic>{
+    'editable': true,
+    'version': 1,
+    'blank': true,
+    if ((project['targets'] as List? ?? const []).isNotEmpty)
+      'attach_only': true,
+    'revision': 'blank',
+    'scope': 'New application',
+    'layout': 'stack',
+    'tools': <String, dynamic>{},
+    'design': <String, dynamic>{
+      'blocks': <Data>[],
+      'results': <String, dynamic>{},
+    },
+  },
+};
 
 /// A choice always comes from the current editor catalog, never a row index.
 Future<int?> explore(BuildContext context, Request request, Data project) =>
@@ -278,6 +319,27 @@ bool _registered(String? selected, List<String> surfaces) =>
     selected == null ||
     (selected == 'direct' ? surfaces.isNotEmpty : surfaces.contains(selected));
 
+// Only convert catalogued folder segments, never a filename or a search term.
+// In particular a directory literally named "a.b" is not package a/b.
+String? _packageName(String name, String separator) {
+  final parts = name.split(separator);
+  final public = RegExp(r'^[A-Za-z][A-Za-z0-9_]*$');
+  if (name.length > 1024 ||
+      parts.length > 32 ||
+      !parts.every(public.hasMatch)) {
+    return null;
+  }
+  return parts.join('.');
+}
+
+String? _browserScope(Data project, String scope, List<Data> scopes) {
+  if (project['project_browser'] != true) return null;
+  if (scope == 'project') return '';
+  final folder = scopes.where((s) => s['scope'] == scope).singleOrNull;
+  if (folder?['kind'] != 'package') return null;
+  return _packageName(_scopeName(scope), '/');
+}
+
 class _Project extends StatefulWidget {
   const _Project(this.request, this.project);
   final Request request;
@@ -386,6 +448,47 @@ class _ProjectState extends State<_Project> {
     if (mounted && written) await refresh(saved: true);
   }
 
+  Future<void> designEntry(Data entry, {bool whole = false}) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = null;
+    });
+    int? chosen;
+    try {
+      final file = _file(entry);
+      final key = _key(entry);
+      final next = plan?['visual']?['scope'] == file
+          ? plan!
+          : await scope(project, file);
+      if (!mounted) return;
+      if (!canDesign(next) ||
+          next['visual']['scope'] != file ||
+          next['visual']['tools']?[key]?['target'] != entry['target']) {
+        throw FormatException(
+          next['visual_warning'] ?? 'No matching module canvas. Refresh the project and check its registrations.',
+        );
+      }
+      chosen = await designModule(
+        context,
+        widget.request,
+        next,
+        tool: whole ? null : key,
+      );
+    } catch (e) {
+      problem = _failure(e);
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (!mounted) return;
+    if (chosen == null) {
+      await refresh();
+    } else {
+      Navigator.pop(context, chosen);
+    }
+  }
+
   void choose(Data entry) {
     if (!busy) Navigator.pop(context, entry['target'] as int);
   }
@@ -428,6 +531,14 @@ class _ProjectState extends State<_Project> {
         : _items(plan!['entries']);
     final current = plan?['scope'] as String? ?? 'project';
     final scopes = _items(project['adaptive']?['scopes']);
+    final canvases = <String>{
+      if (canDesign(plan)) plan!['visual']['scope'],
+      for (final s in scopes)
+        if (s['kind'] == 'module') s['scope'],
+    };
+    for (final t in targets.values) {
+      if (_strings(t['surfaces']).isNotEmpty) canvases.remove(_file(t));
+    }
     final stale = entries.any((item) {
       final target = targets[item['target']];
       return target == null || _key(target) != _key(item);
@@ -437,7 +548,17 @@ class _ProjectState extends State<_Project> {
         ..._strings(targets[item['target']]?['surfaces']),
     };
     final terms = text.text.trim();
-    final visible = _visible(plan, entries);
+    final members = plan?['visual']?['design']?['members'];
+    final included = members == null ? null : _strings(members).toSet();
+    final visible = _visible(plan, entries)
+        .where(
+          (entry) =>
+              included == null ||
+              entry['eligible'] != true ||
+              included.contains(_key(entry)),
+        )
+        .toList();
+    final blank = project['can_create'] == true && targets.isEmpty;
     final shown = visible.where((item) {
       final registrations = _strings(targets[item['target']]?['surfaces']);
       return _registered(selectedRegistration, registrations) &&
@@ -454,6 +575,9 @@ class _ProjectState extends State<_Project> {
     final others = shown.where((e) => e['eligible'] != true).toList();
     final sidebar = plan?['layout'] == 'sidebar';
     final run = plan?['run_scope'];
+    final package = targets.isEmpty
+        ? null
+        : _browserScope(project, current, scopes);
     final label = plan?['history'];
     final locked = busy || stale;
     final path = <String, String>{
@@ -481,6 +605,46 @@ class _ProjectState extends State<_Project> {
         appBar: AppBar(
           title: const Text('Project overview'),
           actions: [
+            if (!blank && project['can_create'] == true)
+              IconButton(
+                tooltip: 'Sketch a layout',
+                icon: const Icon(Icons.draw_outlined),
+                onPressed: locked
+                    ? null
+                    : () async {
+                        final id = await designModule(
+                          context,
+                          widget.request,
+                          blankPlan(project),
+                        );
+                        if (!context.mounted) return;
+                        if (id == null) {
+                          await refresh();
+                        } else {
+                          Navigator.pop(context, id);
+                        }
+                      },
+              ),
+            if (canDesign(plan) || blank)
+              TextButton.icon(
+                icon: const Icon(Icons.dashboard_outlined),
+                label: Text(blank ? 'Blank canvas' : 'Canvas'),
+                onPressed: locked
+                    ? null
+                    : () async {
+                        final id = await designModule(
+                          context,
+                          widget.request,
+                          blank ? blankPlan(project) : plan!,
+                        );
+                        if (!context.mounted) return;
+                        if (id != null) {
+                          Navigator.pop(context, id);
+                        } else {
+                          await refresh();
+                        }
+                      },
+              ),
             IconButton(
               tooltip: 'Refresh project',
               onPressed: busy ? null : () => refresh(),
@@ -519,6 +683,8 @@ class _ProjectState extends State<_Project> {
                       ),
                     if (problem != null) _Notice(problem!, error: true),
                     if (notice != null) _Notice(notice!),
+                    if (plan?['visual_warning'] != null)
+                      _Notice(plan!['visual_warning'], error: true),
                     if (plan?['warning'] != null)
                       _Notice(plan!['warning'], error: true),
                     if (plan != null)
@@ -531,7 +697,8 @@ class _ProjectState extends State<_Project> {
                         spacing: 10,
                         runSpacing: 6,
                         children: [
-                          if (plan?['editable'] == true)
+                          if (plan?['editable'] == true ||
+                              plan?['module_selection'] != null)
                             OutlinedButton.icon(
                               onPressed: arrange,
                               icon: const Icon(
@@ -546,7 +713,7 @@ class _ProjectState extends State<_Project> {
                                 label == 'undo' ? Icons.undo : Icons.redo,
                               ),
                               label: Text(
-                                label == 'undo' ? 'Undo layout' : 'Redo layout',
+                                label == 'undo' ? 'Review undo' : 'Review redo',
                               ),
                             ),
                           if (run is String)
@@ -554,13 +721,21 @@ class _ProjectState extends State<_Project> {
                               key: ValueKey(run),
                               call: widget.request,
                               scope: run,
+                              visualRevision: plan?['visual']?['revision'],
                               functions: [
                                 for (final e in visible)
                                   if (e['eligible'] == true)
                                     e['name'] as String,
                               ],
+                            ),
+                          if (package != null)
+                            LaunchActions.project(
+                              key: ValueKey(('picker', package)),
+                              call: widget.request,
+                              package: package,
+                              alongsideModule: run is String,
                             )
-                          else
+                          else if (run is! String)
                             LaunchActions.status(call: widget.request),
                         ],
                       ),
@@ -582,9 +757,13 @@ class _ProjectState extends State<_Project> {
                       ),
                     if (shown.isEmpty && children.isEmpty)
                       Text(
-                        terms.isEmpty && selectedRegistration == null
-                            ? 'No visible functions here. Check module settings to restore hidden tools.'
-                            : 'No matches. Try another name or registration.',
+                        blank
+                            ? 'Open a blank canvas or add a Python file and refresh.'
+                            : terms.isNotEmpty || selectedRegistration != null
+                            ? 'No matches. Try another name or registration.'
+                            : included != null
+                            ? 'No tools are visible. Open Canvas to change membership.'
+                            : 'No visible functions here. Check module settings to restore hidden tools.',
                       ),
                   ],
                 ),
@@ -593,6 +772,9 @@ class _ProjectState extends State<_Project> {
                 key: ValueKey(_key(entry)),
                 entry: entry,
                 open: () => choose(entry),
+                design: !locked && canvases.contains(_file(entry))
+                    ? () => designEntry(entry)
+                    : null,
                 model: preview(entry['target']),
               );
               Widget row(Data item) {
@@ -732,8 +914,12 @@ class _ProjectState extends State<_Project> {
                   const VerticalDivider(width: 1),
                   Expanded(
                     child: detail == null || stale
-                        ? const Center(
-                            child: Text('Choose a function to preview.'),
+                        ? _Modules(
+                            forms,
+                            canvases,
+                            locked
+                                ? null
+                                : (entry) => designEntry(entry, whole: true),
                           )
                         : SingleChildScrollView(child: card(detail)),
                   ),
@@ -752,10 +938,12 @@ class _Preview extends StatelessWidget {
     super.key,
     required this.entry,
     required this.open,
+    required this.design,
     required this.model,
   });
   final Data entry;
   final VoidCallback open;
+  final VoidCallback? design;
   final Future<Data> model;
   @override
   Widget build(BuildContext context) => Card(
@@ -793,13 +981,22 @@ class _Preview extends StatelessWidget {
               }
             },
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
-              onPressed: open,
-              icon: const Icon(Icons.edit_outlined),
-              label: Text("Edit ${entry['name']}"),
-            ),
+          const Text(previewNotice),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (design != null)
+                FilledButton.tonalIcon(
+                  onPressed: design,
+                  icon: const Icon(Icons.dashboard_outlined),
+                  label: Text(
+                    "Design ${entry['name']} in app",
+                    semanticsLabel:
+                        "Design ${entry['name']} in app · ${_file(entry)}",
+                  ),
+                ),
+              TextButton(onPressed: open, child: Text("Edit ${entry['name']}")),
+            ],
           ),
         ],
       ),

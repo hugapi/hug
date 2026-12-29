@@ -12,6 +12,8 @@ const CHECK: &str = "Review the latest undo or redo and confirm the change to th
 pub(super) struct Reversal {
     source: PathBuf,
     inverse: Transaction,
+    // None for unrelated edits. A missing project layout has its own stamp.
+    table_layout: Option<String>,
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
@@ -44,11 +46,23 @@ impl Project {
         Ok(())
     }
 
+    // The Python transaction may be in a package. Check the project layout
+    // separately and retain the original approval across both directions.
+    fn check_table_layout(&self, expected: Option<&str>) -> Result<(), String> {
+        if let Some(stamp) = expected {
+            let bytes = crate::transaction::read_layout(&self.root)?;
+            if super::page_styles::stamp(bytes.as_deref()) != stamp {
+                return Err("The project layout changed. Reopen the table and review its result view before editing.".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn commit_management(
         &self,
         selected: &Target,
         focus: Option<&str>,
-        tx: Transaction,
+        (tx, table_layout): (Transaction, Option<String>),
         review: Vec<String>,
         affected: Vec<(String, String)>,
         operation: &management::Operation,
@@ -69,10 +83,12 @@ impl Project {
         };
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
+        self.check_table_layout(table_layout.as_deref())?;
         let inverse = tx.commit()?;
         *slot = Some(Reversal {
             source: selected.source.clone(),
             inverse,
+            table_layout,
             focus: Some(selected.name.clone()),
             previous: focus.map(str::to_owned),
             original_review: review,
@@ -177,6 +193,7 @@ impl Project {
             style.as_ref(),
             &entry.affected,
         )?;
+        self.check_table_layout(entry.table_layout.as_deref())?;
         if digest.is_some() {
             let token = nonce()?;
             entry.inverse = tx.commit()?;
@@ -585,6 +602,212 @@ def home(*, _actor):
             .reverse(redo["reverse"].as_str().unwrap(), None, false)
             .is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), after);
+    }
+
+    fn display(path: &[usize], property: &str, value: Option<&str>) -> Value {
+        json!({"kind":"set_display","path":path,"property":property,"value":value})
+    }
+
+    #[test]
+    fn display_defaults_and_exact_heading_history_are_distinct() {
+        let (_dir, file) = fixture();
+        let project = Project::one(&file, "home").unwrap();
+        let level = |value| display(&[], "level", value);
+        assert!(serde_json::from_value::<Operation>(json!({
+            "kind":"set_display", "path":[], "property":"level"
+        }))
+        .is_err());
+        for op in [
+            level(None),
+            level(Some("0")),
+            level(Some("7")),
+            level(Some("01")),
+            display(&[], "button", Some("Wrong target")),
+            display(&[], "text", None),
+            display(&[], "text", Some("Home")),
+            display(&[], "unknown", Some("Do not replace")),
+        ] {
+            assert!(review(&project, 0, op).is_err());
+        }
+        let saved = change(&project, 0, level(Some("1")));
+        let explicit = PAGES.replace("heading(\"Home\")", "heading(\"Home\", level=1)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        assert!(review(&project, 0, level(Some("1"))).is_err());
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        change(&project, 0, level(Some("6")));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            explicit.replace("level=1", "level=6")
+        );
+        change(&project, 0, level(None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+    }
+
+    #[test]
+    fn guarded_text_history_preserves_literals_comments_and_crlf_and_refuses_stale_undo() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let original = BOARD
+            .replace(
+                "hug.column(composer, hug.table(rows))",
+                "hug.column(\n        hug.heading('Notes', level=2),  # heading\n        hug.text(('Read first')),  # guidance\n        composer, hug.table(rows),\n    )",
+            )
+            .replace('\n', "\r\n");
+        fs::write(&file, &original).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        assert!(review(&project, 0, display(&[2], "text", Some("No"))).is_err());
+        for (index, old) in [(0, "'Notes'"), (1, "'Read first'")] {
+            let op = display(&[index], "text", Some("Today's \"tasks\""));
+            let checked = review(&project, 0, op.clone()).unwrap();
+            assert_eq!(checked["actor"]["name"], "member");
+            assert!(!checked.to_string().contains("private-canary"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+            let edited = original.replace(old, r#""Today's \"tasks\"""#);
+            let saved = change(&project, 0, op);
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            let undo = reverse(&project, &saved);
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+            let redo = reverse(&project, &undo);
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            let token = redo["reverse"].as_str().unwrap();
+            let approval = project.reverse(token, None, false).unwrap();
+            fs::write(&auth, format!("{AUTH}\n# changed\n")).unwrap();
+            assert!(project
+                .reverse(
+                    token,
+                    Some(approval["digest"].as_str().unwrap().to_owned()),
+                    true
+                )
+                .is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            fs::write(&auth, AUTH).unwrap();
+            fs::write(&file, &original).unwrap();
+        }
+    }
+
+    #[test]
+    fn guarded_caption_preserves_events_comments_crlf_and_approval_scope() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let board = BOARD
+            .replace(
+                "hug.form(save)",
+                "hug.form(\n        save,\n        focus_on_success='text',\n    )  # writer",
+            )
+            .replace(
+                "hug.table(rows)",
+                "hug.table(rows, refresh_on=composer.success)",
+            )
+            .replace('\n', "\r\n");
+        fs::write(&file, &board).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let button = |value| display(&[0], "button", value);
+        let set = button(Some("Save"));
+        let checked = review(&project, 0, set.clone()).unwrap();
+        assert_eq!(checked["actor"]["name"], "member");
+        assert!(!checked.to_string().contains("private-canary"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        let rev = revision(&project, 0);
+        fs::write(&auth, format!("{AUTH}\n# reconsider access\n")).unwrap();
+        assert!(project
+            .manage(
+                0,
+                &rev,
+                serde_json::from_value(set.clone()).unwrap(),
+                Mode::Save,
+                Some(checked["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        fs::write(&auth, AUTH).unwrap();
+        let saved = change(&project, 0, set);
+        let explicit = board.replace(
+            "focus_on_success='text',",
+            "focus_on_success='text',\r\n        button=\"Save\",",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &undo);
+        let reset = change(&project, 0, button(None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &reset);
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        let single = explicit.replace("button=\"Save\"", "button = 'Save'");
+        fs::write(&file, &single).unwrap();
+        let edited = change(&project, 0, button(Some("Send")));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            single.replace("'Save'", "\"Send\"")
+        );
+        reverse(&project, &edited);
+        assert_eq!(fs::read_to_string(&file).unwrap(), single);
+    }
+
+    #[test]
+    fn display_reset_refuses_a_destructive_default_and_ambiguous_comments() {
+        let (_dir, file) = fixture();
+        fs::write(file.with_file_name("policy.py"), AUTH).unwrap();
+        for call in [
+            "save, button='Remove', destructive=True",
+            "save, # reason,\n        button='Save'",
+            "save, button='Save', # specific to this label\n    ",
+        ] {
+            let original = BOARD.replace("form(save)", &format!("form({call})"));
+            fs::write(&file, &original).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            assert!(review(&project, 0, display(&[0], "button", None)).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn guarded_table_events_keep_identity_across_review_undo_and_stale_notice() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let board = BOARD
+            .replace(
+                "def rows()",
+                "def correct(text: str, *, _actor: str):\n    pass\n\ndef rows()",
+            )
+            .replace(
+                "return hug.column(composer,",
+                "corrector = hug.form(correct)\n    return hug.column(composer, corrector,",
+            )
+            .replace("table(rows)", "table(rows, refresh_on=composer.success)");
+        fs::write(&file, &board).unwrap();
+        fs::write(&auth, AUTH).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = json!({"kind":"set_table_events","path":[2],"refresh":["composer","corrector"],"invalidate":null});
+        let check = review(&project, 0, op.clone()).unwrap();
+        assert_eq!(check["actor"]["name"], "member");
+        assert!(!check.to_string().contains("private-canary"));
+        let saved = change(&project, 0, op);
+        let both = board.replace("composer.success", "(composer.success, corrector.success)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), both);
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), both);
+        let notice = |name: &str| json!({"kind":"set_table_events","path":[2],"refresh":[],"invalidate":name});
+        assert!(review(&project, 0, notice("unknown")).is_err());
+        let saved = change(&project, 0, notice("corrector"));
+        let stale = board.replace(
+            "refresh_on=composer.success",
+            "invalidate_on=corrector.success",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), stale);
+        fs::write(&auth, format!("{AUTH}\n# external\n")).unwrap();
+        assert!(project
+            .reverse(saved["reverse"].as_str().unwrap(), None, false)
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), stale);
     }
 
     #[test]

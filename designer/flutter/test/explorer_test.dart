@@ -153,10 +153,93 @@ const view = {
 };
 
 void main() {
+  testWidgets('Design announces the module for duplicate names', (t) async {
+    size(t);
+    const files = [prices, 'parcel/offers.py'];
+    final entries = <Data>[
+      for (final file in files)
+        {
+          ...targets.first,
+          'file': file,
+          'target': file == prices ? 17 : 3,
+          'eligible': true,
+        },
+    ];
+    await start(t, {
+      'targets': entries,
+      'adaptive': {
+        ...plan(),
+        'entries': entries,
+        'scopes': [
+          for (final file in files) {'scope': file, 'kind': 'module'},
+        ],
+      },
+    }, (action) async => model(action['target']));
+    expect(find.text('Design quote in app'), findsNWidgets(2));
+    for (final file in files) {
+      expect(
+        find.bySemanticsLabel('Design quote in app · $file'),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets(
+    'Design resolves the exact module even with duplicate function names',
+    (t) async {
+      size(t, width: 1480, height: 1080);
+      final ops = <Data>[];
+      var target = 3;
+      await start(t, catalog(), (action) async {
+        ops.add(action);
+        switch (action['op']) {
+          case 'open':
+            return model(action['target']);
+          case 'adaptive_scope':
+            expect(action['scope'], prices);
+            expect(action['scope_revision'], 'private');
+            return {
+              'adaptive': {
+                ...plan(scope: prices),
+                'visual': {
+                  'scope': prices,
+                  'editable': true,
+                  'version': 1,
+                  'revision': 'abc',
+                  'layout': 'stack',
+                  'tools': {
+                    '$prices:quote': {
+                      'target': target,
+                      'name': 'quote',
+                      'title': 'Quote',
+                      'button': 'Calculate',
+                      'fields': <Data>[],
+                    },
+                  },
+                  'design': {
+                    'blocks': <Data>[],
+                    'results': <String, dynamic>{},
+                  },
+                },
+              },
+            };
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await click(t, 'Design quote in app');
+      expect(find.textContaining('No matching module canvas'), findsOneWidget);
+      target = 17;
+      await click(t, 'Design quote in app');
+      expect(find.text('Run from tool quote'), findsOneWidget);
+      expect(ops.where((a) => a['op'].toString().contains('run')), isEmpty);
+    },
+  );
+
   testWidgets('Grid previews are inert, wrap on resize and keep target IDs', (
     t,
   ) async {
-    size(t);
+    size(t, height: 1100);
     final ops = <String>[];
     final chosen = await start(t, catalog(), (action) async {
       ops.add(action['op']);
@@ -204,6 +287,194 @@ void main() {
     expect(chosen, [3]);
   });
 
+  for (final complete in [false, true]) {
+    testWidgets(
+      'Project refresh history checks the Python review (complete $complete)',
+      (t) async {
+        size(t);
+        final edits = <Data>[];
+        await start(t, catalog(history: 'undo'), (request) async {
+          if (request['op'] == 'rescan') return catalog(history: 'redo');
+          if (request['op'] == 'open') return model(request['target']);
+          expect(request['op'], 'adaptive_undo');
+          edits.add(request);
+          if (request.containsKey('digest')) return {'saved': true};
+          return {
+            'scope': 'ledger.py',
+            'refresh_history': true,
+            'review': <String>[if (complete) 'Review these calls'],
+            'digest': 'approved',
+            'diff': '-hug.refresh(recent, after=post)',
+          };
+        });
+        await click(t, 'Review undo');
+        expect(find.textContaining('Only presentation'), findsNothing);
+        if (!complete) {
+          expect(
+            find.textContaining('Incomplete Python review'),
+            findsOneWidget,
+          );
+          expect(find.text('Undo Python'), findsNothing);
+          expect(edits.length, 1);
+          return;
+        }
+        expect(find.textContaining('ledger.py'), findsOneWidget);
+        expect(find.textContaining('Review these calls'), findsOneWidget);
+        expect(
+          t
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Undo Python'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await click(t, 'I reviewed the Python and reader calls.');
+        await click(t, 'Undo Python');
+        expect(edits.last, {
+          'op': 'adaptive_undo',
+          'digest': 'approved',
+          'acknowledged': true,
+        });
+        expect(find.text('Review redo'), findsOneWidget);
+      },
+    );
+  }
+
+  for (final layout in [true, false]) {
+    testWidgets(
+      'Explorer history identifies the shared module (layout $layout)',
+      (t) async {
+        size(t);
+        final edits = <Data>[];
+        await start(t, catalog(history: 'redo'), (request) async {
+          if (request['op'] == 'rescan') return catalog(history: 'undo');
+          if (request['op'] == 'open') return model(request['target']);
+          expect(request['op'], 'adaptive_undo');
+          edits.add(request);
+          if (request.containsKey('digest')) return {'saved': true};
+          return {
+            'scope': 'ledger.py',
+            'shared_fields': true,
+            'layout_changed': layout,
+            'review': ['Applies across views'],
+            if (layout)
+              'membership': {
+                'scope': 'ledger.py',
+                'before': {'curated': true, 'included': []},
+                'after': {
+                  'curated': false,
+                  'included': ['ledger.py:post', 'ledger.py:recent'],
+                },
+                'results': {
+                  'ledger.py:recent': {
+                    'passive_after': ['ledger.py:post'],
+                  },
+                },
+              },
+            'digest': 'approved',
+            'diff': '+label = "Amount"',
+          };
+        });
+        await click(t, 'Review redo');
+        expect(find.textContaining('Module · ledger.py'), findsOneWidget);
+        expect(find.textContaining('Applies across views'), findsOneWidget);
+        expect(
+          find.textContaining('list snapshot for ledger.py:recent'),
+          layout ? findsOneWidget : findsNothing,
+        );
+        await click(
+          t,
+          layout ? 'Redo layout and fields' : 'Redo shared fields',
+        );
+        expect(edits.last, {'op': 'adaptive_undo', 'digest': 'approved'});
+        expect(find.text('Review undo'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('Foreign reader references block the history prompt', (t) async {
+    size(t);
+    await start(t, catalog(history: 'undo'), (request) async {
+      if (request['op'] == 'open') return model(request['target']);
+      expect(request, {'op': 'adaptive_undo'});
+      return {
+        'diff': '+ change',
+        'digest': 'pending',
+        'membership': {
+          'scope': 'one.py',
+          'before': {'curated': true, 'included': []},
+          'after': {
+            'curated': false,
+            'included': ['one.py:submit'],
+          },
+          'results': {
+            'other.py:read': {
+              'after': ['one.py:submit'],
+            },
+          },
+        },
+      };
+    });
+    await click(t, 'Review undo');
+    expect(find.textContaining('Incomplete membership review'), findsOneWidget);
+    expect(find.text('Undo layout'), findsNothing);
+    expect(find.textContaining('other.py'), findsNothing);
+  });
+
+  testWidgets('Picker choices review exclusions, curated empty and restore', (
+    t,
+  ) async {
+    size(t);
+    final changes = <Data>[];
+    final initial = {
+      ...plan(),
+      'editable': false,
+      'module_selection': <String, dynamic>{
+        'available': ['a/tasks.py', 'b/tasks.py', 'c/tasks.py'],
+        'inherited_exclusions': ['b/tasks.py'],
+        'excluded_modules': <String>[],
+      },
+    };
+    await start(t, {...catalog(), 'adaptive': initial}, (action) async {
+      if (action['op'] == 'open') return model(action['target']);
+      if (action['op'] == 'rescan') return catalog();
+      expect(action['op'], 'adaptive_layout');
+      changes.add(action);
+      if (action['digest'] == null)
+        return {'digest': 'once', 'diff': 'diff hug.layout.toml'};
+      return {'saved': true};
+    });
+    await click(t, 'Edit layout');
+    await click(t, 'Modules in this interface');
+    expect(find.text('2 of 3 · Automatic'), findsOneWidget);
+    expect(
+      t
+          .widget<CheckboxListTile>(
+            find.widgetWithText(CheckboxListTile, 'b/tasks.py'),
+          )
+          .onChanged,
+      isNull,
+    );
+    await click(t, 'a/tasks.py');
+    await click(t, 'Review layout');
+    expect(changes.single['module_selection'], {
+      'included_modules': null,
+      'excluded_modules': ['a/tasks.py'],
+    });
+    await tap(t, find.text('Cancel').last);
+    await click(t, 'Only selected modules');
+    expect(find.text('1 of 3 · Curated'), findsOneWidget);
+    await click(t, 'c/tasks.py');
+    expect(find.text('No modules will appear here.'), findsOneWidget);
+    await click(t, 'Review layout');
+    expect(changes.last['module_selection'], {
+      'included_modules': [],
+      'excluded_modules': [],
+    });
+    await click(t, 'Save layout');
+    expect(changes.last, {...changes[1], 'digest': 'once'});
+  });
+
   testWidgets('Moving two items pins only that prefix, with review and undo', (
     t,
   ) async {
@@ -238,11 +509,11 @@ void main() {
     expect(find.text('diff hug.layout.toml'), findsOneWidget);
     await click(t, 'Save layout');
     expect(changes.last, {...changes.first, 'digest': 'once'});
-    await click(t, 'Undo layout');
+    await click(t, 'Review undo');
     expect(changes.last, {'op': 'adaptive_undo'});
     await tap(t, find.text('Undo layout').last);
     expect(changes.last, {'op': 'adaptive_undo', 'digest': 'once'});
-    expect(find.text('Redo layout'), findsOneWidget);
+    expect(find.text('Review redo'), findsOneWidget);
     expect(chosen, isEmpty);
   });
 
@@ -261,7 +532,31 @@ void main() {
             changes.add(action);
             if (action['digest'] != null)
               throw const FormatException('Source changed');
-            return {'digest': 'once', 'diff': 'Change the layout'};
+            return {
+              'digest': 'once',
+              'diff': 'Change the layout',
+              if (action['organization'] != null)
+                'membership': {
+                  'scope': prices,
+                  'before': {
+                    'curated': false,
+                    'included': [
+                      '$prices:quote',
+                      '$prices:discount',
+                      '$prices:collect',
+                    ],
+                  },
+                  'after': {
+                    'curated': false,
+                    'included': ['$prices:collect'],
+                  },
+                  'results': {
+                    '$prices:quote': {
+                      'after': ['$prices:collect'],
+                    },
+                  },
+                },
+            };
           default:
             throw StateError('Unexpected operation');
         }
@@ -296,6 +591,10 @@ void main() {
           'groups': {'$prices:quote': 'Pricing'},
         },
       });
+      expect(
+        find.textContaining('Automatic reads for $prices:quote stop'),
+        findsOneWidget,
+      );
       await click(t, 'Save layout');
       expect(find.text('Source changed'), findsOneWidget);
       expect(find.text('Pricing'), findsOneWidget);

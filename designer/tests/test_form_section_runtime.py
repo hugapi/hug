@@ -216,6 +216,7 @@ class GuardedFormSection(Project):
                     "target": "save_note",
                     "path": "notes.py",
                     "line": 5,
+                    "node": [1],
                     "receives_actor": True,
                 },
             )

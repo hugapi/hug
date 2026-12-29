@@ -84,6 +84,21 @@ def build(project, output, controls, platform):
     (project / "analysis_options.yaml").unlink(missing_ok=True)
     (project / "test/widget_test.dart").unlink(missing_ok=True)
     shutil.copytree(HERE / "lib", project / "lib", dirs_exist_ok=True)
+    shutil.copyfile(
+        controls.with_name("appearance.dart"), project / "lib/appearance.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("record_clock.dart"), project / "lib/record_clock.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("record_views.dart"), project / "lib/record_views.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("visual_block.dart"), project / "lib/visual_block.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("tool_browser.dart"), project / "lib/tool_browser.dart"
+    )
     shutil.copyfile(controls, project / "lib/controls.dart")
     shutil.copyfile(controls.with_name("pipe.dart"), project / "lib/pipe.dart")
     for image in ("logo.png", "icon.png"):
@@ -150,7 +165,7 @@ def build(project, output, controls, platform):
                 "flutter_service_worker.js", "manifest.json", "icons", "favicon.png"
             ),
         )
-    for script in ("launch.py", "web_host.py"):
+    for script in ("launch.py", "web_host.py", "website.py"):
         if (HERE / script).is_file():
             shutil.copy2(HERE / script, output / script)
 
@@ -170,9 +185,14 @@ def main():
     if (
         not args.controls.is_file()
         or not args.controls.with_name("pipe.dart").is_file()
+        or not args.controls.with_name("tool_browser.dart").is_file()
+        or not args.controls.with_name("appearance.dart").is_file()
+        or not args.controls.with_name("record_clock.dart").is_file()
+        or not args.controls.with_name("record_views.dart").is_file()
+        or not args.controls.with_name("visual_block.dart").is_file()
     ):
         parser.error(
-            "Provide Hug's controls.dart with pipe.dart in the same directory."
+            "Provide Hug's controls.dart with pipe.dart, tool_browser.dart, appearance.dart, record_clock.dart, record_views.dart and visual_block.dart in the same directory."
         )
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

@@ -10,11 +10,12 @@ type. Automatic project layout still requires static control evidence.
 Known nonempty validation is visible in source facts. General invariant
 coverage, impact review and stateful generation remain acceptance work.
 
-The [Flutter preview](flutter/README.md) covers typed function creation
-and presentation edits on Linux and the web. See the
-[paired trial](INTEGRATION.md#shared-flutter-preview) and the
-[offline exercise](research/acceptance/offline-log.md). The full page
-editor still uses Qt or HTML. No phone builds have been verified.
+The [Flutter editor](flutter/README.md) supports typed function creation,
+inferred applications and authored pages on Linux and the web. See the
+[visual acceptance ledger](VISUAL_AUTHORING.md) for tested revisions
+and open work. No phone builds have been verified.
+
+## Historical evidence
 
 25 December 2026 · Development builds on Linux x86-64, CPython 3.12.
 All [release gates](ROADMAP.md) remain open. Production qualification

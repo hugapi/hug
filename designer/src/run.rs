@@ -1,6 +1,10 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
-//! authorizes an import. The browser never supplies a path or an argument.
+//! authorizes an import. The browser never supplies a path or flags.
 mod adaptive;
+mod browser;
+mod eligibility;
+mod focus;
+pub(crate) use focus::{numeric_focus, Focus};
 mod examples;
 mod flutter;
 mod inspection;
@@ -8,6 +12,7 @@ mod interfaces;
 mod libraries;
 mod native;
 mod receipt;
+mod terminal;
 
 use crate::{pages, storage::Snapshot};
 use serde::Deserialize;
@@ -116,6 +121,8 @@ fn page_placeholder(
 }
 
 struct Review {
+    flutter_page: Option<flutter::Page>,
+    check_siblings: bool,
     unfinished: Option<String>,
     imports: Vec<libraries::Import>,
     target: usize,
@@ -124,13 +131,28 @@ struct Review {
     revision: String,
     kind: &'static str,
     page: bool,
-    sign_in: bool,
+    focus_node: Option<String>,
+    page_context: Option<native::PageContext>,
     route: Option<String>,
     approval: String,
     issued: Instant,
 }
 
+#[derive(Default)]
+pub(crate) struct Local<'a> {
+    pub sections: std::collections::BTreeSet<String>,
+    pub root: Option<&'a Path>,
+    pub focus_node: Option<String>,
+    pub page_param: Option<String>,
+}
+
 impl Review {
+    fn sign_in(&self) -> bool {
+        self.page_context
+            .as_ref()
+            .is_some_and(|context| context.actor.is_some())
+    }
+
     fn test_notice(&self, review: &str) -> String {
         match &self.unfinished {
             Some(note) => format!("{note} {review}"),
@@ -139,16 +161,25 @@ impl Review {
     }
 
     fn describe(&self) -> Value {
-        let file = env::current_dir()
-            .ok()
-            .and_then(|cwd| self.source.strip_prefix(cwd).ok())
+        let file = self
+            .flutter_page
+            .as_ref()
+            .and_then(|page| self.source.strip_prefix(&page.root).ok())
+            .or_else(|| {
+                env::current_dir()
+                    .ok()
+                    .and_then(|cwd| self.source.strip_prefix(cwd).ok())
+            })
             .unwrap_or_else(|| Path::new(self.source.file_name().unwrap_or_default()));
         let mut description = json!({
             "target":self.target, "file": file.to_string_lossy(), "name": self.name,
             "kind":self.kind, "route":self.route,
         });
-        if self.kind == "native" {
-            description["sign_in"] = json!(self.sign_in);
+        if let Some(node) = &self.focus_node {
+            description["focus_node"] = json!(node);
+        }
+        if self.kind == "native" || self.page_context.is_some() {
+            description["sign_in"] = json!(self.sign_in());
         }
         if !self.imports.is_empty() {
             description["libraries"] = json!(self
@@ -160,24 +191,68 @@ impl Review {
         description
     }
 
+    fn approval_details(&self) -> Value {
+        let mut response = self.describe();
+        // Scope details belong only to the requesting review, not the
+        // shared running status visible after switching pages.
+        if let Some(context) = &self.page_context {
+            response["page_context"] = json!(context);
+            if let Some(id) = &context.numeric {
+                response["page_template"] = json!(self.route);
+                response["page_parameter"] = json!(id.parameter);
+                response["page_param"] = json!(id.value);
+                response["route"] = json!(id.route);
+            }
+        }
+        if let Some(note) = &self.unfinished {
+            response["unfinished"] = json!(note);
+        }
+        response["approval"] = json!(self.approval);
+        response
+    }
+
     fn command(&self, hug: &Path) -> Result<Command, String> {
         let file = self
             .source
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(STALE)?;
+        if self.kind == "terminal" {
+            let page = self.flutter_page.as_ref().ok_or(STALE)?;
+            let mut cmd = terminal::command(hug, &page.root)?;
+            page.append(
+                &mut cmd,
+                self.route.as_deref().ok_or(STALE)?,
+                false,
+                None,
+                None,
+            );
+            return Ok(cmd);
+        }
         let mut cmd = child_command(
             hug,
-            self.source.parent().ok_or(STALE)?,
+            self.flutter_page
+                .as_ref()
+                .map(|p| p.root.as_path())
+                .or_else(|| self.source.parent())
+                .ok_or(STALE)?,
             self.kind == "native",
         )?;
         if matches!(self.kind, "flutter_native" | "flutter_web") {
-            flutter::command(
-                &mut cmd,
-                self.kind == "flutter_native",
-                file,
-                (!self.page).then_some(self.name.as_str()),
-            )?;
+            let desktop = self.kind == "flutter_native";
+            if self.page {
+                flutter::prefix(&mut cmd, desktop)?;
+                let context = self.page_context.as_ref().ok_or(STALE)?;
+                self.flutter_page.as_ref().ok_or(STALE)?.append(
+                    &mut cmd,
+                    self.route.as_deref().ok_or(STALE)?,
+                    self.sign_in(),
+                    context.focus.as_ref(),
+                    context.numeric.as_ref(),
+                );
+            } else {
+                flutter::command(&mut cmd, desktop, file, Some(&self.name))?;
+            }
         } else if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
         } else if self.kind == "native" {
@@ -188,7 +263,7 @@ impl Review {
                     cmd.args(["--page", route]);
                 }
                 cmd.arg(format!("./{file}"));
-                if self.sign_in {
+                if self.sign_in() {
                     cmd.arg("--sign-in");
                 }
             } else {
@@ -197,7 +272,7 @@ impl Review {
         } else if self.kind == "dev" {
             cmd.args(["dev", &format!("./{file}")]);
         } else {
-            Surface::Web.form_args(&mut cmd)?;
+            cmd.args(["web", "--html", "--no-open"]);
             let target = if self.page {
                 if let Some(route) = self.route.as_deref().filter(|path| *path != "/") {
                     cmd.args(["--page", route]);
@@ -284,13 +359,42 @@ impl Running {
             return Err(STALE.into());
         }
         let cmd = review.command(hug)?;
-        if version(
-            &review.source,
-            &Snapshot::read(&review.source)?,
-            review.page,
-        )? != review.revision
-        {
+        let snapshot = Snapshot::read(&review.source)?;
+        if version(&review.source, &snapshot, review.page)? != review.revision {
             return Err(STALE.into());
+        }
+        if let Some(page) = &review.flutter_page {
+            page.verify()?;
+        }
+        if let Some(context) = &review.page_context {
+            let current = native::page_context(
+                &review.source,
+                &review.name,
+                review.route.as_deref().ok_or(STALE)?,
+                &snapshot,
+                review.focus_node.as_deref(),
+                context.numeric.as_ref().map(|id| id.value.as_str()),
+            )?;
+            if &current != context {
+                return Err(STALE.into());
+            }
+            if let Some(page) = &review.flutter_page {
+                page.verify_numeric(
+                    hug,
+                    &review.name,
+                    review.route.as_deref().ok_or(STALE)?,
+                    context,
+                )?;
+            }
+        }
+        if review.check_siblings {
+            let bytes = snapshot.source_bytes()?;
+            eligibility::standalone(
+                &review.source,
+                &review.name,
+                std::str::from_utf8(&bytes).map_err(|_| STALE)?,
+                true,
+            )?;
         }
         Self::spawn(cmd, review.describe(), review.kind, review.route)
     }
@@ -305,6 +409,7 @@ impl Running {
         let start_error = match kind {
             "flutter_native" | "flutter_web" => flutter::FAILED,
             "native" => native::FAILED,
+            "terminal" => terminal::FAILED,
             _ => START,
         };
         let mut run = Self {
@@ -316,7 +421,7 @@ impl Running {
         run.details["id"] = json!(run.id);
         // Native launch has no address or readiness message. Track process
         // lifetime only. The next status poll reports a failed startup.
-        if matches!(kind, "native" | "flutter_native") {
+        if matches!(kind, "native" | "flutter_native" | "terminal") {
             return Ok(run);
         }
         let output = run.child.stdout.take().ok_or(START)?;
@@ -428,6 +533,7 @@ pub enum Surface {
     Native,
     Web,
     Dev,
+    Terminal,
     FlutterNative,
     FlutterWeb,
 }
@@ -452,7 +558,7 @@ impl Surface {
             Self::FlutterWeb | Self::FlutterNative => {
                 flutter::prefix(cmd, self == Self::FlutterNative)?
             }
-            Self::Dev => return Err(STALE.into()),
+            Self::Dev | Self::Terminal => return Err(STALE.into()),
         }
         Ok(())
     }
@@ -462,6 +568,7 @@ impl Surface {
             Self::Native => "native",
             Self::Web => "web",
             Self::Dev => "dev",
+            Self::Terminal => "terminal",
             Self::FlutterNative => "flutter_native",
             Self::FlutterWeb => "flutter_web",
         }
@@ -474,6 +581,7 @@ pub struct Runner {
     hug: PathBuf,
     review: Option<Review>,
     module: Option<adaptive::Approval>,
+    browser: Option<browser::Approval>,
     example: Option<(Review, String)>,
     interfaces: Option<interfaces::Approval>,
     running: Option<Running>,
@@ -489,6 +597,7 @@ impl Runner {
             hug: hug.to_owned(),
             review: None,
             module: None,
+            browser: None,
             example: None,
             interfaces: None,
             running: None,
@@ -521,6 +630,7 @@ impl Runner {
             if let Some(status) = run.child.try_wait().map_err(|_| STOP)? {
                 let failure = match run.details["kind"].as_str() {
                     Some("native") => Some(native::FAILED),
+                    Some("terminal") => Some(terminal::FAILED),
                     Some("flutter_native" | "flutter_web") => Some(flutter::FAILED),
                     _ => None,
                 };
@@ -533,19 +643,43 @@ impl Runner {
         Ok(())
     }
 
-    pub fn review(
+    pub fn review_local(
         &mut self,
         target: usize,
         source: &Path,
         name: &str,
         revision: &str,
         surface: Option<Surface>,
+        local: Local<'_>,
     ) -> Result<Value, String> {
+        self.review(target, source, name, revision, surface, Some(local))
+    }
+
+    // Example and interface tests use separate review paths. A live Run
+    // supplies its trusted discovery scope, never one chosen by a client.
+    fn review(
+        &mut self,
+        target: usize,
+        source: &Path,
+        name: &str,
+        revision: &str,
+        surface: Option<Surface>,
+        local: Option<Local<'_>>,
+    ) -> Result<Value, String> {
+        let standalone = local.is_some();
+        let Local {
+            sections,
+            focus_node,
+            root,
+            page_param,
+        } = local.unwrap_or_default();
+        let directory = root.is_some();
         self.reap()?;
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
         }
         self.module = None;
+        self.browser = None;
         self.review = None;
         self.example = None;
         self.interfaces = None;
@@ -567,8 +701,23 @@ impl Runner {
             return Err(STALE.into());
         }
         let surface = surface.unwrap_or(self.default_surface);
+        let terminal = surface == Surface::Terminal;
+        if terminal {
+            if !standalone
+                || !page
+                || page_param.is_some()
+                || focus_node.is_some()
+                || !flutter::valid_file(file)
+            {
+                return Err(terminal::PAGE.into());
+            }
+            terminal::available()?;
+        }
         let native = surface == Surface::Native;
         let flutter = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb);
+        if (focus_node.is_some() || page_param.is_some()) && (!flutter || !page) {
+            return Err(STALE.into());
+        }
         if flutter && (!flutter::valid_file(file) || (!page && !surfaces.is_empty())) {
             return Err("Flutter Run needs a public function or root page in a local Python module. Check the file name and registrations.".into());
         }
@@ -593,19 +742,34 @@ impl Runner {
             {
                 return Err("Cannot verify a standalone function. Review the application’s imports and route registrations in Python.".into());
             }
+            if standalone {
+                if symbol.has_private_input {
+                    return Err("This function has private inputs. Open its authored application to preserve provider bindings.".into());
+                }
+                eligibility::standalone(source, name, text, directory)?;
+            }
             let selected = hug_source::selected_text(&symbol);
             hug_render::preview::candidate(&selected, snapshot.toml()).map_err(|_| STALE)?;
             surface.kind()
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
+        let flutter_page = if page && (flutter || terminal) {
+            Some(flutter::Page::review(
+                root.or_else(|| source.parent()).ok_or(STALE)?,
+                source,
+            )?)
+        } else {
+            None
+        };
         let route = if page {
-            let path = hug_source::pages(source)
+            let bytes = snapshot.source_bytes()?;
+            let path = hug_source::pages_from_text(source, std::str::from_utf8(&bytes).map_err(|_| STALE)?)
                 .map_err(|_| STALE)?
                 .into_iter()
                 .find(|page| page.name == name)
                 .and_then(|page| page.route)
-                .filter(|path| safe_route(path) && hug_source::literal_route(path))
+                .filter(|path| page_param.is_some() || (safe_route(path) && hug_source::literal_route(path)))
                 .ok_or("No concrete page address could be verified. Check the route in Python and use hug dev separately.")?;
             Some(path)
         } else if surfaces.contains(&"ui") {
@@ -629,13 +793,40 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
-        let sign_in = (native || flutter)
-            && page
-            && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
-        if flutter && page && (sign_in || route.as_deref() != Some("/")) {
-            return Err("Flutter Run currently supports a public root page only. Keep this page's route and access checks in Python.".into());
-        }
+        let page_context = if (native || flutter || terminal) && page {
+            let context = native::page_context(
+                source,
+                name,
+                route.as_deref().ok_or(STALE)?,
+                &snapshot,
+                focus_node.as_deref(),
+                page_param.as_deref(),
+            )?;
+            if context
+                .focus
+                .as_ref()
+                .is_some_and(|p| !p.in_scope(&sections))
+            {
+                return Err(
+                    "Open the full module to run a component inside a shared section.".into(),
+                );
+            }
+            if terminal && context.actor.is_some() {
+                return Err(terminal::PAGE.into());
+            }
+            if context.revision != revision {
+                return Err(STALE.into());
+            }
+            if let Some(page) = &flutter_page {
+                page.verify_numeric(&self.hug, name, route.as_deref().ok_or(STALE)?, &context)?;
+            }
+            Some(context)
+        } else {
+            None
+        };
         let review = Review {
+            flutter_page,
+            check_siblings: directory && surfaces.is_empty(),
             unfinished,
             imports: if page {
                 libraries::imports(source, &self.hug)?
@@ -648,44 +839,45 @@ impl Runner {
             revision: revision.into(),
             kind,
             page,
-            sign_in,
+            focus_node,
+            page_context,
             route,
             approval: nonce()?,
             issued: Instant::now(),
         };
-        let mut response = review.describe();
-        if let Some(note) = &review.unfinished {
-            response["unfinished"] = json!(note);
-        }
-        response["approval"] = json!(review.approval);
+        let response = review.approval_details();
         self.review = Some(review);
         Ok(response)
     }
 
     // A refreshed catalog is shared by all tabs. Keep a pending approval
-    // only while its exact target is continuously available. A running
+    // only while its target and any required section stay visible. A running
     // process has its own id and remains stoppable after scope changes.
-    pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
+    pub fn retain_review(&mut self, visible: impl Fn(usize, Option<&str>) -> bool) {
         self.module = None;
+        self.browser = None;
         if self
             .interfaces
             .as_ref()
-            .is_some_and(|a| !visible(a.review.target))
+            .is_some_and(|a| !visible(a.review.target, None))
         {
             self.interfaces = None;
         }
         if self
             .example
             .as_ref()
-            .is_some_and(|(review, _)| !visible(review.target))
+            .is_some_and(|(review, _)| !visible(review.target, None))
         {
             self.example = None;
         }
-        if self
-            .review
-            .as_ref()
-            .is_some_and(|review| !visible(review.target))
-        {
+        if self.review.as_ref().is_some_and(|review| {
+            let helper = review
+                .page_context
+                .as_ref()
+                .and_then(|context| context.focus.as_ref())
+                .and_then(focus::Placement::required_section);
+            !visible(review.target, helper)
+        }) {
             self.review = None;
         }
     }
@@ -794,6 +986,8 @@ mod tests {
     fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
+            flutter_page: None,
+            check_siblings: false,
             unfinished: None,
             imports: Vec::new(),
             target: 0,
@@ -802,7 +996,8 @@ mod tests {
             revision: "revision".to_owned(),
             kind: "web",
             page: false,
-            sign_in: false,
+            focus_node: None,
+            page_context: None,
             route: None,
             approval: "approval".to_owned(),
             issued: Instant::now(),
@@ -810,13 +1005,304 @@ mod tests {
         runner
     }
 
+    const TEMPLATE: &str = "/books/{book_id}";
+    const BOOK: &str = "import hug
+@hug.page('/books/{book_id}')
+def book(book_id: int):
+    return hug.column(hug.heading('Details'), hug.text(str(book_id)))
+";
+
+    #[test]
+    fn numeric_id_belongs_to_one_review_only() {
+        let request = json!({"op":"runreview", "target":0, "revision":"v",
+            "surface":"flutter_web", "page_param":"7"});
+        assert!(serde_json::from_value::<crate::editor::Action>(request.clone()).is_ok());
+        for invalid in [json!(7), json!({"book_id":"7"}), json!(["7"])] {
+            let mut bad = request.clone();
+            bad["page_param"] = invalid;
+            assert!(serde_json::from_value::<crate::editor::Action>(bad).is_err());
+        }
+        assert!(serde_json::from_value::<crate::editor::Action>(json!({
+            "op":"run", "target":0, "revision":"v", "approval":"ticket",
+            "trust":true, "page_param":"8"
+        }))
+        .is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("app.py");
+        std::fs::write(&file, BOOK).unwrap();
+        let snapshot = Snapshot::read(&file).unwrap();
+        let page = flutter::Page::review(&root, &file).unwrap();
+        for value in ["0", "7", "2147483647"] {
+            let context =
+                native::page_context(&file, "book", TEMPLATE, &snapshot, None, Some(value))
+                    .unwrap();
+            assert!(context.actor.is_none() && context.focus.is_none());
+            let mut cmd = Command::new("hug");
+            page.append(&mut cmd, TEMPLATE, false, None, context.numeric.as_ref());
+            let args = cmd.get_args().collect::<Vec<_>>();
+            assert_eq!(args[0], "--project-review");
+            assert!(!args[1].is_empty());
+            assert_eq!(
+                &args[2..],
+                [
+                    "--page",
+                    TEMPLATE,
+                    "--page-param",
+                    &format!("book_id={value}"),
+                    "app.py"
+                ]
+            );
+            let mut review = pending().review.unwrap();
+            review.route = Some(TEMPLATE.into());
+            review.page_context = Some(context);
+            let response = review.approval_details();
+            assert_eq!(response["page_template"], TEMPLATE);
+            assert_eq!(response["page_parameter"], "book_id");
+            assert_eq!(response["page_param"], value);
+            assert_eq!(response["route"], format!("/books/{value}"));
+            assert!(response["page_context"].get("numeric").is_none());
+            let status = review.describe();
+            assert_eq!(status["route"], TEMPLATE);
+            assert!(status.get("page_param").is_none());
+            assert!(status.get("page_context").is_none());
+        }
+        std::fs::write(&file, BOOK.replace("book_id: int", "book_id: str")).unwrap();
+        assert!(page.verify().is_err());
+    }
+
+    #[test]
+    fn numeric_focus_binds_the_exact_value_and_visible_component_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("app.py");
+        let app = r#"import hug
+raise AssertionError("no imports")
+def annotate(note: str) -> str: return note
+@hug.page('/books/{book_id}')
+def book(book_id: int):
+    return hug.column(hug.heading('Reading notes'), hug.form(annotate, key='review'), hug.text(str(book_id)), hug.text('Static'))
+"#;
+        std::fs::write(&file, app).unwrap();
+        let snapshot = Snapshot::read(&file).unwrap();
+        let page = flutter::Page::review(&root, &file).unwrap();
+        let doc = pages::describe(&file, "book", &snapshot).unwrap().unwrap();
+        assert_eq!(doc["numeric_focus"], json!(["0.0", "0.1", "0.3"]));
+        let context = |address, value| {
+            native::page_context(&file, "book", TEMPLATE, &snapshot, Some(address), value)
+        };
+        for (address, node, args) in [
+            ("0.0", "0.0", vec![]),
+            ("0.1", "0.1", vec![]),
+            ("0.1/action", "0.1", vec!["--focus-action"]),
+            ("0.1/result", "0.1", vec!["--focus-result"]),
+            ("0.1/field/note", "0.1", vec!["--focus-field", "note"]),
+            ("0.3", "0.3", vec![]),
+        ] {
+            let ctx = context(address, Some("7")).unwrap();
+            assert_ne!(context(address, Some("8")).unwrap(), ctx);
+            assert!(context(address, None).is_err());
+            assert!(context(address, Some("07")).is_err());
+            let mut cmd = Command::new("hug");
+            page.append(
+                &mut cmd,
+                TEMPLATE,
+                false,
+                ctx.focus.as_ref(),
+                ctx.numeric.as_ref(),
+            );
+            assert!(cmd.get_args().skip(2).eq([
+                "--page",
+                TEMPLATE,
+                "--page-param",
+                "book_id=7",
+                "--focus-node",
+                node
+            ]
+            .into_iter()
+            .chain(args)
+            .chain(["app.py"])));
+        }
+        for address in [
+            "0",
+            "0.2",
+            "0.2/action",
+            "0.1/field/book_id",
+            "0.1/field/_actor",
+            "0.0/action",
+            "0.01",
+            "0.1.0",
+            "0.4",
+        ] {
+            assert!(context(address, Some("7")).is_err(), "{address}");
+        }
+        let mut prior = doc.clone();
+        prior.as_object_mut().unwrap().remove("numeric_focus");
+        assert!(focus::placement(&prior, "0.1/field/note").is_err());
+        let mut r = pending().review.unwrap();
+        r.route = Some(TEMPLATE.into());
+        r.focus_node = Some("0.1/field/note".into());
+        r.page_context = Some(context("0.1/field/note", Some("7")).unwrap());
+        let data = r.approval_details();
+        assert_eq!(data["route"], "/books/7");
+        assert_eq!(data["focus_node"], "0.1/field/note");
+        assert_eq!(data["page_context"]["focus"]["key"], "review");
+        assert_eq!(data["page_context"]["focus"]["field"], "note");
+        assert!(r.describe().get("page_param").is_none());
+        assert_eq!(r.describe()["route"], TEMPLATE);
+        for denied in [
+            app.replace(", key='review'", ""),
+            app.replace("note: str", "note: str, *, _actor: str"),
+            app.replace("note: str", "note: Unknown"),
+            app.replace(
+                "def annotate(note: str) -> str: return note",
+                "from other import annotate",
+            ),
+        ] {
+            std::fs::write(&file, denied).unwrap();
+            assert!(context("0.1", Some("7")).is_err());
+            assert!(page.verify().is_err());
+            assert!(native::page_context(
+                &file,
+                "book",
+                TEMPLATE,
+                &Snapshot::read(&file).unwrap(),
+                Some("0.1"),
+                Some("7")
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn numeric_review_requires_an_unambiguous_unguarded_page_and_verified_focus() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        let review = |source: &str, route: &str, focus: Option<&str>, value: Option<&str>| {
+            std::fs::write(&file, source).unwrap();
+            native::page_context(
+                &file,
+                "book",
+                route,
+                &Snapshot::read(&file).unwrap(),
+                focus,
+                value,
+            )
+        };
+        for value in [
+            None,
+            Some("-1"),
+            Some("+7"),
+            Some("07"),
+            Some("2147483648"),
+            Some(""),
+            Some("book_id=7"),
+            Some("7/8"),
+            Some("7 --sign-in"),
+        ] {
+            assert!(review(BOOK, TEMPLATE, None, value).is_err());
+        }
+        assert!(review(BOOK, TEMPLATE, Some("0.0"), Some("7")).is_ok());
+        assert!(review(BOOK, TEMPLATE, Some("0.1"), Some("7")).is_err());
+        let literal = BOOK.replace(TEMPLATE, "/books").replace("book_id: int", "");
+        assert!(review(&literal, "/books", None, Some("7")).is_err());
+        for invalid in [
+            BOOK.replace("book_id: int", "book_id: str"),
+            BOOK.replace("book_id: int", "book_id: int, extra: int"),
+            BOOK.replace("hug.column(", "unknown("),
+            BOOK.replace("}')", "}', provide={'_actor': identify})"),
+            format!("{BOOK}@hug.get('/books/2')\ndef duplicate(): return 0\n"),
+        ] {
+            assert!(
+                review(&invalid, TEMPLATE, None, Some("7")).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn pending_expanded_focus_expires_when_the_helper_leaves_scope() {
+        use crate::editor::{Action, Project};
+        use std::{fs, sync::Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        let source = r#"import hug
+
+def send(note: str) -> str: return note
+def note_form():
+    return hug.column(hug.heading("New"), hug.form(send, key="review"))
+
+@hug.page("/desk")
+def desk():
+    return hug.column(hug.heading("Notes"), note_form())
+"#;
+        fs::write(&file, source).unwrap();
+        let focus = "0.1.1/field/note";
+        let context = || {
+            native::page_context(
+                &file,
+                "desk",
+                "/desk",
+                &Snapshot::read(&file).unwrap(),
+                Some(focus),
+                None,
+            )
+            .unwrap()
+        };
+        let expected = context();
+        for action in [Action::Rescan {}, Action::Actors] {
+            let project = Project::file(&file).unwrap();
+            let runner = Mutex::new(pending());
+            let catalog = project.handle(Action::Project, &runner).unwrap();
+            let target = catalog["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|item| item["name"] == "desk")
+                .unwrap();
+            {
+                let mut guard = runner.lock().unwrap();
+                let review = guard.review.as_mut().unwrap();
+                review.target = target;
+                review.source = file.clone();
+                review.page = true;
+                review.kind = "flutter_web";
+                review.route = Some("/desk".into());
+                review.flutter_page =
+                    Some(flutter::Page::review(file.parent().unwrap(), &file).unwrap());
+                review.name = "desk".into();
+                review.revision = expected.revision.clone();
+                review.focus_node = Some(focus.into());
+                review.page_context = Some(context());
+            }
+            project.handle(Action::Rescan {}, &runner).unwrap();
+            assert!(runner.lock().unwrap().review.is_some());
+            fs::write(&file, source.replace("note_form", "other_form")).unwrap();
+            let changed = project.handle(action, &runner).unwrap();
+            assert_eq!(changed["targets"][target]["removed"], false);
+            fs::write(&file, source).unwrap();
+            assert_eq!(context(), expected);
+            assert!(runner.lock().unwrap().review.is_none());
+            project.handle(Action::Rescan {}, &runner).unwrap();
+            assert_eq!(
+                runner
+                    .lock()
+                    .unwrap()
+                    .start(target, &expected.revision, "approval", true)
+                    .unwrap_err(),
+                STALE
+            );
+        }
+    }
+
     #[test]
     fn retiring_a_selection_expires_only_its_own_pending_approval() {
         let mut runner = pending();
-        runner.retain_review(|id| id != 1);
+        runner.retain_review(|id, _| id != 1);
         assert!(runner.review.is_some());
-        runner.retain_review(|id| id != 0);
-        runner.retain_review(|_| true);
+        runner.retain_review(|id, _| id != 0);
+        runner.retain_review(|_, _| true);
         assert!(runner.review.is_none());
         assert_eq!(
             runner.start(0, "revision", "approval", true).unwrap_err(),

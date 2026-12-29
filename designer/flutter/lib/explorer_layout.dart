@@ -1,5 +1,110 @@
 part of 'explorer.dart';
 
+// History belongs to the saved transaction, even after switching modules.
+({String title, String accept, String module, bool layout})? _fieldReview(
+  Data reply, {
+  required bool history,
+  required String? direction,
+  String? editing,
+}) {
+  if (reply['shared_fields'] != true) return null;
+  final module = reply['scope'],
+      layout = reply['layout_changed'],
+      review = reply['review'];
+  if (module is! String ||
+      !module.endsWith('.py') ||
+      module.length <= 3 ||
+      module.contains(RegExp(r'[/\\\r\n]')) ||
+      layout is! bool ||
+      review is! List ||
+      review.isEmpty ||
+      review.any((line) => line is! String || line.trim().isEmpty) ||
+      reply['refresh_history'] == true ||
+      (history
+          ? direction != 'undo' && direction != 'redo'
+          : editing != module)) {
+    throw const FormatException(
+      'Incomplete shared field review. Reopen the project and review the changes again.',
+    );
+  }
+  final action = direction == 'undo' ? 'Undo' : 'Redo';
+  return (
+    title: layout ? 'Review layout and shared fields' : 'Review shared fields',
+    accept: !history
+        ? 'Save changes'
+        : layout
+        ? '$action layout and fields'
+        : '$action shared fields',
+    module: 'Module · $module',
+    layout: layout,
+  );
+}
+
+// Saved history is project-wide. Never infer its direction, scope or links
+// from the tools open on the current canvas.
+({String module, List<String> notes})? _membershipReview(
+  Data reply, {
+  String? editing,
+}) {
+  if (!reply.containsKey('membership')) return null;
+  Never incomplete() => throw const FormatException(
+    'Incomplete membership review. Reopen the project and review the changes again.',
+  );
+  final m = reply['membership'];
+  if (m is! Data) incomplete();
+  final scope = m['scope'];
+  if (scope is! String ||
+      !scope.endsWith('.py') ||
+      scope.split('/').any((p) => p.isEmpty || p.startsWith('.')) ||
+      scope.contains(RegExp(r'[:\\\x00-\x1f\x7f]')) ||
+      (editing != null && editing != scope) ||
+      (reply['shared_fields'] == true &&
+          (reply['scope'] != scope || reply['layout_changed'] != true)) ||
+      reply['refresh_history'] == true ||
+      reply['label_change'] == true ||
+      reply['link_change'] == true)
+    incomplete();
+  bool qualified(dynamic id) {
+    if (id is! String || !id.startsWith('$scope:')) return false;
+    final name = id.substring(scope.length + 1);
+    return name.isNotEmpty &&
+        !name.startsWith('_') &&
+        !name.contains(RegExp(r'[\s:/\\\x00-\x1f\x7f]'));
+  }
+
+  Set<String> ids(dynamic values) {
+    if (values is! List || !values.every(qualified)) incomplete();
+    final keys = values.cast<String>().toSet();
+    if (keys.length != values.length) incomplete();
+    return keys;
+  }
+
+  final before = m['before'], after = m['after'], results = m['results'];
+  if (before is! Data ||
+      after is! Data ||
+      results is! Data ||
+      before['curated'] is! bool ||
+      after['curated'] is! bool)
+    incomplete();
+  for (final entry in results.entries) {
+    final edges = entry.value;
+    if (!qualified(entry.key) ||
+        edges is! Data ||
+        edges.length != 1 ||
+        !const {'after', 'passive_after'}.contains(edges.keys.single) ||
+        ids(edges.values.single).isEmpty)
+      incomplete();
+  }
+  final notes = VisualDesign.membershipEffects(
+    previous: ids(before['included']),
+    next: ids(after['included']),
+    wasCurated: before['curated'],
+    curated: after['curated'],
+    results: results,
+  );
+  return (module: 'Module · $scope', notes: notes);
+}
+
 const _layouts = {
   'auto': 'Automatic',
   'grid': 'Grid',
@@ -69,6 +174,10 @@ class _Arrangement extends StatefulWidget {
 
 class _ArrangementState extends State<_Arrangement> {
   late final String scope = widget.plan['scope'];
+  late final picker = widget.plan['module_selection'] is Data
+      ? _PickerChoices(widget.plan['module_selection'])
+      : null;
+  late final selectionOnly = picker != null && widget.plan['editable'] != true;
   late final bool module = scope.endsWith('.py');
   late final tools = _items(widget.plan['entries'])
       .where((e) => e['eligible'] == true)
@@ -122,8 +231,9 @@ class _ArrangementState extends State<_Arrangement> {
     return {
       'op': 'adaptive_layout',
       if (scope != 'project') 'scope': scope,
-      'layout': reset ? initial : layout,
-      'order': reset ? <int>[] : order,
+      if (picker?.change(reset) case final choice?) 'module_selection': choice,
+      'layout': reset && !selectionOnly ? initial : layout,
+      'order': reset && !selectionOnly ? <int>[] : order,
       if (module && (reset ? clear : changed))
         'organization': {
           'hidden': reset ? <String>[] : (same ? oldHidden : hidden).toList(),
@@ -147,33 +257,74 @@ class _ArrangementState extends State<_Arrangement> {
           diff.isEmpty ||
           digest is! String ||
           digest.isEmpty) {
-        throw const FormatException('There are no layout changes to save.');
+        throw const FormatException('There are no changes to save.');
       }
       final predicted = result['adaptive'] as Data?;
+      final fields = _fieldReview(
+        result,
+        history: widget.history,
+        direction: widget.plan['history'],
+      );
+      final membership = _membershipReview(
+        result,
+        editing: widget.history ? null : scope,
+      );
       final label = widget.history
           ? widget.plan['history'] == 'undo'
                 ? 'Undo layout'
                 : 'Redo layout'
           : 'Save layout';
-      final ok = await _confirm(
-        context,
-        title: 'Review hug.layout.toml',
-        message: [
-          if (predicted != null) _reason(predicted),
-          'Only presentation will change. Python and access controls stay the same.',
-        ].join('\n\n'),
-        diff: diff,
-        accept: label,
-      );
+      final refreshHistory =
+          widget.history && result['refresh_history'] == true;
+      final modelHistory =
+          widget.history &&
+          (result['label_change'] == true || result['link_change'] == true);
+      final ok = modelHistory
+          ? await _confirmModel(
+              context,
+              result,
+              direction: widget.plan['history'],
+            )
+          : refreshHistory
+          ? await _confirmRefresh(
+              context,
+              result,
+              history: widget.plan['history'],
+            )
+          : await _confirm(
+              context,
+              title:
+                  fields?.title ??
+                  (widget.history
+                      ? 'Review saved changes'
+                      : 'Review hug.layout.toml'),
+              message: [
+                if (fields != null)
+                  fields.module
+                else if (membership != null)
+                  membership.module,
+                if (fields != null) ..._strings(result['review']),
+                if (membership != null) ...membership.notes,
+                if (fields == null && predicted != null) _reason(predicted),
+                if (change.containsKey('module_selection')) 'Module choices apply to the running picker and its search. Direct launches remain available.',
+                if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
+              ].join('\n\n'),
+              diff: diff,
+              accept: fields?.accept ?? label,
+            );
       if (!mounted) return;
       if (!ok) {
         if (widget.history) Navigator.pop(context);
         return;
       }
-      final saved = await widget.request({...change, 'digest': digest});
+      final saved = await widget.request({
+        ...change,
+        'digest': digest,
+        if (refreshHistory || modelHistory) 'acknowledged': true,
+      });
       if (saved['saved'] != true)
         throw const FormatException(
-          'Refresh and check hug.layout.toml before making another change.',
+          'Refresh and check the affected files before making another change.',
         );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -260,7 +411,7 @@ class _ArrangementState extends State<_Arrangement> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.history ? 'Layout history' : 'Layout · $scope',
+              widget.history ? 'Change history' : 'Layout · $scope',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (busy) const Text('Checking the current selection…'),
@@ -278,28 +429,30 @@ class _ArrangementState extends State<_Arrangement> {
                         spacing: 12,
                         children: [
                           Text(_reason(widget.plan)),
-                          DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Layout',
+                          if (picker != null) picker!.panel(setState),
+                          if (!selectionOnly)
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Layout',
+                              ),
+                              initialValue: layout,
+                              items: [
+                                if (scope != 'project')
+                                  const DropdownMenuItem(
+                                    value: 'inherit',
+                                    child: Text('Inherit parent layout'),
+                                  ),
+                                for (final option in _layouts.entries)
+                                  DropdownMenuItem(
+                                    value: option.key,
+                                    child: Text(option.value),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) layout = value;
+                              },
                             ),
-                            initialValue: layout,
-                            items: [
-                              if (scope != 'project')
-                                const DropdownMenuItem(
-                                  value: 'inherit',
-                                  child: Text('Inherit parent layout'),
-                                ),
-                              for (final option in _layouts.entries)
-                                DropdownMenuItem(
-                                  value: option.key,
-                                  child: Text(option.value),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) layout = value;
-                            },
-                          ),
                           if (module)
                             const Text(
                               'Use matching labels to group forms. Keep one visible. Hiding a form does not restrict access.',
@@ -311,7 +464,7 @@ class _ArrangementState extends State<_Arrangement> {
                             ),
                         ],
                       ),
-                      itemCount: tools.length,
+                      itemCount: selectionOnly ? 0 : tools.length,
                       itemBuilder: (_, i) => item(i),
                       onReorderItem: move,
                     ),
@@ -342,5 +495,57 @@ class _ArrangementState extends State<_Arrangement> {
         ),
       ),
     ),
+  );
+}
+
+Future<bool> _confirmModel(
+  BuildContext context,
+  Data reply, {
+  String? scope,
+  String? direction,
+  bool? link,
+}) {
+  final module = reply['scope'],
+      review = reply['review'],
+      diff = reply['diff'],
+      digest = reply['digest'];
+  final connects = reply['link_change'] == true;
+  if ((reply['label_change'] == true) == connects ||
+      (link != null && connects != link) ||
+      module is! String ||
+      !module.endsWith('.py') ||
+      (scope == null
+          ? direction != 'undo' && direction != 'redo'
+          : scope != module) ||
+      diff is! String ||
+      diff.isEmpty ||
+      digest is! String ||
+      digest.isEmpty ||
+      review is! List ||
+      review.length < 3 ||
+      review.any((value) => value is! String || value.trim().isEmpty)) {
+    throw const FormatException(
+      'Incomplete label review. Refresh the module and try again.',
+    );
+  }
+  return _confirm(
+    context,
+    title: connects ? 'Review input reference' : 'Review picker label',
+    message: review.join('\n\n'),
+    diff: diff,
+    consent: connects
+        ? 'I reviewed access and confirmed this input record is not stored'
+        : 'I reviewed who may see the new label',
+    accept: connects
+        ? switch (direction) {
+            'undo' => 'Undo link',
+            'redo' => 'Redo link',
+            _ => 'Save input link',
+          }
+        : switch (direction) {
+            'undo' => 'Undo label change',
+            'redo' => 'Redo label change',
+            _ => 'Save picker label',
+          },
   );
 }

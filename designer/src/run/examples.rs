@@ -24,7 +24,7 @@ impl Runner {
         case: ExampleCase,
     ) -> Result<Value, String> {
         // Share registration, path and interpreter checks with a normal run.
-        self.review(target, source, name, revision, Some(Surface::Web))?;
+        self.review(target, source, name, revision, Some(Surface::Web), None)?;
         let (mut review, example) = (self.review.take().ok_or(STALE)?, case.example);
         if review.kind != "web"
             || review.page

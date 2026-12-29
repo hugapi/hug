@@ -17,6 +17,7 @@ use std::{
     sync::{atomic::Ordering, Arc},
 };
 
+mod detach;
 mod fields;
 pub(super) use fields::Baseline;
 
@@ -64,9 +65,18 @@ pub enum Operation {
         parent: Vec<usize>,
         index: usize,
     },
+    DetachSection {
+        path: Vec<usize>,
+    },
     ExtractSection {
         path: Vec<usize>,
         name: String,
+    },
+    SetDisplay {
+        path: Vec<usize>,
+        property: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        value: Option<String>,
     },
     SetImage {
         path: Vec<usize>,
@@ -88,6 +98,16 @@ pub enum Operation {
         page_size: u8,
         #[serde(deserialize_with = "Option::deserialize")]
         refresh_every: Option<u32>,
+    },
+    SetSuccessDestination {
+        path: Vec<usize>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        destination: Option<String>,
+    },
+    SetRowEdit {
+        path: Vec<usize>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        edit: Option<hug_author::RowEdit>,
     },
     SetFormSuccess {
         path: Vec<usize>,
@@ -129,6 +149,12 @@ pub enum Operation {
     },
     RemoveComponent {
         path: Vec<usize>,
+    },
+    SetTableEvents {
+        path: Vec<usize>,
+        refresh: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        invalidate: Option<String>,
     },
     Connect {
         path: Vec<usize>,
@@ -270,6 +296,41 @@ fn link_destinations<'a>(root: &'a Component, paths: &mut BTreeSet<&'a str>) {
     }
 }
 
+// A call is a leaf. Revisit its definition in the same snapshot
+// before trusting links in a copied parent or detached use.
+fn placement_links<'a>(
+    root: &'a hug_source::LayoutNode,
+    sections: &'a [hug_source::Section],
+    destinations: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
+    let mut todo = vec![root];
+    while let Some(node) = todo.pop() {
+        match node.kind.as_str() {
+            "section" => {
+                let name = &node.properties.get("section").ok_or(CHECK)?.value;
+                let shared = sections.iter().find(|s| s.name == *name).ok_or(CHECK)?;
+                placement_links(&shared.root, &[], destinations)?;
+            }
+            "link" => {
+                destinations.insert(&node.properties.get("path").ok_or(CHECK)?.value);
+            }
+            _ => todo.extend(&node.children),
+        }
+    }
+    Ok(())
+}
+
+fn visible_links(node: &Value, routes: &BTreeSet<String>) -> bool {
+    if node["kind"] == "link" {
+        return node["properties"]["path"]["value"]
+            .as_str()
+            .is_some_and(|path| routes.contains(path));
+    }
+    node["children"]
+        .as_array()
+        .is_none_or(|items| items.iter().all(|child| visible_links(child, routes)))
+}
+
 fn guarded(
     files: &Workspace,
     path: &str,
@@ -312,6 +373,22 @@ pub(crate) fn provider(
         name: actor.name,
         path: actor.path,
     }))
+}
+
+// Visible pages alone omit other claims, including parameterized API routes.
+// Check both sides of the selected registration without exposing other routes.
+fn check_address(
+    claims: &[hug_author::routes::Route],
+    name: &str,
+    address: &str,
+) -> Result<(), String> {
+    let own = claims
+        .iter()
+        .position(|r| r.name == name && r.path == address && !r.asset_prefix)
+        .ok_or(CHECK)?;
+    hug_author::routes::check_page(address, &claims[..own])
+        .and_then(|()| hug_author::routes::check_page(address, &claims[own + 1..]))
+        .map_err(|_| "Choose a page whose address does not overlap another route.".into())
 }
 
 /// An address change can reveal a computed argument on the same line
@@ -465,6 +542,125 @@ pub(crate) fn preview_page(
     Ok(value)
 }
 
+// A page copy keeps local bindings intact. A component copy has to
+// recreate them, so only a single self-contained writer edge can move
+// with each table. The author planner checks membership and remaps it.
+#[derive(Default)]
+struct CopyReview<'a> {
+    success: BTreeSet<&'a str>,
+    notes: Vec<String>,
+}
+
+impl<'a> CopyReview<'a> {
+    fn inspect(
+        &mut self,
+        root: &'a hug_source::LayoutNode,
+        text: &str,
+        sections: &BTreeSet<String>,
+        component: bool,
+        destinations: &mut BTreeSet<&'a str>,
+    ) -> Result<(), String> {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            let props = &node.properties;
+            match node.kind.as_str() {
+                "section" | "table_section" | "form_section" => {
+                    if !sections.contains(&props.get("section").ok_or(CHECK)?.value) {
+                        return Err("Open the full module to copy a shared section.".into());
+                    }
+                    if node.kind != "section" {
+                        return Err("Review shared readers and writers in Python before copying this layout.".into());
+                    }
+                }
+                "table" => {
+                    if props.contains_key("notify_peers") {
+                        return Err(
+                            "Review the audience before copying shared notices in Python.".into(),
+                        );
+                    }
+                    if component {
+                        for key in ["refresh_on", "invalidate_on"] {
+                            if let Some(edge) = props.get(key) {
+                                // The normalized event hides a one-item tuple.
+                                if text
+                                    .get(edge.span.start..edge.span.end)
+                                    .ok_or(CHECK)?
+                                    .contains(',')
+                                {
+                                    return Err("Copy tables with grouped events in Python.".into());
+                                }
+                            }
+                        }
+                    } else {
+                        self.notes.push("Opening the new page makes an additional read for this table. Check access to the shared reader.".into());
+                        if let Some(interval) = props.get("refresh_every") {
+                            self.notes.push(format!(
+                                "The new page also polls every {} seconds.",
+                                interval.value
+                            ));
+                        }
+                    }
+                }
+                "form" => {
+                    super::creation::check_lookups(node.form_fields())?;
+                    if let Some(route) = props.get("navigate_on_success") {
+                        destinations.insert(&route.value);
+                        self.success.insert(&route.value);
+                    }
+                }
+                _ => (),
+            }
+            if component
+                && (node.library_target.is_some()
+                    || node.row_edit.is_some()
+                    || matches!(node.kind.as_str(), "opaque" | "actor_text"))
+            {
+                return Err("Review library bindings, row edits and dynamic content in Python before copying.".into());
+            }
+            pending.extend(&node.children);
+        }
+        Ok(())
+    }
+}
+
+// Mirror the live renderer's placement check on the reparsed proposal.
+// An explicit container key starts a separate namespace, so a bare page
+// placement must never match the suffix of a nested control ID.
+fn check_table_result(
+    text: &str,
+    file: &str,
+    page: &str,
+    mut node: &hug_source::LayoutNode,
+    path: &[usize],
+) -> Result<(), String> {
+    for &index in path {
+        if node.properties.contains_key("key") {
+            return Ok(());
+        }
+        node = node.children.get(index).ok_or(CHECK)?;
+    }
+    if node.kind != "table" {
+        return Err(CHECK.into());
+    }
+    let key = node
+        .properties
+        .get("key")
+        .map(|p| p.value.as_str())
+        .or(node.target.as_deref())
+        .ok_or(CHECK)?;
+    let layers = hug_source::adaptive::appearance::placements(text, file, page)
+        .map_err(|_| "Check hug.layout.toml before editing this table.")?;
+    if layers.get(key).is_some_and(|layer| {
+        layer.result.is_some() && (layer.columns != node.fields || node.row_edit.is_some())
+    }) {
+        return Err(
+            "Reset this table’s result view before changing column order or enabling row editing."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 impl Project {
     // The source projection checks the helper body and public binding.
     // Launch scope still controls which helpers can be chosen for a new use.
@@ -509,12 +705,37 @@ impl Project {
             .and_then(Value::as_array_mut)
         {
             let visible = self.visible_pages(&target)?;
-            routes.retain(|row| {
+            let all = routes.len();
+            let in_scope = |row: &Value| {
                 row["name"]
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
-            });
+            };
+            routes.retain(in_scope);
+            let restricted = routes.len() != all;
+            if let Some(incoming) = document
+                .get_mut("incoming_navigation")
+                .and_then(Value::as_array_mut)
+            {
+                let helpers = self.visible_sections(&target)?;
+                incoming.retain(|edge| {
+                    in_scope(edge)
+                        && edge
+                            .get("section")
+                            .is_none_or(|s| s.as_str().is_some_and(|name| helpers.contains(name)))
+                });
+            }
+            if restricted && document.get("website").is_some() {
+                document.as_object_mut().unwrap().remove("website");
+                document["website_error"] = json!(super::website::SCOPE);
+            }
         }
+        let routes = document["site_routes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["route"].as_str().map(str::to_owned))
+            .collect();
         if let Some(sections) = document.get_mut("sections").and_then(Value::as_array_mut) {
             let visible = self.visible_sections(&target)?;
             let pages = self.visible_pages(&target)?;
@@ -522,6 +743,7 @@ impl Project {
                 s["name"]
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
+                    && visible_links(&s["root"], &routes)
             });
             for section in sections {
                 if let Some(uses) = section.get_mut("uses").and_then(Value::as_array_mut) {
@@ -530,6 +752,38 @@ impl Project {
                     if total != uses.len() {
                         section["partial"] = json!(true);
                     }
+                }
+            }
+        }
+        if document.get("page").is_some() {
+            // Include only this page and its ancestors. Parse errors could
+            // disclose unrelated page names or values from other scopes.
+            let layers = crate::transaction::read_layout(&self.root).and_then(|bytes| {
+                let file = target.source.strip_prefix(&self.root).map_err(|_| STALE)?;
+                let file = file
+                    .to_str()
+                    .ok_or(STALE)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                let text =
+                    std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+                let layers =
+                    hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))?;
+                super::page_styles::placement_appearance(&mut document, text, &file, &target.name)?;
+                if document["page"]["root"]["kind"]
+                    .as_str()
+                    .is_some_and(|kind| kind != "opaque")
+                {
+                    document["layout_revision"] =
+                        json!(super::page_styles::stamp(bytes.as_deref()));
+                }
+                Ok::<_, String>(layers)
+            });
+            match layers {
+                Ok(layers) => document["appearance"] = json!(layers),
+                Err(_) => {
+                    document["appearance_error"] = json!(
+                    "Cannot verify hug.layout.toml. The comparison omits its appearance settings."
+                )
                 }
             }
         }
@@ -607,8 +861,13 @@ impl Project {
         // The planner sees the entire module. A restricted launch may
         // choose only destinations offered in this editor session.
         let mut destinations = BTreeSet::new();
+        let mut copy = CopyReview::default();
         match &op {
-            Operation::SetLink { destination, .. } => {
+            Operation::SetLink { destination, .. }
+            | Operation::SetSuccessDestination {
+                destination: Some(destination),
+                ..
+            } => {
                 destinations.insert(destination.as_str());
             }
             Operation::CopyComponent { .. } | Operation::Duplicate { .. } => {
@@ -618,14 +877,34 @@ impl Project {
                         source = source.children.get(index).ok_or(CHECK)?;
                     }
                 }
-                let mut pending = vec![source];
-                while let Some(node) = pending.pop() {
-                    if node.kind == "link" {
-                        destinations
-                            .insert(node.properties.get("path").ok_or(CHECK)?.value.as_str());
-                    }
-                    pending.extend(&node.children);
+                placement_links(source, &catalog.sections, &mut destinations)?;
+                copy.inspect(
+                    source,
+                    &files[path],
+                    &self.visible_sections(&selected)?,
+                    matches!(op, Operation::CopyComponent { .. }),
+                    &mut destinations,
+                )?;
+            }
+            Operation::Route { .. } => {
+                placement_links(&layout.root, &catalog.sections, &mut destinations)?;
+            }
+            Operation::InsertSection { section, .. }
+            | Operation::SetSectionText { section, .. }
+            | Operation::ParameterizeSection { section, .. } => {
+                if let Some(shared) = catalog.sections.iter().find(|s| s.name == *section) {
+                    placement_links(&shared.root, &[], &mut destinations)?;
                 }
+            }
+            Operation::ExtractSection { path, .. }
+            | Operation::DetachSection { path }
+            | Operation::SetSectionArgument { path, .. }
+            | Operation::MoveComponent { path, .. } => {
+                let mut source = &layout.root;
+                for &index in path {
+                    source = source.children.get(index).ok_or(CHECK)?;
+                }
+                placement_links(source, &catalog.sections, &mut destinations)?;
             }
             Operation::Insert { component, .. } => link_destinations(component, &mut destinations),
             Operation::Attach { intent, .. } => {
@@ -637,8 +916,18 @@ impl Project {
         if !destinations.is_empty() {
             let visible = self.visible_pages(&selected)?;
             let routes = super::site_routes(&files, path)?;
+            let claims = hug_author::routes::inspect(path, &files[path])?;
             for route in routes {
-                if visible.contains(&route.name) {
+                if visible.contains(&route.name) && destinations.contains(route.route.as_str()) {
+                    check_address(&claims, &route.name, &route.route)?;
+                    if copy.success.contains(route.route.as_str()) {
+                        if guarded.is_some() || route.guarded || route.name == *page {
+                            return Err(
+                                "Success navigation requires two distinct public pages.".into()
+                            );
+                        }
+                        copy.notes.push(format!("After a successful submission Flutter opens {}. Check destination reads. A failed visit never retries the write.", route.route));
+                    }
                     destinations.remove(route.route.as_str());
                 }
             }
@@ -666,7 +955,7 @@ impl Project {
                 | Operation::RepairFormSection { .. }
         );
         let mut focus = Some(page.as_str());
-        let proposal = match &op {
+        let mut proposal = match &op {
             Operation::Site { site } => {
                 if !super::site_routes(&files, path)?.iter().any(|r| r.name == *page) {
                     return Err("Choose a verified composed page before editing the site.".into());
@@ -712,10 +1001,10 @@ impl Project {
                 Ok(plan)
             }
             Operation::InsertSection { parent, index, section, arguments } => {
-                let form = catalog.forms.iter().any(|f| f.section.name == *section);
+                let form = catalog.forms.iter().find(|f| f.section.name == *section);
                 let table = catalog.tables.iter().any(|t| t.section.name == *section);
                 if !self.visible_sections(&selected)?.contains(section)
-                    || !form && !table && !catalog.sections.iter().any(|s| s.name == *section)
+                    || form.is_none() && !table && !catalog.sections.iter().any(|s| s.name == *section)
                 {
                     return Err("Open the whole module and choose a visible section in this file.".into());
                 }
@@ -725,7 +1014,13 @@ impl Project {
                     path: p.actor.path.clone(),
                     name: p.actor.name.clone(),
                 });
-                let insert = if form { hug_author::insert_form_section } else if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
+                let insert = if let Some(form) = form {
+                    // The call itself is a leaf. Check the helper's verified body.
+                    if actor.is_none() {
+                        super::creation::check_public_forms(&form.section.root)?;
+                    }
+                    hug_author::insert_form_section
+                } else if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
                 insert(
                     &files, path, page, parent, *index, section, arguments, actor.as_ref()
                 )
@@ -797,6 +1092,16 @@ impl Project {
                     proposal
                 })
             }
+            Operation::SetSuccessDestination { path: indices, destination } => {
+                if provider(&files, path, page)?.is_some() {
+                    return Err("Choose a public page for navigation after success.".into());
+                }
+                hug_author::set_success_destination(&files, path, page, indices, destination.as_deref(), None)
+            }
+            Operation::SetRowEdit { path: indices, edit } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_row_edit(&files, path, page, indices, edit.as_ref(), actor.as_ref())
+            }
             Operation::SetFormSuccess { path: indices, clear_on_success, focus_on_success } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::set_form_success(&files, path, page, indices, clear_on_success, focus_on_success.as_deref(), actor.as_ref()).map(|mut proposal| {
@@ -826,15 +1131,12 @@ impl Project {
                 insert(&files, path, page, parent, *index, component, actor.as_ref())
             }
             Operation::CopyComponent { path: indices, parent, index } => {
-                let visible = self.visible_sections(&selected)?;
-                if catalog.sections.iter().any(|section| {
-                    !visible.contains(&section.name) && section.uses.iter().any(|u|
-                      u.page==*page && u.path.starts_with(indices))
-                }) {
-                    return Err("Open the full module to copy a shared section.".into());
-                }
                 let actor = provider(&files, path, page)?;
                 hug_author::copy_component(&files, path, page, indices, parent, *index, actor.as_ref())
+            }
+            Operation::DetachSection { path: indices } => {
+                let visible = self.visible_sections(&selected)?;
+                Ok(detach::detach(&files, path, layout, &catalog, indices, &visible)?)
             }
             Operation::ExtractSection { path: indices, name } => {
                 if provider(&files, path, page)?.is_some() {
@@ -849,6 +1151,57 @@ impl Project {
             Operation::RemoveComponent { path: indices } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::remove_component(&files, path, page, indices, actor.as_ref())
+            }
+            Operation::SetDisplay {path: indices, property, value} => {
+                let actor = provider(&files, path, page)?;
+                let change = if property == "text" {
+                    crate::layout::Edit::Text {
+                        path: indices.clone(),
+                        value: value.clone().ok_or("Enter text for this heading or paragraph.")?,
+                    }
+                } else {
+                    crate::layout::Edit::SetDisplay {
+                        path: indices.clone(), property: property.clone(), value: value.clone(),
+                    }
+                };
+                let (next, updated, _) = crate::layout::apply_in(
+                    &files, Path::new(path), &files[path], page, &[change], actor.as_ref(),
+                )?;
+                if next == files[path] {
+                    return Err("Choose different text, a caption or a heading level.".into());
+                }
+                let effect = match (property.as_str(), value.is_some()) {
+                    ("text", true) => "Change the selected text",
+                    ("button", false) => "Restore the action’s default caption",
+                    ("button", true) => "Set the action’s caption",
+                    ("level", false) => "Restore the default heading level (1)",
+                    _ => "Set the heading level",
+                };
+                let mut review = vec![format!(
+                    "{effect} on {page}{indices:?}. Actions, links and access settings stay unchanged."
+                )];
+                if let Some(actor) = actor {
+                    review.push(format!("The page retains {} from {}.", actor.name, actor.path));
+                }
+                Ok(hug_author::Proposal {
+                    files: Workspace::from([(path.to_owned(), next)]),
+                    pages: vec![updated],
+                    review,
+                })
+            }
+            Operation::SetTableEvents {path: indices, refresh, invalidate} => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_table_events(
+                    &files, path, page, indices, refresh, invalidate.as_deref(), actor.as_ref(),
+                ).map(|mut proposal| {
+                    if let Some(actor) = actor {
+                        proposal.review.push(format!(
+                            "The page retains {} from {}. Review access to the data independently.",
+                            actor.name, actor.path
+                        ));
+                    }
+                    proposal
+                })
             }
             Operation::Connect {
                 path: indices,
@@ -895,6 +1248,35 @@ impl Project {
             }
         }
         .map_err(|e| e.join(" "))?;
+        // Resolve the exact added subtree in the planner's final projection.
+        // A repeated insertion may also have pinned keys on older controls.
+        let root = |name: &str| {
+            proposal
+                .pages
+                .iter()
+                .find(|p| p.name == name)
+                .map(|p| &p.root)
+                .ok_or(CHECK)
+        };
+        match &op {
+            Operation::Insert { parent, index, .. } if guarded.is_none() => {
+                let mut added = root(page)?;
+                for &at in parent.iter().chain(std::iter::once(index)) {
+                    added = added.children.get(at).ok_or(CHECK)?;
+                }
+                super::creation::check_public_forms(added)?;
+            }
+            Operation::Attach {
+                intent,
+                actor: None,
+                ..
+            } => {
+                let Intent::CreatePage { name, .. } = intent.as_ref();
+                super::creation::check_public_forms(root(name)?)?;
+            }
+            _ => (),
+        }
+        proposal.review.extend(copy.notes);
         if !proposal.files.contains_key(path)
             || (proposal.files.len() != 1 && !matches!(op, Operation::RepairFields { .. }))
         {
@@ -918,6 +1300,7 @@ impl Project {
             proposal.files.into_iter(),
         )?;
         let site = super::existing_site(&files, path)?;
+        let mut table_layout = None;
         let expected = if let Some(prior) = slot.as_deref_mut().and_then(Option::as_mut) {
             // A second review retires the previous confirmation even after
             // another window restores identical old and current file bytes.
@@ -954,6 +1337,39 @@ impl Project {
                     .chain_update(tx.digest())
                     .finalize()
             )
+        } else if let Operation::SetTableOptions { path: indices, .. }
+        | Operation::SetRowEdit { path: indices, .. } = &op
+        {
+            // The layout belongs to the project, even when the Python
+            // transaction is rooted in a nested module directory. Recheck
+            // on Save and invalidate approval even for a new or removed map.
+            let layout = crate::transaction::read_layout(&self.root)?;
+            if let Some(bytes) = layout.as_deref() {
+                let file = selected
+                    .source
+                    .strip_prefix(&self.root)
+                    .map_err(|_| STALE)?
+                    .to_str()
+                    .ok_or(STALE)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                check_table_result(
+                    std::str::from_utf8(bytes).map_err(|_| STALE)?,
+                    &file,
+                    page,
+                    root(page)?,
+                    indices,
+                )?;
+            }
+            let stamp = super::page_styles::stamp(layout.as_deref());
+            table_layout = Some(stamp.clone());
+            format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(b"table_result")
+                    .chain_update(tx.digest())
+                    .chain_update(stamp)
+                    .finalize()
+            )
         } else {
             tx.digest().to_owned()
         };
@@ -964,7 +1380,14 @@ impl Project {
             if shared_edit || matches!(op, Operation::RepairFields { .. }) {
                 preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
             }
-            return self.commit_management(&selected, focus, tx, proposal.review, affected, &op);
+            return self.commit_management(
+                &selected,
+                focus,
+                (tx, table_layout),
+                proposal.review,
+                affected,
+                &op,
+            );
         }
         let mut response = preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
@@ -1074,4 +1497,505 @@ pub(super) fn diffs(response: &mut Value, tx: &Transaction) -> Result<(), String
         response["files"] = Value::Array(files);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+    use std::fs;
+
+    const BOARD: &str = r#"import hug
+
+def save(text: str): pass
+def recent(): return []
+
+@hug.page("/")
+def home():
+    writer = hug.form(save)
+    feed = hug.table(recent, columns=["text"], refresh_on=writer.success, refresh_every=30)
+    return hug.row(hug.column(feed, writer))
+"#;
+
+    fn copy() -> Value {
+        json!({"kind":"copy_component","path":[0],"parent":[],"index":1})
+    }
+
+    fn duplicate() -> Value {
+        json!({"kind":"duplicate","name":"second","route":"/two"})
+    }
+
+    fn review(source: &str, restricted: bool, operation: Value) -> Result<Value, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        fs::write(&file, source).unwrap();
+        let project = if restricted {
+            Project::one(&file, "home").unwrap()
+        } else {
+            Project::file(&file).unwrap()
+        };
+        let id = project
+            .targets
+            .lock()
+            .unwrap()
+            .iter()
+            .position(|t| t.name == "home")
+            .unwrap();
+        let opened = project.open_target(id).unwrap();
+        let rev = opened["revision"].as_str().unwrap();
+        let op = serde_json::from_value(operation).unwrap();
+        let result = project.manage(id, rev, op, Mode::Review, None, false);
+        assert_eq!(fs::read_to_string(file).unwrap(), source);
+        result
+    }
+
+    const BOOKS: &str = r#"import hug
+
+def marker():
+    return hug.heading("Reader")
+
+def save(title: str): pass
+
+@hug.page("/")
+def home():
+    return hug.column(hug.link("Book", "/books/7"), hug.form(save, navigate_on_success="/books/7"))
+
+@hug.page("/books/7")
+def book():
+    return hug.column(marker())
+
+@hug.get("/books/{book_id}")
+def lookup(book_id: int): return book_id
+"#;
+
+    #[test]
+    fn copied_destinations_must_not_overlap_dynamic_registrations() {
+        let mut writer = copy();
+        writer["path"] = json!([1]);
+        let unrelated = BOOKS.replace("/books/{book_id}", "/other/{book_id}");
+        let sibling =
+            format!("{unrelated}\n@hug.page('/other/7')\ndef other(): return hug.text('Other')\n");
+        for op in [copy(), writer, duplicate()] {
+            let error = review(BOOKS, false, op.clone()).unwrap_err();
+            assert!(
+                error.contains("overlap") && !error.contains("book_id"),
+                "{op}"
+            );
+            review(&sibling, false, op.clone()).unwrap();
+            review(&unrelated, false, op).unwrap();
+        }
+    }
+
+    #[test]
+    fn detach_requires_unique_route_ownership() {
+        let source = BOOKS
+            .replace("def home():", "def index():")
+            .replace("def book():", "def home():");
+        let op = json!({"kind":"detach_section","path":[0]});
+        assert!(review(&source, false, op.clone()).is_err());
+        let unrelated = source.replace("/books/{book_id}", "/other/{book_id}");
+        review(&unrelated, false, op).unwrap();
+    }
+
+    const LOOKUPS: &str = r#"from typing import Annotated
+import hug
+
+projects = dangerous()
+ProjectID = Annotated[int, hug.Reference(projects, label='title', owner='_owner')]
+
+def save(project: ProjectID) -> int:
+    return project
+
+def reply(title: str) -> str:
+    return title
+
+def identify(request) -> str:
+    raise PermissionError
+
+@hug.page("/")
+def home():
+    return hug.column(hug.row(hug.text("Existing")))
+"#;
+
+    fn form(name: &str) -> Value {
+        json!({"kind":"form","target":{"path":"app.py","name":name},"binding":"writer","clear_on_success":[]})
+    }
+
+    fn attach(name: &str) -> Value {
+        json!({"kind":"attach","intent":{"kind":"create_page","path":"app.py","name":"added","route":"/added",
+            "root":{"kind":"column","children":[form(name)]}}})
+    }
+
+    fn insert(name: &str) -> Value {
+        json!({"kind":"insert","parent":[0],"index":1,"component":{"kind":"column","children":[form(name)]}})
+    }
+
+    #[test]
+    fn link_in_a_section_checks_the_destination_before_insertion_or_extraction() {
+        let text = r#"import hug
+
+def menu():
+    return hug.column(hug.link("Book", "/books/7"))
+
+@hug.page("/")
+def home():
+    return hug.column(hug.column(hug.link("Book", "/books/7")))
+
+@hug.page("/books/7")
+def book():
+    return hug.column(hug.text("Book"))
+"#;
+        let overlap =
+            format!("{text}\n@hug.get('/books/{{number}}')\ndef api(number: int): return number\n");
+        for op in [
+            json!({"kind":"insert_section","parent":[],"index":1,"section":"menu"}),
+            json!({"kind":"extract_section","path":[0],"name":"actions"}),
+        ] {
+            review(text, false, op.clone()).unwrap();
+            assert!(review(text, true, op.clone()).is_err());
+            assert!(review(&overlap, false, op).is_err());
+        }
+    }
+
+    #[test]
+    fn only_new_public_form_placements_require_lookup_review() {
+        let existing = LOOKUPS.replace("hug.text(\"Existing\")", "hug.form(save)");
+        let mut repeat = insert("save");
+        repeat["repeat"] = json!(true);
+        for (source, op) in [
+            (LOOKUPS, attach("save")),
+            (LOOKUPS, insert("save")),
+            (existing.as_str(), repeat),
+        ] {
+            let err = review(source, false, op).unwrap_err();
+            assert!(err.contains("record lookups"), "{err}");
+            assert!(!err.contains("_owner"));
+        }
+        for op in [insert("reply"), attach("reply")] {
+            review(&existing, false, op).unwrap();
+        }
+        let mut guarded = attach("save");
+        guarded["actor"] = json!({"path":"app.py","name":"identify"});
+        review(LOOKUPS, false, guarded).unwrap();
+        let protected = LOOKUPS.replace(
+            "@hug.page(\"/\")\ndef home():",
+            "@hug.page('/', provide={'_actor': identify})\ndef home(*, _actor):",
+        );
+        review(&protected, false, insert("save")).unwrap();
+    }
+
+    #[test]
+    fn public_helper_placement_checks_the_selected_definition() {
+        let source = LOOKUPS.replace(
+            "@hug.page",
+            r#"def entry():
+    return hug.column(hug.heading("Entry", level=2), hug.form(save, key="entry"))
+
+@hug.page"#,
+        );
+        let op = json!({"kind":"insert_section","parent":[0],"index":1,"section":"entry"});
+        let err = review(&source, false, op.clone()).unwrap_err();
+        assert!(err.contains("record lookups"), "{err}");
+        let ordinary = source.replace("hug.form(save", "hug.form(reply");
+        review(&ordinary, false, op).unwrap();
+    }
+
+    #[test]
+    fn refuse_duplicating_reference_searches_and_private_lookup_requirements() {
+        for parameter in ["ProjectID", "Draft"] {
+            let source = format!(
+                r#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+
+projects = dangerous()
+ProjectID = Annotated[int, hug.Reference(projects, label='title', owner='_owner')]
+
+@dataclass
+class Draft:
+    project: ProjectID
+
+def save(title: {parameter}) -> int:
+    return 1
+
+@hug.page("/")
+def home():
+    return hug.column(hug.form(save))
+"#
+            );
+            for operation in [copy(), duplicate()] {
+                let error = review(&source, false, operation).unwrap_err();
+                assert!(error.contains("record lookups"), "{error}");
+                assert!(!error.contains("_owner"));
+            }
+        }
+    }
+
+    #[test]
+    fn copy_remaps_only_internal_events_and_reports_additional_reads() {
+        for key in ["refresh_on", "invalidate_on"] {
+            let board = BOARD.replace("refresh_on", key);
+            let response = review(&board, false, copy()).unwrap();
+            let diff = response["diff"].as_str().unwrap();
+            assert!(diff.contains("hug.column(feed_copy, writer_copy, key=\"column_copy\")"));
+            assert!(diff.contains(&format!("{key}=writer_copy.success")));
+            assert!(!diff
+                .lines()
+                .any(|line| line.starts_with('-') && line.contains("writer.success")));
+            for result in [response, review(&board, false, duplicate()).unwrap()] {
+                let notes = result["review"].to_string();
+                assert!(
+                    notes.contains("additional read") && notes.contains("30 seconds"),
+                    "{notes}"
+                );
+            }
+            let mut table_only = copy();
+            table_only["path"] = json!([0, 0]);
+            assert!(review(&board, false, table_only).is_err());
+        }
+    }
+
+    #[test]
+    fn refuse_tuple_even_when_normalized_to_one_writer() {
+        let source = BOARD.replace("writer.success", "(writer.success,)");
+        assert!(review(&source, false, copy())
+            .unwrap_err()
+            .contains("grouped events"));
+    }
+
+    #[test]
+    fn success_destination_requires_visible_public_page_in_both_copy_modes() {
+        let source = BOARD.replace("form(save)", "form(save, navigate_on_success='/done')")
+            + "\n@hug.page('/done')\ndef done():\n    return hug.text('Done')\n";
+        for op in [copy(), duplicate()] {
+            assert!(review(&source, true, op.clone())
+                .unwrap_err()
+                .contains("full file"));
+            let result = review(&source, false, op).unwrap();
+            assert!(result["review"].to_string().contains("Flutter opens /done"));
+        }
+    }
+
+    #[test]
+    fn copy_rejects_row_corrections_and_guarded_success_navigation() {
+        let source = BOARD
+            .replace("save(text: str)", "save(code: int, revision: int, text: str)")
+            .replace(r#"columns=["text"]"#,
+                "columns=['code','revision','text'], edit=writer.from_row(identity='code', revision='revision', fields={'text':'text'})");
+        assert!(review(&source, false, copy())
+            .unwrap_err()
+            .contains("row edits"));
+
+        let source = BOARD.replace("form(save)", "form(save, navigate_on_success='/done')")
+            + r#"
+def identify(request) -> str: raise PermissionError
+
+@hug.page('/done', provide={'_actor': identify})
+def done(*, _actor):
+    return hug.text('Protected')
+"#;
+        for op in [copy(), duplicate()] {
+            assert!(review(&source, false, op).is_err());
+        }
+    }
+
+    #[test]
+    fn shared_helpers_cannot_be_copied_across_restricted_scope() {
+        for body in [
+            "hug.heading('Intro')",
+            "hug.column(hug.heading('Entry', level=2), hug.form(save, key='entry'))",
+        ] {
+            let source = format!("import hug\ndef save(text: str): pass\ndef intro():\n    return {body}\n\n@hug.page('/')\ndef home():\n    return hug.column(intro(), hug.text('Other'))\n");
+            for op in [copy(), duplicate()] {
+                assert!(review(&source, true, op.clone())
+                    .unwrap_err()
+                    .contains("full module"));
+                assert_eq!(
+                    review(&source, false, op).is_ok(),
+                    !body.contains("hug.form")
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod mapped_table_tests {
+    use super::*;
+    use std::fs;
+
+    const SOURCE: &str = r#"import hug
+from pathlib import Path
+Path(__file__).with_suffix('.imported').touch()
+
+def correct(entry: int, revision: int, title: str): pass
+def recent(): return []
+
+@hug.page("/")
+def home():
+    editor = hug.form(correct)
+    return hug.column(editor, hug.table(recent, columns=['entry','revision','title'], page_size=20))
+"#;
+    const MAPPING: &str = r#"[appearance."app.py:home/recent"]
+version=1
+rules={}
+columns=["entry","revision","title"]
+result={shared={kind="table"}}
+"#;
+    fn options(columns: &[&str]) -> Operation {
+        Operation::SetTableOptions {
+            path: vec![1],
+            columns: columns.iter().map(|c| c.to_string()).collect(),
+            page_size: 10,
+            refresh_every: None,
+        }
+    }
+    fn edit() -> Operation {
+        Operation::SetRowEdit {
+            path: vec![1],
+            edit: Some(hug_author::RowEdit {
+                form: "editor".into(),
+                identity: "entry".into(),
+                revision: "revision".into(),
+                fields: [("title".into(), "title".into())].into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn mapped_columns_and_correction_are_checked_on_review_and_save() {
+        for key in ["recent", "history"] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let file = root.join("app.py");
+            let layout = root.join("hug.layout.toml");
+            let source = if key == "recent" {
+                SOURCE.to_owned()
+            } else {
+                SOURCE.replace("page_size=20", "page_size=20, key='history'")
+            };
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let doc = project.open_target(0).unwrap();
+            let revision = doc["revision"].as_str().unwrap();
+            let review = |op| project.manage(0, revision, op, Mode::Review, None, false);
+            let save = |op, digest| project.manage(0, revision, op, Mode::Save, Some(digest), true);
+            let reorder = || options(&["entry", "title", "revision"]);
+            let resize = || options(&["entry", "revision", "title"]);
+            let old = review(reorder()).unwrap();
+            review(edit()).unwrap();
+            let mapping = MAPPING.replace("/recent", &format!("/{key}"));
+            fs::write(&layout, &mapping).unwrap();
+            for op in [edit(), reorder()] {
+                assert!(review(op).unwrap_err().contains("Reset this table"));
+            }
+            assert!(save(reorder(), old["digest"].as_str().unwrap().to_owned())
+                .unwrap_err()
+                .contains("Reset this table"));
+            let first = review(resize()).unwrap();
+            fs::write(&layout, format!("{mapping}# changed after review\n")).unwrap();
+            assert!(save(resize(), first["digest"].as_str().unwrap().to_owned()).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            let next = review(resize()).unwrap();
+            let saved = save(resize(), next["digest"].as_str().unwrap().to_owned()).unwrap();
+            assert!(fs::read_to_string(&file).unwrap().contains("page_size=10"));
+            assert_eq!(
+                project.open_target(0).unwrap()["placement_results"][key]["shared"]["kind"],
+                "table"
+            );
+            let token = saved["reverse"].as_str().unwrap();
+            let undo = project.reverse(token, None, false).unwrap();
+            project
+                .reverse(
+                    token,
+                    Some(undo["digest"].as_str().unwrap().to_owned()),
+                    true,
+                )
+                .unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            assert_eq!(
+                fs::read_to_string(&layout).unwrap(),
+                format!("{mapping}# changed after review\n")
+            );
+            assert!(!root.join("app.imported").exists());
+        }
+    }
+
+    #[test]
+    fn table_history_rechecks_project_layout_before_review_and_confirmation() {
+        for (relative, correction) in [("app.py", false), ("pkg/app.py", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let file = root.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, SOURCE).unwrap();
+            let layout = root.join("hug.layout.toml");
+            let mapping = MAPPING.replace("app.py", relative);
+            let project = Project::discover(&root).unwrap();
+            let id = project
+                .targets
+                .lock()
+                .unwrap()
+                .iter()
+                .position(|t| t.name == "home")
+                .unwrap();
+            let doc = project.open_target(id).unwrap();
+            let revision = doc["revision"].as_str().unwrap();
+            let op = || {
+                if correction {
+                    edit()
+                } else {
+                    options(&["entry", "title", "revision"])
+                }
+            };
+            let review = project
+                .manage(id, revision, op(), Mode::Review, None, false)
+                .unwrap();
+            let saved = project
+                .manage(
+                    id,
+                    revision,
+                    op(),
+                    Mode::Save,
+                    Some(review["digest"].as_str().unwrap().into()),
+                    true,
+                )
+                .unwrap();
+            let changed = fs::read_to_string(&file).unwrap();
+            let mut token = saved["reverse"].as_str().unwrap().to_owned();
+            for redo in [false, true] {
+                let before = if redo { SOURCE } else { &changed };
+                let review = project.reverse(&token, None, false).unwrap();
+                let new_layout = if redo {
+                    mapping.clone()
+                } else {
+                    mapping.replace(r#""revision","title""#, r#""title","revision""#)
+                };
+                fs::write(&layout, &new_layout).unwrap();
+                assert!(project
+                    .reverse(
+                        &token,
+                        Some(review["digest"].as_str().unwrap().into()),
+                        true
+                    )
+                    .is_err());
+                assert!(project.reverse(&token, None, false).is_err());
+                assert_eq!(fs::read_to_string(&file).unwrap(), before);
+                assert_eq!(fs::read_to_string(&layout).unwrap(), new_layout);
+                fs::remove_file(&layout).unwrap();
+                let review = project.reverse(&token, None, false).unwrap();
+                let result = project
+                    .reverse(
+                        &token,
+                        Some(review["digest"].as_str().unwrap().into()),
+                        true,
+                    )
+                    .unwrap();
+                token = result["reverse"].as_str().unwrap().to_owned();
+                assert_eq!(
+                    fs::read_to_string(&file).unwrap(),
+                    if redo { &changed } else { SOURCE }
+                );
+            }
+        }
+    }
 }

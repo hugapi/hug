@@ -85,7 +85,7 @@ fn token() -> Result<String, String> {
     Ok(format!("stub-{:032x}", u128::from_be_bytes(bytes)))
 }
 
-fn module(path: &str) -> Result<&str, String> {
+pub(super) fn module(path: &str) -> Result<&str, String> {
     let stem = path.strip_suffix(".py").ok_or(NAME)?;
     if !stem.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         || !stem
@@ -115,7 +115,7 @@ pub(super) fn check_page_module(root: &Path, path: &str, removing: bool) -> Resu
 
 // Check even a standalone module with no outgoing imports. Undo must not
 // strand a newly connected form or caller.
-fn check_siblings(
+pub(super) fn check_siblings(
     root: &Path,
     paths: &[&str],
     removing: bool,
@@ -191,6 +191,22 @@ fn check_siblings(
     Ok(())
 }
 
+pub(super) fn check_typing(root: &Path, paths: &[&str]) -> Result<(), String> {
+    if paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
+        || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
+            entry
+                .map(|item| {
+                    let key = item.file_name().to_string_lossy().to_ascii_lowercase();
+                    key == "typing" || key.starts_with("typing.")
+                })
+                .unwrap_or(true)
+        })
+    {
+        return Err("Rename the local typing module before importing Literal.".into());
+    }
+    Ok(())
+}
+
 fn proposal(
     root: &Path,
     signature: &Signature,
@@ -204,18 +220,8 @@ fn proposal(
     let mut deps = Vec::new();
     check_siblings(root, &paths, removing, |input| deps.push(input))?;
     let stub = signature::generate(signature)?;
-    if stub.source.starts_with("from typing import ")
-        && (paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
-            || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
-                entry
-                    .map(|item| {
-                        let key = item.file_name().to_string_lossy().to_ascii_lowercase();
-                        key == "typing" || key.starts_with("typing.")
-                    })
-                    .unwrap_or(true)
-            }))
-    {
-        return Err("Rename the local typing module before importing Literal.".into());
+    if stub.source.starts_with("from typing import ") {
+        check_typing(root, &paths)?;
     }
     let mut response = signature::describe(signature, &stub)?;
     response["settings"] = json!(signature.path);
@@ -314,10 +320,17 @@ fn review(
 }
 
 impl Project {
-    // Only this session's last saved stub has an implementation handoff.
+    // Recognize byte-exact application sketches across sessions. Ordinary
+    // function stubs have a handoff only for the last save in this session.
     // Drop the undo lock before reading files. A changed body, even one
     // that still raises NotImplementedError, is the author's own code.
     pub(super) fn unfinished_line(&self, id: usize, revision: &str) -> Option<usize> {
+        if let Some(line) = self
+            .sketch_line(id, revision)
+            .or_else(|| self.function_line(id, revision))
+        {
+            return Some(line);
+        }
         let (path, stub) = {
             let slot = self.stub_reversal.lock().ok()?;
             let entry = slot.as_ref().filter(|e| !e.redo && e.target == id)?;

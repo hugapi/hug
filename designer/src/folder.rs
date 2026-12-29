@@ -1,5 +1,6 @@
 //! Read-only first view of large folders. Never use a partial catalog to
-//! authorize edits, launches or recovery. A successful full scan replaces
+//! authorize edits, imports or recovery. Opening the read-only picker
+//! authorizes metadata only. A successful full scan replaces
 //! browsing for this session and assigns the usual stable target IDs.
 use crate::{
     editor::{Action, Project},
@@ -38,6 +39,10 @@ impl Folder {
     }
 
     pub(super) fn handle(&self, action: Action, runner: &Mutex<Runner>) -> Result<Value, String> {
+        // Stopping our child remains possible after the project moves.
+        if matches!(action, Action::RunStatus | Action::Stop { .. }) {
+            return picker(&self.root, action, runner);
+        }
         let mut current = self
             .project
             .try_lock()
@@ -47,6 +52,9 @@ impl Folder {
                 return Err(REFRESH.into());
             }
             match action {
+                Action::ProjectBrowserReview { .. } | Action::ProjectBrowserStart { .. } => {
+                    return picker(&self.root, action, runner)
+                }
                 Action::ProjectTree { module } => {
                     if !transaction::pending(&self.root, true)?.is_empty() {
                         return Ok(json!({"deferred":false}));
@@ -110,8 +118,33 @@ impl Folder {
             .filter_map(|s| display(s))
             .collect::<Vec<_>>();
         Ok(
-            json!({"deferred":true,"module":module,"module_kind":kind,"modules":catalog.modules,
+            json!({"deferred":true,"project_browser":true,"module":module,"module_kind":kind,"modules":catalog.modules,
             "callables":callables,"warnings":warnings}),
         )
+    }
+}
+
+pub(crate) fn picker(root: &Path, action: Action, runner: &Mutex<Runner>) -> Result<Value, String> {
+    let mut runner = runner
+        .try_lock()
+        .map_err(|_| "Another application operation is in progress. Try again shortly.")?;
+    match action {
+        Action::RunStatus => return runner.status(),
+        Action::Stop { id } => return runner.stop(&id),
+        _ => {}
+    }
+    if !transaction::pending(root, true)?.is_empty() {
+        return Err(transaction::RECOVERY.into());
+    }
+    match action {
+        Action::ProjectBrowserReview { package, surface } => {
+            runner.browser_review(root, package, surface)
+        }
+        Action::ProjectBrowserStart {
+            package,
+            approval,
+            trust,
+        } => runner.browser_start(root, &package, &approval, trust),
+        _ => Err(EDIT.into()),
     }
 }

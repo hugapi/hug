@@ -72,7 +72,8 @@ private and there is no form. Stop the worker before another edit.
 ## Handle a refusal
 
 - If the selected form or table still has an event, remove or change the
-  connection first. Review `invalidate_on` in Python.
+  connection first. For a stale notice, choose **Table events** and
+  **Disconnect**. Check any peer notifications in Python.
 - Select one heading, text element, form or table. Keep at least one
   child in the group. Check the remaining reading and keyboard order.
 - If a comment belongs to the proposed deletion, decide in Python which
