@@ -5950,6 +5950,23 @@
     "state": "Partial"
   },
   {
+    "id": "304-named-refusal",
+    "hope": "304",
+    "section": "One fixture for every adapter",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Explain named form refusals in both graphical launchers before import for decorated functions, conflicting stub parameters and unsupported examples.",
+    "source": [
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_startup_hints.py::StartupHints.test_named_form_refusals_before_import"
+    ],
+    "gap": "Startup refusals only. An example can pass in a session while the ordinary graphical form remains unavailable.",
+    "state": "Partial"
+  },
+  {
     "id": "305-stubs",
     "hope": "305",
     "section": "Where inference stops",
@@ -9430,6 +9447,24 @@
     "gap": "Live worker with a partially applied dictionary update or a stop before getattr. No recovery of a function after process loss."
   },
   {
+    "id": "python-operation-export-terminal-prefix",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Cancel a shorter function without writing files. Require confirmation before omitting a guarded read and later steps. Label the return choices, show the omitted count and keep the full script available.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_workflow_function.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_guarded_function_cancel_and_save_earlier_steps",
+      "tests/test_tui_pty.py::Terminal.test_reuse_live_result_across_calls_and_review_on_a_small_screen"
+    ],
+    "gap": "POSIX terminal with a date property and a complete history. Saved text checked separately from fresh-process replay."
+  },
+  {
     "id": "python-operation-export-flutter-prefix",
     "hope": "python-operation-export",
     "section": "Record data dependencies",
@@ -9446,6 +9481,44 @@
       "flutter/test/object_workspace_test.dart::A replay stop offers only the earlier operations"
     ],
     "gap": "Widget request sequence with simulated replies. No file is written."
+  },
+  {
+    "id": "python-operation-export-saved-document",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Reject a long default, save with a required document and correct blank, malformed and wrong-shape submissions on the same form. Check Python call counts through replacement.",
+    "source": [
+      "flutter/runtime.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_workspace.py",
+      "flutter/lib/application.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/saved_document_test.dart::Saved long document recovers on the same form without replay"
+    ],
+    "gap": "Workspace export with JSON and an installed Python session. Export dialog and dataframe libraries are tested separately."
+  },
+  {
+    "id": "python-operation-export-flutter-prefix-layout",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Start the review at its heading, keep the omitted steps visible and allow keyboard scrolling within a long source preview.",
+    "source": [
+      "flutter/lib/workflow_function.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at desktop",
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at narrow",
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at double text"
+    ],
+    "gap": "Synthetic preview in a widget, including 200% text. No screen reader or native compositor assertion.",
+    "flutter_template": "Review opens at the heading above the omission warning at $layout"
   },
   {
     "id": "python-operation-export-required-inputs",

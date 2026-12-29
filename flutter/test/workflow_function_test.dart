@@ -11,13 +11,13 @@ void main() {
     '    return result_2.width',
   ].join('\n');
 
-  for (final (size, scale) in [
-    (const Size(1280, 720), 1.0),
-    (const Size(375, 540), 1.6),
-    (const Size(390, 640), 2.0),
+  for (final (layout, size, scale) in [
+    ('desktop', const Size(1280, 720), 1.0),
+    ('narrow', const Size(375, 540), 1.6),
+    ('double text', const Size(390, 640), 2.0),
   ]) {
     testWidgets(
-      'Review starts above the omission warning at $size and $scale',
+      'Review opens at the heading above the omission warning at $layout',
       (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;

@@ -18,6 +18,8 @@ recursive-include benchmarks/ecosystem *.py *.md *.txt *.json *.json.gz
 include benchmarks/stdlib.py benchmarks/stdlib.md benchmarks/stdlib_families.py benchmarks/stdlib_inputs.py
 include browser_tests/test_library_browser.py browser_tests/test_shipping.py
 include browser_tests/test_accessibility.py browser_tests/test_unstyled.py
+include browser_tests/test_flutter_accessibility.py flutter/test_browser.py flutter/check_object_workspace_draft.py
+include flutter/test_startup_hints.py
 include browser_tests/test_tracker.py browser_tests/dev_server.py
 include benchmarks/sustained.py benchmarks/verify_sustained.py benchmarks/verify_retention.py
 include benchmarks/retention.py benchmarks/overload.py benchmarks/reload.py benchmarks/cpu.py
