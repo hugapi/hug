@@ -59,6 +59,7 @@ class RegisteredPaths(unittest.TestCase):
                 for path, value in [("/users/me", "current"), ("/users/x", "x")]:
                     status, _, body = request(host, path=path)
                     self.assertEqual((status, json.loads(body)), (200, value))
+                self.assertEqual(request(host, path="/users/m%65")[0], 400)
 
     def test_capture_requires_one_visible_required_scalar(self):
         for declaration in (

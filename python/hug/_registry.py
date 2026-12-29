@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
-UNSET = object()
+UNSET: Any = object()
 
 _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None

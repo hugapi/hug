@@ -6,7 +6,7 @@ from http import HTTPStatus
 
 from ._examples import examples
 from ._projection import planning
-from ._response import body_annotation, response_include
+from ._response import body_annotation, primary_annotation, response_include
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
 
@@ -185,7 +185,7 @@ def _document(entries, title, version):
                 if schemes.setdefault(name, dict(scheme)) != scheme:
                     raise ValueError(f"Conflicting security scheme {name!r}")
             op["security"] = [{name: [] for name in entry.security}]
-        _responses(entry, op, result, sig.return_annotation)
+        _responses(entry, op, result, primary_annotation(sig.return_annotation, entry))
         methods[method] = op
     document = {
         "openapi": "3.1.0",

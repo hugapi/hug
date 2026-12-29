@@ -38,6 +38,7 @@ fn reserved(stem: &str) -> bool {
         "collections",
         "contextlib",
         "contextvars",
+        "copy",
         "dataclasses",
         "datetime",
         "enum",

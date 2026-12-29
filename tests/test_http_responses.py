@@ -352,6 +352,9 @@ class Contracts(unittest.TestCase):
             item: Item
 
         for alternate in (
+            list,
+            tuple,
+            dict,
             Item | None,
             dict[str, Item],
             tuple[Item, ...],

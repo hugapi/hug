@@ -94,6 +94,12 @@ def label(sku: int, label: str | None = hug.UNSET) -> str:
     return "clear" if label is None else label
 ```
 
+For typed alternatives, annotate the successful return together with the
+other response envelope, for example `Item | hug.Response[Problem]` with
+`responses={404: Problem}`. The status selects a declared body contract.
+The native JSON request limit is 64 KiB. The router rejects an encoded
+spelling of a fixed path if decoding it would change the selected route.
+
 For a text response, declare `media_type="text/plain"` and return a string.
 The header descriptions document values supplied by the handler.
 Serve the browser application from the same origin. A separate frontend

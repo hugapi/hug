@@ -30,7 +30,7 @@ bearer = {"Demo": {"type": "http", "scheme": "bearer"}}
 
 
 @items.get("/{sku}", responses={404: Problem}, security=bearer)
-def read(sku: int, *, _actor) -> Item:
+def read(sku: int, *, _actor) -> Item | hug.Response[Problem]:
     """Read the current stock."""
     if sku not in stockroom:
         return hug.Response(Problem("Unknown item"), status=404)
@@ -44,7 +44,9 @@ def read(sku: int, *, _actor) -> Item:
     responses={200: Item},
     security=bearer,
 )
-def replace(sku: int, stock: Annotated[int, hug.Range(ge=0)], *, _actor) -> Item:
+def replace(
+    sku: int, stock: Annotated[int, hug.Range(ge=0)], *, _actor
+) -> hug.Response[Item]:
     """Create an item or replace its stock."""
     created = sku not in stockroom
     item = Item(sku, stock, _actor)

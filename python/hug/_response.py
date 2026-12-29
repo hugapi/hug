@@ -6,7 +6,8 @@ import re
 import stat
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
-from typing import Any, Generic, TypeVar, get_args, get_origin
+from types import UnionType
+from typing import Any, Generic, TypeVar, Union, get_args, get_origin
 from urllib.parse import quote
 
 from ._projection import ProjectionError, compile_result
@@ -117,6 +118,26 @@ def _download(file, status):
     )
 
 
+def primary_annotation(annotation, binding):
+    """Remove only explicitly mapped response envelopes from a return union."""
+    if binding is None or get_origin(annotation) not in (UnionType, Union):
+        return annotation
+    choices = get_args(annotation)
+    if not any(get_origin(option) is Response for option in choices):
+        return annotation
+    mapped = tuple(body_annotation(t) for t in binding.responses.values())
+    remaining = [
+        t
+        for t in choices
+        if get_origin(t) is not Response or body_annotation(t) not in mapped
+    ]
+    if len(remaining) != 1:
+        raise ProjectionError(
+            "Declare a distinct response status for each alternate envelope."
+        )
+    return remaining[0]
+
+
 def body_annotation(annotation):
     if annotation is FileResponse:
         return bytes
@@ -158,6 +179,13 @@ def response_include(annotation, alternate, include):
         if (
             hint is Any
             or hint is object
+            or (
+                not get_args(hint)
+                and any(
+                    (get_origin(hint) or hint) is container
+                    for container in (list, tuple, dict)
+                )
+            )
             or (
                 isinstance(hint, type)
                 and any(base is selected for base in hint.__mro__)
@@ -233,6 +261,7 @@ def _encoding(public, media, headers, *, empty, download):
 
 def compile_response(annotation, include, ensure, binding, bridge=None):
     """Compile the body contract once and check it while providers are open."""
+    annotation = primary_annotation(annotation, binding)
     hint = body_annotation(annotation)
     default = binding.status if binding else 200
     declared_media = getattr(binding, "media_type", None)

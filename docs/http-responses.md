@@ -29,7 +29,7 @@ items = {}
 
 
 @hug.post("/items", status=201, responses={409: Problem})
-def create(sku: int, count: int) -> hug.Response[Item]:
+def create(sku: int, count: int) -> hug.Response[Item] | hug.Response[Problem]:
     if sku in items:
         return hug.Response(Problem("SKU already exists"), status=409)
     item = Item(str(sku), count, 1)
@@ -38,7 +38,7 @@ def create(sku: int, count: int) -> hug.Response[Item]:
 
 
 @hug.get("/items/{sku}", responses={404: Problem})
-def read(sku: int) -> hug.Response[Item]:
+def read(sku: int) -> hug.Response[Item] | hug.Response[Problem]:
     if sku not in items:
         return hug.Response(Problem("Unknown SKU"), status=404)
     return hug.Response(items[sku])

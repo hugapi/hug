@@ -86,6 +86,32 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_encoded_literal_cannot_be_handled_as_a_capture(self):
+        routes = hug.Group()
+        seen = []
+
+        @routes.get("/{name}")
+        def show(name: str) -> str:
+            seen.append(name)
+            return name
+
+        @routes.get("/fixed")
+        def fixed() -> str:
+            return "specific"
+
+        app = Application(routes, host="testserver")
+        await self.start(app)
+        with hug.TestClient(routes) as client:
+            for path, raw in [
+                ("/fixed", "/f%69xed"),
+                ("/openapi.json", "/openapi%2Ejson"),
+            ]:
+                self.assertEqual(client.get(raw).status_code, 400)
+                result = await http(app, path=path, raw_path=raw.encode())
+                self.assertEqual(result[0]["status"], 400)
+            self.assertEqual(seen, [])
+            self.assertEqual(client.get("/caf%C3%A9").json(), "café")
+
     async def test_limits_and_disconnect_precede_dispatch(self):
         events = []
         app = Application(api(events), host="testserver")

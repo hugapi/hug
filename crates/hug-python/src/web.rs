@@ -59,6 +59,7 @@ struct Session {
     form_actor: Option<String>,
 }
 struct Site {
+    patterns: Arc<[String]>,
     asset_prefixes: Arc<[String]>,
     page_paths: Arc<std::collections::BTreeSet<String>>,
     app: App,
@@ -180,6 +181,10 @@ async fn protect(
     if !site.origin.accepts(request.headers()) {
         drain_rejected(request).await;
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if paths::shadows_literal(&site.path, request.uri().path(), &site.patterns) {
+        drain_rejected(request).await;
+        return StatusCode::BAD_REQUEST.into_response();
     }
     let sample = site.profile.as_ref().map(|p| {
         let routing = request.extensions().get::<BeforeRouting>().copied();
@@ -998,10 +1003,12 @@ fn build_router(
         }
         endpoints.push((methods, endpoint));
     }
+    let patterns: Arc<[String]> = allowed.keys().cloned().collect();
     for (index, ((_, path, app), (methods, mut endpoint))) in
         routes.into_iter().zip(endpoints).enumerate()
     {
         let site = Arc::new(Site {
+            patterns: patterns.clone(),
             page_paths: page_paths.clone(),
             asset_prefixes: asset_prefixes.clone(),
             app,

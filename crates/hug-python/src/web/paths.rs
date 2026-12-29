@@ -4,6 +4,27 @@ use percent_encoding::percent_decode_str;
 
 const BAD: StatusCode = StatusCode::BAD_REQUEST;
 
+/// The router selects a raw path before we decode individual captures.
+/// Reject noncanonical spellings that would change which operation owns
+/// a path. Keep encoded Unicode and ordinary free-form captures intact.
+pub(super) fn shadows_literal(pattern: &str, path: &str, patterns: &[String]) -> bool {
+    if !pattern.contains('{') || !path.contains('%') {
+        return false;
+    }
+    let captures = pattern.matches('{').count();
+    let decoded: Vec<_> = path
+        .split('/')
+        .map(|part| percent_decode_str(part).decode_utf8())
+        .collect();
+    patterns.iter().any(|candidate| {
+        candidate.matches('{').count() < captures
+            && candidate.split('/').count() == decoded.len()
+            && candidate.split('/').zip(&decoded).all(|(literal, value)| {
+                literal.starts_with('{') || value.as_ref().is_ok_and(|segment| segment == literal)
+            })
+    })
+}
+
 pub(super) fn values(pattern: &str, path: &str) -> Result<Inputs, StatusCode> {
     let mut args = Inputs::new();
     if !pattern.contains('{') {
