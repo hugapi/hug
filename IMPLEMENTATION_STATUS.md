@@ -5,6 +5,7 @@ The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
 omission, an explicit None and typed values for public scalar inputs and
 choices, including [local dates and times](docs/temporal.md#compose-a-form). Projection stays import-free. The form needs an explicit route
 before submission.
+The [Linux terminal installer](docs/unique-apps.md#terminal-runtime-and-installer) packages Dispatch and Orbit with a supplied Python runtime and local wheels.
 Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
 It uses a local release directory and caches verified builds for offline rollback.
 [Web releases](docs/unique-apps.md#web-release-consistency-and-rollback) verify the whole offline asset set before activation.

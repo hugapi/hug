@@ -16,17 +16,17 @@ activate a beta, publish a package or sign with personal keys.
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
 | Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Local journals on Chromium, installed Linux and AOSP 35. |
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
-| Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
+| Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. Linux installed queue and hub config survived upgrade and rollback. |
 | Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Native Linux and Android emulator switched essays. Search indexing unverified. |
 | Pulse | Live updates, disconnect and reconnect | Chromium, installed Linux and AOSP 35 resumed after service interruption. Native polling requires an explicit feed grant. |
-| Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. |
+| Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. Linux installed PTY repeated the check across versions. |
 | Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | See the platform matrix. Production distribution remains open. |
 | Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Installed CPython 3.11, wheel and sdist, paired Studio, Rust, Flutter, managed effects, six-interface and HOPE subsets exercised. See commands below. |
 | Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Review approved c483286e at its documented scope after fixes. Follow-up review found no blocking regressions in 1f440f07 through 7c1859df. See the verification record. |
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, Bloom visit, plugin | Pocket 10–17 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, Bloom visit, plugin, Dispatch and Orbit | Pocket 10–17, Dispatch and Orbit 1–2 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom album and visit, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
@@ -1427,3 +1427,60 @@ bundle, 12 storage uniqueness, 42 HOPE and eight interface fixture tests.
 For the optional tests, the paired environment supplied the Flutter wheel,
 MCP, Moto and Pillow. The missing-renderer case ran separately without
 Flutter. The HOPE index still points to 966e223. Both proposals are drafts.
+
+### Terminal runtime and installer
+
+Dispatch and Orbit can now run on x86-64 Linux without a user-installed
+Python or Flutter. Use a trusted clean Python runtime with bundled pip
+and a complete set of local wheels. See `examples/unique/README.md` for
+the two builds, a preparation helper for a uv-managed Python 3.11 tree,
+installation and the PTY rehearsal.
+
+```sh
+hug build . --platform linux --terminal org.hugtrial.dispatch \
+  --runtime "$RUNTIME" --wheel "$WHEEL" --build-number 1 \
+  --include dispatch.toml --include orders.json --output "$OUT/dispatch-1"
+```
+
+The terminal target ships a single readable app.py. Initial files are
+explicit public inputs. Never use a live order book or a personal task
+list. Review the supplied runtime and wheels as executable software.
+Direct imports are checked without loading the app. The launcher uses
+the packaged interpreter in isolated mode. It initializes private user
+data separately from executable files, so a new release does not replace
+saved settings or restore deleted records. Back up data separately.
+This path assumes a single writer and a stable data schema. It does not
+package a connected Flutter app's ASGI service.
+
+With the installed 4d983cb2 wheel and a clean copy of CPython 3.11.15,
+the four installer archives passed detached verification with disposable
+test identities. The Bubblewrap rehearsal hid host Python commands and
+standard library directories. It used private homes and the development
+machine's kernel, libraries and terminal database. Dispatch packed P-76,
+kept P-82 through upgrade, and listed B-11 after a hub change and offline
+rollback. Orbit went from one to two completed missions in a PTY and
+reopened with two after upgrade and offline rollback. Both launchers
+switched back to 2 without the feed. The first Dispatch archive matched
+a repeat build byte for byte at a second output path. These results do
+not establish reproducibility across interpreters or hosts.
+
+Independent review found that copying the seed directory preserved public
+permissions and that the last switch checked only the active link. The
+revised bootstrap publishes a private directory and owner-only files.
+It stops if a preexisting data directory is shared or linked. Check
+ownership and permissions before restarting. The rehearsal reopened both
+apps after resuming build 2. Dispatch still listed B-11 and Orbit still
+showed two completed missions. The second review found no blocking issue
+under the stated single-writer, private-home assumptions. Its suggested
+fixture correction makes the public seed permissions explicit even when
+the caller already has a restrictive umask. That test passed with 077.
+
+The combined checks included 752 Rust tests, workspace formatting and
+Clippy, the wheel check and offline manual, 62 surface and nine portable
+build tests, nine source bundle, 84 managed, 18 use-contract, six temporal,
+11 nullable, four parity, 42 HOPE, 12 uniqueness, eight fixture sessions
+across paired and unpaired environments, five host and 13 Studio session
+tests. The Canvas release runner from 4e01e949 passed analysis and 46
+Flutter tests. The later changes affect the terminal bootstrap and test
+harness. The Linux workflow includes the bootstrap tests. The full private
+display and terminal trials ran locally. Hosted CI remains unverified.

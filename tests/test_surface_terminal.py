@@ -70,6 +70,8 @@ class Terminal(unittest.TestCase):
         seeds = self.root / "seeds"
         seeds.mkdir()
         (seeds / "inbox.json").write_text("first")
+        seeds.chmod(0o755)
+        (seeds / "inbox.json").chmod(0o644)
         (self.root / ".surface").write_text("org.example.demo\n1\n")
         (self.root / "entry.py").write_bytes(Path(terminal_entry.__file__).read_bytes())
         self.source.write_text("""import sys
