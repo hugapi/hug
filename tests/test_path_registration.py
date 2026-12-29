@@ -36,8 +36,10 @@ class RegisteredPaths(unittest.TestCase):
         (self.root / "static").mkdir()
         pattern = 'hug.get("/books/{item}")(read)'
         for other in [
-            'hug.post("/books/new")(read)',
+            'hug.page("/books/new")(read)',
             'hug.get("/books/{name}")(read)',
+            'hug.post("/{section}/new")(read)',
+            'hug.stream("/books/new")(read)',
             'hug.page("/{section}/new")(read)',
             'hug.assets("/books", directory="static")',
         ]:
@@ -47,6 +49,16 @@ class RegisteredPaths(unittest.TestCase):
                         'def read(item: str): Path("called").touch()\n'
                         + "\n".join(pair)
                     )
+
+    def test_literal_wins_on_loopback_in_either_order(self):
+        dynamic = '@hug.get("/users/{user}")\ndef lookup(user: str): return user'
+        fixed = '@hug.get("/users/me")\ndef current(): return "current"'
+        for pair in [(dynamic, fixed), (fixed, dynamic)]:
+            self.script.write_text("import hug\n" + "\n".join(pair))
+            with self.subTest(pair=pair), server(self.root, "app.py", dev=True) as host:
+                for path, value in [("/users/me", "current"), ("/users/x", "x")]:
+                    status, _, body = request(host, path=path)
+                    self.assertEqual((status, json.loads(body)), (200, value))
 
     def test_capture_requires_one_visible_required_scalar(self):
         for declaration in (

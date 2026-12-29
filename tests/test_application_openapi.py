@@ -198,6 +198,32 @@ class ApplicationOpenAPI(unittest.TestCase):
                 self.assertEqual(client.get(path).status_code, 404)
         self.assertIn("/rows", hug.openapi(private)["paths"])
 
+    def test_documents_own_fixed_paths_alongside_a_root_capture(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get("/{slug}")
+        @app.post("/{slug}")
+        def read(slug: str) -> str:
+            calls.append(slug)
+            return slug
+
+        with hug.TestClient(app) as client:
+            paths = client.get("/openapi.json").json()["paths"]
+            self.assertEqual(set(paths["/{slug}"]), {"get", "post"})
+            for path in ("/docs", "/redoc", "/openapi.json"):
+                self.assertEqual(client.get(path).status_code, 200)
+                self.assertEqual(client.post(path, json={}).status_code, 405)
+                self.assertEqual(
+                    client.get(
+                        path, headers={"Origin": "https://other.invalid"}
+                    ).status_code,
+                    403,
+                )
+            self.assertEqual(calls, [])
+            self.assertEqual(client.get("/news").json(), "news")
+            self.assertEqual(calls, ["news"])
+
     def test_collisions_fail_before_execution(self):
         app = hug.Group()
 

@@ -172,11 +172,23 @@ def changes(n: Annotated[int, "number"]): pass
                         (issue,) = self.check(source, 1, strict=False)
                         self.assertEqual(issue["code"], "HUG-ROUTE-004")
 
+    def test_more_specific_json_paths_in_both_registration_orders(self):
+        pattern = '@hug.get("/books/{item}")\ndef book(item: str): pass'
+        for other in [
+            '@hug.get("/books/new")\ndef latest(): pass',
+            '@hug.post("/books/new")\ndef save(): pass',
+            '@hug.route("PUT", "/{section}/{key}")\ndef save(section: str, key: str): pass',
+        ]:
+            for pair in [(pattern, other), (other, pattern)]:
+                with self.subTest(pair=pair):
+                    self.assertEqual(self.check("\n".join(pair)), [])
+
     def test_overlaps_in_both_registration_orders(self):
         path = '@hug.get("/books/{item}")\ndef book(item: str): pass'
         mount = 'hug.assets("/books", directory="private-value")'
         for first, second in [
-            (path, '@hug.post("/books/new")\ndef save(): pass'),
+            (path, '@hug.page("/books/new")\ndef save(): pass'),
+            (path, '@hug.stream("/books/new")\ndef lines(): pass'),
             (path, '@hug.post("/{section}/new")\ndef save(section: str): pass'),
             (path, '@hug.page("/books/{key}")\ndef show(key: str): pass'),
             (path, mount),

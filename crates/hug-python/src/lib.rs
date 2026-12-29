@@ -42,11 +42,11 @@ fn check_route(py: Python<'_>, path: &str, kind: &str, handler: Option<Handler>)
 }
 
 #[pyfunction]
-fn route_overlap(path: &str, previous: &str, mount: bool) -> bool {
-    if mount {
+fn route_conflict(path: &str, kind: &str, previous: &str, previous_kind: &str) -> bool {
+    if previous_kind == "assets" {
         hug_core::route::touches_mount(path, previous)
     } else {
-        hug_core::route::overlaps(path, previous)
+        hug_core::route::conflicts(path, kind, previous, previous_kind)
     }
 }
 
@@ -920,7 +920,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(address::page_address, module)?)?;
     module.add_function(wrap_pyfunction!(check_route, module)?)?;
-    module.add_function(wrap_pyfunction!(route_overlap, module)?)?;
+    module.add_function(wrap_pyfunction!(route_conflict, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;

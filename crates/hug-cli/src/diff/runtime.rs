@@ -158,12 +158,14 @@ fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
             return Err(INVALID.into());
         }
     }
-    // Different spellings must not compete, even across HTTP methods.
-    for (_, path) in occupied.iter().filter(|(_, path)| path.contains('{')) {
-        if occupied
-            .iter()
-            .any(|(_, other)| path != other && route::overlaps(path, other))
-        {
+    // Apply the same specificity and surface rules as live registration.
+    for (kind, path) in bindings
+        .keys()
+        .filter(|(kind, path)| kind != "cli" && path.contains('{'))
+    {
+        if bindings.keys().any(|(other_kind, other)| {
+            other_kind != "cli" && path != other && route::conflicts(path, kind, other, other_kind)
+        }) {
             return Err(INVALID.into());
         }
     }

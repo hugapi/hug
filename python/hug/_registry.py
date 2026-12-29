@@ -410,7 +410,7 @@ def assets(prefix: str, *, directory: str) -> None:
         if entry.kind != "cli" and "{" in entry.name:
             from . import _native
 
-            if _native.route_overlap(entry.name, prefix, True):
+            if _native.route_conflict(entry.name, entry.kind, prefix, "assets"):
                 raise ValueError("A route overlaps an asset mount.")
     namespace.setdefault("__hug_assets__", []).append((prefix, str(root)))
 
@@ -523,7 +523,7 @@ def _extend(namespace, additions):
             from . import _native
 
             for prefix, _ in namespace.get("__hug_assets__", ()):
-                if _native.route_overlap(label, prefix, True):
+                if _native.route_conflict(label, kind, prefix, "assets"):
                     raise ValueError("A route overlaps an asset mount.")
         names = (label, *entry.aliases)
         if len(set(names)) != len(names):
@@ -551,7 +551,9 @@ def _extend(namespace, additions):
                 ):
                     from . import _native
 
-                    if _native.route_overlap(label, previous.name, False):
+                    if _native.route_conflict(
+                        label, kind, previous.name, previous.kind
+                    ):
                         raise _RegistrationConflict(
                             f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
                             entry.module_file,

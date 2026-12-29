@@ -368,7 +368,7 @@ impl<'a> Checks<'a> {
             self.route_inputs(target, &names, path.range());
         }
         if kind != "route" {
-            self.claim_route(owner, label, range, methods, mount);
+            self.claim_route(owner, label, range, methods, mount, kind);
         }
     }
 

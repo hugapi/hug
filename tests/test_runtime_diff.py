@@ -137,12 +137,15 @@ def book(shelf: Literal["art", "science"], item: int) -> int:
             ),
             ["binding_added"] * 2 + ["binding_removed"] * 2,
         )
+        for path in ["/books/art/2", "/books/{item}/2"]:
+            specific = snapshot | {"bindings": [first | {"name": path}, second]}
+            self.assertEqual(self.compare(specific, specific)["changes"], [])
         for forged in [
             {"kind": "ui"},
             {"name": "/books/{shelf}/{shelf}"},
             {"name": "/books/{shelf}/{unknown}"},
-            {"name": "/books/art/2"},
-            {"name": "/books/{item}/2"},
+            {"name": "/books/{item}/{shelf}"},
+            {"kind": "stream", "name": "/books/art/2"},
             {"inputs": [first["inputs"][0]]},
             *(
                 {

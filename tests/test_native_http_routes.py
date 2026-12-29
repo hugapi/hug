@@ -53,6 +53,52 @@ class HttpRoutes(unittest.TestCase):
             )
             self.assertEqual(self.calls, [])
 
+    def test_specific_path_owns_methods_and_guards_in_either_order(self):
+        routes = [
+            self.route("get"),
+            self.route("put"),
+            self.route("get", "/items/7", ()),
+        ]
+        for order in (routes, routes[::-1]):
+            client = _native.fixture_routes(order)
+            for path in ("/items/7", "/items/8"):
+                for header in [
+                    ("Host", "other.invalid"),
+                    ("Origin", "https://other.invalid"),
+                ]:
+                    self.assertEqual(client.request("GET", path, [header], b"")[0], 403)
+            for method in ("HEAD", "OPTIONS", "PUT"):
+                status, headers, _ = client.request(method, "/items/7", JSON, b"{}")
+                self.assertEqual((status, dict(headers)["allow"]), (405, "GET"))
+            self.assertEqual(self.calls, [])
+            self.assertEqual(client.request("GET", "/items/7", [], b"")[0], 200)
+            self.assertEqual(self.calls.pop(), ("get", {}))
+            self.assertEqual(client.request("PUT", "/items/8", JSON, b"{}")[0], 200)
+            self.assertEqual(self.calls.pop(), ("put", {"item": 8}))
+
+    def test_more_specific_pattern_never_retries_the_broader_handler(self):
+        section = ("section", "str", [], None, False, False, True)
+        slug = ("slug", *section[1:])
+        routes = [
+            self.route("get", "/{section}/{slug}", (section, slug)),
+            self.route("get", ITEM, (NUMBER,)),
+        ]
+        for order in (routes, routes[::-1]):
+            client = _native.fixture_routes(order)
+            for expected, path, headers in [
+                (400, "/items/bad", []),
+                (403, "/items/7", [("Authorization", "deny")]),
+                (500, "/items/7", [("Authorization", "fail")]),
+            ]:
+                self.assertEqual(client.request("GET", path, headers, b"")[0], expected)
+            self.assertEqual(self.calls, [])
+            self.assertEqual(client.request("GET", "/items/7", [], b"")[0], 200)
+            self.assertEqual(self.calls.pop(), ("get", {"item": 7}))
+            self.assertEqual(client.request("GET", "/books/bad", [], b"")[0], 200)
+            self.assertEqual(
+                self.calls.pop(), ("get", {"section": "books", "slug": "bad"})
+            )
+
     def test_no_implicit_calls(self):
         for kinds in (["get"], ["post"], ["put", "get", "delete"]):
             client = _native.fixture_routes([self.route(k) for k in kinds])
@@ -102,13 +148,14 @@ class HttpRoutes(unittest.TestCase):
             _native.fixture_routes([self.route("put"), self.route("put")])
 
     def test_ambiguous_path_fails_without_invocation(self):
-        with self.assertRaisesRegex(OSError, "Overlapping routes"):
-            _native.fixture_routes(
-                [
-                    self.route("get"),
-                    self.route("put", "/items/{other}", [("other", *NUMBER[1:])]),
-                ]
-            )
+        for path in ("/items/{other}", "/{other}/7"):
+            routes = [
+                self.route("get"),
+                self.route("put", path, [("other", *NUMBER[1:])]),
+            ]
+            for order in (routes, routes[::-1]):
+                with self.assertRaisesRegex(OSError, "Overlapping routes"):
+                    _native.fixture_routes(order)
         self.assertEqual(self.calls, [])
 
     def mixed(self, kind):

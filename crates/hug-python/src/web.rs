@@ -954,14 +954,14 @@ fn build_router(
     // error and every path has exactly one fallback, independent of order.
     let mut allowed = BTreeMap::<String, std::collections::BTreeSet<&str>>::new();
     let mut endpoints = Vec::with_capacity(routes.len());
-    for (kind, path, app) in routes {
-        let (methods, endpoint) = endpoint(&kind)?;
+    for (index, (kind, path, _)) in routes.iter().enumerate() {
+        let (methods, endpoint) = endpoint(kind)?;
         // Different capture names still occupy the same Axum path. Reject
         // ambiguous patterns even for clients constructed without a registry.
-        if let Some(previous) = allowed.keys().find(|previous| {
-            *previous != &path
+        if let Some((_, previous, _)) = routes[..index].iter().find(|(other, previous, _)| {
+            previous != path
                 && (previous.contains('{') || path.contains('{'))
-                && hug_core::route::overlaps(previous, &path)
+                && hug_core::route::conflicts(previous, other, path, kind)
         }) {
             return Err(io::Error::other(format!(
                 "Overlapping routes: {previous} and {path}"
@@ -973,9 +973,11 @@ fn build_router(
                 return Err(io::Error::other(format!("Duplicate {method} {path}")));
             }
         }
-        endpoints.push((path, app, methods, endpoint));
+        endpoints.push((methods, endpoint));
     }
-    for (index, (path, app, methods, mut endpoint)) in endpoints.into_iter().enumerate() {
+    for (index, ((_, path, app), (methods, mut endpoint))) in
+        routes.into_iter().zip(endpoints).enumerate()
+    {
         let site = Arc::new(Site {
             page_paths: page_paths.clone(),
             asset_prefixes: asset_prefixes.clone(),

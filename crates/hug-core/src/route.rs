@@ -63,6 +63,37 @@ pub fn overlaps(a: &str, b: &str) -> bool {
         && parts.next().is_none()
 }
 
+/// Axum selects the path before checking the method. Permit that precedence
+/// only for JSON operations and their fixed documentation endpoints. Page,
+/// form and stream addresses retain exclusive ownership of all matches.
+pub fn conflicts(a: &str, kind: &str, b: &str, other_kind: &str) -> bool {
+    fn allows_precedence(kind: &str) -> bool {
+        matches!(
+            kind,
+            "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "docs" | "schema"
+        )
+    }
+
+    if !overlaps(a, b) {
+        return false;
+    }
+    if !allows_precedence(kind) || !allows_precedence(other_kind) {
+        return true;
+    }
+    // A strict subset has additional literals on exactly one side. Equal
+    // shapes (even renamed captures) and crossing patterns remain ambiguous.
+    let mut left = false;
+    let mut right = false;
+    for (s, t) in a.split('/').zip(b.split('/')) {
+        match (capture(s), capture(t)) {
+            (None, Some(_)) => left = true,
+            (Some(_), None) => right = true,
+            _ => {}
+        }
+    }
+    left == right
+}
+
 /// An asset mount reserves its literal prefix and every descendant.
 pub fn touches_mount(path: &str, prefix: &str) -> bool {
     let mut parts = path.split('/');
@@ -154,6 +185,26 @@ mod tests {
             assert!(parameters(bad).is_err(), "{bad}");
         }
     }
+    #[test]
+    fn json_precedence_requires_strict_containment() {
+        for (a, b, conflict) in [
+            ("/users/me", "/users/{name}", false),
+            ("/a/{x}/b", "/{y}/{z}/{id}", false),
+            ("/a/{x}/b", "/{y}/c/{id}", true),
+            ("/{x}", "/{y}", true),
+            ("/docs", "/docs", true),
+            ("/a/{x}", "/b/{y}", false),
+        ] {
+            assert_eq!(conflicts(a, "get", b, "put"), conflict);
+            assert_eq!(conflicts(b, "put", a, "get"), conflict);
+        }
+        for kind in ["page", "template", "ui", "stream", "sse"] {
+            assert!(conflicts("/docs", "docs", "/{slug}", kind));
+            assert!(conflicts("/users/me", kind, "/users/{user}", "get"));
+        }
+        assert!(!conflicts("/openapi.json", "schema", "/{slug}", "get"));
+    }
+
     #[test]
     fn partial_overlaps_are_real_conflicts() {
         for (a, b, want) in [

@@ -48,7 +48,7 @@ class RegistrationConflicts(unittest.TestCase):
             ("page(address())", "post(address())", "POST"),
             ("stream(address())", "ui(address())", "GET"),
             ("cli(address()[1:])", "cli(address()[1:])", "CLI"),
-            ('get(address()+"/{book}")', 'post(address()+"/new")', "overlap"),
+            ('get(address()+"/{book}")', 'post(address()+"/{other}")', "overlap"),
         ]:
             with self.subTest(kind=kind):
                 self.file.write_text(

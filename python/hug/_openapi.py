@@ -209,7 +209,7 @@ def documentation_routes(group, plans):
     settings = vars(group).get("__hug_docs__")
     if not settings:
         return []
-    paths = [entry.name for entry, _ in plans if entry.kind != "cli"]
+    paths = [(entry.name, entry.kind) for entry, _ in plans if entry.kind != "cli"]
     routes = []
     selected = settings.get("bindings")
     if selected is not None:
@@ -231,12 +231,12 @@ def documentation_routes(group, plans):
                 f"Use a fixed local path for {key} or disable it with None."
             )
         _native.check_route(path, "get", None)
-        for existing in paths:
-            if _native.route_overlap(path, existing, False):
+        for existing, existing_kind in paths:
+            if _native.route_conflict(path, "docs", existing, existing_kind):
                 raise ValueError(
                     f"Documentation path {path} conflicts with {existing}. Change {key}."
                 )
-        paths.append(path)
+        paths.append((path, "docs"))
         if key == "openapi_url":
             kind, data = "schema", json.dumps(document, allow_nan=False)
         else:

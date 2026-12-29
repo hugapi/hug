@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 pub(super) struct Group<'a> {
     prefix: Option<&'a str>,
     name: Option<&'a str>,
-    routes: BTreeMap<(&'static str, String), TextRange>,
-    patterns: BTreeMap<String, TextRange>,
+    routes: BTreeMap<(&'static str, String), (&'a str, TextRange)>,
+    patterns: BTreeMap<(String, &'a str), TextRange>,
     mounts: BTreeMap<String, TextRange>,
     commands: BTreeMap<String, TextRange>,
 }
@@ -204,7 +204,11 @@ impl<'a> Checks<'a> {
         // Clone the bounded keys before updating the destination. Apply each
         // include prefix individually so it cannot multiply a large literal.
         let routes = if http {
-            group.routes.keys().cloned().collect::<Vec<_>>()
+            group
+                .routes
+                .iter()
+                .map(|(key, (kind, _))| (key.clone(), *kind))
+                .collect::<Vec<_>>()
         } else {
             vec![]
         };
@@ -213,13 +217,14 @@ impl<'a> Checks<'a> {
         } else {
             vec![]
         };
-        for (method, label) in routes {
+        for ((method, label), kind) in routes {
             self.claim_route(
                 owner,
                 &path(prefix.unwrap(), &label),
                 range,
                 &[method],
                 false,
+                kind,
             );
         }
         for label in commands {
@@ -234,6 +239,7 @@ impl<'a> Checks<'a> {
         range: TextRange,
         methods: &[&'static str],
         mount: bool,
+        kind: &'a str,
     ) {
         let group = self.groups.get_mut(owner).unwrap();
         let prefix = group.prefix.unwrap_or_default();
@@ -270,19 +276,21 @@ impl<'a> Checks<'a> {
                     group
                         .routes
                         .iter()
-                        .find(|((_, other), _)| {
+                        .find(|((_, other), (other_kind, _))| {
                             if mount {
                                 route::touches_mount(other, label)
                             } else {
-                                other != label && route::overlaps(label, other)
+                                other != label && route::conflicts(label, kind, other, other_kind)
                             }
                         })
-                        .map(|(_, range)| *range)
+                        .map(|(_, (_, range))| *range)
                 } else {
                     group
                         .patterns
                         .iter()
-                        .find(|(pattern, _)| route::overlaps(label, pattern))
+                        .find(|((pattern, other_kind), _)| {
+                            route::conflicts(label, kind, pattern, other_kind)
+                        })
                         .map(|(_, range)| *range)
                 }
             });
@@ -300,12 +308,15 @@ impl<'a> Checks<'a> {
         if mount {
             group.mounts.insert(label.to_owned(), range);
         } else if dynamic {
-            group.patterns.entry(label.to_owned()).or_insert(range);
+            group
+                .patterns
+                .entry((label.to_owned(), kind))
+                .or_insert(range);
         }
         for method in methods {
             let group = self.groups.get_mut(owner).unwrap();
             let key = (*method, label.to_owned());
-            if let Some(first) = group.routes.get(&key).copied() {
+            if let Some((_, first)) = group.routes.get(&key).copied() {
                 self.report(
                     "HUG-ROUTE-001",
                     "error",
@@ -315,7 +326,7 @@ impl<'a> Checks<'a> {
                     "Give the handlers distinct routes or remove the duplicate.",
                 );
             } else {
-                group.routes.insert(key, range);
+                group.routes.insert(key, (kind, range));
             }
         }
     }
