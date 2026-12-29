@@ -168,7 +168,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               ],
             ] else if (preview != null) ...[
               const Text(
-                'Check defaults and return format. Calling the function repeats every step and may change files or other data.',
+                'Check defaults and return format. Calling the function repeats the steps shown here and may change files or other data.',
               ),
               input(
                 'Python filename',
@@ -194,7 +194,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               ),
             ] else ...[
               const Text(
-                'Keep all steps in order. Nothing runs while you edit or save.',
+                'The included steps stay in order. Nothing runs while you edit or save.',
               ),
               input('Function name', name, (v) => name = v),
               choices(

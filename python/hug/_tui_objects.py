@@ -721,7 +721,12 @@ class Objects:
         if not name:
             return
         labels = options["results"][::-1]
-        result = s.choose("Return after all steps", labels)
+        result = s.choose(
+            "Return from earlier steps"
+            if options.get("prefix")
+            else "Return after all steps",
+            labels,
+        )
         if result is None:
             return
         titles = {
