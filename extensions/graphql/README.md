@@ -91,7 +91,7 @@ offset pagination from 1 to 100 items.
 
 Annotate public data with dataclasses, enums, ID, scalar or collection
 types. Optional annotations allow null. Give a default to distinguish
-omission. Use `schema(module, scalars={Tag: codec})` with a graphql-core
+omission. A nullable argument without a default receives None when omitted. Use `schema(module, scalars={Tag: codec})` with a graphql-core
 GraphQLScalarType. Private fields are excluded recursively. Expose a
 purpose-specific record if some public data must remain restricted.
 
@@ -110,8 +110,10 @@ list sizes separately. Cost counts selections, not database rows.
 Run [the client](client/client.py) against inventory.py. A TYPE_CHECKING
 import of [the stub](client/store.pyi) gives autocomplete and static checks
 with `mypy --strict client/client.py`. The same stub binds the installed
-client. A module listing functions in __all__ works too. Use scalar inputs
+client. A module listing functions in __all__ works too. Use scalar or TypedDict inputs
 and TypedDict return selections or send a custom document with request().
+For a dataclass Product, name its input TypedDict Product too. The wire
+type is ProductInput. Responses are capped at 16 MiB.
 Declare mutation method names via mutations={"edit"}. Supply version= with
 the server's `hug_graphql.client.revision(schema)` to require matching SDL.
 GraphQLError exposes partial data and masked errors. Requests do not follow

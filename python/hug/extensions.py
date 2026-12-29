@@ -385,10 +385,14 @@ def discover(*, include_disabled=False) -> tuple[Hook, ...]:
 
 def resolve(kind: Kind, name: str):
     """Deliberate selection of a public hook."""
-    for hook in inventory()[0]:
+    hooks, issues = inventory()
+    for hook in hooks:
         if hook.kind == kind and hook.name == name:
             return hook.load()
-    raise LookupError(f"No enabled {kind} named {name}. Check hug extensions list.")
+    raise LookupError(
+        f"No enabled {kind} named {name}. Check hug extensions list. "
+        + " ".join(issues)
+    )
 
 
 def alias(name):
@@ -649,7 +653,11 @@ def inspect_source(path: Path, distribution: str):
         for h in hooks
         if h.kind == Kind.PROTOCOL
     }
-    protocols.update({"hug." + name: name for name in tuple(protocols.values())})
+    families = set(protocols.values())
+    protocols.update({"hug." + name: name for name in families})
+    protocols.update(
+        {target: name for target, name in qualified.items() if name in families}
+    )
     groups = {}
     notes = {h.target: h.description for h in hooks if h.kind == Kind.INSPECT}
     explanations = {
@@ -885,12 +893,22 @@ def record_fields(record):
     return hints
 
 
-def read_field(value, name):
+def field_reader(record):
+    """Compile a public projection once, checking every live value statically."""
     from ._projection import _read
 
-    if name not in record_fields(type(value)):
-        raise ValueError("Expected a public record field")
-    return _read(value, name, name)
+    public = record_fields(record)
+
+    def read(value, name):
+        if type(value) is not record or name not in public:
+            raise ValueError("Expected a declared public field on the selected record")
+        return _read(value, name, name)
+
+    return read
+
+
+def read_field(value, name):
+    return field_reader(type(value))(value, name)
 
 
 def declared_effects(function):
@@ -1002,7 +1020,7 @@ async def invocation(
                     if shared:
                         scope.values[key] = acquired[step]
             private = {key: acquired[step] for key, step in roots.items()}
-            with protocol_projection(fn):
+            with protocol_projection(fn, private):
                 value = invoke(function, **values, **private)
                 if inspect.isawaitable(value):
                     value = await value

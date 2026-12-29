@@ -39,8 +39,11 @@ def checked(kind, value):
 def registrations(module, explicit, prefix):
     entries = [
         (fn, binding)
-        for fn in vars(module).values()
-        if inspect.isfunction(fn) and fn.__module__ == module.__name__
+        for fn in dict.fromkeys(
+            f
+            for f in vars(module).values()
+            if inspect.isfunction(f) and f.__module__ == module.__name__
+        )
         for binding in getattr(fn, "graphql_fields", ())
     ]
     if entries or explicit:
@@ -77,6 +80,12 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
         **(scalars or {}),
     }
 
+    def input_field(annotation, default, constructor):
+        projected = project(annotation, True)
+        if default is inspect.Parameter.empty or default is dataclasses.MISSING:
+            default = g.Undefined if g.is_non_null_type(projected) else None
+        return constructor(projected, default_value=default)
+
     def project(hint, input=False, required=True):
         origin, args = t.get_origin(hint), t.get_args(hint)
         if origin is t.Annotated:
@@ -107,22 +116,21 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
                 public = ext.record_fields(hint)
                 if input:
                     defaults = {f.name: f for f in dataclasses.fields(hint)}
+                    try:
+                        inspect.signature(hint).bind(**dict.fromkeys(public))
+                    except TypeError as error:
+                        raise TypeError(
+                            f"{hint.__name__}: construct input from public fields only: {error}"
+                        ) from None
                     return {
-                        k: g.GraphQLInputField(
-                            project(v, True),
-                            default_value=defaults[k].default
-                            if defaults[k].default is not dataclasses.MISSING
-                            else g.Undefined,
-                        )
+                        k: input_field(v, defaults[k].default, g.GraphQLInputField)
                         for k, v in public.items()
                     }
 
+                read_public = ext.field_reader(hint)
+
                 def read(obj, info):
-                    if type(obj) is not hint:
-                        raise TypeError("Unexpected record type")
-                    return checked(
-                        info.return_type, ext.read_field(obj, info.field_name)
-                    )
+                    return checked(info.return_type, read_public(obj, info.field_name))
 
                 extra = nested.get(hint, {})
                 if public.keys() & extra.keys():
@@ -150,10 +158,15 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
     def operation(fn, entry):
         sig = ext.interface_signature(fn)
         params = dict(sig.parameters)
-        parent = next(iter(params)) if entry.parent else None
+        parent = next(iter(params), None) if entry.parent else None
+        if entry.parent and (not parent or parent.startswith("_")):
+            raise ValueError(f"{entry.name}: declare a named parent argument first")
         if parent:
             parameter = params.pop(parent)
-            if parameter.annotation not in (entry.parent, parameter.empty):
+            if parameter.kind not in (
+                parameter.POSITIONAL_OR_KEYWORD,
+                parameter.KEYWORD_ONLY,
+            ) or parameter.annotation not in (entry.parent, parameter.empty):
                 raise TypeError(
                     f"{entry.name}: expected {entry.parent.__name__} as first argument"
                 )
@@ -169,10 +182,7 @@ def schema(*modules, explicit=False, scalars=None, prefixes=None):
         ):
             raise ValueError(f"{entry.name}: declare managed writes as mutations")
         args = {
-            k: g.GraphQLArgument(
-                project(p.annotation, True),
-                default_value=g.Undefined if p.default is p.empty else p.default,
-            )
+            k: input_field(p.annotation, p.default, g.GraphQLArgument)
             for k, p in params.items()
             if k not in entry.provide
         }

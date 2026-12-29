@@ -70,10 +70,19 @@ class Batch:
         self.load = load
 
     async def __call__(self, key):
-        cache, pending, tasks = _cache.get().setdefault(self, ({}, {}, set()))
+        request = _cache.get(None)
+        if request is None:
+            # Direct Python calls and subscription producers have no sibling
+            # execution window. Do not retain their results globally.
+            return (await self.load([key]))[key]
+        cache, pending, tasks = request.setdefault(self, ({}, {}, set()))
         if key not in cache:
             loop = asyncio.get_running_loop()
             cache[key] = loop.create_future()
+            # A cancelled waiter may never collect a shared loader failure.
+            cache[key].add_done_callback(
+                lambda f: None if f.cancelled() else f.exception()
+            )
             if not pending:
                 task = loop.create_task(self._flush(pending))
                 tasks.add(task)
@@ -89,10 +98,12 @@ class Batch:
             values = [results[key] for key in batch]
         except Exception as error:  # noqa: BLE001 - mask resolver and loader failures
             for future in batch.values():
-                future.set_exception(error)
+                if not future.done():
+                    future.set_exception(error)
         else:
             for future, value in zip(batch.values(), values):
-                future.set_result(value)
+                if not future.done():
+                    future.set_result(value)
 
 
 def page(rows, *, after=0, first=25):

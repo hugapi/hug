@@ -756,7 +756,9 @@ def bind_contract(client, interface, send):
     if not callable(send) or interface is None:
         raise TypeError("Supply a transport callback and a public contract")
     client._invoke = send
+    before = set(vars(client))
     install(client, interface)
+    return frozenset(vars(client)) - before
 
 
 def __getattr__(name):

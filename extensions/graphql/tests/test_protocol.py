@@ -63,6 +63,11 @@ async def changes(_actor) -> AsyncIterator[str]:
         closed.set()
 
 
+@hug.graphql.mutation()
+def update(product: Product) -> int:
+    return product.number
+
+
 class Loopback(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -159,7 +164,7 @@ class Loopback(unittest.TestCase):
             client = hug.use.GraphQL(self.url, interface=path, mutations={"edit"})
             with (
                 patch.object(
-                    httpx, "post", side_effect=httpx.ReadTimeout("unknown outcome")
+                    httpx, "stream", side_effect=httpx.ReadTimeout("unknown outcome")
                 ) as send,
                 self.assertRaises(httpx.ReadTimeout),
             ):
@@ -169,3 +174,21 @@ class Loopback(unittest.TestCase):
                 send.call_args.kwargs["json"]["query"].startswith("mutation")
             )
             self.assertFalse(send.call_args.kwargs["follow_redirects"])
+
+    def test_typed_input_and_client_settings(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contract.pyi"
+            path.write_text(
+                "from typing import TypedDict\nclass Product(TypedDict):\n    number:int\ndef update(product:Product)->int: ..."
+            )
+            for options in ({"mutations": {"typo"}}, {"timeout": 0}, {"timeout": 301}):
+                with self.assertRaises(ValueError):
+                    hug.use.GraphQL(self.url, interface=path, **options)
+            with self.assertRaises(ValueError):
+                hug.use.GraphQL("http://person@example.org", interface=path)
+            client = hug.use.GraphQL(self.url, interface=path, mutations={"update"})
+            self.assertEqual(client.update({"number": 8}), 8)
+        self.assertEqual(asyncio.run(rating(Product(4), "alice")), 5)

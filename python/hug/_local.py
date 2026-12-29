@@ -10,13 +10,13 @@ from ._invariants import evaluate, requirements
 from ._signatures import require_shared_args, signature
 from .types import convert
 
-_protocol_target = ContextVar("protocol projection owner", default=None)
+_protocol_target = ContextVar("protocol projection owner", default=(None, None))
 
 
 @contextmanager
-def protocol_projection(fn):
+def protocol_projection(fn, private):
     """Leave the selected handler's result intact for its protocol serializer."""
-    token = _protocol_target.set(fn)
+    token = _protocol_target.set((fn, private))
     try:
         yield
     finally:
@@ -130,7 +130,7 @@ def _invocation(
     if (
         transform is None
         and result_hint is not sig.empty
-        and _protocol_target.get() is not fn
+        and _protocol_target.get()[0] is not fn
     ):
         from typing import Any, get_origin
 
@@ -329,7 +329,22 @@ def local(
             plan = Plan(fn)
             if options["map_params"]:
                 raise ValueError("Use hug.bind aliases for composed inputs.")
-            sig, named, supplied = plan.local_inputs(args, kwargs)
+            target, private = _protocol_target.get()
+            if target is fn and private:
+                # The protocol has already acquired these exact values. Bind
+                # only the expanded signature, never local object shortcuts.
+                if private.keys() != {
+                    k for k in plan.fields if k.startswith("_")
+                } or any(
+                    k not in kwargs or kwargs[k] is not value
+                    for k, value in private.items()
+                ):
+                    raise PermissionError("Private provider binding changed")
+                sig = plan.signature
+                named = sig.bind(*args, **kwargs).arguments
+                supplied = {}
+            else:
+                sig, named, supplied = plan.local_inputs(args, kwargs)
 
             def execute(**values):
                 return plan.invoke(values, supplied)

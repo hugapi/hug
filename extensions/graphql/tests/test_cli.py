@@ -179,3 +179,15 @@ class Commands(unittest.TestCase):
             page.keyboard.press("Control+Enter")
             page.get_by_text("Box 0", exact=False).wait_for(timeout=5000)
             browser.close()
+
+    def test_namespace_import(self):
+        (self.root / "namespace.py").write_text(
+            "from hug_graphql import graphql\nimport hug_graphql\n@graphql.query()\ndef first()->int:return 1\n@hug_graphql.graphql.query()\ndef second()->int:return 2\n"
+        )
+        report = json.loads(self.command("graphql", "inspect", "namespace.py"))
+        self.assertEqual(len(report["modules"][0]["declarations"]), 2)
+        for args in (
+            ("serve", "inventory.py", "--interface", "graphql"),
+            ("dev", "--interface=graphql", "inventory.py"),
+        ):
+            self.assertFalse(json.loads(self.command(*args, "--preview"))["executed"])

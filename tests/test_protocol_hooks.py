@@ -141,3 +141,35 @@ class ProtocolHooks(unittest.IsolatedAsyncioTestCase):
         async with ext.protocol_request("bob"):
             self.assertEqual(await run(), "bob")
         self.assertEqual(events, ["alice", "closed", "bob", "closed"])
+
+    async def test_provider_boundary(self):
+        @hug.provider(scope="application")
+        def singleton():
+            raise AssertionError
+
+        def echo(_actor) -> str:
+            return _actor
+
+        with self.assertRaises(ValueError):
+            async with ext.invocation(echo, {}, provide={"_actor": singleton}):
+                self.fail()
+        async with ext.protocol_request("alice"):
+            with self.assertRaises(PermissionError):
+                async with ext.invocation(
+                    echo,
+                    {},
+                    authorization="bob",
+                    provide={"_actor": lambda req: req.authorization},
+                ):
+                    self.fail()
+
+    def test_conflicting_mount(self):
+        for path in ("/echo", "/{item}"):
+            app = hug.Group()
+
+            @app.get(path)
+            def existing() -> str:
+                return "ok"
+
+            with self.assertRaisesRegex(ValueError, "Duplicate protocol path"):
+                Application(app, host="example", protocols={"/echo": existing})

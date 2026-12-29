@@ -161,14 +161,22 @@ class Endpoint:
             return await body(HTML.encode())
         if scope["method"] != "POST":
             return await fail(405)
-        headers = dict(scope["headers"])
+        headers = {}
+        accepts = set()
+        for key, value in scope["headers"]:
+            key = key.lower()
+            if key in (b"authorization", b"content-type") and key in headers:
+                return await fail(400)
+            if key == b"accept":
+                accepts.update(
+                    item.split(b";")[0].strip().lower() for item in value.split(b",")
+                )
+            headers[key] = value
         if (
-            headers.get(b"content-type", b"").split(b";")[0].lower()
+            headers.get(b"content-type", b"").split(b";")[0].strip().lower()
             != b"application/json"
         ):
             return await fail(415)
-        if sum(k == b"authorization" for k, v in scope["headers"]) > 1:
-            return await fail(400)
         try:
             async with asyncio.timeout(self.limits.seconds):
                 raw = bytearray()
@@ -218,9 +226,7 @@ class Endpoint:
                     "operation_name": data.get("operationName"),
                 }
                 subscription = op.operation == g.OperationType.SUBSCRIPTION
-                if subscription and b"text/event-stream" not in headers.get(
-                    b"accept", b""
-                ):
+                if subscription and b"text/event-stream" not in accepts:
                     return await fail(406)
 
                 async def run():

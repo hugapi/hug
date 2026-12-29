@@ -1,5 +1,7 @@
 import hashlib
+import json
 from typing import get_args, get_origin, is_typeddict
+from urllib.parse import urlsplit
 
 import graphql as g
 import httpx
@@ -41,13 +43,29 @@ class GraphQL:
         version=None,
         timeout=10,
     ):
+        address = urlsplit(url)
+        if (
+            address.scheme not in ("http", "https")
+            or not address.hostname
+            or address.username is not None
+            or address.query
+            or address.fragment
+        ):
+            raise ValueError(
+                "Choose HTTP(S) without embedded credentials, query or fragment"
+            )
+        if type(timeout) not in (int, float) or not 0 < timeout <= 300:
+            raise ValueError("Choose a timeout up to 300 seconds")
         self.url, self.headers, self.timeout = url, headers, timeout
         self.mutations = set(mutations)
         self.version = version
-        bind_contract(self, interface, self.send)
+        operations = bind_contract(self, interface, self.send)
+        if not self.mutations <= operations:
+            raise ValueError("Declare mutations by their bound operation names")
 
     def request(self, document: str, variables=None):
-        response = httpx.post(
+        with httpx.stream(
+            "POST",
             self.url,
             headers=self.headers,
             timeout=self.timeout,
@@ -58,20 +76,30 @@ class GraphQL:
                 "variables": variables or {},
                 "extensions": {"schema": self.version},
             },
-        )
-        if response.status_code not in (200, 400):
+        ) as response:
+            if response.status_code not in (200, 400):
+                response.raise_for_status()
+            raw = bytearray()
+            for chunk in response.iter_bytes(65536):
+                if len(raw) + len(chunk) > 16 * 1024 * 1024:
+                    raise ValueError("GraphQL response exceeds 16 MiB")
+                raw.extend(chunk)
+            result = json.loads(raw)
+            if isinstance(result, dict) and result.get("errors"):
+                raise GraphQLError(result)
             response.raise_for_status()
-        result = response.json()
-        if result.get("errors"):
-            raise GraphQLError(result)
-        return result["data"]
+            if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
+                raise TypeError(
+                    "Invalid GraphQL response. Check effects before retrying."
+                )
+            return result["data"]
 
     def send(self, op, values):
         def scalar(t):
             if get_origin(t) is list:
                 return "[" + scalar(get_args(t)[0]) + "]!"
             if is_typeddict(t):
-                return t.__name__ + "!"
+                return t.__name__ + "Input!"
             return {int: "Int!", str: "String!", bool: "Boolean!", float: "Float!"}.get(
                 t
             ) or unsupported(t)
@@ -90,7 +118,10 @@ class GraphQL:
             + selection(op.sig.return_annotation)
             + "}"
         )
-        return Response(self.request(doc, values)[op.name], 200, {})
+        data = self.request(doc, values)
+        if op.name not in data:
+            raise ValueError("Missing operation result. Check effects before retrying.")
+        return Response(data[op.name], 200, {})
 
 
 def revision(schema):
