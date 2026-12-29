@@ -275,6 +275,64 @@ def sink():
             self.assertNotIn(b"private", result[-1]["body"])
         self.assertFalse(events)
 
+    async def test_cors_preflight(self):
+        import sys
+
+        mod = ModuleType("cors_asgi")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - isolated registration fixture
+            """import hug
+events=[]
+api=hug.API(__name__)
+api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+@hug.request_middleware()
+def observe(request,response):
+    events.append(request.method)
+@hug.post("/reserved",versions=2)
+def signup(password:str):
+    events.append("signup")
+@hug.post("/items/{sku}",versions=2)
+def update(sku:int)->int:
+    events.append(sku)
+    return sku
+""",
+            vars(mod),
+        )
+        server = Application(mod, host="testserver", legacy_http=True)
+        with self.assertWarns(RuntimeWarning):
+            await self.start(server)
+        origin = (b"origin", b"https://app.example")
+        preflight = (b"access-control-request-method", b"POST")
+        for host, site, status in [
+            (HOST, origin, 200),
+            ((b"host", b"wrong"), origin, 403),
+            (HOST, (b"origin", b"https://wrong"), 403),
+        ]:
+            result = await http(
+                server,
+                method="OPTIONS",
+                path="/v2/reserved",
+                headers=(host, site, preflight),
+            )
+            self.assertEqual(result[0]["status"], status)
+            fields = dict(result[0]["headers"])
+            self.assertNotIn(b"access-control-allow-credentials", fields)
+            if status == 200:
+                self.assertEqual(fields[b"access-control-allow-origin"], origin[1])
+                self.assertEqual(
+                    fields[b"access-control-allow-methods"], b"OPTIONS, POST"
+                )
+        self.assertEqual(mod.events, [])
+        result = await http(
+            server,
+            method="OPTIONS",
+            path="/v2/items/9",
+            headers=(HOST, origin, preflight),
+        )
+        self.assertEqual(result[0]["status"], 200)
+        self.assertEqual(mod.events, ["OPTIONS"])
+
     async def test_patch_omission_keeps_provider_and_validation(self):
         events = []
         routes = hug.Group()

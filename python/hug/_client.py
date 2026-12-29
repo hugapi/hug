@@ -62,11 +62,57 @@ def check_served_validation(entry):
         )
 
 
-def _migration_response(app, scheme, path, pairs):
+def _preflight(app, request, operation, content):
+    """Match the most specific registered path without invoking a handler."""
+    from ._compat import _route_rank
+    from ._registry import _HTTP, bindings
+
+    asked = {
+        name.strip().lower()
+        for name in request.get_header("access-control-request-headers", "").split(",")
+        if name.strip()
+    }
+    if (
+        content
+        or request.get_header("host", "127.0.0.1:0") != "127.0.0.1:0"
+        or asked - {"content-type", "authorization", "x-api-key"}
+    ):
+        return TestResponse(403, Message(), b"")
+    # A literal path of another method can shadow a capture. Match the
+    # winning path first, then check the requested method on that path.
+    best = ()
+    methods = set()
+    for entry in bindings(app):
+        if not entry.http:
+            continue
+        rank = _route_rank(entry.name, request.path)
+        if rank is None or rank < best:
+            continue
+        if rank > best:
+            best = rank
+            methods.clear()
+        if entry.kind in _HTTP:
+            methods.add(entry.kind.upper())
+    if operation not in methods:
+        return TestResponse(403, Message(), b"")
+    if request._legacy is not None:
+        response = TestResponse(200, Message(), b"")
+        response.headers["content-type"] = "application/json"
+        response.headers["Allow"] = ", ".join(sorted(methods | {"OPTIONS"}))
+        operation = response.headers["Allow"]
+    else:
+        response = TestResponse(204, Message(), b"")
+    response.headers["Access-Control-Allow-Methods"] = operation
+    if asked:
+        response.headers["Access-Control-Allow-Headers"] = ", ".join(sorted(asked))
+    return response
+
+
+def _migration_response(app, scheme, route, pairs, preflight, content):
     """Reject a reserved route without parsing its body or invoking user code."""
     import re
 
-    from ._local import Request
+    from ._local import Request, _LegacyState
     from ._response import _TOKEN
     from .authentication import _Challenge, _credentials
     from .middleware import CORSMiddleware
@@ -86,7 +132,9 @@ def _migration_response(app, scheme, path, pairs):
         )
     ):
         return TestResponse(400, fields, b"")
-    request = Request(path, pairs)
+    request = Request(route[1], pairs)
+    request._legacy = _LegacyState()
+    request.method = "OPTIONS" if preflight is not None else route[0]
     if len(request.headers) != len(pairs) or (
         scheme == "api_key" and "authorization" in request.headers
     ):
@@ -103,6 +151,14 @@ def _migration_response(app, scheme, path, pairs):
     ]
     if origin not in (None, "http://127.0.0.1:0") and not cors:
         return TestResponse(403, fields, b"")
+
+    if preflight is not None:
+        if not cors:
+            return TestResponse(403, fields, b"")
+        response = _preflight(app, request, preflight, content)
+        if response.status_code == 200:
+            CORSMiddleware.process_response(cors[0], request, response)
+        return response
 
     response = TestResponse(
         501, fields, b'{"error":"This operation requires migration."}'
@@ -426,13 +482,15 @@ class TestClient:
                 path = base + sep + query
         unavailable = None
         try:
+            preflight = None
+            if method.upper() == "OPTIONS":
+                for key, value in pairs:
+                    if key.lower() == "access-control-request-method":
+                        if preflight is not None:
+                            return TestResponse(400, Message(), b"")
+                        preflight = value
             if self._select_versions:
-                selection = method.lower()
-                if selection == "options":
-                    for key, value in pairs:
-                        if key.lower() == "access-control-request-method":
-                            selection = value.lower()
-                            break
+                selection = (preflight or method).lower()
                 selected = version_path(
                     path,
                     pairs,
@@ -455,10 +513,15 @@ class TestClient:
                     return TestResponse(404, Message(), b"")
                 else:
                     path = selected
-            route = (method.upper(), path.partition("?")[0])
+            route = ((preflight or method).upper(), path.partition("?")[0])
             if unavailable is None and route in self.legacy_issues:
                 return _migration_response(
-                    self.app, self._bridge.migration_auth[route], route[1], pairs
+                    self.app,
+                    self._bridge.migration_auth[route],
+                    route,
+                    pairs,
+                    preflight,
+                    content,
                 )
             content, pairs = decode(
                 content or b"",
@@ -517,37 +580,12 @@ class TestClient:
         origins = [v for k, v in pairs if k.lower() == "origin"]
         if len(origins) == 1 and allowed(self.app, origins[0]):
             pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
-            if request.method == "OPTIONS" and request.get_header(
-                "access-control-request-method"
-            ):
-                from ._registry import _HTTP, bindings
+            if preflight:
                 from .middleware import CORSMiddleware
 
-                operation = request.get_header("access-control-request-method")
-                asked = {
-                    name.strip().lower()
-                    for name in request.get_header(
-                        "access-control-request-headers", ""
-                    ).split(",")
-                    if name.strip()
-                }
-                if (
-                    content
-                    or asked - {"content-type", "authorization", "x-api-key"}
-                    or not any(
-                        e.name == request.path
-                        and e.kind in _HTTP
-                        and e.kind.upper() == operation
-                        for e in bindings(self.app)
-                    )
-                ):
-                    return TestResponse(403, Message(), b"")
-                response = TestResponse(204, Message(), b"")
-                response.headers["Access-Control-Allow-Methods"] = operation
-                if asked:
-                    response.headers["Access-Control-Allow-Headers"] = ", ".join(
-                        sorted(asked)
-                    )
+                response = _preflight(self.app, request, preflight, content)
+                if response.status_code == 403:
+                    return response
                 for hook in middleware:
                     if isinstance(hook.source, CORSMiddleware):
                         hook.source.process_response(request, response)

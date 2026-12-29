@@ -2314,7 +2314,6 @@ for scheme in (hug.auth.basic,hug.auth.bearer,hug.auth.token,hug.auth.api_key):
                         "www-authenticate",
                         "access-control-allow-origin",
                         "vary",
-                        "access-control-max-age",
                     ):
                         self.assertIn(key, live.headers)
                         self.assertEqual(reserved.headers[key], live.headers[key])
@@ -2325,6 +2324,132 @@ for scheme in (hug.auth.basic,hug.auth.bearer,hug.auth.token,hug.auth.api_key):
                         for name in ("basic", "bearer", "token", "api_key")
                     ],
                 )
+
+    def test_cors_preflight_selection(self):
+        module = ModuleType("cors_selection")
+        with fixture_modules(module):
+            exec(  # noqa: S102 - isolated registration fixture
+                """import hug
+events=[]
+api=hug.API(__name__)
+api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://ok.example",allow_credentials=True,max_age=30))
+class Other(hug.middleware.CORSMiddleware):
+    def process_response(self,request,response):
+        events.append("other")
+        super().process_response(request,response)
+api.http.add_middleware(Other(api,allow_origins="https://other.example"))
+@hug.request_middleware()
+def observe(request,response):
+    events.append(request.method)
+@hug.get("/reserved",versions=2,requires=hug.auth.bearer(lambda key: events.append("verify")))
+def reserved(password:str):
+    events.append("reserved")
+@hug.get("/items/{sku}",versions=2)
+def item(sku:int)->int:
+    events.append(sku)
+    return sku
+@hug.post("/items/edit",versions=2)
+def edit():
+    events.append("edit")
+""",
+                vars(module),
+            )
+            cors = hug.middleware.CORSMiddleware
+            with self.assertRaisesRegex(ValueError, "only one"):
+                module.api.add_middleware(
+                    cors(
+                        module.api,
+                        allow_origins=["https://ok.example", "https://new.example"],
+                    )
+                )
+            for origin in ("*", "null", ""):
+                with self.assertRaises(ValueError):
+                    cors(module.api, allow_origins=origin, allow_credentials=True)
+            with self.assertRaises(TypeError):
+                cors(
+                    module.api, allow_origins="https://ok.example", allow_credentials=1
+                )
+            headers = {
+                "Origin": "https://ok.example",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Authorization, Content-Type",
+            }
+            with (
+                self.assertWarns(RuntimeWarning),
+                hug.TestClient(module, legacy_http=True) as client,
+            ):
+                for target in ("/v2/reserved", "/reserved?api_version=2"):
+                    allowed = client.request("OPTIONS", target, headers=headers)
+                    self.assertEqual(allowed.status_code, 200)
+                    self.assertEqual(allowed.headers["allow"], "GET, OPTIONS")
+                    self.assertEqual(
+                        allowed.headers["access-control-allow-credentials"], "true"
+                    )
+                    self.assertEqual(allowed.headers["access-control-max-age"], "30")
+                    self.assertEqual(
+                        allowed.headers["access-control-allow-headers"],
+                        "authorization, content-type",
+                    )
+                    for change in (
+                        {"Origin": "https://other.example"},
+                        {"Origin": "https://foreign.example"},
+                        {"Host": "wrong"},
+                        {"Access-Control-Request-Headers": "x-extra"},
+                    ):
+                        denied = client.request(
+                            "OPTIONS", target, headers=headers | change
+                        )
+                        self.assertEqual(denied.status_code, 403)
+                        self.assertNotIn("access-control-allow-origin", denied.headers)
+                    self.assertEqual(
+                        client.request(
+                            "OPTIONS", target, headers=headers, content=b"x"
+                        ).status_code,
+                        403,
+                    )
+                    self.assertEqual(
+                        client.request(
+                            "OPTIONS",
+                            target,
+                            headers=[
+                                *headers.items(),
+                                ("access-control-request-method", "POST"),
+                            ],
+                        ).status_code,
+                        400,
+                    )
+                    challenge = client.get(
+                        target, headers={"Origin": headers["Origin"]}
+                    )
+                    self.assertEqual(challenge.status_code, 401)
+                    self.assertNotIn("access-control-max-age", challenge.headers)
+                    self.assertEqual(
+                        challenge.headers["access-control-allow-credentials"], "true"
+                    )
+                self.assertEqual(module.events, [])
+                for target, verb, status in [
+                    ("/v2/items/1", "GET", 200),
+                    ("/items/1?api_version=2", "GET", 200),
+                    ("/v2/items/1", "POST", 403),
+                    ("/v2/items/edit", "GET", 403),
+                    ("/v2/items/edit", "POST", 200),
+                    ("/v2/items/", "GET", 403),
+                    ("/v2/items/1/2", "GET", 403),
+                ]:
+                    result = client.request(
+                        "OPTIONS",
+                        target,
+                        headers=headers | {"Access-Control-Request-Method": verb},
+                    )
+                    self.assertEqual(result.status_code, status, (target, verb))
+                self.assertTrue(set(module.events) <= {"OPTIONS", "other"})
+                self.assertEqual(
+                    client.get(
+                        "/v2/items/1", headers={"Origin": headers["Origin"]}
+                    ).json(),
+                    1,
+                )
+                self.assertEqual(module.events.count(1), 1)
 
     def test_legacy_context_and_challenges(self):
         api = ModuleType("mounted_legacy_api")

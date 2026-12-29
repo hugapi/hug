@@ -88,6 +88,10 @@ providers for authorization and Hug return annotations for public projection.
 
 Configure the exact Host including any port. Use local HTTP and WS only.
 Exactly one Host and at most one matching HTTP Origin are accepted. HTTP can also opt into an exact origin allowlist via CORSMiddleware.
+Register each origin once. Credentials require explicit
+[`allow_credentials=True`](hug2.md) on trusted origins. Preflight checks
+the requested method against the selected version and path without calling
+the handler.
 The bridge translates those fields to the fixture's local authority after
 checking them. Routes binding either as input fail startup. Forwarded
 headers never select the authority. Configure the host server's own network,

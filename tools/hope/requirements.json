@@ -575,6 +575,7 @@
       "python/hug/_local.py",
       "python/hug/_client.py",
       "python/hug/authentication.py",
+      "python/hug/middleware.py",
       "python/hug/_compat.py"
     ],
     "suite": "installed",
@@ -592,6 +593,9 @@
       "tests/test_managed.py::Managed.test_reserved_route_challenges",
       "tests/test_managed.py::Managed.test_reserved_and_live_challenges",
       "tests/test_asgi.py::Bridge.test_reserved_route_challenges",
+      "tests/test_asgi.py::Bridge.test_cors_preflight",
+      "tests/test_managed.py::Managed.test_cors_preflight_selection",
+      "tests/test_managed.py::Managed.test_session_form_preflight_and_logs",
       "tests/test_managed.py::Managed.test_codec_context",
       "tests/test_managed.py::Managed.test_local_converter_context",
       "tests/test_managed.py::Managed.test_multiple_codec_corrections",

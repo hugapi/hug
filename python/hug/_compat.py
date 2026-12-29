@@ -25,7 +25,14 @@ def _middleware(namespace, hook, *, generator=False, response_function=False):
             "Enforce HTTPS at the trusted proxy or ASGI boundary. Falcon RequireHTTPS trusts forwarded headers."
         )
     from ._hooks import Hook
+    from .middleware import CORSMiddleware
 
+    if isinstance(hook, CORSMiddleware) and any(
+        isinstance(existing.source, CORSMiddleware)
+        and hook.origins & existing.source.origins
+        for existing in namespace.get("__hug_middleware__", ())
+    ):
+        raise ValueError("Register each origin with only one CORSMiddleware.")
     prepared = Hook(hook, generator=generator, response_function=response_function)
     namespace.setdefault("__hug_middleware__", []).append(prepared)
 

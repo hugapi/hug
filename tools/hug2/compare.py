@@ -478,6 +478,50 @@ def probe(key, old):
             return number
 
         return [parse(n="x"), parse(), parse(n="1")]
+    if key == "cors_preflight":
+        api = hug.API(__name__)
+        api.http.add_middleware(
+            hug.middleware.CORSMiddleware(
+                api,
+                allow_origins=["https://app.example"],
+                max_age=30,
+                allow_credentials=True,
+            )
+        )
+        invoked = []
+
+        @hug.get("/items/{sku}", versions=2)
+        def item(sku: int):
+            invoked.append(sku)
+            return sku
+
+        replies = []
+        for send in (hug.test.options, hug.test.get):
+            headers = {"Origin": "https://app.example"}
+            if send is hug.test.options:
+                headers.update(
+                    {
+                        "Access-Control-Request-Method": "GET",
+                        "Access-Control-Request-Headers": "authorization",
+                    }
+                )
+            result = send(sys.modules[__name__], "/v2/items/7", headers=headers)
+            fields = {}
+            for name, value in result.headers_dict.items():
+                name = name.lower()
+                if name.startswith("access-control-") or name in (
+                    "allow",
+                    "vary",
+                    "content-type",
+                ):
+                    if name in ("allow", "access-control-allow-methods"):
+                        value = sorted(method.strip() for method in value.split(","))
+                    fields[name] = value
+            data = getattr(result, "data", None)
+            replies.append(
+                [result.status, None if data == b"" else data, fields, list(invoked)]
+            )
+        return replies
     if key == "local_options":
         events = []
 
@@ -646,6 +690,7 @@ def probe(key, old):
                         in (
                             "content-type",
                             "access-control-allow-origin",
+                            "access-control-allow-credentials",
                             "www-authenticate",
                             "location",
                         )
@@ -844,6 +889,7 @@ def main():
             "exports",
             "local",
             "local_options",
+            "cors_preflight",
             "type_suite",
             "isolated_invalid_args",
             "isolated_converter_errors",

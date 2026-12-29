@@ -1879,7 +1879,8 @@
         },
         {
           "content-type": "application/json; charset=utf-8",
-          "access-control-allow-origin": "https://app.example"
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true"
         }
       ]
     ],
@@ -1895,7 +1896,7 @@
         }
       ]
     ],
-    "match": true
+    "match": false
   },
   "cors_per_route": {
     "oracle": [
@@ -2820,5 +2821,80 @@
       ]
     ],
     "match": false
+  },
+  "cors_preflight": {
+    "oracle": [
+      [
+        "200 OK",
+        null,
+        {
+          "allow": [
+            "GET",
+            "OPTIONS"
+          ],
+          "vary": "Origin",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "access-control-allow-methods": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-headers": "authorization",
+          "access-control-max-age": "30",
+          "content-type": "application/json"
+        },
+        []
+      ],
+      [
+        "200 OK",
+        7,
+        {
+          "content-type": "application/json; charset=utf-8",
+          "vary": "Origin",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true"
+        },
+        [
+          7
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        "200 OK",
+        null,
+        {
+          "content-type": "application/json",
+          "allow": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-methods": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-headers": "authorization",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "vary": "Origin",
+          "access-control-max-age": "30"
+        },
+        []
+      ],
+      [
+        "200 OK",
+        7,
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "vary": "Origin"
+        },
+        [
+          7
+        ]
+      ]
+    ],
+    "match": true
   }
 }

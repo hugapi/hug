@@ -540,8 +540,20 @@ for concurrent use. The store owns expiry, revocation and capacity. By default
 the cookie is Secure, HttpOnly and SameSite=Lax. Use a trusted TLS terminator.
 `session: hug.directives.session` receives the session mapping. Only successful
 responses persist changes. Session data alone does not establish identity.
-CORS preflight accepts explicit origins and fixed registered methods with
-Content-Type, Authorization or X-Api-Key. CORSMiddleware refuses wildcards.
+CORS preflight selects the version and most specific registered path before
+checking the requested method. A literal path can shadow a capture. Allowed
+request headers are Content-Type, Authorization and X-Api-Key. Register each
+exact origin with one CORSMiddleware. Wildcards are refused.
+
+```python
+api.http.add_middleware(hug.middleware.CORSMiddleware(
+    api, allow_origins=["https://app.example"], allow_credentials=True, max_age=30
+))
+```
+
+Only enable credentials for trusted origins. Hug 3 defaults to False.
+Legacy HTTP returns 200 with the registered methods plus OPTIONS and limits
+Max-Age to OPTIONS. Modern HTTP returns 204 with the requested method.
 For public GETs only, legacy HTTP accepts `cors: hug.directives.cors = "*"`.
 Use a fixed path, no credentials, other injected arguments, policies, middleware,
 fallbacks or negotiation. This permits simple reads. Use the explicit allowlist
@@ -793,7 +805,9 @@ Duplicate headers or conflicting authorization on an API key route receive
 middleware or subclasses. A syntactically valid header still receives
 501. This says nothing about whether the credential is valid. Hug never
 runs the verifier, context factory, policy callbacks or handler on these
-reserved paths. A custom requirement or wrapper in first position keeps
+reserved method and path pairs. A preflight selecting such a pair also skips
+callbacks. An origin listed only on a subclass receives 403. Other methods
+on the same path follow their own middleware rules. A custom requirement or wrapper in first position keeps
 the 501 response. These rules apply to the legacy test client and to
 `hug.asgi.Application(..., legacy_http=True)` after transport validation.
 This keeps sibling routes usable without publishing secret inputs or claiming
@@ -820,11 +834,12 @@ modules and examples without an independent probe.
 | Observation | Result and migration |
 | --- | --- |
 | Local binding, options, CLI object, PNG, static file, movie bytes | These probes match, including local lifecycle and mapped validation errors. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
-| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. Versioning compares six responses across explicit paths, header and query selection, matching simultaneous selectors and an unversioned sibling. |
+| Write once, versions, upload, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. Versioning compares six responses across explicit paths, header and query selection, matching simultaneous selectors and an unversioned sibling. |
 | Hello world, Unicode, JSON POST, birthday tests and three quick-start files | Match. The quick-start fixtures freeze the timer and check local calls plus available HTTP routes. The archived tests import Falcon status strings. |
 | CLI, repeated options, nested CLI, startup, HTML, 400, redirect, quick server and Pillow | Selected outputs match. The image probe compares bytes and the redirect checks Location. Nested command execution has a separate installed test. |
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | Basic success, missing, invalid and malformed credentials, and missing and invalid API keys and tokens match. The separate login operation requires migration. |
+| CORS middleware | The unchanged example gets Allow-Credentials by default only on Hug 2. With explicit credentials the versioned preflight and GET match, including headers and handler calls. |
 | Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
 | SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes match for missing credentials. The first also matches for `Basic` and the second for `Basic !!!`. Accepting public passwords still requires migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
@@ -834,7 +849,7 @@ modules and examples without an independent probe.
 | Request, response, class and generator middleware | Three requests match on hook order, status, selected headers and resource presence. The bad integer body differs. Hug 3 returns `n must be an integer.` without repeating the input. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-53 of 58 observations match, including six local probes, a converter
+53 of 59 observations match, including six local probes, a converter
 comparison, eight local and HTTP version selections, and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
