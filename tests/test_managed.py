@@ -235,6 +235,110 @@ class Managed(unittest.TestCase):
         with self.assertRaises(TypeError):
             typed(n="2")
 
+    def test_parent_policy(self):
+        child = hug.Group()
+
+        @child.get("/private")
+        def secret(*, _actor):
+            return _actor
+
+        parent = hug.Group(provide={"_actor": lambda request: "verified"})
+        parent.include(child)
+        with self.assertRaises(PermissionError):
+            hug.call(secret, _actor="forged")
+        with hug.TestClient(parent) as client:
+            self.assertEqual(client.get("/private").json(), "verified")
+
+    def test_version_mount(self):
+        app = hug.Group(prefix="/api")
+
+        @app.get("/health")
+        def health():
+            return True
+
+        @app.get("/item", versions=range(1, 3))
+        def item(version: hug.directives.api_version):
+            return version
+
+        with hug.TestClient(app, default_version=2) as c:
+            self.assertTrue(c.get("/api/health").json())
+            self.assertEqual(c.get("/api/item").json(), 2)
+            self.assertEqual(c.get("/api/v1/item").json(), 1)
+            self.assertEqual(c.get("/api/v1/item?api_version=2").status_code, 400)
+
+    def test_session_form_preflight_and_logs(self):
+        mod = ModuleType("shop_session")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - explicit module fixture
+                """import hug
+class Store(dict):
+    def set(self,key,value): self[key]=value
+    def exists(self,key):return key in self
+store=Store()
+api=hug.API(__name__)
+api.add_middleware(hug.middleware.SessionMiddleware(store))
+api.add_middleware(hug.middleware.LogMiddleware())
+api.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+@hug.post("/count")
+def count(n:int,session:hug.directives.session):
+    session["n"]=session.get("n",0)+n
+    return session["n"]
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod) as client:
+                headers = {
+                    "Origin": "https://app.example",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "Content-Type",
+                }
+                preflight = client.request("OPTIONS", "/count", headers=headers)
+                self.assertEqual(preflight.status_code, 204)
+                self.assertEqual(
+                    preflight.headers["access-control-allow-origin"], headers["Origin"]
+                )
+                self.assertFalse(mod.store)
+                with self.assertLogs("hug") as logs:
+                    form = {
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "Authorization": "secret-fixture",
+                    }
+                    first = client.post("/count", content=b"n=3", headers=form)
+                    self.assertEqual(first.json(), 3)
+                    cookie = first.headers["Set-Cookie"]
+                    self.assertIn("HttpOnly", cookie)
+                    self.assertIn("Secure", cookie)
+                    again = client.post(
+                        "/count",
+                        json={"n": 2},
+                        headers={"Cookie": cookie.split(";")[0]},
+                    )
+                    self.assertEqual(again.json(), 5)
+                    self.assertEqual(
+                        client.post(
+                            "/count", content=b"n=1&n=1", headers=form
+                        ).status_code,
+                        400,
+                    )
+                self.assertNotIn("secret-fixture", str(logs.output))
+                self.assertNotIn(cookie.split(";")[0], str(logs.output))
+
+    def test_stacked_check_once(self):
+        app = hug.Group()
+        events = []
+
+        def check():
+            events.append(1)
+
+        @hug.local(requires=check)
+        @app.get("/stack", requires=check)
+        def stack(n: int) -> int:
+            return n
+
+        self.assertEqual(stack("1"), 1)
+        self.assertEqual(hug.use.Local(app).get("stack", n=1).data, 1)
+        self.assertEqual(events, [1, 1])
+
     def test_file(self):
         app = hug.Group()
 
@@ -355,6 +459,12 @@ def other(request):return request.path
                 r = connection.getresponse()
                 self.assertEqual(r.status, 200)
                 self.assertEqual(r.readline(), b"1\n")
+                self.assertEqual(
+                    hug.use.HTTP("http://" + endpoint, timeout=2)
+                    .get("/echo", n=8)
+                    .data,
+                    8,
+                )
                 release.set()
                 self.assertEqual(r.read(), b"2\n")
             finally:
@@ -380,3 +490,136 @@ def other(request):return request.path
 
         with hug.TestClient(app) as c:
             self.assertEqual(c.get("/row").text, "['count']")
+
+    def test_negotiation_middleware_and_wsgi(self):
+        from io import BytesIO
+
+        from hug.wsgi import Application
+
+        mod = ModuleType("demo_hooks")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - explicit test application
+                """import hug
+events=[]
+from contextlib import contextmanager
+transactions=[]
+@contextmanager
+def transaction(request):
+    try:
+        yield None
+    except Exception:
+        transactions.append("rollback")
+        raise
+    else:transactions.append("commit")
+def allow(request):
+    return request.get_header("x-blocked") is None and request.context["checked"]
+@hug.request_middleware()
+def before(request):
+    events.append(request.path)
+    request.context["checked"]=True
+@hug.response_middleware()
+def after(request,response):
+    response.headers["x-demo"]="yes"
+@hug.exception(LookupError,status=409)
+def conflict(error):
+    return {"conflict":True}
+@hug.get("/item")
+def item():
+    return "ok"
+@hug.get("/old",provide={"_db":transaction})
+def old(*,_db)->int:
+    hug.redirect.to("/item")
+@hug.get("/conflict",provide={"_db":transaction},requires=allow)
+def missing(*,_db)->int:
+    raise LookupError("private")
+""",
+                vars(mod),
+            )
+            fmt = hug.output_format
+            choices = fmt.Negotiation(
+                {"application/json": fmt.json, "text/plain": fmt.text},
+                suffixes={"txt": "text/plain"},
+            )
+            with hug.TestClient(mod, negotiation=choices) as client:
+                self.assertEqual(client.get("/item.txt").text, "ok")
+                self.assertEqual(
+                    client.get(
+                        "/item", headers={"accept": "application/json;q=0,text/plain"}
+                    ).headers["x-demo"],
+                    "yes",
+                )
+                self.assertEqual(
+                    client.get("/item", headers={"accept": "image/png"}).status_code,
+                    406,
+                )
+                self.assertEqual(client.get("/old").headers["location"], "/item")
+                failed = client.get("/conflict")
+                self.assertEqual(failed.status_code, 409)
+                self.assertEqual(failed.json(), {"conflict": True})
+                self.assertEqual(
+                    client.get("/conflict", headers={"x-blocked": "yes"}).status_code,
+                    403,
+                )
+                self.assertEqual(mod.transactions, ["rollback", "rollback"])
+                self.assertEqual(len(mod.events), 5)
+                from hug import _worker
+
+                with self.assertRaisesRegex(ValueError, "hug.asgi"):
+                    _worker._select(mod, "dev", None)
+            wsgi = Application(mod, host="local")
+            replies = []
+            environ = {
+                "HTTP_HOST": "local",
+                "wsgi.url_scheme": "http",
+                "wsgi.input": BytesIO(),
+                "REQUEST_METHOD": "GET",
+                "PATH_INFO": "/item",
+            }
+            self.assertEqual(
+                wsgi(environ, lambda *args: replies.append(args)), [b'"ok"']
+            )
+            self.assertEqual(replies[0][0], "200 OK")
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "Unix execution socket")
+    def test_execution_destination(self):
+        import os
+        import subprocess
+        import sysconfig
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            script = folder / "quote.py"
+            script.write_text("def quote(n:int)->int:\n    return n*2\n")
+            endpoint = folder / "service"
+            binary = Path(sysconfig.get_path("scripts")) / "hug"
+            with subprocess.Popen(
+                [binary, "serve", "quote", "--socket", endpoint],
+                cwd=root,
+                env={**os.environ, "HUG_PYTHON": sys.executable},
+                stderr=subprocess.PIPE,
+            ) as child:
+                try:
+                    deadline = time.monotonic() + 8
+                    while (
+                        not endpoint.exists()
+                        and child.poll() is None
+                        and time.monotonic() < deadline
+                    ):
+                        time.sleep(0.025)
+                    if child.poll() is not None:
+                        self.fail(child.stderr.read().decode())
+                    remote = hug.use.Execution("quote", on=endpoint, remote_only=True)
+                    app = hug.Group()
+
+                    @app.get("/quote")
+                    def quote(n: int) -> int:
+                        return n * 2
+
+                    for service in (remote, hug.use.Local(app)):
+                        self.assertEqual(service.get("quote", n=3).data, 6)
+                        self.assertEqual(service.get("quote", n="bad").status_code, 400)
+                finally:
+                    child.terminate()
+                    child.wait(5)

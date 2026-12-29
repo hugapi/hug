@@ -298,39 +298,60 @@ def scan(path, *, tree=None, imported=None):
             continue
         line = (node.decorator_list or [node])[0].lineno if node else decorator.lineno
         aliases_for_entry = tuple(opts.get("aliases") or ()) if kind == "cli" else ()
-        if owner in groups:
-            command, prefix = groups[owner]
-            if not isinstance(command, str) or not isinstance(prefix, str):
+        labels = [label]
+        if kind in _HTTP and "versions" in opts:
+            from ._registry import _versions
+
+            expr = next(kw.value for kw in call.keywords if kw.arg == "versions")
+            values = opts["versions"]
+            if (
+                isinstance(expr, ast.Call)
+                and isinstance(expr.func, ast.Name)
+                and expr.func.id == "range"
+                and not expr.keywords
+                and 1 <= len(expr.args) <= 3
+                and all(type(literal(arg)) is int for arg in expr.args)
+            ):
+                values = range(*(literal(arg) for arg in expr.args))
+            if values is None:
                 incomplete = True
                 continue
-            label = (
-                " ".join(filter(None, (command, label)))
-                if kind == "cli"
-                else (prefix if prefix and label == "/" else prefix + label)
-            )
-            grouped[owner].append(
-                Entry(
-                    kind,
-                    label,
-                    name,
-                    line,
-                    tuple(
-                        " ".join(filter(None, (command, a))) for a in aliases_for_entry
-                    ),
-                    operation_id=opts.get("operation_id"),
+            labels = [f"/v{v}{label}" for v in _versions(values)]
+        for label in labels:
+            if owner in groups:
+                command, prefix = groups[owner]
+                if not isinstance(command, str) or not isinstance(prefix, str):
+                    incomplete = True
+                    continue
+                label = (
+                    " ".join(filter(None, (command, label)))
+                    if kind == "cli"
+                    else (prefix if prefix and label == "/" else prefix + label)
                 )
-            )
-        else:
-            entries.append(
-                Entry(
-                    kind,
-                    label,
-                    name,
-                    line,
-                    aliases_for_entry,
-                    operation_id=opts.get("operation_id"),
+                grouped[owner].append(
+                    Entry(
+                        kind,
+                        label,
+                        name,
+                        line,
+                        tuple(
+                            " ".join(filter(None, (command, a)))
+                            for a in aliases_for_entry
+                        ),
+                        operation_id=opts.get("operation_id"),
+                    )
                 )
-            )
+            else:
+                entries.append(
+                    Entry(
+                        kind,
+                        label,
+                        name,
+                        line,
+                        aliases_for_entry,
+                        operation_id=opts.get("operation_id"),
+                    )
+                )
 
     if imported is not None:
         for group in [*mounts, *(child for _, child, _ in includes)]:

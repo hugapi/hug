@@ -83,10 +83,13 @@ class TestClient:
             raise RuntimeError("Client already started.")
         with ExitStack() as stack:
             bridge = stack.enter_context(AsyncBridge())
+            bridge.in_process = True
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
-            self._versioned = any(e.version is not None for e in bindings(self.app))
+            self._versioned = tuple(
+                e for e in bindings(self.app) if e.version is not None
+            )
             routes = _routes(self.app, bridge)
             router = _native.fixture_routes(routes)
             stack.enter_context(resources(registered(self.app), bridge))
@@ -140,12 +143,17 @@ class TestClient:
 
         try:
             if self._versioned:
-                path = version_path(path, pairs, self.default_version)
-            content, pairs = decode(content or b"", pairs)
+                path = version_path(path, pairs, self.default_version, self._versioned)
+            content, pairs = decode(
+                content or b"", pairs, self.app, method.lower(), path.partition("?")[0]
+            )
         except ValueError:
             return TestResponse(400, Message(), b"")
         middleware = vars(self.app).get("__hug_middleware__", ())
         request = Request(path.partition("?")[0], pairs)
+        request.method = method.upper()
+        if middleware and len(request.headers) != len(pairs):
+            return TestResponse(400, Message(), b"")
         formatter = None
         if self.negotiation and method.upper() == "GET":
             route, sep, query = path.partition("?")
@@ -164,14 +172,52 @@ class TestClient:
                 return TestResponse(406, Message(), b"")
         for hook in middleware:
             if hasattr(hook, "process_request"):
-                hook.process_request(request)
+                try:
+                    hook.process_request(request)
+                except PermissionError:
+                    return TestResponse(403, Message(), b"")
         from .middleware import allowed
 
         origins = [v for k, v in pairs if k.lower() == "origin"]
         if len(origins) == 1 and allowed(self.app, origins[0]):
             pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
+            if request.method == "OPTIONS" and request.get_header(
+                "access-control-request-method"
+            ):
+                from ._registry import _HTTP, bindings
+                from .middleware import CORSMiddleware
+
+                operation = request.get_header("access-control-request-method")
+                asked = {
+                    name.strip().lower()
+                    for name in request.get_header(
+                        "access-control-request-headers", ""
+                    ).split(",")
+                    if name.strip()
+                }
+                if (
+                    content
+                    or asked - {"content-type", "authorization", "x-api-key"}
+                    or not any(
+                        e.name == request.path
+                        and e.kind in _HTTP
+                        and e.kind.upper() == operation
+                        for e in bindings(self.app)
+                    )
+                ):
+                    return TestResponse(403, Message(), b"")
+                response = TestResponse(204, Message(), b"")
+                response.headers["Access-Control-Allow-Methods"] = operation
+                if asked:
+                    response.headers["Access-Control-Allow-Headers"] = ", ".join(
+                        sorted(asked)
+                    )
+                for hook in middleware:
+                    if isinstance(hook, CORSMiddleware):
+                        hook.process_response(request, response)
+                return response
         status, raw, body, missing = self._router.dispatch(
-            method.upper(), path, pairs, content, _emit
+            method.upper(), path, pairs, content, _emit, request.context
         )
         if missing and method.upper() == "GET" and not content:
             hosts = [v for k, v in pairs if k.lower() == "host"]
@@ -179,7 +225,10 @@ class TestClient:
                 v for k, v in pairs if k.lower() == "origin"
             ] not in ([], ["http://127.0.0.1:0"]):
                 return TestResponse(403, Message(), b"")
-            result = fallback(self.app, path, pairs)
+            try:
+                result = fallback(self.app, path, pairs)
+            except PermissionError:
+                return TestResponse(403, Message(), b"")
             if result:
                 status, raw, body = result
         fields = Message()

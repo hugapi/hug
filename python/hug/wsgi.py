@@ -38,6 +38,11 @@ class Application:
                 for key, value in environ.items()
                 if key.startswith("HTTP_") and key != "HTTP_HOST"
             ]
+            if environ.get("HTTP_ORIGIN") == "http://" + self.host:
+                headers = [
+                    (k, "http://127.0.0.1:0" if k == "ORIGIN" else v)
+                    for k, v in headers
+                ]
             if media := environ.get("CONTENT_TYPE"):
                 headers.append(("content-type", media))
             with TestClient(self.app) as client:

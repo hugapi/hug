@@ -1166,6 +1166,8 @@ def _select(target, action, name):
     from ._registry import bindings, declarations
 
     entries = bindings(target)
+    if action in ("dev", "serve"):
+        _check_transport(target, entries)
     if action in ("runtime", "dev", "command"):
         if action == "command":
             entries = [
@@ -1353,6 +1355,10 @@ def _handler(
         if getattr(p.annotation, "directive", False)
     ]
     if injections:
+        from .directives import cors
+
+        if any(p.annotation is cors for p in injections):
+            raise ValueError("Use CORSMiddleware with an explicit origin allowlist.")
         signature = signature.replace(
             parameters=[p for p in signature.parameters.values() if p not in injections]
         )
@@ -1433,8 +1439,21 @@ def _handler(
 
         return protected_form(handler), name, doc, fields
     page = binding and binding.kind == "page" and not binding.template
-    bound = bind(handler, roots, blocking, asynchronous, await_result, page=page)
+    from ._compat import error_boundary
+
+    propagate, respond = error_boundary(function, binding)
+    bound = bind(
+        handler,
+        roots,
+        blocking,
+        asynchronous,
+        await_result,
+        page=page,
+        propagate=propagate,
+    )
     bound = guard(bound, function, binding, injections)
+    if respond:
+        bound = respond(bound)
     if binding and binding.inputs:
         unknown = set(binding.inputs) - {field[0].partition(".")[0] for field in fields}
         if unknown:
@@ -1667,30 +1686,16 @@ def _adapter(
             raise _native._BusyRefusal() from None
         raise error
 
-    from ._compat import handle_error
-    from ._response import Redirect
-
-    def failure(exc):
-        if not binding or not binding.http:
-            raise exc
-        return handle_error(function, exc)
-
     if scoped:
 
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
                 value = await function(*args, **named)
-            except Redirect as moved:
-                if not binding or not binding.http:
-                    raise
-                value = moved.args[0]
             except Duplicate as error:
                 raise error.correction(records) from None
             except Busy as error:
                 refuse(error)
-            except Exception as error:  # noqa: BLE001 - re-raise unless explicitly mapped
-                value = failure(error)
             return finish(value, args, named)
     else:
 
@@ -1698,16 +1703,12 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
-            except Redirect as moved:
-                if not binding or not binding.http:
-                    raise
-                value = moved.args[0]
             except Duplicate as error:
                 raise error.correction(records) from None
             except ValueError as error:
                 if local_form:
                     _report_store_issue(error)
-                value = failure(error)
+                raise
             except NameError as error:
                 if local_form:
                     frame = error.__traceback__
@@ -1721,11 +1722,9 @@ def _adapter(
                             )
                             break
                         frame = frame.tb_next
-                value = failure(error)
+                raise
             except Busy as error:
                 refuse(error)
-            except Exception as error:  # noqa: BLE001 - re-raise unless explicitly mapped
-                value = failure(error)
             return finish(value, args, named)
 
     if binding and binding.kind == "cli" and callable(binding.output):
@@ -1801,6 +1800,20 @@ def _async_worker(execute):
         return execute(await_result)
 
 
+def _check_transport(target, entries, *, in_process=False):
+    namespace = vars(target)
+    for ns in (
+        namespace,
+        *(getattr(e.function, "__globals__", {}) for e in entries if e.http),
+    ):
+        if in_process and ns is namespace:
+            continue
+        if ns.get("__hug_middleware__") or ns.get("__hug_fallbacks__"):
+            raise ValueError(
+                "Serve the declaring module through hug.asgi.Application to preserve middleware and fallback routes."
+            )
+
+
 def _http_routes(target, plans, bridge):
     """Compile the identical route table for the listener and in-process client."""
     from functools import partial
@@ -1809,6 +1822,11 @@ def _http_routes(target, plans, bridge):
     from ._providers import identify
 
     routes = []
+    _check_transport(
+        target,
+        [entry for entry, _ in plans],
+        in_process=getattr(bridge, "in_process", False),
+    )
     for entry, plan in plans:
         actor = None
         if entry.kind == "ui" and entry.provide:

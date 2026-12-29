@@ -38,7 +38,20 @@ fn dispatch(
                     })
                     .collect();
                 Python::attach(|py| send.call1(py, (fields,))).map_err(io::Error::other)?;
-                while let Some(item) = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await {
+                loop {
+                    let next = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx));
+                    let item =
+                        match tokio::time::timeout(std::time::Duration::from_millis(200), next)
+                            .await
+                        {
+                            Ok(Some(item)) => item,
+                            Ok(None) => break,
+                            Err(_) => {
+                                Python::attach(|py| send.call1(py, (py.None(),)))
+                                    .map_err(io::Error::other)?;
+                                continue;
+                            }
+                        };
                     let chunk = item.map_err(io::Error::other)?;
                     Python::attach(|py| send.call1(py, (pyo3::types::PyBytes::new(py, &chunk),)))
                         .map_err(io::Error::other)?;
@@ -163,11 +176,13 @@ impl HttpClient {
         headers: Headers,
         body: Vec<u8>,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>)> {
-        let (status, fields, data, _) = self.dispatch(py, method, target, headers, body, None)?;
+        let (status, fields, data, _) =
+            self.dispatch(py, method, target, headers, body, None, None)?;
         Ok((status, fields, data))
     }
 
-    #[pyo3(signature=(method,target,headers,body,send=None))]
+    #[pyo3(signature=(method,target,headers,body,send=None,context=None))]
+    #[allow(clippy::too_many_arguments)]
     fn dispatch(
         &self,
         py: Python<'_>,
@@ -176,6 +191,7 @@ impl HttpClient {
         headers: Headers,
         body: Vec<u8>,
         send: Option<Py<PyAny>>,
+        context: Option<Py<PyAny>>,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>, bool)> {
         let mut request = Request::builder().method(method).uri(target);
         if !headers
@@ -186,6 +202,9 @@ impl HttpClient {
         }
         for (name, value) in headers {
             request = request.header(name, value);
+        }
+        if let Some(value) = context {
+            request = request.extension(std::sync::Arc::new(value));
         }
         let request = request.body(Body::from(body)).map_err(io::Error::other)?;
         let (parts, bytes) =

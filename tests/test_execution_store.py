@@ -23,7 +23,7 @@ NOTE = "Only-in-the-workshop-Birch"
 class ExecutionStore(unittest.TestCase):
     def setUp(self):
         # Keep socket names within AF_UNIX limits even in long build trees.
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="/tmp")))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.host = self.root / "server"
         self.host.mkdir()
         self.client = self.root / "client"

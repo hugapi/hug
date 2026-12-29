@@ -121,16 +121,47 @@ fn header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-fn credential(site: &Site, headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
-    if !site.app.http_inputs.api_key {
-        return authorization(headers);
+pub(super) type Context = Arc<pyo3::Py<pyo3::PyAny>>;
+pub(super) type RequestData = (String, Vec<(String, String)>, Option<Context>);
+struct Caller {
+    authorization: Option<String>,
+    request: Option<RequestData>,
+}
+impl From<Option<String>> for Caller {
+    fn from(authorization: Option<String>) -> Self {
+        Self {
+            authorization,
+            request: None,
+        }
     }
-    if headers.contains_key(header::AUTHORIZATION)
-        || headers.get_all("x-api-key").iter().count() > 1
-    {
+}
+fn credential(
+    site: &Site,
+    headers: &HeaderMap,
+    path: &str,
+    context: Option<axum::Extension<Context>>,
+) -> Result<Caller, StatusCode> {
+    let mut caller = Caller::from(authorization(headers)?);
+    if site.app.http_inputs.request {
+        let mut fields = Vec::new();
+        for (name, value) in headers {
+            if headers.get_all(name).iter().count() > 1 {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            fields.push((
+                name.to_string(),
+                value
+                    .to_str()
+                    .map_err(|_| StatusCode::BAD_REQUEST)?
+                    .to_owned(),
+            ));
+        }
+        caller.request = Some((path.to_owned(), fields, context.map(|ext| ext.0)));
+    }
+    if site.app.http_inputs.api_key && caller.authorization.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(header_value(headers, "x-api-key").map(str::to_owned))
+    Ok(caller)
 }
 
 fn authorization(headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
@@ -508,51 +539,55 @@ async fn submit(
                 None,
             )
         }
-        Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload, projected).await {
-            Ok(crate::Outcome::IncompleteLibraryResult) => {
-                return Err(StatusCode::INTERNAL_SERVER_ERROR)
+        Some(Ok(args)) => {
+            match invoke(&site, args, actor.into(), "POST", upload, projected).await {
+                Ok(crate::Outcome::IncompleteLibraryResult) => {
+                    return Err(StatusCode::INTERNAL_SERVER_ERROR)
+                }
+                Ok(crate::Outcome::Busy) => {
+                    codes.insert(String::new(), "busy");
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Fields::from([(String::new(), crate::BUSY_MESSAGE.to_owned())]),
+                        None,
+                    )
+                }
+                Ok(crate::Outcome::Rejected(error)) => {
+                    codes.insert(error.field.clone(), error.code);
+                    (
+                        StatusCode::BAD_REQUEST,
+                        Fields::from([(error.field, error.message)]),
+                        None,
+                    )
+                }
+                Ok(crate::Outcome::Success(value)) => {
+                    let output = match value {
+                        serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                            format!("{value:#}")
+                        }
+                        _ => super::display(value),
+                    };
+                    (StatusCode::OK, Fields::new(), Some(output))
+                }
+                Err(StatusCode::FORBIDDEN) => {
+                    return document_failure(&headers, StatusCode::FORBIDDEN)
+                }
+                Err(status) => {
+                    let message = if status == StatusCode::SERVICE_UNAVAILABLE {
+                        "Hug is busy. This call did not start. Wait a moment before submitting again."
+                    } else if site.quiet_errors() {
+                        "No result was available. Verify any changes before submitting again."
+                    } else {
+                        "No result was available. Check the terminal for details and verify any changes before submitting again."
+                    };
+                    (
+                        status,
+                        Fields::from([(String::new(), message.to_owned())]),
+                        None,
+                    )
+                }
             }
-            Ok(crate::Outcome::Busy) => {
-                codes.insert(String::new(), "busy");
-                (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Fields::from([(String::new(), crate::BUSY_MESSAGE.to_owned())]),
-                    None,
-                )
-            }
-            Ok(crate::Outcome::Rejected(error)) => {
-                codes.insert(error.field.clone(), error.code);
-                (
-                    StatusCode::BAD_REQUEST,
-                    Fields::from([(error.field, error.message)]),
-                    None,
-                )
-            }
-            Ok(crate::Outcome::Success(value)) => {
-                let output = match value {
-                    serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
-                        format!("{value:#}")
-                    }
-                    _ => super::display(value),
-                };
-                (StatusCode::OK, Fields::new(), Some(output))
-            }
-            Err(StatusCode::FORBIDDEN) => return document_failure(&headers, StatusCode::FORBIDDEN),
-            Err(status) => {
-                let message = if status == StatusCode::SERVICE_UNAVAILABLE {
-                    "Hug is busy. This call did not start. Wait a moment before submitting again."
-                } else if site.quiet_errors() {
-                    "No result was available. Verify any changes before submitting again."
-                } else {
-                    "No result was available. Check the terminal for details and verify any changes before submitting again."
-                };
-                (
-                    status,
-                    Fields::from([(String::new(), message.to_owned())]),
-                    None,
-                )
-            }
-        },
+        }
     };
     // Give only field-correction responses a focus helper. If randomness
     // is unavailable, retain the script-free form and original policy.
@@ -596,7 +631,7 @@ async fn submit(
 async fn invoke<T: Send + 'static>(
     site: &Shared,
     args: Inputs,
-    auth: Option<String>,
+    auth: Caller,
     method: &'static str,
     upload: Option<Upload>,
     decode: fn(&pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<T>,
@@ -615,7 +650,14 @@ async fn invoke<T: Send + 'static>(
                 }
                 worker
                     .app
-                    .call_with_file(py, args, auth.as_deref(), upload, decode)
+                    .call_with_file(
+                        py,
+                        args,
+                        auth.authorization.as_deref(),
+                        auth.request,
+                        upload,
+                        decode,
+                    )
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
@@ -749,6 +791,7 @@ pub fn listen(
 }
 
 async fn operation(
+    context: Option<axum::Extension<Context>>,
     method: axum::http::Method,
     State(site): State<Shared>,
     uri: axum::http::Uri,
@@ -807,7 +850,7 @@ async fn operation(
             message: message.into(),
         }));
     }
-    let auth = credential(&site, &headers)?;
+    let auth = credential(&site, &headers, uri.path(), context)?;
     json_response(
         profile::method_key(method.as_str()),
         site,
@@ -828,6 +871,7 @@ fn input_error(issue: hug_core::FieldError) -> Response {
 }
 
 async fn query(
+    context: Option<axum::Extension<Context>>,
     method: axum::http::Method,
     State(site): State<Shared>,
     uri: axum::http::Uri,
@@ -847,7 +891,7 @@ async fn query(
     {
         return Ok(input_error(issue));
     }
-    let auth = credential(&site, &headers)?;
+    let auth = credential(&site, &headers, uri.path(), context)?;
     json_response(
         profile::method_key(method.as_str()),
         site,
@@ -878,7 +922,7 @@ async fn template(
             site.app.plan.bind_http(input, Source::Query, captures)
         })
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    match invoke(&site,bound,authorization(&headers)?,"GET",None,projected).await? {
+    match invoke(&site,bound,authorization(&headers)?.into(),"GET",None,projected).await? {
         crate::Outcome::Rejected(_) => Err(StatusCode::BAD_REQUEST),
         crate::Outcome::Success(serde_json::Value::String(document))=>Ok(([(header::CONTENT_SECURITY_POLICY,"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")],Html(document)).into_response()),
         _=>Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -890,7 +934,7 @@ async fn json_response(
     site: Shared,
     input: Inputs,
     source: Source,
-    auth: Option<String>,
+    auth: Caller,
     captures: Inputs,
 ) -> Result<Response, StatusCode> {
     match site.measure(method, "binding", || {

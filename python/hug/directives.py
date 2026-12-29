@@ -27,3 +27,10 @@ def context(default=None, context=None, **kwargs):
 @directive()
 def cors(support="*", **kwargs):
     return support
+
+
+@directive()
+def session(default=None, request=None, **kwargs):
+    if request is None or "session" not in request.context:
+        raise PermissionError("Configure SessionMiddleware before using a session.")
+    return request.context["session"]

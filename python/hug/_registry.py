@@ -161,6 +161,25 @@ def _selection(include):
     return tuple(include)
 
 
+def _versions(versions):
+    if versions is not None:
+        if isinstance(versions, (int, str)):
+            versions = (versions,)
+        if (
+            not isinstance(versions, (list, tuple, range))
+            or not 1 <= len(versions) <= 100
+        ):
+            raise ValueError("Choose 1 to 100 versions.")
+        if not all(
+            str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 9
+            for v in versions
+        ):
+            raise ValueError("Choose nonnegative integer versions.")
+        versions = tuple(int(v) for v in versions)
+
+    return versions
+
+
 def _register(
     kind,
     name,
@@ -268,33 +287,21 @@ def _register(
     checks = hooks(requires)
     if not all(callable(check) for check in checks):
         raise TypeError("Use callable requirements.")
-    if versions is not None:
-        if isinstance(versions, (int, str)):
-            versions = (versions,)
-        if (
-            not isinstance(versions, (list, tuple, range))
-            or not 1 <= len(versions) <= 100
-        ):
-            raise ValueError("Choose 1 to 100 versions.")
-        if not all(
-            str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 9
-            for v in versions
-        ):
-            raise ValueError("Choose nonnegative integer versions.")
-        versions = tuple(int(v) for v in versions)
+    versions = _versions(versions)
+    if versions and len(versions) > 1 and operation_id:
+        raise ValueError(
+            "Choose distinct operation IDs or omit operation_id for multiple versions."
+        )
+    if examples is not None and (kind != "get" or not isinstance(examples, str)):
+        raise ValueError(
+            "Use one GET query string for examples= or @hug.example for other methods."
+        )
 
     def attach(function: _F) -> _F:
         original = function
         function = raw(function)
         if not callable(function):
             raise TypeError("Register a callable.")
-        from .directives import cors
-
-        if kind in _HTTP and any(
-            p.annotation is cors
-            for p in inspect.signature(function).parameters.values()
-        ):
-            raise ValueError("Use CORSMiddleware with an explicit origin allowlist.")
         label = getattr(function, "__name__", None) if name is None else name
         if kind in _HTTP and name is None:
             label = "/" + label
@@ -351,9 +358,11 @@ def _register(
                 group.__hug_bindings__[-len(entries) :]
             )
         if checks:
-            function.__hug_checks__ = getattr(function, "__hug_checks__", ()) + checks
+            from ._local import add_checks
+
+            add_checks(function, checks)
         if providers or group is not None and group.provide:
-            function.__hug_provider_inputs__ = True
+            getattr(function, "__func__", function).__hug_provider_inputs__ = True
         return original
 
     return attach
@@ -825,6 +834,10 @@ class Group:
                 )
             additions.append(entry)
         _extend(vars(self), additions)
+        for registered in additions:
+            if registered.provide:
+                target = getattr(registered.function, "__func__", registered.function)
+                target.__hug_provider_inputs__ = True
 
     def include(self, group, *, prefix="", name=None, http=True, cli=True):
         """Copy selected interfaces in declaration order. Child settings win."""

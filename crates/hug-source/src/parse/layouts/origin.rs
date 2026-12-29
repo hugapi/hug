@@ -41,6 +41,7 @@ fn reserved(stem: &str) -> bool {
         "copy",
         "dataclasses",
         "datetime",
+        "decimal",
         "enum",
         "functools",
         "hug",
@@ -53,6 +54,7 @@ fn reserved(stem: &str) -> bool {
         "threading",
         "types",
         "typing",
+        "uuid",
     ];
     BOOTSTRAP
         .iter()

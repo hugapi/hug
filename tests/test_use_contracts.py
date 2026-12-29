@@ -1,0 +1,252 @@
+"""Exercise the installed clients with a disposable, persistent inventory."""
+
+import contextlib
+import importlib.util
+import inspect
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
+
+import hug
+from hug import use
+from hug.use import Local
+
+FIXTURE = Path(__file__).resolve().parents[1] / "examples/inventory_client"
+
+
+class Inventory(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for path in FIXTURE.glob("*"):
+            if path.is_file() and path.suffix in (".py", ".pyi", ".toml"):
+                shutil.copy(path, self.root)
+        self.stub = self.root / "catalog.pyi"
+        self.config = self.root / "services.toml"
+        self.enterContext(patch.dict(sys.modules))
+        self.enterContext(patch.object(sys, "path", [str(self.root), *sys.path]))
+        self.enterContext(patch.dict(os.environ, HUG_SERVICES=str(self.config)))
+        sys.modules.pop("inventory", None)
+        sys.modules.pop("api", None)
+
+    def select(self, transport, options):
+        self.config.write_text(
+            f'[services.inventory]\ntransport="{transport}"\ninterface="catalog.pyi"\n'
+            + options
+        )
+        return hug.use("inventory")
+
+    def exercise(self, client):
+        self.assertEqual(
+            str(inspect.signature(client.reserve)),
+            "(product: int, *, quantity: int = 1) -> bool",
+        )
+        self.assertIn("Reserve", client.reserve.__doc__)
+        for args in (("42",), (True,), (42, 3)):
+            with self.assertRaises(TypeError):
+                client.reserve(*args)
+        with self.assertRaises(TypeError):
+            client.reserve(42, product=1)
+        self.assertEqual(client.get_product(42), 12)
+        self.assertIs(client.reserve(42, quantity=3), True)
+        self.assertIs(client.reserve(product=42), True)
+        self.assertIs(client.reserve(42, quantity=30), False)
+        self.assertEqual(client.get_product(product=42), 8)
+
+    def test_local(self):
+        self.assertIs(use, hug.use)
+        self.assertIs(use.Local, Local)
+        self.assertTrue(callable(use))
+        service = hug.use("inventory")
+        self.exercise(service)
+        import api
+
+        client = Local(api.routes)
+        self.assertEqual(client.get_product(42), 8)
+        self.assertEqual(client.post("/get_product", product=42).data, 8)
+        self.assertEqual(client.post("/get_product", product=False).status_code, 400)
+        self.stub.write_text("def reserve(product:int, *, quantity:int=2)->bool: ...")
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            hug.use("inventory").reserve(42)
+        self.assertEqual(client.get_product(42), 8)
+
+    def test_auth(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get(
+            "/item/{product}",
+            requires=hug.auth.bearer(
+                lambda token: "buyer" if token == "fixture" else None
+            ),
+        )
+        def item(product: int, user: hug.directives.user) -> int:
+            calls.append(user)
+            return product
+
+        with self.assertRaises(use.ServiceError) as err:
+            Local(app).item(42)
+        self.assertEqual(err.exception.response.status_code, 403)
+        self.assertFalse(calls)
+        self.assertEqual(
+            Local(app, headers={"Authorization": "Bearer fixture"}).item(42), 42
+        )
+        self.assertEqual(calls, ["buyer"])
+
+    def test_stub_only(self):
+        self.stub.write_text('raise AssertionError("never evaluate")')
+        with self.assertRaises(ValueError):
+            use.HTTP("http://localhost", interface=self.stub)
+        self.assertNotIn("inventory", sys.modules)
+        with self.assertRaises(KeyError):
+            hug.use("missing")
+        with self.assertRaises(ValueError):
+            self.select("missing", "")
+
+    @unittest.skipUnless(importlib.util.find_spec("uvicorn"), "optional uvicorn")
+    def test_http(self):
+        import api
+        import uvicorn
+
+        from hug.asgi import Application
+
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            host, port = listener.getsockname()
+            endpoint = f"{host}:{port}"
+            app = Application(api.routes, host=endpoint)
+            server = uvicorn.Server(
+                uvicorn.Config(app, lifespan="on", ws="none", log_level="error")
+            )
+            thread = threading.Thread(
+                target=server.run, kwargs={"sockets": [listener]}, daemon=True
+            )
+            thread.start()
+            try:
+                deadline = time.monotonic() + 8
+                while not server.started and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(server.started)
+                url = "http://" + endpoint
+                self.exercise(self.select("http", f'url="{url}"'))
+                self.assertEqual(use.HTTP(url, interface=api.routes).get_product(42), 8)
+                client = use.HTTP(
+                    url, interface=self.stub, description=hug.openapi(api.routes)
+                )
+                with patch.object(client, "_send", side_effect=TimeoutError) as send:
+                    with self.assertRaises(use.OutcomeUnknown):
+                        client.reserve(42)
+                    send.assert_called_once()
+            finally:
+                server.should_exit = True
+                thread.join(8)
+            self.assertFalse(thread.is_alive())
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "Unix sockets")
+    def test_socket(self):
+        for name in ("get_product", "reserve"):
+            endpoint = self.root / (name + ".sock")
+            process = self.enterContext(
+                subprocess.Popen(
+                    [
+                        Path(sys.executable).with_name("hug"),
+                        "serve",
+                        name,
+                        "--socket",
+                        endpoint,
+                    ],
+                    cwd=self.root,
+                    stderr=subprocess.PIPE,
+                )
+            )
+            self.addCleanup(process.terminate)
+            deadline = time.monotonic() + 8
+            while (
+                not endpoint.exists()
+                and process.poll() is None
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.02)
+            if process.poll() is not None:
+                self.fail(process.stderr.read().decode())
+            self.assertTrue(endpoint.exists())
+        self.exercise(self.select("socket", 'socket="."'))
+        self.assertNotIn("inventory", sys.modules)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_mcp(self):
+        self.exercise(self.select("mcp", 'script="inventory.py"'))
+        self.assertNotIn("inventory", sys.modules)
+
+    @unittest.skipUnless(importlib.util.find_spec("botocore"), "optional botocore")
+    def test_aws_offline(self):
+        from hug import _aws, _execution
+
+        path = self.root / "inventory.py"
+        contracts = {
+            name: _execution.describe(path, name) for name in ("get_product", "reserve")
+        }
+        loaded = {}
+        sent = []
+
+        class Lambda:
+            def get_alias(self, **options):
+                return {"FunctionVersion": "7"}
+
+            def invoke(self, *, FunctionName, Qualifier, InvocationType, Payload):
+                event = json.loads(Payload)
+                name = FunctionName.split(":")[-1]
+                sent.append((name, Qualifier, event["action"]))
+                result = _execution._dispatch(path, contracts[name], event, "7", loaded)
+                return {
+                    "Payload": BytesIO(_execution.encode(result)),
+                    "StatusCode": 200,
+                    "ExecutedVersion": "7",
+                }
+
+        @contextlib.contextmanager
+        def offline(destination):
+            yield Lambda(), "fixture"
+
+        with patch.object(_aws, "_client", offline):
+            self.exercise(
+                self.select(
+                    "aws",
+                    """account="000000000000"
+region="us-west-2"
+profile="offline"
+functions={reserve="reserve",get_product="get_product"}""",
+                )
+            )
+        self.assertEqual([q for _, q, a in sent if a == "invoke"], ["7"] * 5)
+
+    @unittest.skipUnless(importlib.util.find_spec("mypy"), "optional mypy")
+    def test_typing(self):
+        def check():
+            return subprocess.run(
+                [sys.executable, "-m", "mypy", "--follow-imports=skip", "shop.py"],
+                cwd=self.root,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+
+        good = check()
+        self.assertEqual(good.returncode, 0, good.stdout)
+        with (self.root / "shop.py").open("a") as f:
+            f.write(
+                '\ninventory.reserve("bad",quantity=1)\ninventory.reserve(42,3)\nwrong: str = inventory.get_product(42)\n'
+            )
+        bad = check()
+        self.assertEqual(bad.returncode, 1, bad.stdout)
+        self.assertEqual(bad.stdout.count("error:"), 3, bad.stdout)

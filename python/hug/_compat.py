@@ -6,7 +6,7 @@ import mimetypes
 import re
 import sys
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote, urlencode
+from urllib.parse import unquote, unquote_plus
 
 from ._local import Request, call
 from ._projection import compile_result
@@ -52,6 +52,8 @@ class Object:
                 if spec := getattr(method, "__hug_method__", None):
                     kind, label = spec
                     getattr(api.group, kind)(label)(getattr(instance, key))
+                    if kind == "get" and api.module is not None:
+                        _extend(vars(api.module), list(bindings(api.group)[-1:]))
             return cls
 
         return register
@@ -60,19 +62,35 @@ class Object:
 object_routes = Object()
 
 
-def extend_api():
+def extend_api(*, prefix=""):
+    from dataclasses import replace
+
+    from ._registry import _prefix
+
+    prefix = _prefix(prefix)
     namespace = sys._getframe(1).f_globals
 
     def include(fn):
         modules = tuple(fn())
         if any(
-            vars(m).get("__hug_lifespans__") or vars(m).get("__hug_middleware__")
+            vars(m).get("__hug_lifespans__")
+            or vars(m).get("__hug_middleware__")
+            or vars(m).get("__hug_fallbacks__")
             for m in modules
         ):
             raise ValueError(
                 "Mount a Group to preserve application resources and middleware."
             )
-        _extend(namespace, [entry for m in modules for entry in bindings(m)])
+        _extend(
+            namespace,
+            [
+                replace(entry, name=prefix + entry.name)
+                if prefix and entry.http
+                else entry
+                for m in modules
+                for entry in bindings(m)
+            ],
+        )
         return fn
 
     return include
@@ -97,11 +115,11 @@ def not_found():
 
 
 def sink(prefix):
-    return _route("sink", prefix.rstrip("/"))
+    return _route("sink", prefix.rstrip("/") or "/")
 
 
 def static(prefix):
-    return _route("static", prefix.rstrip("/"))
+    return _route("static", prefix.rstrip("/") or "/")
 
 
 def fallback(app, path, pairs):
@@ -112,7 +130,7 @@ def fallback(app, path, pairs):
         if prefix != "/" and not (path == prefix or path.startswith(prefix + "/")):
             continue
         if kind == "static":
-            parts = path[len(prefix) + 1 :].split("/")
+            parts = path[len(prefix.rstrip("/")) + 1 :].split("/")
             if any(
                 not part
                 or part.startswith(".")
@@ -155,22 +173,46 @@ def fallback(app, path, pairs):
     return None
 
 
-def version_path(target, pairs, default=None):
+def version_path(target, pairs, default, entries):
     path, _, query = target.partition("?")
-    params = parse_qsl(query, keep_blank_values=True, max_num_fields=256)
     values = [v for k, v in pairs if k.lower() == "x-api-version"]
-    values.extend(v for k, v in params if k == "api_version")
-    match = re.match(r"^/v([0-9]+)(?:/|$)", path)
-    if match:
-        values.append(match[1])
+    keep = []
+    for pair in query.split("&"):
+        key, _, value = pair.partition("=")
+        if unquote_plus(key) == "api_version":
+            values.append(unquote_plus(value))
+        else:
+            keep.append(pair)
+    prefixes = set()
+    for entry in entries:
+        prefix, _, tail = entry.name.rpartition(f"/v{entry.version}/")
+        pattern = "/".join(
+            "[^/]+" if part.startswith("{") else re.escape(part)
+            for part in tail.split("/")
+        )
+        match = re.fullmatch(re.escape(prefix) + r"(?:/v([0-9]+))?/" + pattern, path)
+        if match:
+            prefixes.add(prefix)
+            if match[1]:
+                values.append(match[1])
+    if not prefixes:
+        return target
     if not values and default is not None:
         values.append(str(default))
     if not values:
         return target
-    if len(set(values)) != 1 or not re.fullmatch("[0-9]{1,9}", values[0]):
+    if (
+        len(prefixes) != 1
+        or len(set(values)) != 1
+        or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0])
+    ):
         raise ValueError("Conflicting or invalid API versions.")
-    query = urlencode([(k, v) for k, v in params if k != "api_version"])
-    return (path if match else "/v" + values[0] + path) + ("?" + query if query else "")
+    prefix = prefixes.pop()
+    marker = prefix + "/v" + values[0]
+    if not path.startswith(marker + "/"):
+        path = marker + path[len(prefix) :]
+    query = "&".join(keep)
+    return path + ("?" + query if query else "")
 
 
 def exception(error, *, status=500):
@@ -234,3 +276,49 @@ def response_middleware():
         return fn
 
     return register
+
+
+def error_boundary(function, binding):
+    """Only an exception from the application body can become a declared failure."""
+    from functools import wraps
+
+    from ._registry import _HTTP
+    from ._response import Redirect, compile_response
+
+    if not binding or binding.kind not in _HTTP:
+        return None, None
+    table = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})
+    code = getattr(function, "__code__", None)
+
+    def propagate(error):
+        if not isinstance(error, Redirect) and not any(
+            cls in table for cls in type(error).__mro__
+        ):
+            return False
+        frame = error.__traceback__
+        while frame:
+            if frame.tb_frame.f_code is code:
+                return True
+            frame = frame.tb_next
+        return False
+
+    def wrap(handler):
+        @wraps(handler)
+        def respond(*args, **kwargs):
+            try:
+                return handler(*args, **kwargs)
+            except Exception as error:
+                if not propagate(error):
+                    raise
+                response = (
+                    error.args[0]
+                    if isinstance(error, Redirect)
+                    else handle_error(function, error)
+                )
+                return compile_response(inspect.Signature.empty, None, None, None)(
+                    response, (), {}
+                )
+
+        return respond
+
+    return propagate, wrap

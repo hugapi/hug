@@ -3,12 +3,16 @@
 import inspect
 import json
 import socket
-from http.client import HTTPConnection, HTTPSConnection
+import sys
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from io import BytesIO
+from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple
 from urllib.parse import quote, urlencode, urlsplit
 
 from ._client import TestClient, _query
+from ._contracts import install
 
 _LIMIT = 16 * 1024 * 1024
 
@@ -17,6 +21,10 @@ class Response(NamedTuple):
     data: object
     status_code: int | None
     headers: object
+
+
+class OutcomeUnknown(RuntimeError):
+    """Transmission began but no dependable result arrived. Do not retry blindly."""
 
 
 class ServiceError(Exception):
@@ -62,6 +70,23 @@ class Service:
         if status in self.raise_on:
             raise ServiceError(response)
         return response
+
+    def _invoke(self, op, values):
+        op.verify_http(self._describe())
+        path = (
+            op.path
+            if self.version is None
+            else op.path.removeprefix(f"/v{self.version}")
+        )
+        params = {
+            key: values.pop(key) for key in tuple(values) if "{" + key + "}" in path
+        }
+        try:
+            return self.request(op.method, path, url_params=params, **values)
+        except (OSError, ValueError, HTTPException) as exc:
+            raise OutcomeUnknown(
+                "Check the destination before trying again. No automatic retry."
+            ) from exc
 
     def get(self, url, **kwargs):
         return self.request("GET", url, **kwargs)
@@ -148,9 +173,25 @@ class Service:
 
 
 class Local(Service):
-    def __init__(self, api, **options):
+    def __init__(self, api, *, interface=None, **options):
         super().__init__(**options)
         self.client = TestClient(api)
+        install(self, interface, self.version)
+
+    def __getattr__(self, name):
+        from ._registry import bindings
+
+        if name.startswith("_") or not any(
+            e.http and e.function.__name__ == name for e in bindings(self.client.app)
+        ):
+            raise AttributeError(name)
+        install(self, self.client.app, self.version)
+        return vars(self)[name]
+
+    def _describe(self):
+        from ._openapi import openapi
+
+        return openapi(self.client.app)
 
     def __enter__(self):
         self.client.__enter__()
@@ -168,7 +209,15 @@ class Local(Service):
 
 
 class HTTP(Service):
-    def __init__(self, endpoint, *, timeout=10, **options):
+    def __init__(
+        self,
+        endpoint,
+        *,
+        timeout=10,
+        interface=None,
+        description="/openapi.json",
+        **options,
+    ):
         super().__init__(**options)
         self.url = urlsplit(endpoint)
         if (
@@ -181,7 +230,21 @@ class HTTP(Service):
             raise ValueError(
                 "Use an HTTP(S) base URL without credentials, query or fragment."
             )
+        if type(timeout) not in (int, float) or not 0 < timeout <= 300:
+            raise ValueError("Select a timeout up to 300 seconds.")
         self.timeout = timeout
+        self.description = description
+        install(self, interface, self.version)
+
+    def _describe(self):
+        if isinstance(self.description, dict):
+            return self.description
+        if not self.description.startswith("/") or self.description.startswith("//"):
+            raise ValueError("Supply a local OpenAPI path.")
+        status, _, body = self._send("GET", self.description, self.headers, None)
+        if status != 200:
+            raise ValueError("Destination did not expose its OpenAPI contract.")
+        return json.loads(body)
 
     def _send(self, method, path, headers, content):
         connection = (
@@ -201,12 +264,36 @@ class HTTP(Service):
 
 
 class Socket:
-    def __init__(self, connect_to, proto="tcp", *, timeout=10):
+    def __init__(self, connect_to, proto=None, *, timeout=None, interface=None):
+        if isinstance(connect_to, (str, Path, dict)):
+            if proto is not None or timeout is not None:
+                raise ValueError(
+                    "Hug execution sockets have a fixed protocol and timeout."
+                )
+            self.endpoints = connect_to
+            install(self, interface)
+            return
+        if interface is not None:
+            raise ValueError("Typed operations need a Hug execution socket.")
+        proto = "tcp" if proto is None else proto
+        timeout = 10 if timeout is None else timeout
         if proto not in ("tcp", "udp"):
             raise ValueError("Use tcp or udp.")
         self.address, self.proto, self.timeout = connect_to, proto, timeout
 
+    def _invoke(self, op, values):
+        endpoint = self.endpoints
+        if isinstance(endpoint, dict):
+            if op.name not in endpoint:
+                raise ValueError("Missing execution socket for " + op.name)
+            endpoint = endpoint[op.name]
+        elif Path(endpoint).is_dir():
+            endpoint = Path(endpoint) / (op.name + ".sock")
+        return _execute(op, values, on=endpoint)
+
     def request(self, message, *, timeout=None):
+        if hasattr(self, "endpoints"):
+            raise TypeError("Use typed methods on Hug execution sockets.")
         data = message.encode() if isinstance(message, str) else message
         if len(data) > _LIMIT:
             raise ValueError("Message exceeds 16 MiB.")
@@ -230,8 +317,70 @@ class Socket:
 class MCP:
     """Wrap an initialized MCP SDK ClientSession."""
 
-    def __init__(self, session):
-        self.session = session
+    def __init__(self, session, *, interface=None, config=None, timeout=15):
+        if isinstance(session, str):
+            settings = _settings(session, config, "mcp")
+            self.script = settings.pop("script")
+            if interface is None:
+                interface = settings.pop("interface", None)
+            else:
+                settings.pop("interface", None)
+            if settings or interface is None:
+                raise ValueError("Select an MCP script and interface.")
+            if not 0 < timeout <= 300:
+                raise ValueError("Choose a finite MCP timeout.")
+            self.timeout = timeout
+            install(self, interface)
+        else:
+            if interface is not None or config is not None or timeout != 15:
+                raise ValueError(
+                    "Use a named MCP server for synchronous typed methods."
+                )
+            self.session = session
+
+    def _invoke(self, op, values):
+        import asyncio
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self._call(op, values))
+        raise RuntimeError(
+            "Call synchronous MCP clients outside the event loop or use asyncio.to_thread."
+        )
+
+    async def _call(self, op, values):
+        import asyncio
+
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        server = StdioServerParameters(
+            command=sys.executable, args=["-I", "-m", "hug._mcp", str(self.script)]
+        )
+        sent = False
+        try:
+            async with (
+                asyncio.timeout(self.timeout),
+                stdio_client(server) as streams,
+                ClientSession(*streams) as session,
+            ):
+                await session.initialize()
+                tools = [
+                    t for t in (await session.list_tools()).tools if t.name == op.name
+                ]
+                if len(tools) != 1:
+                    raise ValueError("Missing or ambiguous MCP operation.")
+                tool = tools[0]
+                op.verify(tool.inputSchema, tool.outputSchema["properties"]["result"])
+                sent = True
+                return await MCP(session).request(op.name, **values)
+        except Exception as exc:
+            if sent:
+                raise OutcomeUnknown(
+                    "MCP call interrupted. Check effects before retrying."
+                ) from exc
+            raise ValueError(f"Could not verify MCP contract for {op.name}.") from exc
 
     async def request(self, name, /, **arguments):
         result = await self.session.call_tool(name, arguments=arguments)
@@ -247,3 +396,155 @@ class MCP:
             200,
             {},
         )
+
+
+class Execution:
+    """Use a reviewed Hug execution destination without importing the selected application."""
+
+    def __init__(
+        self,
+        name,
+        *,
+        on=None,
+        aws=False,
+        account=None,
+        profile=None,
+        region=None,
+        function=None,
+        remote_only=False,
+    ):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from ._destination import connect
+
+        if (on is None) == (not aws):
+            raise ValueError("Choose exactly one of on= or aws=True.")
+        self.name = name
+        options = SimpleNamespace(
+            on=Path(on) if on is not None else None,
+            aws=aws,
+            account=account,
+            profile=profile,
+            region=region,
+            function=function,
+            remote_only=remote_only,
+        )
+        self.plan, _, description = connect(options, name)
+        self.contract = description["contract"]
+
+    def get(self, url, **values):
+        from . import _native
+
+        if url not in (self.name, "/" + self.name):
+            raise ValueError("Use the reviewed operation name.")
+        result = json.loads(
+            _native.invoke_json(self.plan, json.dumps(values, allow_nan=False))
+        )
+        if result["status"] == "ok":
+            return Response(result["value"], 200, {})
+        if result["status"] in ("invalid", "correction"):
+            return Response(result.get("errors"), 400, {})
+        raise ServiceError(
+            Response(None, 503 if result["status"] == "busy" else 500, {})
+        )
+
+
+def _execute(op, values, **options):
+    from ._execution import digest, encode
+
+    service = Execution(op.name, remote_only=True, **options)
+    fields = [
+        [
+            name,
+            p.annotation.__name__,
+            [],
+            None if p.default is p.empty else p.default,
+            p.kind == p.KEYWORD_ONLY,
+            False,
+            p.default is p.empty,
+        ]
+        for name, p in op.sig.parameters.items()
+    ]
+    if service.contract["fields"] != fields or service.contract["result"] != digest(
+        encode(op.sig.return_annotation.__name__)
+    ):
+        raise ValueError(f"{op.name}: execution contract changed")
+    try:
+        return service.get(op.name, **values)
+    except RuntimeError as exc:
+        raise OutcomeUnknown("Check execution outcome before retrying.") from exc
+
+
+def _settings(name, config, kind=None):
+    import os
+    import tomllib
+
+    path = Path(
+        config
+        if config is not None
+        else os.environ.get("HUG_SERVICES", Path.home() / ".config/hug/services.toml")
+    )
+    with path.open("rb") as stream:
+        settings = tomllib.load(stream)["services"][name]
+    if kind and settings.pop("transport") != kind:
+        raise ValueError(f"{name}: expected {kind} destination")
+    for key in ("interface", "script", "socket"):
+        if key in settings:
+            settings[key] = path.parent / settings[key]
+    return settings
+
+
+class AWS:
+    def __init__(self, name, *, config=None, interface=None):
+        settings = _settings(name, config, "aws")
+        contract = settings.pop("interface", None)
+        self.functions = settings.pop("functions")
+        if set(settings) - {"account", "region", "profile"}:
+            raise ValueError("Unknown AWS setting.")
+        self.settings = settings
+        if interface is None and contract is None:
+            raise ValueError("Select an AWS interface.")
+        install(self, interface if interface is not None else contract)
+
+    def _invoke(self, op, values):
+        if op.name not in self.functions:
+            raise ValueError("Missing AWS function mapping.")
+        return _execute(
+            op, values, aws=True, function=self.functions[op.name], **self.settings
+        )
+
+
+def connect(name, *, config=None, interface=None, headers=None):
+    """Read a trusted named service. Never infer or retry another transport."""
+    settings = _settings(name, config)
+    transport = settings.pop("transport")
+    if headers is not None and transport not in ("local", "http"):
+        raise ValueError("This destination does not accept HTTP credentials.")
+    if transport in ("mcp", "aws"):
+        return (MCP if transport == "mcp" else AWS)(
+            name, config=config, interface=interface
+        )
+    contract = settings.pop("interface", None)
+    if interface is None:
+        interface = contract
+    if transport == "local":
+        from importlib import import_module
+
+        module = import_module(settings.pop("module"))
+        app = getattr(module, settings.pop("group")) if "group" in settings else module
+        return Local(app, interface=interface, headers=headers, **settings)
+    if transport == "http":
+        return HTTP(
+            settings.pop("url"), interface=interface, headers=headers, **settings
+        )
+    if transport == "socket":
+        return Socket(settings.pop("socket"), interface=interface, **settings)
+    raise ValueError(f"Unsupported service transport {transport!r}.")
+
+
+class _Services(ModuleType):
+    __call__ = staticmethod(connect)
+
+
+sys.modules[__name__].__class__ = _Services

@@ -37,6 +37,15 @@ def hooks(value):
     )
 
 
+def add_checks(fn, checks):
+    target = getattr(fn, "__func__", fn)
+    distinct = []
+    for check in (*getattr(target, "__hug_checks__", ()), *checks):
+        if all(check is not seen for seen in distinct):
+            distinct.append(check)
+    target.__hug_checks__ = tuple(distinct)
+
+
 def raw(fn):
     target = getattr(fn, "__func__", fn)
     if (
@@ -255,7 +264,7 @@ def local(
                 return formatter(value) if formatter else value
 
         if requires is not None:
-            fn.__hug_checks__ = getattr(fn, "__hug_checks__", ()) + hooks(requires)
+            add_checks(fn, hooks(requires))
         wrapper.__hug_local__ = wrapper
         wrapper.raw = fn
         return wrapper
@@ -270,6 +279,7 @@ def call(fn, /, *args, **kwargs):
 class Request:
     def __init__(self, path, headers):
         self.path = path
+        self.env = {}
         self.context = {}
         self.headers = {key.lower(): value for key, value in headers}
 
@@ -290,10 +300,17 @@ def guard(handler, fn, binding, injections):
         raise ValueError("Use API key authentication alone on an HTTP operation.")
 
     def checked(authorization=None, /, *args, **kwargs):
-        request = Request(
-            getattr(binding, "name", ""),
-            [("x-api-key" if api_key else "authorization", authorization)],
-        )
+        if binding and binding.http:
+            if len(args) != 3:
+                raise PermissionError("HTTP requirements need request metadata.")
+            path, fields, context = args
+            args = ()
+            request = Request(path, fields)
+            request.method = binding.kind.upper()
+            if context is not None:
+                request.context = context
+        else:
+            request = None
         factory = vars(module).get("__hug_context_factory__") if module else None
         delete = vars(module).get("__hug_delete_context__") if module else None
         context = (
@@ -307,6 +324,8 @@ def guard(handler, fn, binding, injections):
             )
             if factory
             else request.context
+            if request
+            else {}
         )
         with ExitStack() as stack:
             if delete:
@@ -315,9 +334,9 @@ def guard(handler, fn, binding, injections):
                     _supply(delete, {"exception": exc}, context)
 
                 stack.push(release)
-            return execute(stack, context, request, authorization, args, kwargs)
+            return execute(context, request, authorization, args, kwargs)
 
-    def execute(stack, context, request, authorization, args, kwargs):
+    def execute(context, request, authorization, args, kwargs):
         for check in checks:
             denied = _supply(
                 check,
@@ -351,6 +370,7 @@ def guard(handler, fn, binding, injections):
                     directives.push(cleanup)
             return handler(authorization, *args, **kwargs)
 
+    checked.__hug_request__ = True
     if api_key:
         checked.__hug_api_key__ = True
     return checked

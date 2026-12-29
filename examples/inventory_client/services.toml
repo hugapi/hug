@@ -1,0 +1,5 @@
+[services.inventory]
+transport = "local"
+module = "api"
+group = "routes"
+interface = "catalog.pyi"

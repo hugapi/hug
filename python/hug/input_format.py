@@ -62,7 +62,7 @@ def upload(value, *, context=None):
 upload.__hug_codec__ = True
 
 
-def decode(content, pairs):
+def decode(content, pairs, app, method, path):
     import base64
     import json
 
@@ -88,6 +88,22 @@ def decode(content, pairs):
         }
     else:
         data = form(content)
-    return json.dumps(data).encode(), [
+        from ._registry import bindings
+        from ._signatures import signature
+        from .types import smart_boolean
+
+        for entry in bindings(app):
+            if entry.kind != method or entry.name != path:
+                continue
+            for key, p in signature(entry.function).parameters.items():
+                if key in data and p.annotation in (int, float, bool):
+                    try:
+                        data[key] = (
+                            smart_boolean if p.annotation is bool else p.annotation
+                        )(data[key])
+                    except (KeyError, ValueError):
+                        raise ValueError("Invalid form value.") from None
+            break
+    return json.dumps(data, allow_nan=False).encode(), [
         (k, v) for k, v in pairs if k.lower() not in ("content-type", "content-length")
     ] + [("content-type", "application/json")]

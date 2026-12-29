@@ -180,7 +180,7 @@ impl App {
     // Only an explicit rejection from the callback may cross the public
     // boundary. Conversion failures and unrelated exceptions stay private.
     fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Outcome> {
-        self.call_with_file(py, args, authorization, None, projected)
+        self.call_with_file(py, args, authorization, None, None, projected)
     }
 
     fn call_with_file<T>(
@@ -188,6 +188,7 @@ impl App {
         py: Python<'_>,
         args: Inputs,
         authorization: Option<&str>,
+        request: Option<web::RequestData>,
         upload: Option<web::Upload>,
         decode: fn(&Bound<'_, PyAny>) -> PyResult<T>,
     ) -> PyResult<Outcome<T>> {
@@ -195,7 +196,16 @@ impl App {
         if let Some(file) = upload {
             kwargs.set_item(file.name, pyo3::types::PyBytes::new(py, &file.bytes))?;
         }
-        match self.function.bind(py).call((authorization,), Some(&kwargs)) {
+        let function = self.function.bind(py);
+        let result = if let Some((path, headers, context)) = request {
+            function.call(
+                (authorization, path, headers, context.as_deref()),
+                Some(&kwargs),
+            )
+        } else {
+            function.call((authorization,), Some(&kwargs))
+        };
+        match result {
             Ok(result) => decode(&result).map(Outcome::Success),
             Err(error) if error.is_instance_of::<_BusyRefusal>(py) && !web::cancelled() => {
                 Ok(Outcome::Busy)

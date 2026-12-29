@@ -83,7 +83,22 @@ class Application:
         if (await receive())["type"] != "lifespan.startup" or self._pool is not None:
             raise RuntimeError("Expected one ASGI lifespan per application.")
         loop = asyncio.get_running_loop()
+        self._streams = set()
         for route in bindings(self._app):
+            if route.kind == "stream":
+                if (
+                    "{" in route.name
+                    or self._negotiation
+                    or vars(self._app).get("__hug_middleware__")
+                ):
+                    await send(
+                        {
+                            "type": "lifespan.startup.failed",
+                            "message": "Use fixed stream paths without response negotiation or middleware.",
+                        }
+                    )
+                    return
+                self._streams.add(route.name)
             if not route.http:
                 continue
             if route.kind not in (*_HTTP, "stream") or any(
@@ -98,6 +113,8 @@ class Application:
                 )
                 return
         self._pool = ThreadPoolExecutor(max_workers=1)
+        self._stream_pool = ThreadPoolExecutor(max_workers=2)
+        self._stream_pending = set()
         self._client = TestClient(
             self._app,
             default_version=self._default_version,
@@ -123,11 +140,13 @@ class Application:
             # Queue cleanup behind any native request still in flight, on
             # the same thread that opened the application resources.
             try:
+                await asyncio.gather(*self._stream_pending, return_exceptions=True)
                 await loop.run_in_executor(self._pool, self._client.close)
                 closed = True
             except Exception:  # noqa: BLE001 - keep resource details private
                 closed = False
             finally:
+                self._stream_pool.shutdown(wait=False)
                 self._pool.shutdown(wait=False)
                 self._pool = None
         if closed:
@@ -242,13 +261,21 @@ class Application:
         started = False
         stopped = False
 
+        watcher = None
+
+        async def disconnected():
+            nonlocal stopped
+            if (await receive())["type"] == "http.disconnect":
+                stopped = True
+
         async def deliver(item):
-            nonlocal started
+            nonlocal started, watcher
             if stopped:
                 raise BrokenPipeError
             async with asyncio.timeout(10):
                 if isinstance(item, list):
                     started = True
+                    watcher = asyncio.create_task(disconnected())
                     fields = [(k.encode("ascii"), v.encode("latin1")) for k, v in item]
                     await send(
                         {
@@ -263,10 +290,18 @@ class Application:
                     )
 
         def emit(item):
+            if stopped or not self._ready:
+                raise BrokenPipeError
+            if item is None:
+                return
             # Wait for downstream backpressure before polling the native stream.
             asyncio.run_coroutine_threadsafe(deliver(item), loop).result()
 
-        request = self._pool.submit(
+        streaming = scope["path"][len(self._prefix) :] in self._streams
+        if streaming and len(self._stream_pending) >= 2:
+            return await _reply(send, 503)
+        pool = self._stream_pool if streaming else self._pool
+        request = pool.submit(
             self._client.request,
             method,
             target,
@@ -275,6 +310,9 @@ class Application:
             _emit=emit,
         )
         future = asyncio.wrap_future(request)
+        if streaming:
+            self._stream_pending.add(future)
+            future.add_done_callback(self._stream_pending.discard)
         self._pending.add(future)
         future.add_done_callback(self._pending.discard)
         try:
@@ -288,11 +326,22 @@ class Application:
         except ValueError:
             return await _reply(send, 400)
         except OSError:
+            if stopped or not self._ready:
+                return
             if started:
                 raise
             return await _reply(send, 500)
+        finally:
+            if watcher:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
+        if stopped:
+            return
         if started:
             await send({"type": "http.response.body", "body": b""})
+            if self._after:
+                async with asyncio.timeout(5):
+                    await self._after(scope, 200)
             return
         fields = [
             (k.lower().encode("ascii"), v.encode("latin1"))

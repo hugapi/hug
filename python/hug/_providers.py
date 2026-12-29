@@ -274,7 +274,7 @@ def protected_form(handler):
     return invoke
 
 
-def bind(handler, roots, blocking, asynchronous, bridge, *, page=False):
+def bind(handler, roots, blocking, asynchronous, bridge, *, page=False, propagate=None):
     if page:
         if roots and set(roots) != {"_actor"}:
             raise ValueError("Component pages accept one _actor provider")
@@ -300,7 +300,9 @@ def bind(handler, roots, blocking, asynchronous, bridge, *, page=False):
             return execute(request, context, kwargs)
         except (PermissionError, _native._BusyRefusal):
             raise
-        except Exception:  # noqa: BLE001 - keep untrusted exception text out of logs
+        except Exception as exc:
+            if propagate and propagate(exc):
+                raise
             raise RuntimeError("Protected operation failed") from None
 
     def execute(request, context, kwargs):

@@ -65,6 +65,63 @@ def probe(key, old):
             raise RuntimeError("external access disabled")
 
     sys.addaudithook(offline)
+    if key == "exports":
+        import inspect
+        from importlib import metadata
+
+        return {
+            "names": sorted(n for n in vars(hug) if not n.startswith("_")),
+            "dependencies": sorted(metadata.requires("hug") or [])
+            if not old
+            else ["falcon>=2,<5", "requests>=2.33"],
+            "public_functions": sorted(
+                n
+                for n, f in vars(hug).items()
+                if not n.startswith("_") and inspect.isfunction(f)
+            ),
+        }
+    if key == "local_options":
+        events = []
+
+        @hug.directive()
+        def identity(**kwargs):
+            events.append("inject")
+            return "actor"
+
+        def permit(**kwargs):
+            events.append("check")
+
+        def deny(**kwargs):
+            events.append("deny")
+            return {"denied": True}
+
+        @hug.local(
+            requires=permit, transform=lambda x: x * 2, output=str, on_invalid=False
+        )
+        def twice(n: int, actor: identity):
+            events.append(actor)
+            return n
+
+        @hug.local(requires=deny)
+        def hidden():
+            raise AssertionError("denied call ran")
+
+        @hug.local(validate=False)
+        def unchecked(n: int):
+            return n
+
+        class Calculator:
+            @hug.local()
+            def add(self, a: int, b: int):
+                return a + b
+
+        return [
+            twice("3"),
+            hidden(),
+            unchecked("2"),
+            Calculator().add("3", "4"),
+            events,
+        ]
     if key == "local":
 
         @hug.local()
@@ -149,7 +206,37 @@ def inventory(root):
         api[str(p.relative_to(root))] = sorted(
             n for n in names if not n.startswith("_")
         )
-    return {"revision": BASE, "lines": files, "public_candidates": api}
+    modules = {}
+    for name in files:
+        if not name.endswith(".py"):
+            continue
+        tree = ast.parse((root / name).read_bytes())
+        modules[name] = {
+            "imports": sorted(
+                {
+                    node.module if isinstance(node, ast.ImportFrom) else alias.name
+                    for node in ast.walk(tree)
+                    if isinstance(node, (ast.ImportFrom, ast.Import))
+                    for alias in node.names
+                    if not isinstance(node, ast.ImportFrom) or node.module
+                }
+            ),
+            "interfaces": [
+                ast.unparse(d.func if isinstance(d, ast.Call) else d)
+                for node in ast.walk(tree)
+                if isinstance(
+                    node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+                )
+                for d in node.decorator_list
+            ],
+            "probe": name[9:-3] in CASES,
+        }
+    return {
+        "revision": BASE,
+        "lines": files,
+        "public_candidates": api,
+        "examples": modules,
+    }
 
 
 def main():
@@ -162,7 +249,7 @@ def main():
         )
         report = inventory(root)
         report["cases"] = {}
-        for key in ["local", *CASES]:
+        for key in ["exports", "local", "local_options", *CASES]:
             pair = []
             for exe, mode in [(sys.argv[1], "old"), (sys.executable, "new")]:
                 p = subprocess.run(
@@ -178,6 +265,9 @@ def main():
                     if p.returncode
                     else json.loads(p.stdout.splitlines()[-1])
                 )
+            if key == "exports":
+                report["exports"] = {"oracle": pair[0], "candidate": pair[1]}
+                continue
             report["cases"][key] = {
                 "oracle": pair[0],
                 "candidate": pair[1],
