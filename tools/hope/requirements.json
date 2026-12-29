@@ -4347,6 +4347,7 @@
       "tests/test_use_contracts.py::Inventory.test_calendar",
       "tests/test_use_contracts.py::Inventory.test_scalar_lists",
       "tests/test_use_contracts.py::Inventory.test_record_contract",
+      "tests/test_use_contracts.py::Inventory.test_record_scalars",
       "tests/test_use_contracts.py::Inventory.test_record_stub_restrictions"
     ],
     "gap": ""

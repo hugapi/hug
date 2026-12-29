@@ -2197,6 +2197,9 @@ def _http_routes(target, plans, bridge):
 def describe_formats(fields, properties):
     """Attach codec metadata only to leaves already in the public native plan."""
     for path, schema in getattr(fields, "formats", {}).items():
+        if path in properties:  # Query parameters keep their full dotted names.
+            properties[path].update(schema)
+            continue
         node = {"properties": properties}
         for part in path.split("."):
             node = node.get("items", node).get("properties", {}).get(part)

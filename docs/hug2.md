@@ -252,7 +252,13 @@ a timer explicitly with `hug.directives.Timer`.
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
 | Models | `args=`, `hug.types.Schema`, Pydantic v2, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
-| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Scalar clients support explicit stubs. |
+| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Explicit stubs cover scalars, bounded lists and closed records on Local, HTTP and named MCP. |
+
+For a local WSGI host, pass `hug.wsgi.Application(routes, host="127.0.0.1:8080")`
+to a WSGI server after importing `hug.wsgi`. This opt-in adapter opens a legacy
+test client per request. It requires an exact Host and plain HTTP, rejects
+transfer encoding and accepts up to 65,536 bytes with a known Content-Length.
+Use [ASGI](asgi.md) for application-wide lifespan and streaming.
 
 Supply `versions=1` or `versions=range(2,5)` for explicit /v1 or /v2 through /v4
 routes. Use distinct function names for import-free review. X-API-Version and

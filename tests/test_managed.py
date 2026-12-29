@@ -2137,6 +2137,63 @@ def other(request):return request.path
         with hug.TestClient(app) as c:
             self.assertEqual(c.get("/row").text, "['count']")
 
+    def test_wsgi_loopback(self):
+        from contextlib import closing
+        from http.client import HTTPConnection
+        from wsgiref.simple_server import make_server
+
+        from hug.wsgi import Application
+
+        app = hug.Group()
+        calls = []
+
+        @app.post("/sum")
+        def add(a: int, b: int) -> int:
+            calls.append((a, b))
+            return a + b
+
+        @app.get(
+            "/private",
+            requires=hug.auth.bearer(lambda key: "buyer" if key == "fixture" else None),
+        )
+        def private(user: hug.directives.user) -> str:
+            return user
+
+        with make_server("127.0.0.1", 0, None) as server:
+            host = f"127.0.0.1:{server.server_port}"
+            server.set_app(Application(app, host=host))
+            thread = threading.Thread(
+                target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+            )
+            thread.start()
+
+            def request(path, body=None, **headers):
+                with closing(HTTPConnection(host, timeout=5)) as client:
+                    if body is not None:
+                        headers["Content-Type"] = "application/json"
+                    client.request(
+                        "POST" if body is not None else "GET", path, body, headers
+                    )
+                    response = client.getresponse()
+                    return response.status, response.read()
+
+            try:
+                valid = b'{"a":3,"b":5}'
+                self.assertEqual(request("/sum", valid), (200, b"8"))
+                self.assertEqual(request("/sum", b'{"a":3}')[0], 400)
+                self.assertEqual(request("/sum", valid, Host="localhost")[0], 403)
+                self.assertEqual(request("/sum", b" " * 65537)[0], 413)
+                self.assertEqual(request("/private")[0], 401)
+                self.assertEqual(
+                    request("/private", Authorization="Bearer fixture"),
+                    (200, b'"buyer"'),
+                )
+                self.assertEqual(calls, [(3, 5)])
+            finally:
+                server.shutdown()
+                thread.join(5)
+            self.assertFalse(thread.is_alive())
+
     def test_negotiation_middleware_and_wsgi(self):
         from io import BytesIO
 
