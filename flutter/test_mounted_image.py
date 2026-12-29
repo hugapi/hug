@@ -29,8 +29,8 @@ class MountedImage(unittest.TestCase):
         session = runtime.Session()
         if guarded:
             settings.update(page="/member", sign_in=True)
-        module = runtime._worker._load(path)
-        runtime._worker._async_worker(
+        module = runtime.rendering.load(path)
+        runtime.rendering.async_worker(
             lambda aw: runtime.prepare(session, module, path, names, aw, text, settings)
         )
         return session
