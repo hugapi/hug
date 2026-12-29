@@ -39,6 +39,7 @@ def arrange(page, root):
         for p in [root / "app.py", root / "design.py", root / "surface.json"]
     }
     sidecar = root / "surface.style.json"
+    overlay = root / "surface.style.2.json"
     previous = sidecar.read_bytes()
     with launch(root) as process:
         try:
@@ -58,18 +59,19 @@ def arrange(page, root):
             page.locator("output").filter(has_text="Saved").wait_for()
         finally:
             process.terminate()
-    saved = sidecar.read_bytes()
-    assert saved != previous
+    saved = overlay.read_bytes()
+    assert sidecar.read_bytes() == previous
     with launch(root) as process:
         try:
             page.goto(process.stdout.readline().strip())
             page.get_by_role("button", name="Move estimate later").wait_for()
-            for operation, expected in [("undo", previous), ("redo", saved)]:
+            for operation, expected in [("undo", None), ("redo", saved)]:
                 page.locator("#" + operation).press("Enter")
                 page.wait_for_selector("#save:enabled")
                 page.locator("#save").press("Enter")
                 page.locator("output").filter(has_text="Saved").wait_for()
-                assert sidecar.read_bytes() == expected
+                assert sidecar.read_bytes() == previous
+                assert (overlay.read_bytes() if overlay.exists() else None) == expected
         finally:
             process.terminate()
     assert all(path.read_bytes() == data for path, data in files.items())

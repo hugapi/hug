@@ -49,8 +49,25 @@ class SurfaceTests(unittest.TestCase):
             {"@root": ["group"]},
             {"@root": [[], None]},
         ]:
-            with self.subTest(order=invalid), self.assertRaises((ValueError, TypeError)):
+            with (
+                self.subTest(order=invalid),
+                self.assertRaises((ValueError, TypeError)),
+            ):
                 change(invalid)
+        with self.assertRaisesRegex(ValueError, "Reset order"):
+            change({"@root": ["other", "group"], "ghost": ["right", "left"]})
+        self.assertIs(model["root"]["children"][0], group)
+        with self.assertRaisesRegex(ValueError, "six-digit"):
+            apply_style(
+                model,
+                {
+                    "version": VERSION,
+                    "tokens": {"paper": "invalid"},
+                    "orders": {"group": ["right", "left"]},
+                },
+            )
+        self.assertIs(group["children"][0], left)
+        self.assertEqual(model["tokens"], {})
         change({"@root": ["other", "group"], "group": ["right", "left"]})
         self.assertIs(model["root"]["children"][1], group)
         self.assertEqual(group["children"], [right, pinned, left])

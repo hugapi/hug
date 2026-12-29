@@ -21,6 +21,7 @@ class Session:
     def __init__(self, root):
         self.source = root / "surface.json"
         self.path = root / "surface.style.json"
+        self.ordered = root / "surface.style.2.json"
         self.before = self.snapshot()
         self.accepted = None
         self.history = History(self.source, self.before)
@@ -51,21 +52,24 @@ class Session:
         raise StudioError("Unknown surface operation.")
 
     def snapshot(self):
-        for p in (self.source, self.path):
+        for p in (self.source, self.path, self.ordered):
             if p.is_symlink() or (
                 p.exists() and (not p.is_file() or p.stat().st_size > 1024 * 1024)
             ):
                 raise ValueError("Choose regular documents up to one MiB")
-        return (
-            self.source.read_bytes(),
-            self.path.read_bytes() if self.path.exists() else None,
-        )
+        if hasattr(surface, "style_snapshot"):
+            active, legacy = surface.style_snapshot(self.source)
+        else:
+            if self.ordered.exists():
+                raise ValueError("Install the matching Hug core for ordered layouts")
+            active = legacy = self.path.read_bytes() if self.path.exists() else None
+        return self.source.read_bytes(), active, legacy
 
     def review(self, style=None, undo=False, redo=False):
         self.accepted = None
         if self.snapshot() != self.before:
             raise ValueError("Files changed on disk. Reopen Studio.")
-        source, old = self.before
+        source, old, legacy = self.before
         model = validate(json.loads(source))
         base = hashlib.sha256(source).hexdigest()
         if (
@@ -80,6 +84,15 @@ class Session:
             next_bytes = self.history.target(step)
         elif style is not None:
             style = dict(style, base=base)
+            style.pop("previousStyle", None)
+            if style.get("orders") == {}:
+                style.pop("orders")
+            if "orders" in style and not hasattr(surface, "style_snapshot"):
+                raise ValueError("Install the matching Hug core for ordered layouts")
+            if old != legacy or "orders" in style:
+                style["previousStyle"] = (
+                    hashlib.sha256(legacy).hexdigest() if legacy is not None else None
+                )
             if style.get("layout") == model["root"]["kind"]:
                 style.pop("layout")
             next_bytes = (
@@ -94,6 +107,13 @@ class Session:
             if next_bytes is not None
             else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
         )
+        ordered = isinstance(settings, dict) and "previousStyle" in settings
+        if ordered:
+            digest = hashlib.sha256(legacy).hexdigest() if legacy is not None else None
+            if settings.pop("previousStyle") != digest:
+                raise ValueError("The fallback style changed. Reopen Studio.")
+        elif old != legacy and next_bytes != legacy:
+            raise ValueError("Restore the fallback style before changing it.")
         inherited = {key: item["kind"] for key, item in named_layouts(model).items()}
         field_defaults = {
             key: {name: field.get(name) for name in ("label", "hint", "control")}
@@ -101,7 +121,9 @@ class Session:
         }
         inherited_tokens = model["tokens"].copy()
         # Older 3.0 alpha cores have no ordering support.
-        groups = surface.child_orders(model) if hasattr(surface, "child_orders") else {}
+        groups = (
+            surface.child_orders(model) if hasattr(surface, "style_snapshot") else {}
+        )
         stale_orders = []
         ignored = []
         changed = isinstance(settings, dict) and settings.get("base", base) != base
@@ -143,8 +165,8 @@ class Session:
             difflib.unified_diff(
                 (old or b"").decode().splitlines(True),
                 (next_bytes or b"").decode().splitlines(True),
-                "saved",
-                "proposed",
+                self.ordered.name if old != legacy else self.path.name,
+                self.ordered.name if ordered else self.path.name,
             )
         )
         ticket = None
@@ -154,6 +176,7 @@ class Session:
         return {
             "childOrders": groups,
             "staleOrders": stale_orders,
+            "styleFile": self.ordered.name if ordered else self.path.name,
             "fieldDefaults": field_defaults,
             "tokenNames": [
                 "paper",
@@ -193,28 +216,37 @@ class Session:
         _, data, step = self.accepted
         self.accepted = None
         self.history.commit(data, step, lambda: self.write(data))
-        self.before = self.before[0], data
+        extended = data is not None and "previousStyle" in json.loads(data)
+        self.before = self.before[0], data, self.before[2] if extended else data
         return self.review()
 
     def write(self, data):
+        _, old, legacy = self.before
+        extended = data is not None and "previousStyle" in json.loads(data)
+        path = self.ordered if extended or old != legacy else self.path
+        replacing = old != legacy if path == self.ordered else legacy is not None
+        # The first ordering edit creates a complete overlay. Undo back to
+        # its exact fallback removes only the overlay, in one filesystem step.
+        if old != legacy and not extended:
+            if data != legacy:
+                raise ValueError("Fallback style changed. Reopen Studio.")
+            data = None
         temp = None
         try:
             if data is not None:
-                with tempfile.NamedTemporaryFile(
-                    dir=self.path.parent, delete=False
-                ) as f:
+                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
                     temp = Path(f.name)
-                    if self.before[1] is not None:
-                        os.chmod(temp, self.path.stat().st_mode & 0o777)
+                    if replacing:
+                        os.chmod(temp, path.stat().st_mode & 0o777)
                     f.write(data)
             if self.snapshot() != self.before:
                 raise ValueError("Files changed on disk. Reopen Studio.")
             if data is None:
-                self.path.unlink()
-            elif self.before[1] is None:
-                os.link(temp, self.path)
+                path.unlink()
+            elif replacing:
+                os.replace(temp, path)
             else:
-                os.replace(temp, self.path)
+                os.link(temp, path)
         finally:
             if temp:
                 temp.unlink(missing_ok=True)

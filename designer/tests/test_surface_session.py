@@ -53,12 +53,12 @@ class SurfaceSession(unittest.TestCase):
         style = dict(view["style"], orders={"@root": ["notes", "stats"]})
         review = session.review(style)
         self.assertIn('"orders"', review["diff"])
-        self.assertFalse(session.path.exists())
+        self.assertFalse(session.ordered.exists())
         session.save(review["ticket"])
         self.assertEqual(load(path)["root"]["children"][0]["key"], "notes")
         second = Session(path.parent)
         second.save(second.review(undo=True)["ticket"])
-        self.assertFalse(second.path.exists())
+        self.assertFalse(second.ordered.exists())
         second.save(second.review(redo=True)["ticket"])
         self.assertEqual(path.read_bytes(), original)
         children.append(node("row", key="extra"))
@@ -74,6 +74,39 @@ class SurfaceSession(unittest.TestCase):
         view["style"].pop("orders")
         third.save(third.review(view["style"])["ticket"])
         self.assertEqual(load(path), model)
+
+    @unittest.skipUnless(
+        hasattr(surface, "style_snapshot"), "requires ordered surface core"
+    )
+    def test_preserve_original_style_and_refuse_fallback_changes(self):
+        path = self.session.source
+        model = load(path)
+        model["root"]["children"].append(node("column", key="more"))
+        save(model, path)
+        prior = b'{ "tokens": {"gap":"3px"}, "version":"hug.surface/1"}\r\n'
+        self.session.path.write_bytes(prior)
+        editor = Session(path.parent)
+        style = dict(editor.review()["style"], orders={"@root": ["more", "stats"]})
+        review = editor.review(style)
+        self.assertEqual(review["styleFile"], "surface.style.2.json")
+        editor.save(review["ticket"])
+        self.assertEqual(editor.path.read_bytes(), prior)
+        saved = editor.ordered.read_bytes()
+        ticket = editor.review(undo=True)["ticket"]
+        editor.path.write_bytes(prior + b" ")
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            editor.save(ticket)
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            load(path)
+        self.assertEqual(editor.ordered.read_bytes(), saved)
+        editor.path.write_bytes(prior)
+        restored = Session(path.parent)
+        restored.save(restored.review(undo=True)["ticket"])
+        self.assertFalse(editor.ordered.exists())
+        self.assertEqual(editor.path.read_bytes(), prior)
+        restored.save(restored.review(redo=True)["ticket"])
+        self.assertEqual(editor.ordered.read_bytes(), saved)
+        self.assertEqual(load(path)["tokens"]["gap"], "3px")
 
     def test_restart_redo_exact_bytes_and_branch(self):
         path = self.session.path

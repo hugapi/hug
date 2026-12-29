@@ -369,7 +369,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
             child: preview(model['root'], color(tokens['ink']) ?? Colors.black),
           ),
         ),
-        const Text('surface.style.json'),
+        Text(result['styleFile'] ?? 'surface.style.json'),
         SelectableText(
           dirty ? 'Unreviewed edits' : result['diff'],
           style: const TextStyle(fontFamily: 'monospace'),

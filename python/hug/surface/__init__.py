@@ -5,6 +5,7 @@ import json
 import re
 import unicodedata
 import warnings
+from copy import deepcopy
 from pathlib import Path
 
 from .._components import _Layout, _Text
@@ -421,17 +422,49 @@ def validate(model):
     return model
 
 
+def style_snapshot(path):
+    """Return the active style and the exact fallback readable by earlier cores."""
+    source = Path(path)
+    previous, current = (
+        source.with_suffix(s) for s in (".style.json", ".style.2.json")
+    )
+    for file in (previous, current):
+        if file.is_symlink() or (file.exists() and not file.is_file()):
+            raise ValueError("Choose a regular style file")
+    legacy = previous.read_bytes() if previous.exists() else None
+    if legacy is not None:
+        original = json.loads(legacy)
+        if isinstance(original, dict) and (
+            "previousStyle" in original or "orders" in original
+        ):
+            raise ValueError("Store ordered layouts in the version 2 style file")
+    if not current.exists():
+        return legacy, legacy
+    active = current.read_bytes()
+    settings = json.loads(active)
+    digest = hashlib.sha256(legacy).hexdigest() if legacy is not None else None
+    if (
+        not isinstance(settings, dict)
+        or "previousStyle" not in settings
+        or settings["previousStyle"] != digest
+    ):
+        raise ValueError(
+            f"Check {current.name} against {previous.name}. Restore the original fallback or move the newer style aside before reopening."
+        )
+    return active, legacy
+
+
 def load(path):
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError("Choose a regular document")
     source = path.read_bytes()
     model = validate(json.loads(source))
-    style = path.with_suffix(".style.json")
-    if style.is_symlink():
-        raise ValueError("Choose a regular style file")
-    if style.exists():
-        settings = json.loads(style.read_text(encoding="utf-8"))
+    active, _ = style_snapshot(path)
+    if active is not None:
+        settings = json.loads(active)
+        if isinstance(settings, dict):
+            settings.pop("previousStyle", None)
         changed = (
             isinstance(settings, dict)
             and "base" in settings
@@ -566,6 +599,17 @@ def _order_children(model, orders, stale):
 
 
 def apply_style(model, style, *, stale_controls=None, stale_orders=None):
+    """Check the whole proposal before editing any caller-owned node."""
+    _apply_style(
+        deepcopy(model),
+        style,
+        [] if stale_controls is not None else None,
+        [] if stale_orders is not None else None,
+    )
+    return _apply_style(model, style, stale_controls, stale_orders)
+
+
+def _apply_style(model, style, stale_controls, stale_orders):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}

@@ -35,7 +35,7 @@ def main():
             PATH=f"{launcher.parent}:/usr/bin:/bin",
         )
         source = Path("surface.json")
-        sidecar = Path("surface.style.json")
+        sidecar = Path("surface.style.2.json")
         script = Path("app.py")
         code = b"# Keep me\nraise RuntimeError('Never import')\n"
         script.write_bytes(code)
@@ -97,6 +97,8 @@ def main():
             wait(lambda: visible("Saved"), "Missing undo confirmation")
             wait(lambda: visible("row · proof_footer"), "Undo lost inheritance")
             wait(lambda: visible("1 · record"), "Restore order")
+            tap("Move estimate earlier")
+            wait(lambda: visible("1 · estimate"), "Reorder after undo")
             review("#234567")
             tap("Save")
             wait(sidecar.exists, "No second save")
