@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hug-ai-preview"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.12,<3", "httpx>=0.28,<1"]
+
+[tool.setuptools]
+packages = ["hug_ai"]
