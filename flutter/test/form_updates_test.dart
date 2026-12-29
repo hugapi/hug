@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/controls.dart';
@@ -50,6 +51,43 @@ void main() {
   final inputs = find.byType(TextField);
   TextField field(WidgetTester tester, int index) =>
       tester.widget<TextField>(inputs.at(index));
+
+  testWidgets('the submit key target can revisit the end of a long result', (
+    tester,
+  ) async {
+    var calls = 0;
+    final output = List.generate(80, (n) => 'Line $n').join('\n');
+    await tester.pumpWidget(
+      page([], (_) async {
+        calls++;
+        return {'result': output};
+      }, options: {'initial_action': true}),
+    );
+    await tester.pumpAndSettle();
+    final action = tester
+        .widget<FilledButton>(find.byType(FilledButton))
+        .focusNode!;
+    expect(action.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    expect(position.maxScrollExtent, greaterThan(600));
+    position.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(action.hasFocus, isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text(output)).dy, lessThanOrEqualTo(600));
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Save')).dy, greaterThanOrEqualTo(0));
+    expect(action.hasFocus, isTrue);
+    expect(calls, 1);
+  }, skip: kIsWeb);
 
   testWidgets('label and order edits retain focus, selection and validation', (
     tester,

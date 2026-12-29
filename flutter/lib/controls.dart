@@ -1657,9 +1657,28 @@ class _HugFormState extends State<HugForm> {
         textAlign: TextAlign.center,
       ),
     );
-    return widget.inert && widget.actionBuilder != null
-        ? widget.actionBuilder!(button)
-        : button;
+    if (widget.inert) return widget.actionBuilder?.call(button) ?? button;
+    // Desktop scroll views need not inherit a primary controller. Let the
+    // focused action reveal the last line without moving focus or resubmitting.
+    // Browsers already handle these keys at the page level.
+    if (kIsWeb) return button;
+    return CallbackShortcuts(
+      bindings: {
+        if (_result != null || _error != null) ...{
+          const SingleActivator(LogicalKeyboardKey.end, control: true): () {
+            final outcome = _outcomeKey.currentContext;
+            if (outcome != null) {
+              Scrollable.ensureVisible(outcome, alignment: 1);
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.home, control: true): () {
+            final action = _button.context;
+            if (action != null) Scrollable.ensureVisible(action);
+          },
+        },
+      },
+      child: button,
+    );
   }
 
   Widget _idleHeading(BuildContext context) {

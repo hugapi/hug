@@ -6563,6 +6563,22 @@
     "state": "Draft"
   },
   {
+    "id": "326-revisit-result",
+    "hope": "326",
+    "section": "Shared behavior",
+    "area": "Flutter",
+    "category": "example",
+    "description": "Return to the last line of a native form result and back to its action without submitting again.",
+    "source": [
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/form_updates_test.dart::the submit key target can revisit the end of a long result"
+    ],
+    "gap": "Native widget test. The postcard comparison still needs separate visual review."
+  },
+  {
     "id": "326-proof",
     "hope": "326",
     "section": "Evidence before release",

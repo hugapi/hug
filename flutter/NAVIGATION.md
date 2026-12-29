@@ -117,3 +117,11 @@ A protocol 28 tag alone does not establish support for this combination.
 The CLI requires the renderer capability `REVIEWED_NUMERIC_FOCUS`. Before
 launching, studio must also find the selected node in the CLI's static
 description. This protects against mixing versions in either direction.
+
+## Returning to a long result
+
+In a native form, tab back to the submit button after revisiting the
+inputs. Press **Ctrl+End** to reveal the last line of the response.
+**Ctrl+Home** brings the button back into view. Neither key submits the
+form again. In a text field these shortcuts still move the caret.
+The browser keeps its own page scrolling shortcuts.
