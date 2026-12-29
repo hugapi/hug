@@ -97,3 +97,18 @@ class RegistrationConflicts(unittest.TestCase):
             PRELUDE + "hug.get(address())(first)\nhug.post(address())(second)\n"
         )
         self.assertEqual(self.check("--json", status=0), [])
+
+    def test_composed_conflicts_name_both_sources_without_computed_values(self):
+        for name in ("first", "second"):
+            (self.root / f"{name}.py").write_text(
+                PRELUDE + "group = hug.Group()\ngroup.put(address())(first)\n"
+            )
+        self.file.write_text(
+            "import hug, first, second\napp = hug.Group()\n"
+            "app.include(first.group)\napp.include(second.group)\n"
+        )
+        (issue,) = self.check("--json")
+        self.assertEqual(issue["code"], "HUG-ROUTE-001")
+        self.assertIn("PUT", issue["reason"])
+        self.assertEqual(Path(issue["file"]).name, "second.py")
+        self.assertEqual(Path(issue["related"]["file"]).name, "first.py")

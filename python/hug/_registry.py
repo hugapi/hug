@@ -3,6 +3,7 @@
 import inspect
 import sys
 from collections.abc import Awaitable, Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
@@ -24,23 +25,26 @@ _METHODS = {
 }
 
 
-class _Operation(TypedDict, total=False):
+class _StreamOptions(TypedDict, total=False):
     """Named options shared by the method decorators."""
 
     provide: Mapping[str, Callable] | None
-    timeout_ms: int | None
     tags: tuple[str, ...] | list[str]
     operation_id: str | None
-    status: int
-    responses: Mapping[int, Any]
-    response_headers: Mapping[str, str]
-    media_type: str | None
     security: Mapping[str, Mapping[str, Any]]
     inputs: Mapping[
         str,
         tuple[Literal["header", "cookie", "query"], str]
         | tuple[Literal["body"], Literal[""]],
     ]
+
+
+class _Operation(_StreamOptions, total=False):
+    timeout_ms: int | None
+    status: int
+    responses: Mapping[int, Any]
+    response_headers: Mapping[str, str]
+    media_type: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +90,12 @@ class _RouteError(ValueError):
 class _RegistrationConflict(ValueError):
     """Keep registration locations separate from the local exception message."""
 
-    def __init__(self, message, filename, first, second, method=None):
+    def __init__(self, message, previous, entry, method=None):
+        filename = entry.module_file
+        self.previous_file = previous.module_file
+        first, second = previous.line, entry.line
+        if filename and self.previous_file and filename != self.previous_file:
+            message += f" See {self.previous_file}:{first} and {filename}:{second}."
         super().__init__(message)
         self.filename = filename
         self.first = first
@@ -102,6 +111,15 @@ def bindings(module: ModuleType) -> tuple[Registration, ...]:
 def declarations(module):
     """Include unmounted declarations only for discovery and exposure guards."""
     return bindings(module) + tuple(vars(module).get("__hug_group_entries__", ()))
+
+
+def _tags(values):
+    if isinstance(values, str):
+        raise TypeError("Supply a sequence of tags.")
+    result = tuple(values)
+    if not all(isinstance(tag, str) and tag.strip() for tag in result):
+        raise ValueError("Use a nonempty string for each tag.")
+    return result
 
 
 def _selection(include):
@@ -233,14 +251,19 @@ def _register(
             title=title,
             button=button,
             aliases=tuple(_word(a) for a in aliases),
-            callbacks=(callback,) if callback else (),
-            tags=tuple(tags),
+            callbacks=(callback,) if callback is not None else (),
+            tags=_tags(tags),
             operation_id=operation_id,
             status=status,
             media_type=media_type,
             response_headers=MappingProxyType(dict(response_headers or {})),
             responses=MappingProxyType(dict(responses or {})),
-            security=MappingProxyType(dict(security or {})),
+            security=MappingProxyType(
+                {
+                    name: deepcopy(dict(scheme))
+                    for name, scheme in (security or {}).items()
+                }
+            ),
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
         )
@@ -340,12 +363,24 @@ def stream(
     path: str,
     include: _Include | None = None,
     *,
-    provide: Mapping[str, Callable] | None = None,
     format: _StreamFormat = "ndjson",
+    **options: Unpack[_StreamOptions],
 ) -> Callable[[_F], _F]:
     """Stream projected JSON values as NDJSON lines or server-sent events."""
+    return _stream(None, path, include, format, options)
+
+
+def _stream(group, path, include, stream_format, options):
+    for key in options:
+        if key not in _StreamOptions.__annotations__:
+            raise TypeError(f"Unknown stream option {key!r}.")
     return _register(
-        "stream", path, include=include, provide=provide, stream_format=format
+        "stream",
+        path,
+        include=include,
+        group=group,
+        stream_format=stream_format,
+        **options,
     )
 
 
@@ -566,9 +601,8 @@ def _extend(namespace, additions):
                     ):
                         raise _RegistrationConflict(
                             f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
-                            entry.module_file,
-                            previous.line,
-                            line,
+                            previous,
+                            entry,
                         )
                     continue
                 else:
@@ -578,9 +612,8 @@ def _extend(namespace, additions):
                     raise _RegistrationConflict(
                         f"Duplicate {method} {label} at lines {previous.line} and {line}. "
                         "Give each registration a distinct name or path.",
-                        entry.module_file,
-                        previous.line,
-                        line,
+                        previous,
+                        entry,
                         method,
                     )
         entries.append(entry)
@@ -607,7 +640,7 @@ class Group:
     ):
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
-        self.tags = tuple(tags)
+        self.tags = _tags(tags)
         self.provide = dict(provide or {})
         if any(
             not k.startswith("_") or not callable(v) for k, v in self.provide.items()
@@ -615,7 +648,7 @@ class Group:
             raise ValueError("Bind providers to private parameters such as _actor.")
         if callback is not None and not callable(callback):
             raise TypeError("Use a callable group callback.")
-        self.callbacks = (callback,) if callback else ()
+        self.callbacks = (callback,) if callback is not None else ()
         self.title, self.version = title, version
         self.__hug_docs__ = (
             {
@@ -758,11 +791,14 @@ class Group:
         return self.route("options", path, include, **options)
 
     def stream(
-        self, path, include=None, *, format: _StreamFormat = "ndjson", **options
-    ):
-        return _register(
-            "stream", path, include=include, group=self, stream_format=format, **options
-        )
+        self,
+        path: str,
+        include: _Include | None = None,
+        *,
+        format: _StreamFormat = "ndjson",
+        **options: Unpack[_StreamOptions],
+    ) -> Callable[[_F], _F]:
+        return _stream(self, path, include, format, options)
 
 
 def _prefix(value):

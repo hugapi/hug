@@ -135,6 +135,28 @@ class ApplicationOpenAPI(unittest.TestCase):
                 self.assertEqual(schema["required"], ["count"])
             self.assertEqual(client.put("/stock", json={}).json(), {"count": 3})
 
+    def test_stream_input_documentation_and_snapshot(self):
+        app = hug.Group()
+        scheme = {"Api": {"type": "apiKey", "in": "header", "name": "X-Key"}}
+
+        @app.stream("/lines", security=scheme, inputs={"batch": ("header", "X-Batch")})
+        def lines(batch: int) -> Iterator[int]:
+            yield batch
+
+        scheme["Api"]["name"] = "Changed"
+        with hug.TestClient(app) as client:
+            doc = client.get("/openapi.json").json()
+            self.assertEqual(
+                doc["components"]["securitySchemes"]["Api"]["name"], "X-Key"
+            )
+            response = client.get("/lines", headers={"X-Batch": "3"})
+            self.assertEqual(response.text, "3\n")
+            self.assertEqual(client.get("/lines?batch=3").status_code, 400)
+        with self.assertRaisesRegex(TypeError, "Unknown stream"):
+            app.stream("/elsewhere", status=202)
+        with self.assertRaises(TypeError):
+            hug.Group(tags="Stock")
+
     def test_sse_item_schema_and_framing(self):
         app = hug.Group(openapi_url="/spec")
         calls = []

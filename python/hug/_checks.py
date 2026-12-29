@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from contextlib import redirect_stdout
+from pathlib import Path
 
 from . import _native
 from ._invariants import control
@@ -50,7 +51,21 @@ def _validate(path, load, handler):
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - isolate application failures
         # Report only known registration facts in the selected file. Computed
         # route labels and unrelated exception messages may contain private data.
-        if type(exc) is _RegistrationConflict and exc.filename == str(path):
+        conflict = type(exc) is _RegistrationConflict
+        if conflict and exc.filename != exc.previous_file:
+            # A composed pair can originate in two local Python files.
+            # Never report an unrelated imported module or external paths.
+            root = Path(path).resolve().parent
+            conflict = all(
+                type(name) is str
+                and name.endswith(".py")
+                and Path(name).resolve().is_relative_to(root)
+                and Path(name).is_file()
+                for name in (exc.filename, exc.previous_file)
+            )
+        elif conflict:
+            conflict = exc.filename == str(path)
+        if conflict:
             if exc.method == "CLI":
                 code = "HUG-CLI-001"
                 reason = "Two commands use the same name."
@@ -59,17 +74,18 @@ def _validate(path, load, handler):
                 code = "HUG-ROUTE-001"
                 reason = (
                     f"Two registrations claim the same {exc.method} path."
-                    if exc.method in ("GET", "POST")
+                    if exc.method
+                    in ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS")
                     else "Two route patterns overlap."
                 )
                 correction = "Use distinct routes or remove the duplicate registration."
             yield _diagnostic(
-                path,
+                exc.filename,
                 exc.second,
                 code,
                 reason,
                 correction,
-                related=_location(path, exc.first),
+                related=_location(exc.previous_file, exc.first),
             )
             return
         line = 1
