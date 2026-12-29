@@ -498,9 +498,87 @@ def _policy():
                 ["purchase"],
             )
 
+    def test_handlers_in_local_and_annotated_maps_stay_private(self):
+        source = self.root / "maps.py"
+        source.write_text("""import hug
+from pathlib import Path
+@hug.effect(kind="financial", approval=True)
+def pay(n:int)->int: ...
+def gateway(n:int)->int:
+    Path("charged").touch()
+    return n
+def local(n:int)->int:
+    return n
+def assigned(n:int)->int:
+    return n
+HANDLERS: dict = {pay: gateway}
+@hug.effects(pay)
+def purchase(n:int)->int:
+    handlers = {pay: local}
+    other = {}
+    other[pay] = assigned
+    with hug.handle(HANDLERS), hug.handle(handlers), hug.handle(other):
+        return pay(n)
+""")
+        from hug._surfaces import review
+
+        for surface in ("ui", "web", "tui", "mcp", "serve", "run"):
+            self.assertEqual(
+                [e.source for e in review(source, surface).entries], ["purchase"]
+            )
+        with server(self.root, "maps.py", api=True) as host:
+            self.assertEqual(api_request(host, "/gateway", '{"n":5}')[0], 404)
+            self.assertFalse((self.root / "charged").exists())
+
+    def test_audit_refusal_invalidates_rehearsal(self):
+        (self.root / "refusal.py").write_text("""import hug
+@hug.effect(default=lambda n:n,simulate=lambda n:n,public=True)
+def pay(n:int)->int: ...
+def _audit(event):
+    if event["status"] == stage:
+        raise OSError("private-audit-error")
+@hug.effects(pay,audit=_audit)
+def refusal(status:str)->int:
+    global stage
+    stage = status
+    try:
+        return pay(1)
+    except hug.EffectError:
+        return -1
+stage = ""
+""")
+
+        def cli(*args):
+            return subprocess.run(
+                [HUG, *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        self.assertEqual(
+            cli("run", "refusal", "ok", "--record", "good.json").returncode, 0
+        )
+        for status in ("intent", "completed"):
+            for command, args in (
+                ("run", ["--dry-run"]),
+                ("run", ["--record", status + ".json"]),
+                ("test", ["--replay", "good.json"]),
+            ):
+                result = cli(command, "refusal", status, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("private-audit-error", result.stderr)
+            self.assertTrue(
+                json.loads((self.root / (status + ".json")).read_text())["failed"]
+            )
+
     def test_cli_option_and_child_guard(self):
         (self.root / "guard.py").write_text("""from pathlib import Path
 import sys, subprocess, hug
+def plain(note:str,dry_run:bool=False)->str:
+    return note
 def deploy(dry_run:bool=False,record:bool=False)->bool:
     if not dry_run:
         Path("deployed").touch()
@@ -527,6 +605,25 @@ def child()->bool:
                 timeout=10,
             )
 
+        for literal in ("--record", "--on"):
+            plain = subprocess.run(
+                [HUG, "run", "plain", "--dry-run", "--", literal],
+                cwd=self.root,
+                capture_output=True,
+                timeout=10,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(plain.stdout.strip(), literal)
+        refused = subprocess.run(
+            [HUG, "run", "child", "--dry-run", "--on", "example"],
+            cwd=self.root,
+            capture_output=True,
+            timeout=10,
+            text=True,
+            check=False,
+        )
+        self.assertIn("require a local function", refused.stderr)
         self.assertEqual(dry("deploy").returncode, 0)
         subprocess.run(
             [HUG, "run", "deploy", "--dry-run", "--record"],

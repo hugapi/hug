@@ -320,6 +320,8 @@ def _dispatch(op, args, kwargs):
                 sink(item.copy())
             except Exception:  # noqa: BLE001 - notify remaining sinks first
                 failed = True
+        if failed and session:
+            session.failed = True
         if failed and status == "intent":
             raise EffectError("Audit unavailable. Managed call refused.")
         if failed and status == "completed":
@@ -327,9 +329,9 @@ def _dispatch(op, args, kwargs):
                 "Operation completed but audit failed. Check the outcome before retrying."
             )
 
-    emit("intent")
     status = "denied"
     try:
+        emit("intent")
         if _reading.get() and op.kind != "read":
             raise EffectError("Automatic readers cannot perform managed writes.")
         bounds = _bounds.get()

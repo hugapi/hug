@@ -117,7 +117,8 @@ def run(action, path, name, args, application):
         options = (
             ["--replay"] if action == "effects-test" else ["--dry-run", "--record"]
         )
-        flags = [v for v in args if v in options]
+        switches = args[: args.index("--")] if "--" in args else args
+        flags = [v for v in switches if v in options]
         from ._effect_source import analyze
         from ._surfaces import scan
 

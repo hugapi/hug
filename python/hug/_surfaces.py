@@ -442,7 +442,23 @@ def _callbacks(tree, functions, blocked, aliases):
                 if isinstance(target, ast.Name):
                     targets[target.id] = node.value
 
-    def protect(value, reason="provider or callback"):
+    # Handler maps can be built inside a business function. Keep all possible
+    # assignments for managed callbacks, including mutually exclusive branches.
+    bindings = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            names = node.targets
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value:
+            names = [node.target]
+        else:
+            continue
+        for name in names:
+            if isinstance(name, ast.Subscript):
+                name = name.value
+            if isinstance(name, ast.Name):
+                bindings.setdefault(name.id, []).append(node.value)
+
+    def protect(value, reason="provider or callback", *, managed=False):
         pending = [value]
         seen = set()
         while pending:
@@ -456,7 +472,9 @@ def _callbacks(tree, functions, blocked, aliases):
                             "refresh operation",
                         ):
                             blocked[ref.id] = reason
-                    elif ref.id in targets:
+                    if managed:
+                        pending.extend(bindings.get(ref.id, ()))
+                    elif ref.id not in functions and ref.id in targets:
                         pending.append(targets[ref.id])
 
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
@@ -481,7 +499,7 @@ def _callbacks(tree, functions, blocked, aliases):
             "hug.ensure",
             "hug.lifespan",
         ):
-            protect(call.args[0])
+            protect(call.args[0], managed=qualified == "hug.handle")
         for kw in call.keywords:
             if qualified in components and (
                 kw.arg == components[qualified]
@@ -512,7 +530,11 @@ def _callbacks(tree, functions, blocked, aliases):
                     "predicate",
                 )
             ):
-                protect(kw.value)
+                protect(
+                    kw.value,
+                    managed=qualified
+                    in ("hug.effect", "hug.effects", "hug.handle", "hug.effect_policy"),
+                )
 
 
 def review(path, surface, explicit=False):
