@@ -35,6 +35,7 @@ pub enum Kind {
     Bounded(Box<Bounds>),
     Text,
     Strings,
+    ScalarList(Box<Kind>),
     Records(Box<Plan>),
     Email,
     Date,
@@ -54,6 +55,10 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn repeated(&self) -> bool {
+        matches!(self, Self::Strings | Self::ScalarList(_))
+    }
+
     pub fn base(&self) -> &Kind {
         match self {
             Kind::Bounded(rule) => rule.base(),
@@ -117,7 +122,10 @@ impl Field {
         self.keyword_only
             || self.default.is_some()
             || self.nullable
-            || matches!(self.kind, Kind::Strings | Kind::Records(_))
+            || matches!(
+                self.kind,
+                Kind::Strings | Kind::ScalarList(_) | Kind::Records(_)
+            )
     }
 
     /// Only declared fields, including a bounded, canonical row index, can
@@ -170,6 +178,24 @@ impl Field {
                 .filter(|rows| rows.is_empty())
                 .map(|_| raw.clone())
                 .ok_or_else(|| error("invalid_rows", "an empty list default")),
+            Kind::ScalarList(kind) => {
+                let values = raw
+                    .as_array()
+                    .filter(|items| items.len() <= MAX_ITEMS)
+                    .ok_or_else(|| error("invalid_list", "a list of up to 128 values"))?;
+                let item = Field {
+                    name: self.name.clone(),
+                    kind: *kind.clone(),
+                    keyword_only: false,
+                    nullable: false,
+                    default: None,
+                };
+                values
+                    .iter()
+                    .map(|value| item.parse(value, source))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Value::Array)
+            }
             Kind::Strings => raw
                 .as_array()
                 .filter(|items| items.len() <= MAX_ITEMS && items.iter().all(Value::is_string))
@@ -485,7 +511,7 @@ impl Plan {
                     Value::String(arg.clone()),
                 )
             };
-            if field.kind == Kind::Strings {
+            if field.kind.repeated() {
                 let entry = input
                     .entry(field.name.clone())
                     .or_insert_with(|| Value::Array(vec![]));

@@ -79,6 +79,47 @@ class Inventory(unittest.TestCase):
             hug.use("inventory").reserve(42)
         self.assertEqual(client.get_product(42), 8)
 
+    def test_concurrent_local_lifespans(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        app = hug.Group()
+        events = []
+
+        @app.lifespan
+        def resource():
+            events.append("open")
+            yield
+            events.append("close")
+
+        @app.get("/increment")
+        def increment(value: int) -> int:
+            return value + 1
+
+        service = Local(app)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(
+                list(pool.map(lambda n: service.increment(n), range(20))),
+                list(range(1, 21)),
+            )
+        self.assertEqual(events, ["open", "close"] * 20)
+
+    def test_unknown_charset(self):
+        from email.message import Message
+
+        import api
+
+        client = use.HTTP(
+            "http://localhost", interface=self.stub, description=hug.openapi(api.routes)
+        )
+        headers = Message()
+        headers["Content-Type"] = "text/plain; charset=no-such-encoding"
+        with patch.object(
+            client, "_send", return_value=(200, headers, b"true")
+        ) as send:
+            with self.assertRaises(use.OutcomeUnknown):
+                client.reserve(42)
+            send.assert_called_once()
+
     def test_auth(self):
         app = hug.Group()
         calls = []

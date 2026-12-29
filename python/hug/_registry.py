@@ -68,6 +68,7 @@ class Registration:
     title: str | None = None
     button: str | None = None
 
+    declaring_namespace: dict = field(default_factory=dict, repr=False, compare=False)
     grouped: bool = False
     aliases: tuple[str, ...] = ()
     callbacks: tuple[Callable, ...] = ()
@@ -322,6 +323,7 @@ def _register(
             template,
             caller.f_globals.get("__file__"),
             MappingProxyType(providers),
+            declaring_namespace=caller.f_globals,
             timeout_ms=timeout_ms,
             title=title,
             button=button,

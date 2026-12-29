@@ -1,6 +1,7 @@
 """Installed wheel tests for managed Python and the same registered operation."""
 
 import asyncio
+import importlib.util
 import inspect
 import socket
 import sys
@@ -203,6 +204,7 @@ class Managed(unittest.TestCase):
         def money(value: Decimal) -> Decimal:
             return value
 
+        @app.post("/total")
         @app.get("/total")
         def total(values: list[int]) -> int:
             return sum(values)
@@ -213,6 +215,15 @@ class Managed(unittest.TestCase):
             self.assertEqual(client.get("/money?value=1.20").json(), "1.20")
             self.assertEqual(client.get("/money?value=NaN").status_code, 400)
             self.assertEqual(client.get("/total?values=1&values=2").json(), 3)
+            self.assertEqual(client.post("/total", json={"values": [1, 2]}).json(), 3)
+            for values in ([True], ["2"], [1.1], [0] * 129):
+                self.assertEqual(
+                    client.post("/total", json={"values": values}).status_code, 400
+                )
+            schema = hug.openapi(app)["paths"]["/total"]["post"]["requestBody"][
+                "content"
+            ]["application/json"]["schema"]
+            self.assertEqual(schema["properties"]["values"]["items"]["type"], "integer")
 
     def test_version_and_description(self):
         app = hug.Group()
@@ -237,6 +248,36 @@ class Managed(unittest.TestCase):
         self.assertEqual(typed(n=2).data, 4)
         with self.assertRaises(TypeError):
             typed(n="2")
+
+    def test_imported_policy(self):
+        from hug import _worker
+
+        mod = ModuleType("test_protected_mount")
+        calls = []
+
+        def secret(n: int) -> int:
+            calls.append(n)
+            return n
+
+        mod.secret = secret
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - explicit fixture
+                """import hug
+@hug.request_middleware()
+def deny(request):raise PermissionError
+routes=hug.Group()
+routes.get("/secret")(secret)
+hug.mount(routes)
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod) as client:
+                self.assertEqual(client.get("/secret?n=3").status_code, 403)
+            with self.assertRaisesRegex(ValueError, "declaring module"):
+                hug.use.Local(mod.routes).secret(3)
+            with self.assertRaisesRegex(ValueError, "declaring module"):
+                _worker._select(mod.routes, "dev", None)
+            self.assertFalse(calls)
 
     def test_parent_policy(self):
         child = hug.Group()
@@ -342,6 +383,26 @@ def count(n:int,session:hug.directives.session):
         self.assertEqual(hug.use.Local(app).get("stack", n=1).data, 1)
         self.assertEqual(events, [1, 1])
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("sqlalchemy")
+        and importlib.util.find_spec("marshmallow"),
+        "optional SQLAlchemy and Marshmallow",
+    )
+    def test_model_ports(self):
+        import runpy
+
+        app = runpy.run_path(
+            str(Path(__file__).parents[1] / "examples/managed/ports.py")
+        )["routes"]
+        with hug.TestClient(app) as client:
+            for _ in range(2):
+                self.assertEqual(client.get("/hello").json(), "hello world :)")
+            request = "/dateadd?value=2020-01-01T10:00:00&addend="
+            self.assertEqual(
+                client.get(request + "1").json(), {"result": "2020-01-02T10:00:00"}
+            )
+            self.assertEqual(client.get(request + "0").status_code, 400)
+
     def test_file(self):
         app = hug.Group()
 
@@ -397,6 +458,7 @@ def other(request):return request.path
     @unittest.skipUnless(
         __import__("importlib.util").util.find_spec("uvicorn"), "Install uvicorn"
     )
+    @unittest.skipUnless(importlib.util.find_spec("uvicorn"), "optional Uvicorn")
     def test_loopback(self):
         import time
         from collections.abc import AsyncIterator, Iterator
@@ -406,7 +468,8 @@ def other(request):return request.path
 
         from hug.asgi import Application
 
-        app = hug.Group()
+        api = hug.API("test_idle_group")
+        app = api.group
         opened = []
         release = threading.Event()
 
@@ -443,7 +506,7 @@ def other(request):return request.path
             endpoint = f"{host}:{port}"
             server = uvicorn.Server(
                 uvicorn.Config(
-                    Application(app, host=endpoint, prefix="/api"),
+                    Application(api, host=endpoint, prefix="/api"),
                     root_path="/api",
                     lifespan="on",
                     ws="none",
@@ -587,7 +650,7 @@ def missing(*,_db)->int:
                     client.get("/conflict", headers={"x-blocked": "yes"}).status_code,
                     403,
                 )
-                self.assertEqual(mod.transactions, ["rollback", "rollback"])
+                self.assertEqual(mod.transactions, ["commit", "rollback"])
                 self.assertEqual(len(mod.events), 5)
                 from hug import _worker
 

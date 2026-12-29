@@ -72,7 +72,10 @@ impl App {
                     field.name == name
                         && !matches!(
                             field.kind,
-                            Kind::Records(_) | Kind::File { .. } | Kind::Strings
+                            Kind::Records(_)
+                                | Kind::File { .. }
+                                | Kind::Strings
+                                | Kind::ScalarList(_)
                         )
                 })
                 || self.operands.contains_key(&name)

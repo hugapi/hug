@@ -283,7 +283,7 @@ def error_boundary(function, binding):
     from functools import wraps
 
     from ._registry import _HTTP
-    from ._response import Redirect, compile_response
+    from ._response import compile_response
 
     if not binding or binding.kind not in _HTTP:
         return None, None
@@ -291,9 +291,7 @@ def error_boundary(function, binding):
     code = getattr(function, "__code__", None)
 
     def propagate(error):
-        if not isinstance(error, Redirect) and not any(
-            cls in table for cls in type(error).__mro__
-        ):
+        if not any(cls in table for cls in type(error).__mro__):
             return False
         frame = error.__traceback__
         while frame:
@@ -310,11 +308,7 @@ def error_boundary(function, binding):
             except Exception as error:
                 if not propagate(error):
                     raise
-                response = (
-                    error.args[0]
-                    if isinstance(error, Redirect)
-                    else handle_error(function, error)
-                )
+                response = handle_error(function, error)
                 return compile_response(inspect.Signature.empty, None, None, None)(
                     response, (), {}
                 )

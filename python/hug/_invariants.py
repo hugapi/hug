@@ -95,6 +95,8 @@ def result_bounds(annotation):
 
 def control(kind, choices):
     """Return the underlying scalar control and its accessible guidance."""
+    if kind in ("integers", "floats", "booleans"):
+        return "strings", [], ""
     if kind in ("range_int", "range_float", "length_str"):
         return kind.split("_")[1], [], choices[1]
     return kind, choices, ""
@@ -387,7 +389,8 @@ def preconditions(function, signature, descriptions, binding):
     allowed = {
         name
         for name, kind, *_ in descriptions
-        if "." not in name and kind not in ("file", "strings", "records")
+        if "." not in name
+        and kind not in ("file", "strings", "integers", "floats", "booleans", "records")
     }
     if binding and binding.kind in ("page", "stream"):
         raise ValueError("Use hug.require on an action or a scalar operation.")

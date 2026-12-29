@@ -118,7 +118,7 @@ for admission, cancellation and cleanup.
 | --- | --- | --- |
 | Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | No wholesale Falcon API. Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
 | Injection | `@hug.directive()`, context factory, delete context, synchronous cleanup, user and api_version | No automatic injection by arbitrary public parameter name. Use Hug 3 providers for async resources. |
-| Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Typed lists use repeated text fields. Arbitrary nested containers are local only. No full schema parity. |
+| Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Scalar lists accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
 | Models | Existing Pydantic v2 plan, Marshmallow field conversion and local schema load/dump | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
@@ -181,9 +181,15 @@ interpreters. It blocks socket connections, substitutes a fixed news response
 and uses SQLite in memory. It exits nonzero on differences. No live credentials
 or network service are needed. Review the report before changing any expectation.
 
+A mapped handler exception reaches providers before the public error is
+rendered. A valid `hug.redirect.to` is a successful response and lets
+providers commit. If cleanup fails, the redirect is withheld. Keep request
+middleware on the declaring module. Serving only a group with module
+middleware is refused, even for handlers imported from another module.
+
 ## Recorded migration gaps
 
-The [case baseline](../tools/hug2/cases.json) records exact observed outcomes.
+The case baseline in `tools/hug2/cases.json` records exact observed outcomes.
 `--check` fails on any changed observation, including a changed oracle. The
 full report intentionally returns 1 while differences remain. The inventory
 counts 74 archived example files, 56 Python files and public candidates from

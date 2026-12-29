@@ -337,20 +337,9 @@ def _fields(
         if get_origin(annotation) is list and get_args(annotation) in (
             (int,),
             (float,),
+            (bool,),
+            (str,),
         ):
-            if converters is not None:
-
-                def items(value, hint=annotation, key=name):
-                    try:
-                        return convert(hint, value)
-                    except (TypeError, ValueError):
-                        from ._errors import InputError
-
-                        raise InputError(key, "Invalid list item.") from None
-
-                converters[name] = items
-            annotation = list[str]
-        if annotation == list[str]:
             if param.default is not empty:
                 if cli:
                     raise ValueError(
@@ -358,7 +347,9 @@ def _fields(
                         f"{name}: list[str] | None = None for an optional flag."
                     )
                 raise ValueError(f"{name}: omit the default for list[str]")
-            kind = "strings"
+            kind = {int: "integers", float: "floats", bool: "booleans", str: "strings"}[
+                get_args(annotation)[0]
+            ]
             annotation = str
         if converters is not None and isinstance(annotation, EnumType):
             from ._enums import options
@@ -1565,7 +1556,10 @@ def _adapter(
             uploads != 1
             or records
             or repeated
-            or any(field[1] == "strings" for field in fields)
+            or any(
+                field[1] in ("strings", "integers", "floats", "booleans")
+                for field in fields
+            )
         ):
             raise ValueError(
                 "Use one hug.File with scalar fields. Remove records and lists from this form."
@@ -1686,12 +1680,23 @@ def _adapter(
             raise _native._BusyRefusal() from None
         raise error
 
+    from ._response import Redirect
+
+    def moved(error):
+        if not binding or not binding.http:
+            raise error
+        return compile_response(inspect.Signature.empty, None, None, None)(
+            error.args[0], (), {}
+        )
+
     if scoped:
 
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
                 value = await function(*args, **named)
+            except Redirect as redirect:
+                return moved(redirect)
             except Duplicate as error:
                 raise error.correction(records) from None
             except Busy as error:
@@ -1703,6 +1708,8 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
+            except Redirect as redirect:
+                return moved(redirect)
             except Duplicate as error:
                 raise error.correction(records) from None
             except ValueError as error:
@@ -1804,6 +1811,7 @@ def _check_transport(target, entries, *, in_process=False):
     namespace = vars(target)
     for ns in (
         namespace,
+        *(e.declaring_namespace for e in entries if e.http),
         *(getattr(e.function, "__globals__", {}) for e in entries if e.http),
     ):
         if in_process and ns is namespace:

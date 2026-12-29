@@ -37,7 +37,7 @@ impl PreparedForm {
             && (files.next().is_some()
                 || fields
                     .iter()
-                    .any(|f| f.kind == Kind::Strings || f.name.contains('.')))
+                    .any(|f| f.kind.repeated() || f.name.contains('.')))
         {
             return Err(PlanError::new_err("Use one file with scalar inputs."));
         }

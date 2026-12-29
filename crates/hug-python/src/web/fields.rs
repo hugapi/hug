@@ -35,7 +35,7 @@ pub(super) fn decode(text: &str) -> Result<Inputs, StatusCode> {
 
 pub(crate) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<(), StatusCode> {
     for field in &plan.fields {
-        if field.kind != Kind::Strings {
+        if !field.kind.repeated() {
             continue;
         }
         if form {
@@ -54,10 +54,12 @@ pub(crate) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<
     }
     for (name, value) in values {
         if value.is_array()
-            && !plan
-                .fields
-                .iter()
-                .any(|f| matches!(f.kind, Kind::Strings | Kind::Records(_)) && f.name == *name)
+            && !plan.fields.iter().any(|f| {
+                matches!(
+                    f.kind,
+                    Kind::Strings | Kind::ScalarList(_) | Kind::Records(_)
+                ) && f.name == *name
+            })
         {
             return Err(BAD);
         }

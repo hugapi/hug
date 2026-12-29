@@ -153,6 +153,29 @@ class MCP(unittest.TestCase):
         self.assertTrue((self.root / "closed").exists())
 
     @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_scalar_lists(self):
+        self.script.write_text("""import atexit
+from pathlib import Path
+atexit.register(Path("closed").touch)
+def total(values:list[int])->int:
+    return sum(values)
+""")
+
+        async def exercise():
+            async with self.session(".") as client:
+                (tool,) = (await client.list_tools()).tools
+                self.assertEqual(
+                    tool.inputSchema["properties"]["values"]["items"]["type"], "integer"
+                )
+                result = await client.call_tool("total", {"values": [3, 4]})
+                self.assertEqual(result.structuredContent, {"result": 7})
+                self.assertTrue(
+                    (await client.call_tool("total", {"values": [True]})).isError
+                )
+
+        asyncio.run(exercise())
+
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
     def test_sdk(self):
         async def exercise():
             async with self.session(".") as client:

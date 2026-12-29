@@ -312,8 +312,10 @@ fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResu
         .map(
             |(name, ty, choices, default, keyword_only, nullable, required)| {
                 if row
-                    && (matches!(ty.as_str(), "records" | "strings" | "file")
-                        || name.contains('.')
+                    && (matches!(
+                        ty.as_str(),
+                        "records" | "strings" | "integers" | "floats" | "booleans" | "file"
+                    ) || name.contains('.')
                         || name.starts_with('_'))
                 {
                     return Err(PlanError::new_err("Expected public scalar row fields."));
@@ -367,6 +369,9 @@ fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResu
                         Kind::File { max_bytes, accept }
                     }
                     "strings" => Kind::Strings,
+                    "integers" => Kind::ScalarList(Box::new(Kind::Integer)),
+                    "floats" => Kind::ScalarList(Box::new(Kind::Float)),
+                    "booleans" => Kind::ScalarList(Box::new(Kind::Boolean)),
                     "date" => Kind::Date,
                     "time" => Kind::Time,
                     "datetime" => Kind::DateTime,
@@ -400,7 +405,7 @@ fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResu
                 };
                 let default = if nullable && !required && default.is_none() {
                     Some(Value::Null)
-                } else if kind == Kind::Strings
+                } else if kind.repeated()
                     && default
                         .as_ref()
                         .is_some_and(|v| v.bind(py).cast::<PyList>().is_ok_and(|l| l.is_empty()))
@@ -855,6 +860,7 @@ fn execute(
                         }
                         Kind::Records(_) => "JSON ARRAY (up to 32 records)".to_owned(),
                         Kind::Strings => "TEXT (repeat for each item)".to_owned(),
+                        Kind::ScalarList(item) => format!("{item:?} (repeat for each item)"),
                         Kind::Choices(values) => {
                             let labels: Vec<_> = values
                                 .iter()

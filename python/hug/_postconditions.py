@@ -66,7 +66,7 @@ def postconditions(function, signature, fields, binding, converters):
         name
         for name, kind, *_ in fields
         if "." not in name
-        and kind not in ("file", "strings", "records")
+        and kind not in ("file", "strings", "integers", "floats", "booleans", "records")
         and name not in converters
     }
     if any(not allowed.issuperset(names) for _, names in rules):

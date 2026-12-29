@@ -84,6 +84,20 @@ class StringListTests(unittest.TestCase):
         self.assertEqual(json.loads(self.cli(*flags)), TAGS)
         self.assertEqual(json.loads(self.cli("--tag", "")), [""])
 
+    def test_numeric_flags_and_inspection(self):
+        self.source.write_text(
+            "def collect(tag:list[int])->int:\n    return sum(tag)\n"
+        )
+        self.assertEqual(self.cli("--tag", "1", "--tag", "2").strip(), "3")
+        self.assertIn("invalid_integer", self.cli("--tag", "bad", code=2))
+        report = json.loads(
+            subprocess.check_output(
+                [HUG, "inspect", "collect", "--json"], cwd=self.root
+            )
+        )
+        self.assertEqual(report["fields"][0]["control"], "repeatable_text")
+        self.assertEqual(report["fields"][0]["type"], "list[int]")
+
     def test_mutable_list_default_is_unsupported(self):
         self.source.write_text(SOURCE.replace("tag: list[str]", "tag: list[str] = []"))
         self.assertIn("tag", self.cli(code=2))

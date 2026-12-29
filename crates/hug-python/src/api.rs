@@ -93,6 +93,16 @@ fn field_schema(field: &Field, query: bool) -> Value {
             }
             json!({"type":"array", "maxItems":hug_core::MAX_ROWS, "items":items})
         }
+        Kind::ScalarList(kind) => {
+            let member = Field {
+                name: field.name.clone(),
+                kind: *kind.clone(),
+                nullable: false,
+                keyword_only: false,
+                default: None,
+            };
+            json!({"type":"array","items":field_schema(&member,false),"maxItems":hug_core::MAX_ITEMS})
+        }
         Kind::Strings => {
             json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
         }
@@ -121,7 +131,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
             values.push(Value::Null);
         }
     }
-    if query && field.kind == Kind::Strings {
+    if query && field.kind.repeated() {
         schema["minItems"] = json!(1);
     }
     if let Some(default) = field
@@ -152,7 +162,7 @@ fn parameter(field: &Field, location: &str) -> Value {
         param["schema"]["not"] = json!({
             "pattern": r"^\.{1,2}$|[/\\%\u0000-\u001f\u007f-\u009f]"
         });
-    } else if field.kind == Kind::Strings {
+    } else if field.kind.repeated() {
         param["style"] = json!("form");
         param["explode"] = json!(true);
     }

@@ -5,7 +5,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
-from ._client import TestClient
+from ._client import TestClient, application
 from ._registry import _HTTP, bindings
 
 
@@ -62,7 +62,7 @@ class Application:
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
-        self._app = app
+        self._app = application(app)
         self._sockets = dict(websockets or {})
         for path, connect in self._sockets.items():
             if (

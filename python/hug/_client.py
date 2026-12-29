@@ -50,6 +50,12 @@ def _query(params):
                 yield key, str(item).lower() if type(item) is bool else item
 
 
+def application(app):
+    from ._compat import API
+
+    return (app.module or app.group) if isinstance(app, API) else app
+
+
 class TestClient:
     """Use as a context manager to start and close application resources."""
 
@@ -65,9 +71,7 @@ class TestClient:
         negotiation=None,
     ):
         self.negotiation = negotiation
-        from ._compat import API
-
-        self.app = (app.module or app.group) if isinstance(app, API) else app
+        self.app = application(app)
         self.default_version = default_version
         self.overrides = dict(overrides or {})
         self.headers = dict(headers or {})

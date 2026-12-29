@@ -83,7 +83,7 @@ class Service:
         }
         try:
             return self.request(op.method, path, url_params=params, **values)
-        except (OSError, ValueError, HTTPException) as exc:
+        except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
             ) from exc
@@ -175,6 +175,9 @@ class Service:
 class Local(Service):
     def __init__(self, api, *, interface=None, **options):
         super().__init__(**options)
+        from threading import RLock
+
+        self._lock = RLock()
         self.client = TestClient(api)
         self._discover = interface is None
         install(self, interface, self.version)
@@ -191,29 +194,37 @@ class Local(Service):
             )
         ):
             raise AttributeError(name)
-        install(self, self.client.app, self.version)
+        with self._lock:
+            if name not in vars(self):
+                install(self, self.client.app, self.version)
         if name not in vars(self):
             raise AttributeError(name)
         return vars(self)[name]
 
     def _describe(self):
         from ._openapi import openapi
+        from ._registry import bindings
+        from ._worker import _check_transport
 
+        _check_transport(self.client.app, bindings(self.client.app), in_process=True)
         return openapi(self.client.app)
 
     def __enter__(self):
-        self.client.__enter__()
+        with self._lock:
+            self.client.__enter__()
         return self
 
     def __exit__(self, *exc):
-        self.client.__exit__(*exc)
+        with self._lock:
+            self.client.__exit__(*exc)
 
     def _send(self, method, path, headers, content):
-        if self.client._stack is None:
-            with self:
-                return self._send(method, path, headers, content)
-        r = self.client.request(method, path, headers=headers, content=content)
-        return r.status_code, r.headers, r.content
+        with self._lock:
+            if self.client._stack is None:
+                with self:
+                    return self._send(method, path, headers, content)
+            r = self.client.request(method, path, headers=headers, content=content)
+            return r.status_code, r.headers, r.content
 
 
 class HTTP(Service):

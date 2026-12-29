@@ -550,7 +550,7 @@ fn render_fields<'a>(
     presentation: &Presentation,
     preview: bool,
 ) {
-    if !preview && plan.fields.iter().any(|f| f.kind == Kind::Strings) {
+    if !preview && plan.fields.iter().any(|f| f.kind.repeated()) {
         html.push_str(r#"<button type="submit" hidden>Submit</button>"#);
     }
     if !state.errors.is_empty() {
@@ -741,7 +741,7 @@ fn control(
     }
     attrs.push_str(&feedback);
     html.push_str("<div>");
-    if field.kind == Kind::Strings {
+    if field.kind.repeated() {
         let initial = [Value::String(String::new())];
         let items = state
             .values

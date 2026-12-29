@@ -169,11 +169,17 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
             )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{location}.{exc}") from None
-        if row and description[0] in ("strings", "file"):
+        if row and description[0] in (
+            "strings",
+            "integers",
+            "floats",
+            "booleans",
+            "file",
+        ):
             raise ValueError(f"{row}[].{name}: use a public scalar field")
         if name in leaf:
             converters[key] = leaf[name]
-        if description[0] not in ("strings", "file"):
+        if description[0] not in ("strings", "integers", "floats", "booleans", "file"):
             scalars.add(name)
         yield (key, *description)
     # Children precede parents. Each constructor consumes only its own fields.

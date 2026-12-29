@@ -1,6 +1,6 @@
 # Decide where a Python function runs
 
-The [inventory example](../examples/inventory_client) keeps the call site stable.
+The inventory example in `examples/inventory_client` keeps the call site stable.
 Copy that directory to a disposable folder and run `python shop.py` there with
 the Hug wheel installed. Product 42 starts with 12 units. Each successful
 reservation writes to a SQLite database beside the example. Use a separate
@@ -20,7 +20,7 @@ print(inventory.get_product(42))
 print(inventory.reserve(42, quantity=3))
 ```
 
-The external [catalog.pyi](../examples/inventory_client/catalog.pyi) supplies
+The external `catalog.pyi` supplies
 both editor completion and runtime signatures. No server module is required
 on a remote client. The installed test runs mypy on the good example and
 checks diagnostics for a string product, a positional quantity and assignment

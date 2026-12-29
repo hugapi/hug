@@ -59,7 +59,12 @@ class _Usage(ValueError):
 
 
 def _named(kind, keyword, nullable, required):
-    return keyword or not required or nullable or kind in ("strings", "records")
+    return (
+        keyword
+        or not required
+        or nullable
+        or kind in ("strings", "integers", "floats", "booleans", "records")
+    )
 
 
 def validate_metadata(sig):
@@ -197,6 +202,9 @@ def _labels(fields, options):
         else:
             label += " " + {
                 "strings": "TEXT (repeatable)",
+                "integers": "INT (repeatable)",
+                "floats": "FLOAT (repeatable)",
+                "booleans": "BOOL (repeatable)",
                 "records": "JSON ARRAY",
             }.get(kind, kind.upper())
         if nullable:
