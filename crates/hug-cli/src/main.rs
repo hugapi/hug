@@ -445,6 +445,35 @@ fn dispatch() -> Result<u8, String> {
         println!("{}", help::command(&action));
         return Ok(0);
     }
+    let managed = env::args().skip(2).take_while(|s| s != "--").any(|s| {
+        matches!(
+            (action.as_str(), s.as_str()),
+            ("inspect", "--effects") | ("run", "--dry-run" | "--record") | ("test", "--replay")
+        )
+    });
+    if managed {
+        let target = args.next().ok_or("Choose a local managed function.")?;
+        let rest: Vec<_> = args.collect();
+        if rest.iter().any(|s| {
+            matches!(s.as_str(), "--on" | "--aws" | "--remote-only") || s.starts_with("--on=")
+        }) {
+            return Err("Effect inspection and fixtures require a local function.".into());
+        }
+        let root = env::current_dir().map_err(|e| e.to_string())?;
+        let symbol = source::resolve_local(&root, &target)?;
+        let script = if action == "inspect" {
+            None
+        } else {
+            symbol.script.as_ref()
+        };
+        return worker(
+            &format!("effects-{action}"),
+            &symbol.path,
+            &symbol.name,
+            script,
+            rest.into_iter(),
+        );
+    }
     // Select a destination before resolving any local project. A remote-only
     // client may have no application installed. Never fall back after failure.
     let local = action == "run" && args.next_if(|s| s == "--local").is_some();

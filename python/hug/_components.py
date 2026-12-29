@@ -432,6 +432,7 @@ def table(
     Only displayed columns can supply values. Selection never submits.
     """
     reader, bound = _resource(reader)
+    _check_reader(reader)
     if not callable(reader):
         raise TypeError("Pass a callable to table")
     selected = None if columns is None else _names(columns, "columns")
@@ -584,6 +585,7 @@ def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None
     can call it on opening, after success and on explicit refresh. Nothing
     is called by this declaration. Direct calls to the writers are unchanged.
     """
+    _check_reader(reader)
     writers = after if isinstance(after, tuple) else (after,)
     if not writers or any(
         not stable_function(fn)
@@ -623,3 +625,8 @@ def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None
             "Declare each reader once and keep readers separate from writers."
         )
     reader.__hug_refresh__ = writers
+
+
+def _check_reader(reader):
+    if any(op.kind != "read" for op in getattr(reader, "__hug_effects__", ())):
+        raise ValueError("A managed writer cannot be an automatic reader.")

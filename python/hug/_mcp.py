@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import _native, _worker
 from ._async import AsyncBridge
+from ._effects import describe
 from ._examples import examples
 from ._execution import source
 from ._signatures import _hide_default, signature
@@ -59,6 +60,8 @@ def _plan(fn, bridge):
     samples = [dict(case.inputs) for case in examples(fn) if case.kind != "raises"]
     if samples:
         schema["examples"] = samples
+    if managed := describe(fn):
+        schema["x-hug-effects"] = managed
     return plan, schema, result
 
 

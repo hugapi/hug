@@ -3,6 +3,7 @@
 import asyncio
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from urllib.parse import quote, unquote
 
 from ._client import TestClient, application
@@ -314,6 +315,7 @@ class Application:
             watcher = asyncio.create_task(disconnected())
         pool = self._stream_pool if streaming else self._pool
         request = pool.submit(
+            copy_context().run,
             self._client.request,
             method,
             target,

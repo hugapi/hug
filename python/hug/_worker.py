@@ -565,6 +565,10 @@ def main():
             print(f"{filename}:{metadata['line']}: {exc}", file=sys.stderr)
             return 2
         print(f"Script requirements verified with {sys.executable}", file=sys.stderr)
+    if action.startswith("effects-"):
+        from ._effect_cli import run
+
+        return run(action, Path(filename), name, args, _application)
     if action == "library-inspect":
         import json
 

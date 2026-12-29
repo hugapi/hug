@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from ._effects import original
 from ._lifespan import registered
 from ._providers import is_provider
 from ._registry import _HTTP, _METHODS, Registration, bindings, declarations
@@ -247,6 +248,17 @@ def scan(path, *, tree=None, imported=None):
             incomplete = True
             if node and decorator in node.decorator_list or kind in _METHODS:
                 blocked[name] = "unresolved decorator or registration"
+            continue
+        if qualified == "hug.effects":
+            continue
+        if qualified == "hug.effect":
+            blocked[name] = "managed operation"
+            if call:
+                for option in call.keywords:
+                    if option.arg in ("default", "simulate") and isinstance(
+                        option.value, ast.Name
+                    ):
+                        blocked[option.value.id] = "effect handler"
             continue
         if qualified == "hug.local":
             blocked[name] = "managed local call"
@@ -559,6 +571,7 @@ def reserved(module, fn):
             return True
     return (
         fn in registered(module)
+        or hasattr(fn, "__hug_effect__")
         or hasattr(fn, "__hug_provider__")
         or is_provider(all_entries, fn)
         or any(fn in e.callbacks or fn is e.output for e in all_entries)
@@ -691,6 +704,7 @@ def resolve(module, plan, *, defer_command_policy=False):
         from ._local import raw
 
         fn = raw(vars(module).get(e.source))
+        definition = original(fn)
         imported = (
             plan.mode == "explicit"
             and any(b.function is fn and b.line == e.line for b in live)
@@ -703,9 +717,10 @@ def resolve(module, plan, *, defer_command_policy=False):
                 not inspect.isfunction(fn)
                 or fn.__module__ != module.__name__
                 or fn.__qualname__ != e.source
-                or Path(fn.__code__.co_filename).resolve() != plan.path.resolve()
-                or fn.__code__.co_firstlineno != e.line
-                or hasattr(fn, "__wrapped__")
+                or Path(definition.__code__.co_filename).resolve()
+                != plan.path.resolve()
+                or definition.__code__.co_firstlineno != e.line
+                or hasattr(definition, "__wrapped__")
                 or hasattr(fn, "__signature__")
             )
         ):

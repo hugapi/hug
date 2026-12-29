@@ -1,0 +1,4 @@
+[services.demo]
+transport = "mcp"
+script = "gateway.py"
+interface = "gateway.pyi"

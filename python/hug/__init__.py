@@ -38,6 +38,7 @@ from ._components import (
     table,
     text,
 )
+from ._effects import EffectError, effect, effects, handle, preview, effect_policy
 from ._errors import Busy, InputError
 from ._examples import example
 from ._image_proof import preview_image
@@ -90,6 +91,12 @@ redirect.see_other = lambda location: redirect_to(location, 303)
 redirect.temporary = lambda location: redirect_to(location, 307)
 
 __all__ = [
+    "EffectError",
+    "effect",
+    "effects",
+    "handle",
+    "preview",
+    "effect_policy",
     "API",
     "UNSET",
     "Argument",

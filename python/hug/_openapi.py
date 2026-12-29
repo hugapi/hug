@@ -4,6 +4,7 @@ import json
 import re
 from http import HTTPStatus
 
+from ._effects import describe
 from ._examples import examples
 from ._projection import planning
 from ._response import body_annotation, primary_annotation, response_include
@@ -195,6 +196,8 @@ def _document(entries, title, version):
                 if param.default is UNSET:
                     schema = op["requestBody"]["content"][_JSON]["schema"]
                     schema["properties"][name].pop("default", None)
+        if managed := describe(entry.function):
+            op["x-hug-effects"] = managed
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:
