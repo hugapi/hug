@@ -321,8 +321,10 @@ isolate effects on files or services. Use a reviewed wrapper when a
 function needs Python objects, private inputs or access rules.
 
 `hug run TARGET [ARG ...]` executes the function. Pass `-h` or `--help`
-alone after the target to see its arguments without calling it. Mixing
-help with arguments is a usage error. The last two calls print 12.5 and 45.0.
+alone after the target to see its arguments. Help imports the module and
+runs top-level code without calling the function. Use `hug inspect TARGET`
+to read the source without importing it. Mixing help with arguments is a
+usage error. The last two calls print 12.5 and 45.0.
 
 ```sh
 hug run calculate_shipping --help

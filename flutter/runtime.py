@@ -2843,6 +2843,12 @@ def main(*, terminal=None):
                 " --sign-in" if args.sign_in else ""
             )
             target = "FILE.py" if flags else "TARGET"
+            if (
+                sys.argv[1:] == [args.target]
+                and args.target.isascii()
+                and args.target.isidentifier()
+            ):
+                target = args.target
             raise Unsupported(
                 f"No desktop display. Use hug web --no-open{flags} {target}."
             )

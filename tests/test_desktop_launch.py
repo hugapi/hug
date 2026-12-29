@@ -53,6 +53,14 @@ class DesktopLaunch(unittest.TestCase):
                 explanation = self.refuse(target)
                 self.assertIn("hug[app]", explanation)
                 self.assertIn("hug web --html", explanation)
+        self.assertIn("hug web --html quote", self.refuse("quote"))
+        catalog = self.refuse("stdlib")
+        self.assertIn("hug tui stdlib", catalog)
+        self.assertNotIn("--html", catalog)
+        self.assertIn('--only-binary=:all: "hug[app]==3.0.0a2"', catalog)
+        self.assertNotIn(
+            "private-canary", self.refuse("--page", "/private-canary", "app.py")
+        )
         self.source.write_text(
             'import hug\nopen("called", "w").close()\n'
             '@hug.page("/")\ndef home(): return hug.text("Hello")\n'
@@ -114,6 +122,8 @@ print("private-client-message", file=sys.stderr)
                 error = self.refuse(*args)
                 self.assertIn("No desktop display", error)
                 self.assertIn("hug web --no-open", error)
+                if args[-1] == "quote":
+                    self.assertIn("hug web --no-open quote", error)
                 self.assertNotIn("private-canary", error)
                 for flag in ("--page", "--sign-in"):
                     self.assertEqual(flag in error, flag in args)

@@ -154,7 +154,9 @@ these commands. Keep your old environment intact. Start with a copy of a
 standalone function and test its behavior before moving application-specific
 routes, validation, providers and access checks. See the
 [command reference](docs/commands.md) and [troubleshooting](docs/troubleshooting.md).
-Run `hug docs --manual` for an offline copy.
+Run `hug docs --manual` to browse the bundled guides locally. To save a
+searchable copy without starting a server, run `hug docs --manual --build manual`
+and open `manual/index.html`.
 
 ## Start with code you already have
 
@@ -202,6 +204,9 @@ Replace the function with [the express version](https://github.com/hugapi/hug/bl
 Restart the server to see the new enum in OpenAPI. Try adding
 `"speed":"express"` to the request. Expect `53.0`. The same edit adds a
 dropdown in `hug ui` and a flag in `hug run calculate_shipping --help`.
+That help command imports the module and runs its top-level code without
+calling the function. Use `hug inspect calculate_shipping` to read the
+signature without importing the file.
 
 [Architecture](https://github.com/hugapi/hug/blob/codex/hug-3/ARCHITECTURE.md) · [Roadmap](https://github.com/hugapi/hug/blob/codex/hug-3/ROADMAP.md) ·
 [Evidence and gaps](https://github.com/hugapi/hug/blob/codex/hug-3/IMPLEMENTATION_STATUS.md) · [Measurements](https://github.com/hugapi/hug/blob/codex/hug-3/BENCHMARKS.md)

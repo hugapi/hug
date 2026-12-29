@@ -384,6 +384,25 @@ impl Plan {
         Ok(())
     }
 
+    fn unknown_option(&self, arg: &str) -> String {
+        let error = format!("Unknown option {arg}");
+        // Bound edit-distance work on arbitrary input. Never guess between ties.
+        let option = &arg[2..];
+        if !(4..=64).contains(&option.len()) {
+            return error;
+        }
+        let mut matches = self
+            .fields
+            .iter()
+            .filter(|f| f.named() && f.name.len() <= 64)
+            .map(|f| f.name.replace('_', "-"))
+            .filter(|name| strsim::levenshtein(option, name) == 1);
+        match (matches.next(), matches.next()) {
+            (Some(name), None) => format!("{error}. Did you mean --{name}?"),
+            _ => error,
+        }
+    }
+
     pub fn command(&self, tokens: &[String]) -> Result<Inputs, String> {
         let mut iter = tokens.iter();
         let mut positional = self.fields.iter().filter(|f| !f.named());
@@ -432,7 +451,7 @@ impl Plan {
                     .fields
                     .iter()
                     .find(|f| f.named() && f.name == name)
-                    .ok_or_else(|| format!("Unknown option {arg}"))?;
+                    .ok_or_else(|| self.unknown_option(arg))?;
                 let v = if f.kind == Kind::Boolean && f.default.is_some() {
                     // A following boolean word may still be positional data.
                     let extra_bool = matches!(
@@ -606,6 +625,24 @@ mod tests {
                 invalid
             );
         }
+    }
+
+    #[test]
+    fn suggest_only_one_close_named_option_without_its_value() {
+        let mut p = plan();
+        let typo = ["--larg=private".into()];
+        assert_eq!(
+            p.command(&typo).unwrap_err(),
+            "Unknown option --larg. Did you mean --large?"
+        );
+        assert_eq!(
+            p.command(&["--weigh".into()]).unwrap_err(),
+            "Unknown option --weigh"
+        );
+        let mut other = p.fields[1].clone();
+        other.name = "lark".into();
+        p.fields.push(other);
+        assert_eq!(p.command(&typo).unwrap_err(), "Unknown option --larg");
     }
 
     #[test]

@@ -412,6 +412,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "strsim",
 ]
 
 [[package]]

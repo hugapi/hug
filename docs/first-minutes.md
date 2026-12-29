@@ -60,6 +60,8 @@ def greet(name: Annotated[str, hug.NonEmpty()], excited: bool = False):
 ```
 
 For a misspelled option like `--exited`, use `hug run greet --help`.
+This imports the module and runs top-level code without calling `greet`.
+Use `hug inspect greet` to check the parameters without importing the file.
 The switch is `--excited`. Omit it for false.
 
 ## Try the same inputs

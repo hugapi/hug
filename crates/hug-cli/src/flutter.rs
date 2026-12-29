@@ -8,7 +8,16 @@ def refuse(message):
     raise SystemExit(2)
 tag = sys.argv.pop(1)
 if importlib.util.find_spec('hug_flutter') is None:
-    refuse('Flutter client missing. Install hug[app] with the matching hug-flutter wheel or use hug web --html TARGET for a semantic form.')
+    # Only echo a plain name. Other arguments may contain private values or
+    # constraints that a different host cannot preserve.
+    args = sys.argv[1:]
+    if args[:1] == ['--web']:
+        args = args[1:]
+    target = args[0] if len(args) == 1 and args[0].isascii() and args[0].isidentifier() else 'TARGET'
+    alternative = 'hug tui stdlib' if target == 'stdlib' else 'hug web --html ' + target
+    refuse(f'Flutter client missing. Try {alternative} with the base wheel.\n'
+           'With matching hug and hug-flutter wheels in wheelhouse, run\n'
+           'python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app]==3.0.0a2"')
 import hug_flutter
 if getattr(hug_flutter, 'PROTOCOL_TAG', None) != tag:
     refuse('Incompatible Flutter client. Reinstall matching hug and hug-flutter wheels.')

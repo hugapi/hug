@@ -38,9 +38,31 @@ class FirstMinutes(unittest.TestCase):
         self.assertIn("name is required", self.greet(error=True))
         self.assertEqual(self.greet(""), "Hello, .")
         self.assertEqual(self.greet("Timothy"), "Hello, Timothy.")
-        self.assertIn("--exited", self.greet("Timothy", "--exited", error=True))
+        error = self.greet("Timothy", "--exited", error=True)
+        self.assertIn("Unknown option --exited. Did you mean --excited?", error)
         self.assertIn("--excited", self.greet("--help"))
         self.assertEqual(self.greet("Timothy", "--excited"), "Hello, Timothy!")
+
+    def test_inspection_is_static_and_help_only_imports(self):
+        self.file.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            + ORIGINAL.replace("    return", '    Path("called").touch()\n    return'),
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [HUG, "inspect", "greet"],
+            cwd=self.project,
+            check=True,
+            timeout=10,
+            capture_output=True,
+        )
+        self.assertFalse((self.project / "imported").exists())
+        self.assertIn("--excited", self.greet("--help"))
+        self.assertTrue((self.project / "imported").exists())
+        self.greet("Timothy", "--exited", error=True)
+        self.assertFalse((self.project / "called").exists())
+        self.greet("Timothy")
+        self.assertTrue((self.project / "called").exists())
 
     def test_optional_validation(self):
         self.file.write_text(VALIDATED, encoding="utf-8")
