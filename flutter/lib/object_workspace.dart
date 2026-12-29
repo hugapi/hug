@@ -789,6 +789,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       // Never execute a silently rounded integer, including when a previous
       // approval would otherwise allow the browser to skip the review.
       Object? display(Object? value) {
+        if (value is num && !value.isFinite) {
+          throw JsonUnsupportedObjectError(value);
+        }
         if (kIsWeb && value is int && value.abs() > 9007199254740991) {
           throw const FormatException(
             'This browser cannot preserve integers beyond ±9007199254740991. Use hug tui for this call.',

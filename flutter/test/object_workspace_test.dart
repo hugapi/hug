@@ -465,6 +465,41 @@ void main() {
     },
   );
 
+  testWidgets('nested JSON overflow stops before review or dispatch', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Cancel');
+    final before = requests.length;
+    final fields = find.byType(TextField);
+    for (final (args, kwargs) in [
+      ('[{"values":[1e9999]}]', '{}'),
+      ('[]', '{"values":[{"n":-1e9999}]}'),
+    ]) {
+      await tester.enterText(fields.at(1), args);
+      await tester.enterText(fields.at(2), kwargs);
+      await tap(tester, 'Review and run');
+      expect(find.text('Use finite JSON numbers.'), findsOneWidget);
+      expect(find.text('Run once'), findsNothing);
+      expect(requests, hasLength(before));
+    }
+
+    await tester.enterText(fields.at(2), '{"values":[{"n":-1.5}]}');
+    await tap(tester, 'Review and run');
+    expect(
+      find.textContaining('Keywords · {"values":[{"n":-1.5}]}'),
+      findsOneWidget,
+    );
+    expect(requests, hasLength(before));
+    await tap(tester, 'Run once');
+    expect(requests, hasLength(before + 1));
+    expect(requests.last['kwargs'], {
+      'values': [
+        {'n': -1.5},
+      ],
+    });
+  });
+
   testWidgets(
     'narrow layout, editable input errors and live reference arguments',
     (tester) async {
