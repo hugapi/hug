@@ -124,3 +124,45 @@ def record_hint(target: str) -> str | None:
     ):
         return None
     return None
+
+
+def startup_hint(exc: BaseException) -> str | None:
+    """Match only framework failure sites. Never format a project exception."""
+    from . import _components, _pages, _records, store
+
+    if (
+        type(exc) not in (TypeError, ValueError)
+        or len(exc.args) != 1
+        or type(exc.args[0]) is not str
+    ):
+        return None
+    tb = exc.__traceback__
+    if tb is None:
+        return None
+    while tb.tb_next:
+        tb = tb.tb_next
+    code = tb.tb_frame.f_code
+    reason = exc.args[0]
+    if advice := store._schema_hint(exc):
+        return advice
+    if code is store._Collection.__init__.__code__ and (
+        reason.startswith("Use str, int,") or reason == "Use string Literal choices."
+    ):
+        return "Check stored field types. Use scalars, string choices or aware timestamps. Store a reference ID for a related record."
+    if code is _records.describe.__code__ and reason.endswith(
+        ": default_factory requires a callable"
+    ):
+        return "Pass a callable to default_factory. Use datetime.now instead of datetime.now() for a local clock."
+    if code is _components.Form.from_row.__code__:
+        return "Check from_row on a non-destructive form. Map every public input once. Keep identity and revision separate from editable fields."
+    if (
+        code is _components.table.__code__
+        and reason == "Include all correction columns in the displayed columns."
+    ):
+        return "Include the identity, revision and all columns used by from_row in the displayed table columns."
+    if (
+        any(code is child for child in _pages.describe.__code__.co_consts)
+        and "row corrections" in reason
+    ):
+        return "For row corrections, use non-null text, numbers or string choices. Keep identity and revision free of choices."
+    return None

@@ -18,6 +18,8 @@ def violations(source):
             )
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             names = [f"{node.module}.{a.name}" for a in node.names]
+            if node.module == "hug":
+                modules.update(a.asname or a.name for a in node.names)
         elif (
             isinstance(node, ast.Call)
             and node.args

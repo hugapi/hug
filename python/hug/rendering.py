@@ -58,6 +58,7 @@ _EXPORTS = {
     "select_surface": ("_surfaces", "select"),
     "selected_signature": ("_worker", "selected_signature"),
     "shape": ("_worker", "shape"),
+    "startup_hint": ("_diagnostics", "startup_hint"),
     "table": ("_components", "table"),
     "table_filters": ("_pages", "_table_filters"),
     "table_reader": ("_pages", "_table_reader"),

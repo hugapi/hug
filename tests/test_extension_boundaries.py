@@ -23,6 +23,8 @@ class Boundary(unittest.TestCase):
         check(root)
         for snippet in (
             "from hug import _native",
+            "from hug import extensions as e\ne._settings()",
+            "from hug import extensions\nextensions._settings()",
             "import hug._native as native",
             "from hug._worker import run",
             "import hug as h\nh.extensions._settings()",
