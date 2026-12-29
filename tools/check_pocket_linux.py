@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,20 +17,37 @@ from native_smoke import controls, wait
 
 def check():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("previous", type=Path, help="Pocket 5 archive")
+    parser.add_argument("previous", type=Path, help="Previous Pocket archive")
     parser.add_argument("current", type=Path, help="Newer Pocket archive")
     parser.add_argument("pictures", type=Path)
+    parser.add_argument("--previous-build", type=int, default=5)
+    parser.add_argument(
+        "--verify-key",
+        type=Path,
+        help="Pinned public key for .sig files beside both archives",
+    )
     parser.add_argument("--current-build", type=int, default=6)
     parser.add_argument("--without-python", action="store_true")
     args = parser.parse_args()
     archives = [p.resolve(strict=True) for p in (args.previous, args.current)]
+    if not 0 < args.previous_build < args.current_build:
+        parser.error("Choose increasing positive build numbers")
+    key = args.verify_key.resolve(strict=True) if args.verify_key else None
+    verifier = (
+        Path(__file__).resolve().parents[1] / "python/hug/surface/verify-install.sh"
+    )
     pictures = args.pictures.absolute()
     pictures.mkdir()
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         scratch = Path(d)
         isolate(scratch, stack, width=1240, height=900)
         os.environ["TMPDIR"] = d
-        prefix = without_python(d) if args.without_python else []
+        prefix = (
+            without_python(d, verify=key is not None) if args.without_python else []
+        )
+        if key:
+            shutil.copyfile(key, scratch / "public.pem")
+            shutil.copyfile(verifier, scratch / "verify-install.sh")
         root = scratch / "Installed Pocket"
         path = scratch / ".local/share/hug/pocket/notes.json"
         ui = controls("org.hugtrial.pocket")
@@ -45,11 +63,33 @@ def check():
             )
 
         def install(version):
+            archive = archives[int(version != args.previous_build)]
+            if key:
+                shutil.copyfile(archive, scratch / "input.tar.gz")
+                shutil.copyfile(
+                    archive.with_name(archive.name + ".sig"), scratch / "input.sig"
+                )
+                subprocess.run(
+                    [
+                        *prefix,
+                        "sh",
+                        "verify-install.sh",
+                        "org.hugtrial.pocket",
+                        str(version),
+                        "input.tar.gz",
+                        "input.sig",
+                        "public.pem",
+                        root,
+                    ],
+                    check=True,
+                )
+                assert os.readlink(root / "current") == str(version)
+                return
             folder = scratch / f"v{version}"
             if not folder.exists():
                 folder.mkdir()
                 subprocess.run(
-                    ["tar", "-xzf", archives[int(version != 5)], "-C", folder],
+                    ["tar", "-xzf", archive, "-C", folder],
                     check=True,
                 )
                 action = ["install"]
@@ -65,7 +105,7 @@ def check():
         def persisted(text):
             return path.exists() and json.loads(path.read_bytes())[0]["body"] == text
 
-        install(5)
+        install(args.previous_build)
         with launch():
             ui.tap("button", "New note")
             ui.enter("Title", "Orchard")
@@ -92,7 +132,7 @@ def check():
             snap("upgrade")
 
         retained = path.read_bytes()
-        install(5)
+        install(args.previous_build)
         with launch():
             wait(
                 lambda: ui.value("Note") == "**Apricot** and _plum_",

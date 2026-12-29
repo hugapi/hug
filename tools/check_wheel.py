@@ -224,6 +224,7 @@ SURFACE_ASSETS = (
     "offline.js",
     "surface.css",
     "install.sh",
+    "verify-install.sh",
 )
 
 

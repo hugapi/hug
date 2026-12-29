@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flutter"))
 from native_smoke import isolate, running
 
 
-def without_python(d):
+def without_python(d, *, verify=False):
     """Isolate the installer and app on a merged-usr Fedora host."""
     cmds = [
         "bwrap",
@@ -65,6 +65,7 @@ def without_python(d):
         "ln",
         "rm",
         "cmp",
+        *(["openssl", "tar", "gzip", "sha256sum"] if verify else []),
     ]:
         cmds += ["--ro-bind", "/usr/bin/" + name, "/usr/bin/" + name]
     for folder in Path("/usr").glob("lib*/python3.*"):

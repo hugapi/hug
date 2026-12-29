@@ -65,6 +65,18 @@ jobs:
           if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
           hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial "${options[@]}"
           python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"
+      - name: Verify a Linux release with a disposable key
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          python -I -m unittest discover -s tests -p test_surface_linux_release.py
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/demo.key"
+          openssl pkey -in "$scratch/demo.key" -pubout -out "$scratch/demo.pem"
+          openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/demo.sig" trial/canvas-1.tar.gz.release
+          sh python/hug/surface/verify-install.sh org.hugtrial.canvas 1 trial/canvas-1.tar.gz "$scratch/demo.sig" "$scratch/demo.pem" "$scratch/Canvas"
+          test -x "$scratch/Canvas/current/canvas"
       - name: Rehearse source projection, Studio and the independent client
         if: matrix.target == 'web'
         shell: bash

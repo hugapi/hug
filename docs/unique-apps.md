@@ -26,10 +26,10 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
-| Android | Canvas, Pocket, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| Android | Canvas, Pocket, Ink, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
 | Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
 
@@ -73,7 +73,7 @@ installation remain open.
 Use `hug build . --platform web --output NEW_DIRECTORY` for static files.
 For native Flutter, select linux, windows, macos, android or ios on an
 appropriate build host. Native supports text, headings, rows, columns, the
-board, notebook, calculation, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
+board, notebook, calculation, illustrated stories, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
 Use a cached Flutter 3.50.1 SDK, the host toolchain and an isolated HOME.
 The manual CI matrix builds Canvas, checks for output and never distributes
 it. It has not run on hosted runners. Offline pub resolution requires a
@@ -646,3 +646,55 @@ without refocusing, and switching notes kept the keyboard active.
 The next edit reopened after an orderly cold boot. The browser rehearsal
 also checks deletion and undo across notes, retained formatting selection,
 65 typed characters, stale drafts and refusal of malformed or newer data.
+
+### Verified local Linux releases
+
+A Linux build now writes a companion `.tar.gz.release` file. Its four
+ASCII lines contain `hug.linux/1`, the reverse-domain app ID, the decimal
+build number and the lowercase SHA-256 digest of the compressed archive.
+Every line ends in LF. The build receipt includes the digest and file name.
+Neither the digest nor the receipt authenticates a download on its own.
+Identical staged files, executable bits and installer produce a stable
+archive with the same Python and zlib versions. The renderer toolchain
+may still generate different binaries across builds.
+
+Review the archive and its identification before signing. In a separate
+organizational job with an approved key, sign only the reviewed record.
+Here is a disposable local trial using an empty, private test directory.
+Never include the private key in distribution files.
+
+```sh
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$scratch/trial.key"
+openssl pkey -in "$scratch/trial.key" -pubout -out "$scratch/trial.pem"
+openssl dgst -sha256 -sign "$scratch/trial.key" -out pocket-10.tar.gz.sig pocket-10.tar.gz.release
+```
+
+Use a trusted copy of `python/hug/surface/verify-install.sh` from Hug
+and an independently pinned verification key. Obtain the expected app ID
+and release number through a trusted channel. Do not use a verifier or
+public key supplied alongside an untrusted download. The recipient needs
+OpenSSL, tar, gzip and the Linux installer utilities, including sha256sum.
+Run from a private directory, with a private installation prefix.
+
+```sh
+sh "$ROOT/python/hug/surface/verify-install.sh" org.hugtrial.pocket 10 pocket-10.tar.gz pocket-10.tar.gz.sig "$scratch/trial.pem" "$HOME/MyPocket"
+```
+
+The verifier stages a copy, reconstructs the record from the requested
+identity, version and staged bytes, and checks the detached signature
+before extracting code. It then checks application and data markers and
+invokes the existing installer. Only accept a publisher trusted to run
+code as your user. Repeat with the approved next build for upgrades or
+explicitly select an earlier signed, compatible build for rollback. No
+automatic discovery, version policy or key rotation service is implied.
+The installer trusts the contents of the private install directory.
+Close running clients before switching.
+
+For a two-release trial, place each detached signature beside its archive
+with the additional suffix `.sig`. Run the following on a supported host.
+
+```sh
+/usr/bin/python3 -I tools/check_pocket_linux.py pocket-10.tar.gz pocket-11.tar.gz "$TMPDIR/signed-check" --previous-build 10 --current-build 11 --verify-key "$scratch/trial.pem" --without-python
+```

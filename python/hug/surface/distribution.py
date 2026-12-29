@@ -291,6 +291,7 @@ def build(
         raise ValueError("Flutter returned without a unique artifact")
     artifact = paths[0]
     package = None
+    verification = {}
     if platform in ("windows", "macos"):
         package = desktop_installer(platform, output, artifact, model, build_number)
     if platform == "linux":
@@ -305,12 +306,11 @@ def build(
         installer = artifact.parent / "install.sh"
         installer.write_text(script)
         installer.chmod(0o755)
-        import tarfile
-
         package = output / f"{name}-{build_number}.tar.gz"
-        with tarfile.open(package, "w:gz") as archive:
-            archive.add(artifact, arcname="bundle")
-            archive.add(installer, arcname="install.sh")
+        release, digest = _linux_archive(
+            artifact, installer, package, model["appId"], build_number
+        )
+        verification = {"installerSha256": digest, "signingInput": release.name}
     receipt = {
         "platform": platform,
         "name": name,
@@ -318,6 +318,7 @@ def build(
         "appId": model["appId"],
         "dataVersion": 1,
         "runtime": "flutter",
+        **verification,
         "widgets": sorted(widgets),
         "formEndpoints": endpoints,
         "androidBindings": sorted(trusted_android or {}),
@@ -333,6 +334,38 @@ def build(
         receipt["installer"] = package.name
     (output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(artifact)
+
+
+def _linux_archive(artifact, installer, package, identifier, build_number):
+    """Produce a stable archive and the precise bytes for an external signer."""
+    import gzip
+    import hashlib
+    import tarfile
+
+    def normalize(info):
+        info.uid = info.gid = info.mtime = 0
+        info.uname = info.gname = ""
+        info.mode = 0o755 if info.isdir() or info.mode & 0o111 else 0o644
+        return info
+
+    with (
+        package.open("xb") as target,
+        gzip.GzipFile(filename="", mode="wb", fileobj=target, mtime=0) as stream,
+        tarfile.open(fileobj=stream, mode="w|") as archive,
+    ):
+        archive.add(artifact, arcname="bundle", filter=normalize)
+        archive.add(installer, arcname="install.sh", filter=normalize)
+    digest = hashlib.sha256()
+    with package.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    release = package.with_name(package.name + ".release")
+    release.write_bytes(
+        f"hug.linux/1\n{identifier}\n{build_number}\n{digest.hexdigest()}\n".encode(
+            "ascii"
+        )
+    )
+    return release, digest.hexdigest()
 
 
 def bind_ios(delegate, handlers):
