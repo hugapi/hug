@@ -22,7 +22,7 @@ tag. The document cannot select a module by path or grant access.
   distribution.build or use the same flag with a Dart file. From a fresh
   empty directory run `python -I /path/to/plugins/native_trial.py` on Linux.
   The runner selects flutter or a specific native target. Additional SDK
-  dependencies and third-party platform channels require host integration.
+  dependencies and desktop platform channels require host integration.
 - CLI and TUI hosts call render with target, public props, a bindings map
   keyed by (name, target) and an explicit allowed set. See Orbit for a
   curses widget. The renderer returns a value to the host.

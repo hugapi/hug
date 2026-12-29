@@ -84,8 +84,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     final current = name == null
         ? draft['layout']
         : draft['layouts']?[name] ?? '';
+    final id = 'layout:${name ?? ''}';
     return DropdownButtonFormField<String>(
-      key: ValueKey((name, current)),
+      key: ValueKey(id),
+      focusNode: fields.putIfAbsent(id, () => FocusNode(debugLabel: id)),
       initialValue: current,
       isExpanded: true,
       decoration: InputDecoration(labelText: name ?? 'Root layout'),

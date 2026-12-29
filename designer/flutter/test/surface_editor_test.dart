@@ -4,34 +4,89 @@ import 'package:hug_studio_flutter/main.dart' show Studio;
 import 'package:hug_studio_flutter/projection.dart';
 import 'package:material_ui/material_ui.dart';
 
+Data document({String? ticket, bool saved = false}) => {
+  'model': {
+    'title': 'Ledger',
+    'tokens': {},
+    'root': {
+      'kind': 'column',
+      'children': [
+        {'kind': 'row', 'key': 'stats', 'children': []},
+      ],
+    },
+  },
+  'style': {
+    'layout': 'column',
+    'tokens': {if (ticket != null) 'paper': '#102d36'},
+  },
+  'inherited': {'stats': 'row'},
+  'inheritedTokens': {},
+  'tokenNames': ['paper'],
+  'ticket': ticket,
+  'diff': ticket == null ? '' : '+paper',
+  'warning': '',
+  'undo': saved,
+};
 void main() {
+  for (final id in ['layout:', 'layout:stats']) {
+    testWidgets('Retain $id focus across selection and async review', (
+      tester,
+    ) async {
+      Data? reviewed;
+      await tester.pumpWidget(
+        Studio(
+          request: (request) async {
+            if (request['op'] == 'project')
+              return {
+                'ok': true,
+                'result': {'surface': document()},
+              };
+            reviewed = request['style'];
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            return {
+              'ok': true,
+              'result': {...document(ticket: 'edit'), 'style': reviewed},
+            };
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final focus = tester
+          .widget<DropdownButton<String>>(
+            find.descendant(
+              of: find.byKey(ValueKey(id)),
+              matching: find.byType(DropdownButton<String>),
+            ),
+          )
+          .focusNode!;
+      for (var i = 0; i < 8 && !focus.hasFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(focus.hasFocus, isTrue);
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.enter,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+      expect(focus.hasFocus, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+      expect(reviewed?['layout'], id == 'layout:' ? 'row' : 'column');
+      if (id == 'layout:stats')
+        expect(reviewed?['layouts'], {'stats': 'column'});
+    });
+  }
   testWidgets('Review with keyboard, invalidate, save and undo', (
     tester,
   ) async {
     final calls = <String>[];
-    Data document({String? ticket, bool saved = false}) => {
-      'model': {
-        'title': 'Ledger',
-        'tokens': {},
-        'root': {
-          'kind': 'column',
-          'children': [
-            {'kind': 'row', 'key': 'stats', 'children': []},
-          ],
-        },
-      },
-      'style': {
-        'layout': 'column',
-        'tokens': {if (ticket != null) 'paper': '#102d36'},
-      },
-      'inherited': {'stats': 'row'},
-      'inheritedTokens': {},
-      'tokenNames': ['paper'],
-      'ticket': ticket,
-      'diff': ticket == null ? '' : '+paper',
-      'warning': '',
-      'undo': saved,
-    };
     await tester.pumpWidget(
       Studio(
         request: (data) async {

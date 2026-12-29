@@ -69,7 +69,7 @@ jobs:
         if: matrix.target == 'android'
         shell: bash
         run: |
-          sdkmanager "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           python -I tools/check_surface_android.py trial "$ANDROID_HOME/build-tools/36.0.0"
       - name: Check generated native runner
         if: matrix.target != 'web'
