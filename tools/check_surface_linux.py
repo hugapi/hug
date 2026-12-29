@@ -65,7 +65,11 @@ def without_python(d, *, verify=False):
         "ln",
         "rm",
         "cmp",
-        *(["openssl", "tar", "gzip", "sha256sum", "readlink"] if verify else []),
+        *(
+            ["openssl", "tar", "gzip", "sha256sum", "readlink", "sync"]
+            if verify
+            else []
+        ),
     ]:
         cmds += ["--ro-bind", "/usr/bin/" + name, "/usr/bin/" + name]
     for folder in Path("/usr").glob("lib*/python3.*"):

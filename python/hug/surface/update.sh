@@ -31,19 +31,30 @@ esac
 mkdir -p -- "$root"
 exec 9>"$root/.update-lock"
 flock -n 9 || fail "Installation busy"
-stage=$(mktemp -d -- "$root/.stage.XXXXXXXX")
+# Only this updater owns this staging namespace within the private prefix.
+# A killed process may leave a partial copy. The lock excludes active writers.
+for stale in "$root"/.hug-update-stage.????????; do
+  if [ -d "$stale" ] && [ ! -L "$stale" ]; then rm -rf -- "$stale"; fi
+done
+stage=$(mktemp -d -- "$root/.hug-update-stage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cp -- "$key" "$stage/publisher"
+printf '%s\n1\n' "$app" > "$stage/identity"
 cache="$root/.updates"
 if [ -e "$cache" ]; then
   cmp -s "$cache/publisher" "$stage/publisher" || fail "Publisher key changed"
+  cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
 fi
-printf '%s\n1\n' "$app" > "$stage/identity"
 current=0
 if [ -L "$root/current" ]; then
   current=$(readlink -- "$root/current")
-  number "$current" && cmp -s "$stage/identity" "$root/current/.surface" ||
-    fail "Incompatible application or data version"
+  number "$current" || fail "Invalid installed build link"
+  # A missing active directory does not prevent restoring a signed cached
+  # copy. An existing conflicting marker always blocks switching.
+  if [ -e "$root/current/.surface" ] || [ "$action" != switch ]; then
+    cmp -s "$stage/identity" "$root/current/.surface" ||
+      fail "Incompatible application or data version"
+  fi
 elif [ -e "$root/current" ]; then
   fail "Expected an installed build link"
 fi
@@ -79,42 +90,90 @@ else
   [ -f "$signature" ] || fail "No signature for build $version"
 fi
 
-# Work only from private copies. Reconstruct the signed bytes, ignoring
-# any metadata supplied alongside the package. Never execute its installer.
-mkdir "$stage/release"
-cp -- "$archive" "$stage/release/archive"
-cp -- "$signature" "$stage/release/signature"
-digest=$(sha256sum < "$stage/release/archive")
-printf 'hug.linux/1\n%s\n%s\n%s\n' "$app" "$version" "${digest%% *}" > "$stage/record"
-openssl dgst -sha256 -verify "$stage/publisher" -signature "$stage/release/signature" "$stage/record" >&2 ||
-  fail "Release verification failed"
-if [ -d "$cache/$version" ]; then
-  cmp -s "$cache/$version/archive" "$stage/release/archive" || fail "Build number already used"
+# Verify the record for exactly this application and build. Check a cached
+# copy before treating it as authoritative for a build number.
+verified() {
+  [ -f "$2/archive" ] && [ -f "$2/signature" ] || return 1
+  digest=$(sha256sum < "$2/archive") || return 1
+  printf 'hug.linux/1\n%s\n%s\n%s\n' "$app" "$1" "${digest%% *}" > "$stage/record" || return 1
+  openssl dgst -sha256 -verify "$stage/publisher" -signature "$2/signature" "$stage/record" >&2
+}
+
+# Never run the package installer. Compare even previously installed files
+# against an extraction of the signed archive before switching.
+prepare() {
+  mkdir "$stage/$1" "$stage/package-$1"
+  cp -- "$2" "$stage/$1/archive"
+  cp -- "$3" "$stage/$1/signature"
+  verified "$1" "$stage/$1" || fail "Release verification failed"
+  if verified "$1" "$cache/$1" 2>/dev/null; then
+    cmp -s "$cache/$1/archive" "$stage/$1/archive" || fail "Build number already used"
+  fi
+  tar --no-same-owner -xzf "$stage/$1/archive" -C "$stage/package-$1"
+  bundle="$stage/package-$1/bundle"
+  cmp -s "$stage/identity" "$bundle/.surface" && [ -x "$bundle/$name" ] &&
+    [ -f "$bundle/$name" ] || fail "Wrong application, data version or launcher"
+  if [ -e "$root/$1" ]; then
+    [ -x "$root/$1/$name" ] && diff -qr --no-dereference "$bundle" "$root/$1" ||
+      fail "Installed build differs from signed package. Move build $1 aside before restoring."
+  fi
+}
+
+prepare "$version" "$archive" "$signature"
+held=no
+if [ -f "$cache/hold" ] && [ "$current" -gt 0 ] &&
+   printf '%s\n' "$current" | cmp -s - "$cache/hold"; then
+  held=yes
 fi
-mkdir "$stage/package"
-tar --no-same-owner -xzf "$stage/release/archive" -C "$stage/package"
-bundle="$stage/package/bundle"
-cmp -s "$stage/identity" "$bundle/.surface" && [ -x "$bundle/$name" ] &&
-  [ -f "$bundle/$name" ] || fail "Wrong application, data version or launcher"
-if [ -e "$root/$version" ]; then
-  [ -x "$root/$version/$name" ] && diff -qr --no-dereference "$bundle" "$root/$version" ||
-    fail "Installed build differs from signed package"
-fi
-if [ "$action" != switch ] && [ "$version" -eq "$highest" ] && [ "$current" -lt "$highest" ]; then
-  fail "Build $current held. Use switch $highest to resume."
-fi
-if [ "$action" = check ]; then
-  echo "$app current=$current verified=$version"
-  exit 0
+if [ "$action" != switch ]; then
+  # Migrate an older install only with a verified rollback path. The
+  # previous release can be below the floor, but must match current.
+  if [ "$current" -gt 0 ] && [ "$current" != "$version" ] &&
+     ! verified "$current" "$cache/$current" 2>/dev/null; then
+    prior="$source/$name-$current.tar.gz"
+    [ -f "$prior" ] && [ -f "$prior.sig" ] ||
+      fail "Provide signed build $current alongside the upgrade for rollback"
+    prepare "$current" "$prior" "$prior.sig"
+  fi
+  if [ "$action" = check ]; then
+    echo "$app current=$current held=$held verified=$version"
+    exit 0
+  fi
+  [ "$held" = no ] || fail "Build $current held. Use switch to resume a cached newer build."
 fi
 
+# Publish cache entries before activation. Keep the durable release pair
+# available for recovery even if the process stops before the final rename.
 if [ ! -d "$cache" ]; then
   mkdir "$stage/cache"
-  mv -- "$stage/publisher" "$stage/cache/publisher"
+  cp -- "$stage/publisher" "$stage/identity" "$stage/cache/"
+  sync "$stage/cache/publisher" "$stage/cache/identity" "$stage/cache"
   mv -T -- "$stage/cache" "$cache"
+  sync "$root"
 fi
-if [ ! -d "$cache/$version" ]; then mv -T -- "$stage/release" "$cache/$version"; fi
-if [ ! -e "$root/$version" ]; then mv -T -- "$bundle" "$root/$version"; fi
+remember() {
+  if verified "$1" "$cache/$1" 2>/dev/null; then return; fi
+  sync "$stage/$1/archive" "$stage/$1/signature" "$stage/$1"
+  if [ -e "$cache/$1" ]; then
+    mv -T -- "$cache/$1" "$stage/invalid-$1"
+  fi
+  mv -T -- "$stage/$1" "$cache/$1"
+  sync "$cache"
+}
+if [ "$current" != "$version" ] && [ -d "$stage/$current" ]; then remember "$current"; fi
+remember "$version"
+if [ ! -e "$root/$version" ]; then
+  mv -T -- "$stage/package-$version/bundle" "$root/$version"
+  sync "$root"
+fi
+if [ "$action" = switch ] && [ "$version" -lt "$highest" ]; then
+  printf '%s\n' "$version" > "$stage/hold"
+  sync "$stage/hold"
+  mv -Tf -- "$stage/hold" "$cache/hold"
+  sync "$cache"
+fi
 ln -s "$version" "$stage/next"
 mv -Tf -- "$stage/next" "$root/current"
+sync "$root"
+if [ "$version" -eq "$highest" ]; then rm -f -- "$cache/hold"; fi
 printf '%s\n' "$root/current/$name"

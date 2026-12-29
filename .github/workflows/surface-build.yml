@@ -77,6 +77,23 @@ jobs:
           openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/demo.sig" trial/canvas-1.tar.gz.release
           sh python/hug/surface/verify-install.sh org.hugtrial.canvas 1 trial/canvas-1.tar.gz "$scratch/demo.sig" "$scratch/demo.pem" "$scratch/Canvas"
           test -x "$scratch/Canvas/current/canvas"
+          mkdir "$scratch/releases"
+          cp trial/canvas-1.tar.gz "$scratch/releases/"
+          cp "$scratch/demo.sig" "$scratch/releases/canvas-1.tar.gz.sig"
+          updater=(sh trial/canvas-update.sh "$scratch/Managed" "$scratch/demo.pem")
+          "${updater[@]}" check "$scratch/releases"
+          test ! -e "$scratch/Managed/current"
+          "${updater[@]}" apply "$scratch/releases"
+          hug build examples/unique/canvas --platform linux --build-number 2 --output second
+          openssl dgst -sha256 -sign "$scratch/demo.key" -out "$scratch/releases/canvas-2.tar.gz.sig" second/canvas-2.tar.gz.release
+          cp second/canvas-2.tar.gz "$scratch/releases/"
+          "${updater[@]}" apply "$scratch/releases"
+          test "$(readlink "$scratch/Managed/current")" = 2
+          mv "$scratch/releases" "$scratch/offline"
+          "${updater[@]}" switch 1
+          test "$(readlink "$scratch/Managed/current")" = 1
+          "${updater[@]}" switch 2
+          test "$(readlink "$scratch/Managed/current")" = 2
       - name: Rehearse source projection, Studio and the independent client
         if: matrix.target == 'web'
         shell: bash

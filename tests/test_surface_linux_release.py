@@ -192,7 +192,7 @@ class UpdateTests(LinuxBundle):
             self.assertEqual(result.returncode, 0, result.stderr)
         if error or action == "check":
             self.assertEqual(current.resolve(), before)
-        self.assertFalse(list(self.prefix.glob(".stage.*")))
+        self.assertFalse(list(self.prefix.glob(".hug-update-stage.*")))
         return result.stdout
 
     def active(self, version):
@@ -205,14 +205,14 @@ class UpdateTests(LinuxBundle):
     def test_check_upgrade_hold_and_offline_recovery(self):
         self.publish(9)
         self.assertEqual(
-            self.update("check"), "org.example.demo current=0 verified=9\n"
+            self.update("check"), "org.example.demo current=0 held=no verified=9\n"
         )
         self.assertFalse((self.prefix / ".updates").exists())
         self.update()
         self.active(9)
         self.publish(10)
         self.assertEqual(
-            self.update("check"), "org.example.demo current=9 verified=10\n"
+            self.update("check"), "org.example.demo current=9 held=no verified=10\n"
         )
         self.update()
         self.update()
@@ -282,7 +282,93 @@ class UpdateTests(LinuxBundle):
         cache.mkdir()
         shutil.copyfile(self.feed / "demo-10.tar.gz", cache / "archive")
         shutil.copyfile(self.feed / "demo-10.tar.gz.sig", cache / "signature")
+        self.update()
+        self.active(10)
+
+    def test_adopt_previous_verified_install_before_advancing(self):
+        old = self.publish(8)
+        subprocess.run(
+            [
+                "sh",
+                ASSETS / "verify-install.sh",
+                "org.example.demo",
+                "8",
+                old,
+                str(old) + ".sig",
+                self.public,
+                self.prefix,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        self.publish(9)
+        other = self.root / "outside"
+        old.rename(other)
+        self.update(error="Provide signed build 8")
+        self.active(8)
+        other.rename(old)
+        self.update()
+        self.active(9)
+        shutil.rmtree(self.feed)
+        self.update("switch", 8)
+        self.active(8)
+
+    def test_explicit_hold_includes_newer_releases(self):
+        self.publish(9)
+        self.update()
+        self.publish(10)
+        self.update()
+        self.update("switch", 9)
+        self.publish(11)
+        self.assertIn("held=yes verified=11", self.update("check"))
         self.update(error="held")
         self.active(9)
         self.update("switch", 10)
+        self.update()
+        self.active(11)
+
+    def test_restore_missing_build_and_repair_invalid_cache(self):
+        self.publish(9)
+        self.update()
+        self.publish(10)
+        self.update()
+        shutil.rmtree(self.prefix / "10")
+        self.update("switch", 9)
+        self.active(9)
+        self.update("switch", 10)
         self.active(10)
+        cached = self.prefix / ".updates/10"
+        for path in ("archive", "signature"):
+            (cached / path).write_bytes(b"")
+        self.update("switch", 10, error="verification failed")
+        self.update()
+        shutil.rmtree(self.feed)
+        self.update("switch", 9)
+        self.update("switch", 10)
+        self.active(10)
+
+    def test_interrupted_first_install_and_build_publish_retry(self):
+        self.publish(9)
+        self.update()
+        (self.prefix / "current").unlink()
+        shutil.rmtree(self.prefix / "9")
+        (self.prefix / ".hug-update-stage.01234567").mkdir()
+        self.update()
+        self.active(9)
+        (self.prefix / "current").unlink()
+        self.update()
+        self.active(9)
+        (self.prefix / "9/.surface").write_text("org.other.demo\n1\n")
+        self.update("switch", 9, error="Incompatible application")
+
+    def test_wrong_signing_identity_and_invalid_release_name(self):
+        self.publish(9)
+        other = self.root / "wrong"
+        other.mkdir()
+        self.updater = distribution._linux_updater(
+            other, {"appId": "org.other.demo", "name": "demo"}, 9
+        )
+        self.update(error="verification failed")
+        (self.feed / "demo-notes.tar.gz").touch()
+        self.update(error="Invalid release filename")
+        self.assertFalse((self.prefix / ".updates").exists())
