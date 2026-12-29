@@ -48,6 +48,29 @@
     "gap": ""
   },
   {
+    "id": "303-project-plan",
+    "hope": "303",
+    "section": "Loading is an explicit boundary",
+    "area": "Discovery",
+    "category": "guidance",
+    "description": "Review recursive project boundaries before importing or invoking a module.",
+    "source": [
+      "crates/hug-source/src/project.rs",
+      "crates/hug-cli/src/project.rs",
+      "python/hug/_project.py",
+      "python/hug/_surfaces.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_project_discovery.py::Discovery.test_static_boundaries",
+      "tests/test_project_discovery.py::Discovery.test_collision_and_rebinding",
+      "tests/test_project_discovery.py::Discovery.test_relative_and_mounted",
+      "tests/test_project_discovery.py::Discovery.test_shop",
+      "tests/test_project_discovery.py::Discovery.test_reload"
+    ],
+    "gap": ""
+  },
+  {
     "id": "303-inert",
     "hope": "303",
     "section": "Loading is an explicit boundary",

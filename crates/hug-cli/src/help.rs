@@ -27,8 +27,9 @@ Optionally run trusted code. Review and approve the companion edit before saving
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview] [--explicit]
 Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
 instead of --preview. Installed packages also require --trust-library.
-Serve trusted local tools over stdio with hug[mcp]. FILE.py and directories with tools.py
+Serve trusted local tools over stdio with hug[mcp]. FILE.py and each module under DIRECTORY
 infer public functions until @hug.mcp is used. --tool only narrows. --explicit requires registrations.
+Directory tools include the module path. Use hug mcp tools.py for the old names.
 Use --preview to list proposed tools without importing the project.",
         "review" => "Usage: hug review [TARGET] [--against BEFORE.json] [--json]
 Review declarations and projected interfaces without importing the application.
@@ -98,7 +99,8 @@ Installed packages require --trust-library. Both importing and calling can execu
 Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {
-            "Usage: hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+            "Usage: hug inspect DIRECTORY --discovery [--json] [--explicit] [--depth N | --no-recursive] [--exclude GLOB]...
+       hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
        hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
        hug inspect TARGET --data [--json]
@@ -113,7 +115,7 @@ Read saved source without importing it. FILE.py shows selection and exclusions f
 exports its JSON routes. Neither option invokes handlers or providers."
         }
         "dev" => {
-            r#"Usage: hug dev FILE.py
+            r#"Usage: hug dev FILE.py | DIRECTORY [--explicit] [--preview]
 Import a trusted application and serve its registered routes on loopback.
 Save the file or a local dependency to reload. Stop with Ctrl+C.
 Save this as app.py and run hug dev app.py
@@ -177,6 +179,7 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {
             "Usage: hug serve TARGET [--example NAME_OR_ID]
+       hug serve DIRECTORY [--watch] [--exclude GLOB] [--depth N | --no-recursive] [--explicit] [--preview]
        hug serve FILE.py [--preview] [--explicit]
        hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
 FILE.py serves registered HTTP routes or infers POST /NAME for public functions.

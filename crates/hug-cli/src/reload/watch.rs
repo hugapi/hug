@@ -179,9 +179,18 @@ fn import_root(path: &Path) -> Result<&Path, String> {
     Ok(root)
 }
 
-pub(super) fn snapshot(path: &Path, previous: Option<&Snapshot>) -> Snapshot {
+#[cfg(test)]
+fn snapshot(path: &Path, previous: Option<&Snapshot>) -> Snapshot {
+    snapshot_with(path, &Default::default(), previous)
+}
+
+pub(super) fn snapshot_with(
+    path: &Path,
+    filters: &crate::project::Filters,
+    previous: Option<&Snapshot>,
+) -> Snapshot {
     if path.is_dir() {
-        let project = hug_source::project::discover(path, &[], None)?;
+        let project = hug_source::project::discover(path, &filters.exclude, filters.depth)?;
         let mut files = BTreeMap::new();
         let mut stamps = BTreeMap::new();
         let mut remaining = MAX_BYTES;
@@ -204,7 +213,26 @@ pub(super) fn snapshot(path: &Path, previous: Option<&Snapshot>) -> Snapshot {
                 if name.extension().is_some_and(|e| e == "py") {
                     check_recovery(&path.join(&name))?;
                     if let Ok(text) = std::str::from_utf8(data) {
-                        for candidate in hug_source::local_imports(text, &name)? {
+                        let mut candidates = hug_source::local_imports(text, &name)?;
+                        if name.parent() == Some(Path::new("")) {
+                            candidates.extend(
+                                hug_source::local_imports(text, &Path::new("package").join(&name))?
+                                    .into_iter()
+                                    .filter_map(|p| {
+                                        p.strip_prefix("package").ok().map(Path::to_owned)
+                                    }),
+                            );
+                        }
+                        if path.join("src").is_dir() && !path.join("src").is_symlink() {
+                            candidates.extend(
+                                candidates
+                                    .clone()
+                                    .into_iter()
+                                    .filter(|p| !p.starts_with("src"))
+                                    .map(|p| Path::new("src").join(p)),
+                            );
+                        }
+                        for candidate in candidates {
                             if candidate != name && !files.contains_key(&candidate) {
                                 pending.insert(candidate);
                             }

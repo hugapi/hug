@@ -1,5 +1,7 @@
 # Implementation status
 
+**Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
+
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
 source previews. The installed progression tests cover command dispatch,

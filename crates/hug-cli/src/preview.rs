@@ -16,7 +16,7 @@ use std::{
 use tokio::sync::Mutex;
 
 pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8, String> {
-    let args: Vec<_> = args.collect();
+    let (filters, args) = crate::project::Filters::parse(&args.collect::<Vec<_>>())?;
     // Keep --build and its destination together. Strip at most one opt-in.
     let (examples, args) = match args.as_slice() {
         [first, rest @ ..] if root.is_some() && first == "--examples" => (true, rest),
@@ -28,7 +28,7 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
         .transpose()
         .map_err(|e| e.to_string())?;
     let build = || match &root {
-        Some(path) => docs::build(path, examples),
+        Some(path) => docs::build(path, examples, &filters),
         None => docs::manual::build(),
     };
     match args {
@@ -43,8 +43,8 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
             docs::export(&files, Path::new(output))?;
             println!("Wrote {} files to {output}", files.len());
         }
-        [] => preview(build()?, root, true, examples)?,
-        [flag] if flag == "--no-open" => preview(build()?, root, false, examples)?,
+        [] => preview(build()?, root, true, examples, filters)?,
+        [flag] if flag == "--no-open" => preview(build()?, root, false, examples, filters)?,
         _ => match root {
             Some(path) if args == ["--explain"] => {
                 println!("{}", docs::explain(&path, examples)?)
@@ -64,6 +64,7 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
 }
 
 struct Preview {
+    filters: crate::project::Filters,
     examples: bool,
     host: String,
     root: Option<PathBuf>,
@@ -115,7 +116,8 @@ async fn page(
     if let Some(root) = site.root.as_ref().filter(|_| key.ends_with(".html")) {
         let root = root.clone();
         let examples = site.examples;
-        match tokio::task::spawn_blocking(move || docs::build(&root, examples)).await {
+        let filters = site.filters.clone();
+        match tokio::task::spawn_blocking(move || docs::build(&root, examples, &filters)).await {
             Ok(Ok(next)) => *files = next,
             outcome => {
                 stale = true;
@@ -145,6 +147,7 @@ fn preview(
     root: Option<PathBuf>,
     open: bool,
     examples: bool,
+    filters: crate::project::Filters,
 ) -> Result<(), String> {
     let files = Mutex::new(files);
     serve(open, |host| {
@@ -152,6 +155,7 @@ fn preview(
             .fallback(get(page))
             .with_state(Arc::new(Preview {
                 host,
+                filters,
                 root,
                 files,
                 examples,

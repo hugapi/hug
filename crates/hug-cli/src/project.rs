@@ -22,7 +22,30 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
             s => break Path::new(s),
         }
     };
-    if !target.is_dir() || action == "docs" && !words.iter().any(|w| w == "--preview") {
+    if !target.is_dir() {
+        return None;
+    }
+    if action == "ui" && words.iter().any(|w| w == "--no-open") {
+        // Legacy semantic form host, separate from native Flutter.
+        return None;
+    }
+    if matches!(action, "list" | "inspect") && words.iter().all(|w| w == "--json" || w == ".") {
+        return None;
+    }
+    if target.is_symlink() {
+        return Some(Err("Select a directory without symbolic links.".into()));
+    }
+    if action == "docs" && !words.iter().any(|w| w == "--preview") {
+        if words.iter().any(|w| {
+            matches!(
+                w.as_str(),
+                "--exclude" | "--depth" | "--explicit" | "--no-recursive"
+            )
+        }) {
+            let mut rest = words.to_vec();
+            rest.remove(words.len() - args.len() - 1);
+            return Some(super::preview::run(Some(target), rest.into_iter()));
+        }
         return None;
     }
     let options: Vec<_> = args.take_while(|s| s.starts_with('-')).collect();
@@ -47,9 +70,68 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
             Ok(cmd)
         };
         if watch && !preview {
-            reload::supervise(&target.canonicalize().map_err(|e| e.to_string())?, make)
+            let (filters, _) = Filters::parse(words)?;
+            reload::supervise(
+                &target.canonicalize().map_err(|e| e.to_string())?,
+                &filters,
+                make,
+            )
         } else {
             launch(make()?, std::iter::empty())
         }
     })())
+}
+
+pub(super) fn commands(
+    root: &Path,
+    prefix: &[String],
+) -> Option<std::collections::BTreeSet<String>> {
+    let output = catalog(&interpreter().ok()?, "hug._project")
+        .args([PROTOCOL_TAG, "completion"])
+        .arg(root)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let paths: Vec<Vec<String>> = serde_json::from_slice(&output.stdout).ok()?;
+    Some(
+        paths
+            .into_iter()
+            .filter_map(|words| words.strip_prefix(prefix)?.first().cloned())
+            .collect(),
+    )
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Filters {
+    pub exclude: Vec<String>,
+    pub depth: Option<usize>,
+    pub explicit: bool,
+}
+impl Filters {
+    pub fn parse(words: &[String]) -> Result<(Self, Vec<String>), String> {
+        let mut filters = Self::default();
+        let mut rest = Vec::new();
+        let mut words = words.iter();
+        while let Some(word) = words.next() {
+            match word.as_str() {
+                "--exclude" => filters
+                    .exclude
+                    .push(words.next().ok_or("Expected an exclusion pattern")?.clone()),
+                "--depth" => {
+                    filters.depth = Some(
+                        words
+                            .next()
+                            .and_then(|s| s.parse().ok())
+                            .ok_or("Expected a non-negative depth")?,
+                    )
+                }
+                "--no-recursive" => filters.depth = Some(0),
+                "--explicit" => filters.explicit = true,
+                _ => rest.push(word.clone()),
+            }
+        }
+        Ok((filters, rest))
+    }
 }

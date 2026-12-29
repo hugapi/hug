@@ -60,6 +60,7 @@ async fn drain(worker: Worker) -> io::Result<()> {
 
 pub fn supervise(
     path: &Path,
+    filters: &crate::project::Filters,
     mut launch: impl FnMut() -> Result<Command, String>,
 ) -> Result<u8, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -83,6 +84,10 @@ pub fn supervise(
             };
             let mut endpoint = Endpoint::bind()?;
             endpoint.pause()?;
+            if path.is_dir() {
+                // The supervisor owns the address even before the first .py file.
+                println!("http://127.0.0.1:{}/", endpoint.port());
+            }
             let mut previous: Option<watch::Snapshot> = None;
             let mut verified = Instant::now();
             let mut worker: Option<Worker> = None;
@@ -120,9 +125,9 @@ pub fn supervise(
                 // keeping ordinary idle polls independent of directory size.
                 let current = if worker.is_none() || ready {
                     watch::check_recovery(path)
-                        .and_then(|()| watch::snapshot(path, previous.as_ref()))
+                        .and_then(|()| watch::snapshot_with(path, filters, previous.as_ref()))
                 } else {
-                    watch::snapshot(path, previous.as_ref())
+                    watch::snapshot_with(path, filters, previous.as_ref())
                 };
                 verified = Instant::now();
                 if current.is_err() {
@@ -160,7 +165,7 @@ pub fn supervise(
                     .map_err(Clone::clone)
                     .and_then(|_| launch());
                 if current.is_ok()
-                    && (watch::snapshot(path, Some(&current)) != current
+                    && (watch::snapshot_with(path, filters, Some(&current)) != current
                         || watch::check_recovery(path).is_err())
                 {
                     previous = None;

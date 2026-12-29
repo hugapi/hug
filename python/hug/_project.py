@@ -48,6 +48,7 @@ class Project:
         self.revisions = {}
         seen = {}
         self.sources = {}
+        self.relative = set()
         for file, parts in self.inventory["modules"].items():
             claim(self.modules, ".".join(parts), file)
         for file, parts in self.inventory["modules"].items():
@@ -90,6 +91,8 @@ class Project:
         imports = {}
         for node in tree.body:
             if isinstance(node, ast.ImportFrom):
+                if node.level:
+                    self.relative.add(file)
                 prefix = package[: len(package) + 1 - node.level] if node.level else []
                 key = ".".join([*prefix, *([node.module] if node.module else [])])
                 for alias in node.names:
@@ -167,7 +170,7 @@ class Project:
                 )
                 for e in plan["entries"]:
                     print(
-                        f"    {e['kind']} {e['public']} <- {module['file']}:{e['line']} {e['source']}"
+                        f"    {e['kind']} {e['public']} <- {e['origin']}:{e['line']} {e['source']}"
                     )
                 for key, reason in plan["excluded"].items():
                     print(f"    excluded {key} — {reason}")
@@ -184,10 +187,7 @@ class Project:
         if (root / "__init__.py").is_file():
             while (root / "__init__.py").is_file():
                 root = root.parent
-        elif path.parent == root and any(
-            isinstance(n, ast.ImportFrom) and n.level
-            for n in ast.parse(self.revisions[file]).body
-        ):
+        elif path.parent == root and file in self.relative:
             root = root.parent
         for base in dict.fromkeys((self.root, self.root / "src", root)):
             if base.is_dir() and not base.is_symlink() and str(base) not in sys.path:
@@ -296,8 +296,11 @@ def main():
                     break
                 found = True
     options = parser.parse_args(words)
-    surface = "serve" if action == "dev" else action
+    surface = {"dev": "serve", "completion": "run"}.get(action, action)
     project = Project(options, [surface] if surface in SURFACES else list(SURFACES))
+    if action == "completion":
+        print(json.dumps([name.split() for _, name in project.names]))
+        return 0
     if options.preview or surface not in SURFACES:
         project.show()
         return 0
@@ -327,12 +330,25 @@ def main():
 
         _worker._handshake(hug_flutter.PROTOCOL_TAG)
         runtime.ROOT = Path(hug_flutter.__file__).parent
-    sys.argv = [sys.argv[0], "--project-browser", "."]
+    # A lone root file retains its adaptive layout, typed review and page launch.
+    single = (
+        len(project.plans) == 1
+        and not options.explicit
+        and project.root == Path.cwd()
+        and not project.inventory["modules"][next(iter(project.plans))][:-1]
+        and "/" not in next(iter(project.plans))
+        and "__init__.py" not in project.plans
+    )
+    sys.argv = (
+        [sys.argv[0], next(iter(project.plans))]
+        if single
+        else [sys.argv[0], "--project-browser", "."]
+    )
     if surface == "web":
         sys.argv.append("--web")
         if options.no_open:
             sys.argv.append("--no-open")
-    return runtime.main(terminal=terminal, project=project)
+    return runtime.main(terminal=terminal, project=None if single else project)
 
 
 if __name__ == "__main__":

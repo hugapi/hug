@@ -4,6 +4,8 @@
 
 **Write useful Python. Decide how to use it later.**
 
+Try [recursive discovery](docs/project-discovery.md) with the zero-Hug shop. Start with `hug inspect . --discovery`.
+
 ## One file, six interfaces
 
 Save this calculator as `app.py` in an

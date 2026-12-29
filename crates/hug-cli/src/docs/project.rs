@@ -1,12 +1,14 @@
 //! Collect only approved guides, references and configuration.
 use super::{escape, Page};
-use hug_source::{discover, discover_file, Symbol};
+use hug_source::{discover_file, Symbol};
 use serde::Deserialize;
 use std::{fmt::Write, fs, path::Path};
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Config {
+    #[serde(skip)]
+    pub filters: crate::project::Filters,
     pub title: Option<String>,
     pub guides: Option<String>,
     pub modules: Option<Vec<String>>,
@@ -141,30 +143,45 @@ fn guides(
 }
 
 pub(super) fn symbols(root: &Path, config: &Config) -> Result<Vec<Symbol>, String> {
-    let Some(modules) = &config.modules else {
-        return discover(root);
-    };
+    let filters = &config.filters;
+    let plan = hug_source::project::discover(root, &filters.exclude, filters.depth)?;
     let mut result = vec![];
-    for module in modules {
-        if module.contains('/') {
-            return Err("Use dotted module names in pyproject.toml.".into());
-        }
-        let base = module.replace('.', "/");
-        if !safe_path(&base) {
-            return Err("Invalid local module. Check the module names in pyproject.toml.".into());
-        }
-        let mut found = false;
-        for file in [format!("{base}.py"), format!("{base}/__init__.py")] {
-            if present(root, &file)? {
-                result.extend(discover_file(root, Path::new(&file))?);
-                found = true;
+    let files = if let Some(modules) = &config.modules {
+        let mut files = vec![];
+        for module in modules {
+            if module.contains('/') || !safe_path(&module.replace('.', "/")) {
+                return Err("Use dotted module names in pyproject.toml.".into());
+            }
+            let mut found = false;
+            for (file, parts) in &plan.modules {
+                if parts.join(".") == *module
+                    || file
+                        .with_extension("")
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, ".")
+                        == *module
+                {
+                    files.push(file);
+                    found = true;
+                }
+            }
+            if !found {
+                return Err(format!(
+                    "pyproject.toml: cannot find local module {module:?}"
+                ));
             }
         }
-        if !found {
-            return Err(format!(
-                "pyproject.toml: cannot find local module {module:?}"
-            ));
-        }
+        files
+    } else {
+        plan.modules.keys().collect()
+    };
+    for file in files {
+        let symbols = discover_file(root, file)?;
+        result.extend(
+            symbols
+                .into_iter()
+                .filter(|s| !filters.explicit || !s.authored_surfaces.is_empty()),
+        );
     }
     Ok(result)
 }

@@ -109,9 +109,14 @@ pub fn explain(root: &Path, examples: bool) -> Result<String, String> {
     Ok(report)
 }
 
-pub fn build(root: &Path, examples: bool) -> Result<Files, String> {
+pub fn build(
+    root: &Path,
+    examples: bool,
+    filters: &crate::project::Filters,
+) -> Result<Files, String> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
-    let config = project::config(&root)?;
+    let mut config = project::config(&root)?;
+    config.filters = filters.clone();
     let project = config.title.as_deref().unwrap_or("Project documentation");
     let pages = project::pages(&root, &config, examples)?;
     render(Some(&root), project, pages)

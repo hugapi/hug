@@ -44,6 +44,10 @@ impl Endpoint {
         })
     }
 
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     pub fn pause(&mut self) -> io::Result<()> {
         #[cfg(unix)]
         if self.fallback.is_none() {

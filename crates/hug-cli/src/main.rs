@@ -956,7 +956,7 @@ fn dispatch() -> Result<u8, String> {
                 return Err("Usage: hug dev FILE.py".into());
             }
             let python = interpreter()?;
-            return reload::supervise(&path, || {
+            return reload::supervise(&path, &Default::default(), || {
                 let metadata = source::script_metadata(&path)?;
                 command(&python, "dev", &path, "", metadata.as_ref())
             });

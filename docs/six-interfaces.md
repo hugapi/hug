@@ -46,7 +46,7 @@ See [group composition](first-class.md) for prefixes and command aliases.
    `hug run app.py --explicit sum 1 2` or `hug mcp app.py --explicit --tool total`.
    Removing the final registration then fails closed. Without the pin it
    restores inference. `--tool` can only narrow the selected MCP tools.
-   File inference also applies to the MCP directory shorthand for `tools.py`.
+   [Directory inference](project-discovery.md) applies independently to each module. Use `hug mcp tools.py` to keep the old names.
 5. Test denial and failure. Stacking a new tool on an operation with
    injected inputs, projections, security, custom output formatters or callbacks
    can be refused.

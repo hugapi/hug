@@ -68,7 +68,7 @@ hug mcp tools.py
 hug mcp .
 ```
 
-A directory selects only its `tools.py`. A plain file now infers eligible
+A directory [recursively selects modules](project-discovery.md#upgrading-mcp-clients). Use `hug mcp tools.py` to keep the old scope and names. A plain file now infers eligible
 public functions. New helpers can become callable on restart. Limit inference
 with a literal `__all__` or replace it with `@hug.mcp()` registrations.
 Use `--explicit` to require registrations and repeat `--tool NAME` to narrow

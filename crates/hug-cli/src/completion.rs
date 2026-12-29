@@ -94,6 +94,14 @@ const BASH: &str = r#"_hug_complete() {
                         *) return 0 ;;
                     esac
                 done ;;
+            run)
+                context+=("${COMP_WORDS[2]}")
+                if [[ -d ${COMP_WORDS[2]} ]]; then
+                    for (( i=3; i<COMP_CWORD; i++ )); do
+                        [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_-]+$ ]] || return 0
+                        context+=("${COMP_WORDS[i]}")
+                    done
+                fi ;;
             test)
                 context+=("${COMP_WORDS[2]}")
                 if [[ ${COMP_WORDS[3]-} == --interfaces ]] && (( COMP_CWORD > 3 )); then
@@ -213,6 +221,13 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     };
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
+    if action == "run"
+        && target.is_some_and(|t| root.join(t).is_dir())
+        && !context.iter().any(|s| s.starts_with("--"))
+    {
+        return super::project::commands(&root.join(target.unwrap()), &context[2..])
+            .unwrap_or_default();
+    }
     let client = matches!(action, "run" | "ui" | "web" | "test" | "inspect");
     let lifecycle = matches!(action, "deploy" | "status" | "rollback" | "undeploy");
     let aws = context.iter().any(|word| word == "--aws");
