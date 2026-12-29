@@ -246,6 +246,7 @@ def _present(value):
     budget = 256
     remaining = 16384
     truncated = False
+    projected_keys = False
 
     def clip(text, limit=4096):
         nonlocal remaining, truncated
@@ -257,7 +258,7 @@ def _present(value):
         return str.__getitem__(text, slice(size))
 
     def mapping(items, depth, model=None):
-        nonlocal truncated
+        nonlocal truncated, projected_keys
         result = {}
         for index, (key, item) in enumerate(items):
             if index >= 50 or budget <= 0 or remaining <= 0:
@@ -274,6 +275,9 @@ def _present(value):
                 or type(key) is float
                 or (type(key) is int and key.bit_length() <= 800)
             ):
+                # Even a unique text label loses the original key type.
+                projected_keys = True
+                truncated = True
                 label = clip(str(key), 256)
             else:
                 truncated = True
@@ -417,6 +421,11 @@ def _present(value):
         else json.dumps(result, ensure_ascii=False, indent=2)
     )
     reply = {"result": result, "display": display, "truncated": truncated}
+    if projected_keys:
+        reply["guidance"] = (
+            "This preview shows dictionary keys as text. "
+            "Original key types are lost, so reuse is unavailable."
+        )
     if type(value) is bytes or type(value) is bytearray:
         reply["bytes"] = {"length": len(value), "hex": value[:1024].hex()}
         try:
