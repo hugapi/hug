@@ -324,27 +324,7 @@ def build(
     if platform in ("windows", "macos"):
         package = desktop_installer(platform, output, artifact, model, build_number)
     if platform == "linux":
-        (artifact / "icon.png").write_bytes(icon(model, 256))
-        (artifact / ".surface").write_text(model["appId"] + "\n1\n")
-        script = (
-            (assets / "install.sh")
-            .read_text()
-            .replace("BUILD_NUMBER", str(build_number))
-            .replace("APP_NAME", name)
-        )
-        installer = artifact.parent / "install.sh"
-        installer.write_text(script)
-        installer.chmod(0o755)
-        package = output / f"{name}-{build_number}.tar.gz"
-        release, digest = _linux_archive(
-            artifact, installer, package, model["appId"], build_number
-        )
-        updater = _linux_updater(output, model, build_number)
-        verification = {
-            "installerSha256": digest,
-            "signingInput": release.name,
-            "updater": updater.name,
-        }
+        package, verification = _linux_package(artifact, output, model, build_number)
     receipt = {
         "platform": platform,
         "name": name,
@@ -369,6 +349,33 @@ def build(
         receipt["installer"] = package.name
     (output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(artifact)
+
+
+def _linux_package(artifact, output, model, build_number):
+    name = model["name"]
+    (artifact / "icon.png").write_bytes(icon(model, 256))
+    (artifact / ".surface").write_text(model["appId"] + "\n1\n")
+    script = (
+        Path(__file__)
+        .with_name("install.sh")
+        .read_text()
+        .replace("BUILD_NUMBER", str(build_number))
+        .replace("APP_NAME", name)
+    )
+    installer = artifact.parent / "install.sh"
+    installer.write_text(script)
+    installer.chmod(0o755)
+    package = output / f"{name}-{build_number}.tar.gz"
+    release, digest = _linux_archive(
+        artifact, installer, package, model["appId"], build_number
+    )
+    updater = _linux_updater(output, model, build_number)
+    verification = {
+        "installerSha256": digest,
+        "signingInput": release.name,
+        "updater": updater.name,
+    }
+    return package, verification
 
 
 def _linux_updater(output, model, build_number):

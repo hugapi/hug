@@ -106,6 +106,34 @@ def _bindings(bindings, suffix):
 
 
 def _build(args):
+    if args.terminal is not None:
+        from .surface.terminal import build
+
+        if args.platform != "linux" or not args.runtime or not args.output:
+            raise ValueError(
+                "Use --terminal APP_ID with --platform linux, --runtime, --wheel and --output"
+            )
+        if (
+            args.trusted_widget
+            or args.trusted_channel
+            or args.trusted_action
+            or args.trusted_feed
+            or args.unsigned
+            or args.capability
+            or args.standalone
+        ):
+            raise ValueError(
+                "Keep terminal packaging separate from source bundles and renderer grants"
+            )
+        return build(
+            Path(args.target),
+            args.terminal,
+            args.output,
+            args.build_number,
+            args.runtime,
+            args.wheel,
+            args.include,
+        )
     if args.platform:
         from .surface.distribution import build
 
@@ -412,6 +440,11 @@ def _build_options(commands):
         "--platform",
         choices=("web", "linux", "windows", "macos", "android", "ios"),
         help="build a public surface.json project directory",
+    )
+    build.add_argument(
+        "--terminal",
+        metavar="APP_ID",
+        help="package app.py with a trusted Linux runtime and wheels, using --include for public JSON or TOML seeds",
     )
     build.add_argument(
         "--trusted-widget",

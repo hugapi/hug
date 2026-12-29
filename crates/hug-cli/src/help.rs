@@ -15,6 +15,8 @@ Check the import and its effects before running the generated application.",
 Use --standalone with --wheel FILE for each trusted offline wheel, including Hug.
 Add --runtime DIR for a movable Linux folder with a trusted python-build-standalone install tree.
 Package a Python source file or named function and explicit supporting files.
+Use hug build . --platform linux --terminal APP_ID --runtime DIR --wheel FILE --output DIR
+for app.py with explicit --include JSON or TOML seed files. Review the runtime and wheels first.
 Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
 For standalone archives, review --inspect before adding --accept-wheels with --to.
