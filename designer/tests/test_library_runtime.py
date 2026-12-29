@@ -387,7 +387,13 @@ def normalize(raw):
         form = opened["page"]["root"]["children"][-1]
         self.assertEqual(form["library_target"], f"{module}.{name}")
         with server(
-            self.project, HUG, "web", "--html", "--no-open", target.name, python=sys.executable
+            self.project,
+            HUG,
+            "web",
+            "--html",
+            "--no-open",
+            target.name,
+            python=sys.executable,
         ) as app:
             request(app, "/" + sibling, status=404)
             html, cookie = request(app)
