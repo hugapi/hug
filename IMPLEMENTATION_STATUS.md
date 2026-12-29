@@ -4,12 +4,13 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `71d93ec86bf5f2b6717883304dac6b167889833a`. Both remain drafts.
+at HOPE revision `1398d1760f6671d36126507ffae900d9dde54a72`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
 [partition refresh](extensions/tasks/examples/refresh.py) exercise recovery
-after process death. Regression tests cover denied stacked calls, lease loss
+after process death. The refresh kills two independent POSIX workers and
+checks four partitions before a single local publication. Regression tests cover denied stacked calls, lease loss
 and scheduled dependencies with uncertain writes. An operator still needs
 external evidence before reconciliation. The [report](extensions/tasks/examples/report.py)
 checks projected output on seven interfaces. The [management example](extensions/tasks/examples/manage.py)
@@ -24,7 +25,12 @@ from unpacked sources. The [persistent dashboard](extensions/tasks/examples/dash
 shares a private queue across client processes. Run
 `python flutter/check_task_board.py "$(command -v hug)"` in a prepared Linux
 environment for a browser retry and a native resume. The [client suite](extensions/tasks/tests/test_dashboard.py)
-checks HTTP observer denial and MCP recovery. Multi-tenant operation,
+checks HTTP observer denial and MCP recovery. The [service example](docs/use.md)
+selects a backend, reviewed interface and configuration validator. Run
+`hug extensions check` for static binding diagnostics. Re-exports still
+require runtime verification. The [tool tests](extensions/tasks/tests/test_plans.py)
+exercise `hug mcp --extension hug-tasks --preview` and SDK calls against
+a named plan without disclosing arguments. Multi-tenant operation,
 hosts for all hook kinds and distributed scheduling remain open.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
