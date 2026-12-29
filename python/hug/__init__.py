@@ -40,6 +40,7 @@ from ._pages import HTML as html
 from ._postconditions import ensure
 from ._references import Reference
 from ._registry import (
+    UNSET,
     Group,
     assets,
     cli,
@@ -63,6 +64,7 @@ from ._table_proof import preview_table
 from ._unique import Unique
 
 __all__ = [
+    "UNSET",
     "Busy",
     "CliRunner",
     "Duration",

@@ -13,17 +13,29 @@ _F = TypeVar("_F", bound=Callable)
 
 def lifespan(function: _F) -> _F:
     """Register a generator that yields once between startup and shutdown."""
+    return register(function, sys._getframe(1).f_globals)
+
+
+def register(function, namespace):
     if not (
         inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function)
     ):
         raise TypeError("Use @hug.lifespan on a generator that yields once.")
     if shape(function).parameters:
         raise ValueError("A worker lifespan takes no parameters.")
-    hooks = sys._getframe(1).f_globals.setdefault("__hug_lifespans__", [])
+    hooks = namespace.setdefault("__hug_lifespans__", [])
     if any(existing is function for existing in hooks):
         raise ValueError("Register each worker lifespan only once.")
     hooks.append(function)
     return function
+
+
+def include(namespace, group):
+    """Share each explicitly included HTTP hook once per application."""
+    for hook in registered(group):
+        hooks = namespace.setdefault("__hug_lifespans__", [])
+        if all(previous is not hook for previous in hooks):
+            hooks.append(hook)
 
 
 def registered(module):

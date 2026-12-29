@@ -148,6 +148,13 @@ def _document(entries, title, version):
         sig = signature(entry.function)
         result = output_shape(sig, entry)[2]
         op = _inputs(entry, plan, result)
+        if entry.kind == "patch":
+            from ._registry import UNSET
+
+            fields = op["requestBody"]["content"][_JSON]["schema"]["properties"]
+            for name, param in sig.parameters.items():
+                if param.default is UNSET:
+                    fields[name].pop("default", None)
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:

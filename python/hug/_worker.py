@@ -28,7 +28,7 @@ from ._models import model_kind, request_model
 from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
 from ._references import InputFields, Reference
-from ._registry import prepare_site
+from ._registry import UNSET, prepare_site
 from ._signatures import _hide_default, _sensitive, shape
 from ._signatures import signature as resolved_signature
 from ._unique import Duplicate
@@ -160,7 +160,7 @@ def selected_signature(function, path, name, review):
     )
 
 
-def _fields(signature, overrides, converters=None, records=None):
+def _fields(signature, overrides, converters=None, records=None, *, patch=False):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
         if param.kind not in (
@@ -210,6 +210,12 @@ def _fields(signature, overrides, converters=None, records=None):
                 )
                 continue
         required = param.default is empty
+        if param.default is UNSET:
+            if not patch:
+                raise ValueError(f"{name}: use hug.UNSET only with PATCH")
+            # The binder skips absent inputs. Keep the sentinel exclusively
+            # in Python's default, outside the public plan and JSON schema.
+            param = param.replace(default=empty)
         nullable = False
         if get_origin(annotation) in (UnionType, Union):
             members = get_args(annotation)
@@ -1051,7 +1057,13 @@ def _inspect(selected):
                 records = []
                 try:
                     fields = list(
-                        _fields(inspect.Signature([p]), entry.defaults, {}, records)
+                        _fields(
+                            inspect.Signature([p]),
+                            entry.defaults,
+                            {},
+                            records,
+                            patch=entry.kind == "patch",
+                        )
                     )
                 except (ValueError, TypeError):
                     print(f"    {p.name}   unresolved")
@@ -1066,6 +1078,8 @@ def _inspect(selected):
                     state = "required" if required else "default (hidden)"
                     if type(default) in (int, float, bool) and not _hide_default(name):
                         state = f"default {default}"
+                    if p.default is UNSET:
+                        state = "omitted unless supplied"
                     if name in entry.defaults:
                         state += " (CLI override)"
                     print(f"    {name}   {label}   {state}")
@@ -1225,7 +1239,19 @@ def _adapter(
     converters = {}
     records = []
     fields = []
-    for field in _fields(signature, overrides, converters, records):
+    if binding and binding.kind == "patch":
+        for name, param in signature.parameters.items():
+            if param.default is UNSET and (
+                name in binding.inputs or "{" + name + "}" in binding.name
+            ):
+                raise ValueError(f"{name}: use hug.UNSET only for a PATCH body field")
+    for field in _fields(
+        signature,
+        overrides,
+        converters,
+        records,
+        patch=bool(binding and binding.kind == "patch"),
+    ):
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         if field[1] in ("model", "models") and (

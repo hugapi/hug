@@ -183,6 +183,13 @@ def _describe(fn, entry, handler, sensitive):
         fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
     )
     inputs = _inputs(fields, sensitive)
+    if entry.kind == "patch":
+        from ._registry import UNSET
+
+        for field in inputs:
+            param = signature.parameters.get(field["name"])
+            if param is not None and param.default is UNSET:
+                field["default"] = "UNSET"
     kind, types, _ = output_shape(signature, entry)
     binding = {
         "kind": entry.kind,

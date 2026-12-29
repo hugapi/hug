@@ -7,6 +7,8 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
+UNSET = object()
+
 _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
@@ -617,6 +619,14 @@ class Group:
         self.__hug_bindings__ = []
         self._sealed = False
 
+    def lifespan(self, function: _F) -> _F:
+        """Run this resource around HTTP sessions of the group and its parents."""
+        from ._lifespan import register
+
+        if self._sealed:
+            raise ValueError("Declare lifespans before including or mounting a group.")
+        return register(function, vars(self))
+
     def _add(self, entries, prefix="", name=""):
         if self._sealed:
             raise ValueError(
@@ -652,11 +662,16 @@ class Group:
         """Copy selected interfaces in declaration order. Child settings win."""
         if group is self:
             raise ValueError("A group cannot include itself.")
+        selected = _selected(group, http, cli)
         self._add(
-            _selected(group, http, cli),
+            selected,
             _prefix(prefix),
             _word(name) if name is not None else "",
         )
+        if any(entry.kind != "cli" for entry in selected):
+            from ._lifespan import include
+
+            include(vars(self), group)
         group._sealed = True
 
     def route(
@@ -770,6 +785,9 @@ def mount(group, *, http=True, cli=True):
             raise ValueError("Configure documentation on one root group.")
     _extend(namespace, selected)
     if http:
+        from ._lifespan import include
+
+        include(namespace, group)
         if settings is not None:
             existing = namespace.get("__hug_docs__", {}).get("bindings", ())
             settings = {**settings, "bindings": (*existing, *selected)}

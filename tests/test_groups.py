@@ -99,3 +99,62 @@ hug.mount(api)
         inner.cli("list")(list)
         with self.assertRaisesRegex(ValueError, "hides"):
             outer.include(inner)
+
+
+class GroupResources(unittest.TestCase):
+    def test_group_module_and_included_lifespans(self):
+        module = ModuleType("shop")
+        exec(  # noqa: S102 - fixed declarations
+            """import hug
+events = []
+items = hug.Group()
+@items.lifespan
+def storage():
+    events.append("start")
+    try:
+        yield
+    finally:
+        events.append("stop")
+
+@items.get("/")
+def ready() -> str:
+    return events[-1]
+
+root = hug.Group()
+root.include(items, prefix="/items")
+root.include(items, prefix="/more")
+hug.mount(root)
+""",
+            vars(module),
+        )
+        for app in (module.root, module):
+            module.events.clear()
+            with hug.TestClient(app) as client:
+                self.assertEqual(client.get("/items").json(), "start")
+                self.assertEqual(client.get("/more").json(), "start")
+            self.assertEqual(module.events, ["start", "stop"])
+        with self.assertRaisesRegex(ValueError, "before"):
+            module.items.lifespan(module.storage)
+
+    def test_patch_unset(self):
+        app = hug.Group()
+
+        @app.patch("/item")
+        def change(label: str | None = hug.UNSET) -> str:
+            if label is hug.UNSET:
+                return "keep"
+            return "clear" if label is None else label
+
+        self.assertEqual(change(), "keep")
+        with hug.TestClient(app) as client:
+            for body, expected in [
+                ({}, "keep"),
+                ({"label": None}, "clear"),
+                ({"label": "red"}, "red"),
+            ]:
+                self.assertEqual(client.patch("/item", json=body).json(), expected)
+            self.assertEqual(client.patch("/item", json={"label": 1}).status_code, 400)
+        op = hug.openapi(app)["paths"]["/item"]["patch"]
+        schema = op["requestBody"]["content"]["application/json"]["schema"]
+        self.assertNotIn("label", schema.get("required", []))
+        self.assertNotIn("default", schema["properties"]["label"])
