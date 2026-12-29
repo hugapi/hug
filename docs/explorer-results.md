@@ -36,6 +36,19 @@ one lookahead item to detect truncation. Advancing a generator can run
 application code or fail. A failure goes through normal call error handling.
 Browsing a declaration does none of this.
 
+For example, open `hug ui itertools.count` and enter 7 for start and 3
+for step. Run shows a bounded preview beginning with 7, 10, 13. The
+one-shot worker closes after sending the preview. Running it again calls
+the function again, which can repeat side effects.
+
+To read consecutive pages, choose **Open inputs in Objects** (terminal
+**w**) before the first run or after a preview. Review the current inputs.
+This starts a fresh call when approved. Inspecting the resulting iterator
+leaves it in place. Approve **Take next 20** twice on the same iterator.
+The pages begin with 7 and 67. In the terminal, choose **Take items** and
+enter a page size. Each approved read advances the iterator. Exported
+Python recreates the calls and reads from the beginning.
+
 A small native numeric buffer can produce a scalar or nested JSON arrays.
 For example, a two-by-two integer array can return `[[1, 2], [3, 4]]`.
 The worker checks the memory format, dimensions and size before conversion.

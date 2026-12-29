@@ -65,10 +65,25 @@ class ResultTests(unittest.TestCase):
         reply = _present(rows())
         self.assertTrue(reply["truncated"])
         self.assertEqual(reply["result"][-1], {"index": 49})
+        self.assertTrue(reply["iterator_preview"])
         self.assertEqual(len(calls), 51)
         self.assertFalse(_present(iter(range(50)))["truncated"])
         with self.assertRaises(ZeroDivisionError):
             _present(1 / n for n in (1, 0))
+
+    def test_only_a_cut_short_top_level_iterator_offers_a_restart(self):
+        for value in (
+            list(range(51)),
+            iter(range(50)),
+            [iter(range(51))],
+            iter(["x" * 5000]),
+        ):
+            with self.subTest(value=value):
+                self.assertNotIn("iterator_preview", _present(value))
+        reply = _present(iter([{1: "value"}] * 51))
+        self.assertTrue(reply["iterator_preview"])
+        self.assertIn("dictionary keys", reply["guidance"])
+        self.assertNotIn("token", reply)
 
     def test_aggregate_limits_and_cycles(self):
         recursive = []

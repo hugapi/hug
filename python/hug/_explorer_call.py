@@ -247,6 +247,7 @@ def _present(value):
     remaining = 16384
     truncated = False
     projected_keys = False
+    iterator_preview = False
 
     def clip(text, limit=4096):
         nonlocal remaining, truncated
@@ -302,8 +303,8 @@ def _present(value):
             result[label] = visit(item, depth + 1)
         return result
 
-    def sequence(items, depth):
-        nonlocal truncated
+    def sequence(items, depth, *, iterator=False):
+        nonlocal truncated, iterator_preview
         result = []
         while True:
             try:
@@ -312,6 +313,8 @@ def _present(value):
                 break
             if budget <= 0 or remaining <= 0 or len(result) == 50:
                 truncated = True
+                if iterator and depth == 0:
+                    iterator_preview = True
                 break
             result.append(visit(item, depth + 1))
         return result
@@ -374,7 +377,7 @@ def _present(value):
             type(advance) is types.FunctionType
             or type(advance) is types.WrapperDescriptorType
         ):
-            return sequence(obj, depth)
+            return sequence(obj, depth, iterator=True)
 
         name = str.__getitem__(type.__dict__["__name__"].__get__(cls), slice(128))
         # Never request a Python-defined buffer. Even a zero-byte view can
@@ -421,6 +424,8 @@ def _present(value):
         else json.dumps(result, ensure_ascii=False, indent=2)
     )
     reply = {"result": result, "display": display, "truncated": truncated}
+    if iterator_preview:
+        reply["iterator_preview"] = True
     if projected_keys:
         reply["guidance"] = (
             "This preview shows dictionary keys as text. "

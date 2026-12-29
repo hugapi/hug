@@ -385,6 +385,7 @@ class Ambiguous(External, _Base[int]): ...
             self.assertIn("row 61", pairs(rows + [invalid])["error"])
         reply = pairs(rows)
         self.assertEqual(reply["result"], [-1] * 50)
+        self.assertTrue(reply["iterator_preview"])
         self.assertTrue(reply["truncated"])
 
         def prefix(predicate):
