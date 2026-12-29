@@ -22,6 +22,19 @@ def claim(seen, key, origin):
     seen[key] = origin
 
 
+def module_statements(tree):
+    """Follow module-level control flow without entering functions or classes."""
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.stmt):
+            yield node
+        if isinstance(
+            node, (ast.stmt, ast.ExceptHandler, ast.match_case)
+        ) and not isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            yield from module_statements(node)
+
+
 class Project:
     def __init__(self, options, surfaces):
         if options.root.is_symlink():
@@ -153,7 +166,8 @@ class Project:
         parts = self.inventory["modules"][file]
         package = parts if path.name == "__init__.py" else parts[:-1]
         imports = {}
-        for node in tree.body:
+        statements = list(module_statements(tree))
+        for node in statements:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
@@ -175,7 +189,7 @@ class Project:
                 return expr
             return ".".join(filter(None, (*imports[head], *tail)))
 
-        for node in tree.body:
+        for node in statements:
             expressions = list(getattr(node, "decorator_list", ()))
             if isinstance(node, (ast.Expr, ast.Assign, ast.AnnAssign)):
                 expressions.append(node.value)
@@ -293,9 +307,21 @@ class Project:
         parts = list(path.relative_to(root).with_suffix("").parts)
         if parts[-1] == "__init__":
             parts.pop()
-        module = importlib.import_module(".".join(parts))
+        key = ".".join(parts)
+        try:
+            module = importlib.import_module(key)
+        except ModuleNotFoundError as exc:
+            if exc.name == key:
+                raise ValueError(
+                    f"Cannot load {file} as {key}. Check for a shadowing package."
+                ) from None
+            raise
         if Path(vars(module).get("__file__") or "").resolve() != path:
             raise ValueError(f"Expected {file}. Check for a shadowing module.")
+        # A root module using relative imports needs its qualified package name.
+        # Reuse that identity for plain sibling imports in the same interpreter.
+        if path.parent == self.root and path.name != "__init__.py" and key != path.stem:
+            sys.modules.setdefault(path.stem, module)
         return module
 
     def bind(self, surface):
@@ -305,8 +331,8 @@ class Project:
         documented = []
         seen = {}
         active = any(plans[surface].entries for plans in self.plans.values())
-        for file, plans in self.plans.items():
-            plan = plans[surface]
+        for file in sorted(self.plans, key=lambda f: f not in self.relative):
+            plan = self.plans[file][surface]
             if not plan.entries and not (
                 active and surface == "serve" and file in self.settings
             ):

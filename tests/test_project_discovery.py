@@ -136,11 +136,12 @@ class Discovery(unittest.TestCase):
             """import hug
 from pathlib import Path
 hug.site(navigation=[("Home","/")])
-@hug.lifespan
-def start():
-    Path("started").touch()
-    yield
-    Path("closed").touch()
+if True:
+    @hug.lifespan
+    def start():
+        Path("started").touch()
+        yield
+        Path("closed").touch()
 """,
         )
         self.write(
@@ -165,6 +166,37 @@ def start():
         self.write(".hugignore", "pkg/groups.py")
         self.assertIn("unresolved mount", self.cli("serve", ".", "--preview"))
         self.assertIn("unresolved mount", self.cli("serve", ".", success=False))
+
+    def test_bare_target_never_falls_through_on_ambiguity(self):
+        self.write("greet/__init__.py", 'def Bo():open("called","w")')
+        self.write("a.py", "def greet(name:str):return name")
+        self.assertIn("a.py", self.cli("inspect", "greet"))
+        self.cli("inspect", "greet", "--examples")
+        for action in ("ui", "web"):
+            self.assertIn("greet", self.cli(action, "--preview", "greet"))
+        self.write("b.py", "def greet(name:str):return name")
+        self.assertIn("Ambiguous", self.cli("run", "greet", "Bo", success=False))
+        self.assertFalse((self.root / "called").exists())
+
+    def test_overload_stubs_and_mixed_imports(self):
+        self.write("pkg/_helper.py", "v=3")
+        self.write(
+            "pkg/g.py",
+            """from ._helper import v
+from typing import overload
+from pathlib import Path
+with Path("loads").open("a") as log: log.write("g")
+@overload
+def call(x:int)->int: ...
+@overload
+def call(x:str)->str: ...
+def call(x:int):return x+v
+""",
+        )
+        self.write("pkg/a.py", "import g\ndef read():return g.v")
+        with server(self.root, "pkg/", api=True) as host:
+            self.assertEqual(api_request(host, "/g/call", b'{"x":2}')[0], 200)
+            self.assertEqual((self.root / "loads").read_text(), "g")
 
     def test_conflicts_before_import(self):
         self.write("billing/__init__.py", "def invoices(kind,n):pass")

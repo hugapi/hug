@@ -149,6 +149,18 @@ def scan(path, *, tree=None, imported=None):
                     else a.name
                 )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # Typing overloads describe the following implementation, never
+            # separate callable targets. Resolve only known typing imports.
+            if any(
+                aliases.get(d.id) in ("typing.overload", "typing_extensions.overload")
+                if isinstance(d, ast.Name)
+                else isinstance(d, ast.Attribute)
+                and d.attr == "overload"
+                and isinstance(d.value, ast.Name)
+                and aliases.get(d.value.id) in ("typing", "typing_extensions")
+                for d in node.decorator_list
+            ):
+                continue
             if node.name in functions:
                 raise ValueError(
                     f"Duplicate definition {node.name}. Keep one local definition."

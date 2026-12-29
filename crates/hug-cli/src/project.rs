@@ -18,6 +18,7 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
             }
             "--preview" | "--explicit" | "--json" | "--discovery" | "--no-open" | "--watch"
             | "--no-recursive" => {}
+            s if s.starts_with("--exclude=") || s.starts_with("--depth=") => {}
             s if s.starts_with('-') => return None,
             s => break Path::new(s),
         }
@@ -33,11 +34,27 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
         return None;
     }
     // Preserve bare function dispatch. An explicit path always selects the directory.
-    if action == "run"
-        && target.file_name() == Some(target.as_os_str())
-        && target
-            .to_str()
-            .is_some_and(|name| hug_source::resolve_local(Path::new("."), name).is_ok())
+    if matches!(
+        action,
+        "run" | "inspect" | "serve" | "docs" | "ui" | "web" | "tui"
+    ) && target.file_name() == Some(target.as_os_str())
+    {
+        let name = target.to_str()?;
+        if hug_source::library::public_identifier(name) {
+            match hug_source::has_bare_function(Path::new("."), name) {
+                Ok(true) => return None,
+                Err(error) => return Some(Err(error)),
+                Ok(false) => {}
+            }
+        }
+    }
+    if matches!(action, "ui" | "web")
+        && words.iter().any(|w| {
+            matches!(
+                w.as_str(),
+                "--web" | "--native" | "--html" | "--flutter" | "--project-browser"
+            )
+        })
     {
         return None;
     }
@@ -56,7 +73,8 @@ pub(super) fn dispatch(action: &str, words: &[String]) -> Option<Result<u8, Stri
             matches!(
                 w.as_str(),
                 "--exclude" | "--depth" | "--explicit" | "--no-recursive"
-            )
+            ) || w.starts_with("--exclude=")
+                || w.starts_with("--depth=")
         }) {
             let mut rest = words.to_vec();
             rest.remove(words.len() - args.len() - 1);
@@ -145,6 +163,16 @@ impl Filters {
         let mut words = words.iter();
         while let Some(word) = words.next() {
             match word.as_str() {
+                s if s.starts_with("--exclude=") => {
+                    filters.exclude.push(s["--exclude=".len()..].to_owned())
+                }
+                s if s.starts_with("--depth=") => {
+                    filters.depth = Some(
+                        s["--depth=".len()..]
+                            .parse()
+                            .map_err(|_| "Expected a non-negative depth")?,
+                    )
+                }
                 "--exclude" => filters
                     .exclude
                     .push(words.next().ok_or("Expected an exclusion pattern")?.clone()),

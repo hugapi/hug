@@ -263,7 +263,10 @@ class Directory(Project):
             "warnings": [],
             "callables": [],
             "modules": [
-                {"name": name, "kind": "source" if name in self.entries else "namespace"}
+                {
+                    "name": name,
+                    "kind": "source" if name in self.entries else "namespace",
+                }
                 for name in children
             ],
         }

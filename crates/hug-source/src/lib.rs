@@ -419,6 +419,12 @@ fn search(paths: &[PathBuf], target: &str) -> Result<Matches, String> {
     Ok(result)
 }
 
+/// Decide whether an unqualified name belongs to the existing bare selector.
+/// Ambiguity is a match too. Never turn index errors into directory launches.
+pub fn has_bare_function(root: &Path, target: &str) -> Result<bool, String> {
+    named(&absolute(root)?, target).map(|(symbols, _)| !symbols.is_empty())
+}
+
 fn named(root: &Path, target: &str) -> Result<(Vec<Symbol>, Vec<String>), String> {
     let paths = files(root)?;
     let threads = paths

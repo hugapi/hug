@@ -66,6 +66,11 @@ Neither running MCP nor serving loopback needs a second exposure switch.
 
 ## Boundaries
 
+The selected directory also starts a new rule scope. In particular,
+`hug serve billing/` does not inherit the parent project's excludes or
+ignore file. Put shared rules in billing/.hugignore or repeat the exclusions
+relative to billing. Preview the exact directory you intend to serve.
+
 1. Links, hidden and private paths (except package initializers), virtual
    environments, caches, test files and directories, build and dist are skipped.
 2. Root files are depth zero. `--depth N` overrides max_depth and
