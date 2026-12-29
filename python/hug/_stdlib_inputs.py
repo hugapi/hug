@@ -202,6 +202,55 @@ def _fields(module, operations, names, convert, prefix=""):
             _FIELDS[module, prefix + operation, name] = convert
 
 
+def _position(data):
+    if (
+        type(data) is not list
+        or len(data) != 2
+        or any(type(i) is not int for i in data)
+    ):
+        raise ValueError("enter a [row, column] pair of integers")
+    return tuple(data)
+
+
+def _digits(data):
+    if type(data) is not list or any(
+        type(i) is not int or not 0 <= i <= 9 for i in data
+    ):
+        raise ValueError("enter a JSON array of decimal digits such as [1,2,5,0]")
+    return tuple(data)
+
+
+def _exponent(text):
+    if text in ("n", "N", "F"):
+        return text
+    try:
+        return int(text)
+    except ValueError:
+        raise ValueError("enter an integer exponent, n, N or F") from None
+
+
+def _defaults(data):
+    if data is None:
+        return None
+    if type(data) is not list:
+        raise ValueError("enter an array of positional defaults or null")
+    return tuple(data)
+
+
+def _optional_name(data):
+    if data is not None and type(data) is not str:
+        raise ValueError('enter a JSON name such as "args" or null')
+    return data
+
+
+_fields("tokenize", "TokenInfo", "start end", _position)
+_fields("decimal", "DecimalTuple", "digits", _digits)
+_fields("decimal", "DecimalTuple", "exponent", _exponent)
+_fields("inspect", "Arguments FullArgSpec", "varargs varkw", _optional_name)
+_fields("inspect", "ArgInfo", "varargs keywords", _optional_name)
+_fields("inspect", "FullArgSpec", "defaults", _defaults)
+
+
 def _mutable_array(data):
     if type(data) is not list:
         raise ValueError("enter a JSON array such as [3, 1, 2]")
@@ -410,6 +459,10 @@ def _rule(module, operation, key):
 
 
 _JSON_RULES = {
+    _position,
+    _digits,
+    _defaults,
+    _optional_name,
     _context,
     _normal,
     _networks,

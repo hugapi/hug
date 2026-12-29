@@ -82,8 +82,8 @@ _EXPORTS = {
     ),
     "dataclasses": "is_dataclass",
     "datetime": "date datetime time timedelta timezone",
-    "decimal": "Decimal Context",
-    "difflib": "Differ HtmlDiff SequenceMatcher IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff diff_bytes restore",
+    "decimal": "Decimal DecimalTuple Context",
+    "difflib": "Match Differ HtmlDiff SequenceMatcher IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff diff_bytes restore",
     "dis": "pretty_flags",
     "doctest": "script_from_examples",
     # Fixed RFC 2047 transforms, never the charset-selecting decoder.
@@ -142,7 +142,7 @@ _EXPORTS = {
     "imaplib": "Int2AP ParseFlags",
     "importlib.util": "resolve_name",
     "importlib.metadata._itertools": "always_iterable unique_everseen",
-    "inspect": "cleandoc getblock indentsize isclass isfunction ismethod ismodule isawaitable",
+    "inspect": "Arguments ArgInfo FullArgSpec cleandoc getblock indentsize isclass isfunction ismethod ismodule isawaitable",
     "io": "BytesIO StringIO",
     "ipaddress": (
         "collapse_addresses summarize_address_range ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network "
@@ -209,7 +209,7 @@ _EXPORTS = {
     "textwrap": "TextWrapper dedent fill indent shorten wrap",
     "time": "gmtime",
     "token": "ISTERMINAL ISNONTERMINAL ISEOF",
-    "tokenize": "any group maybe untokenize",
+    "tokenize": "TokenInfo any group maybe untokenize",
     "tomllib": "loads",
     # Lexical TOML fragments need just source and an offset, no parser
     # state, file objects or callbacks.
@@ -544,6 +544,7 @@ _PROPERTIES = {
     ("pathlib", "PurePath"): "anchor drive name parent parts root stem suffix suffixes",
     ("statistics", "NormalDist"): "mean median mode stdev variance",
     ("struct", "Struct"): "format size",
+    ("tokenize", "TokenInfo"): "exact_type",
     ("uuid", "UUID"): (
         "bytes bytes_le clock_seq clock_seq_hi_variant clock_seq_low fields hex int "
         "node time time_hi_version time_low time_mid urn variant version"

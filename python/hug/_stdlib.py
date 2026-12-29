@@ -411,21 +411,34 @@ def _url_constructor(node, classes, cls):
         )
     ):
         return
+    _record_constructor(parent, cls, base.slice)
+
+
+def _record_constructor(parent, cls, scalar=None):
+    """Only plain, required NamedTuple fields from bundled declarations."""
     fields = []
+    names = set()
     for field in parent.body:
         if (
             not isinstance(field, ast.AnnAssign)
             or not isinstance(field.target, ast.Name)
             or field.value is not None
-            or _text(field.annotation) != "AnyStr"
+            or field.target.id.startswith("_")
+            or field.target.id in names
+            or (scalar is not None and _text(field.annotation) != "AnyStr")
         ):
             return
-        fields.append(ast.arg(arg=field.target.id, annotation=base.slice))
+        names.add(field.target.id)
+        fields.append(
+            ast.arg(arg=field.target.id, annotation=scalar or field.annotation)
+        )
+    if not fields:
+        return
     cls.update(
-        constructor=parent.name,
-        signature=f"({', '.join(map(_text, fields))}) -> {node.name}",
+        constructor=parent.name if parent.name != cls["name"] else "NamedTuple",
+        signature=f"({', '.join(map(_text, fields))}) -> {cls['name']}",
         parameters=[_parameter(field, "POSITIONAL_OR_KEYWORD") for field in fields],
-        returns=node.name,
+        returns=cls["name"],
         reason="",
     )
 
@@ -473,6 +486,30 @@ def _constructors(item, tree, found, provenance):
             )
         if cls["kind"] != "class" or cls["signature"]:
             continue
+        if provenance == "typeshed" and name in found and not node.keywords:
+            bases = [_text(base) for base in node.bases]
+            if bases == ["NamedTuple"] and not node.decorator_list:
+                _record_constructor(node, cls)
+                continue
+            # TokenInfo adds only exact_type to a private typing-only tuple.
+            # Do not infer arbitrary subclasses (some replace __new__).
+            if (
+                item["name"] == "tokenize"
+                and name == "TokenInfo"
+                and bases == ["_TokenInfo"]
+                and [_text(d) for d in node.decorator_list] in ([], ["disjoint_base"])
+                and len(node.body) == 1
+                and isinstance(node.body[0], ast.FunctionDef)
+                and node.body[0].name == "exact_type"
+                and _decorated(node.body[0], "property")
+                and (parent := classes.get("_TokenInfo"))
+                and parent.lineno < node.lineno
+                and not parent.keywords
+                and [_text(d) for d in parent.decorator_list] == ["type_check_only"]
+                and [_text(base) for base in parent.bases] == ["NamedTuple"]
+            ):
+                _record_constructor(parent, cls)
+                continue
         if node.decorator_list or node.keywords:
             continue
         if len(node.bases) > 1:
@@ -776,6 +813,17 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "inspect": {
+        name: 'Enter argument names as a JSON array, e.g. ["price"]. For variadic names enter a quoted string or null.'
+        for name in ("Arguments", "ArgInfo", "FullArgSpec")
+    },
+    "tokenize": {
+        name: "Enter start and end as [row, column]. For x**2 use the number for token.OP, string **, start [1, 1] and end [1, 3]."
+        for name in ("TokenInfo", "TokenInfo.exact_type")
+    },
+    "decimal": {
+        "DecimalTuple": "Enter sign 0 or 1, digits as a JSON array and an exponent. For -12.50 use 1, [1,2,5,0] and -2. Special exponents are n, N or F."
+    },
     "datetime": {
         "date.today": "For a fixed day, use date.fromisoformat with date_string set to 2024-02-29.",
         **{
