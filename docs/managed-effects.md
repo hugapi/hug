@@ -23,7 +23,11 @@ The first command reads syntax. The second returns a preview receipt.
 The third writes two rows. The fourth uses recorded results without adding
 rows. The last one rejects changed cents. For an existing application
 parameter named dry_run or record, use `hug run --local FUNCTION` to route
-its flags directly to Python. That command disables managed CLI modes. Look in `audit.jsonl` after each
+its flags directly to Python. That command disables managed CLI modes.
+For an ordinary remote command with a similarly named flag, put
+`--on SOCKET` before the function. A trailing destination combined with a
+managed flag is refused. Managed rehearsal is local only.
+Look in `audit.jsonl` after each
 step. The audit callback writes even during dry run and replay.
 
 **Only inspection avoids importing the application.** All execution modes
@@ -140,7 +144,7 @@ Explicitly nesting two `effect_policy` scopes fails, as does composing
 different declared default policies without an explicit trusted choice. A callable `revision=`
 is sampled before and after authorization. A fixed string is a snapshot.
 Return a matching grant or deny. For an HTTP permission response raise
-`PermissionError` at the trusted policy boundary. The dispatcher compares
+`PermissionError` at the trusted policy boundary. The preview and its scalar inputs are read-only. The dispatcher compares
 operation and handler identity, actor, destination, revision and normalized
 arguments, then consumes the grant once under a lock before the call.
 Expiry uses a monotonic clock and is limited to five minutes. Recheck the
@@ -179,7 +183,8 @@ The limit is 256 events and 256 KiB. Private events and recognized sensitive
 input names omit values and cannot replay. Public fixtures contain plaintext,
 including results. Review them before sharing. Replay checks target, ordered
 operation identity, kind, type contract, canonical inputs and completed typed
-results. It rejects incomplete, extra or exhausted events. It trusts the
+results. It rejects incomplete, extra or exhausted events. A caught invalid call
+still fails rehearsal and invalidates a recording, as does a failed body. It trusts the
 supplied public result as test data. It cannot verify that a value came from
 a particular destination. Use trusted fixtures and sequential workflows.
 Do not expect a recording to survive a process crash.

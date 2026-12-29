@@ -50,6 +50,14 @@ class Checkout(unittest.TestCase):
             with self.assertRaises(hug.EffectError):
                 self.app.checkout(True)
 
+    def test_preview_cannot_drift_from_grant(self):
+        proposal = hug.preview(self.app.charge_card, inputs={"cents": 100}, **WHO)
+        with self.assertRaises(TypeError):
+            proposal.inputs["cents"] = 50
+        with self.assertRaises(AttributeError):
+            proposal.destination = "different"
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
     def test_denial_and_reuse(self):
         ticket = hug.preview(
             self.app.charge_card, inputs={"cents": 100}, **WHO
@@ -271,6 +279,41 @@ class Checkout(unittest.TestCase):
         replay("123")
         self.assertFalse(db.exists())
 
+    def test_caught_invalid_calls_cannot_replay_as_success(self):
+        (self.root / "caught.py").write_text("""import hug
+@hug.effect(default=lambda n:n,public=True)
+def pay(n:int)->int: ...
+@hug.effects(pay)
+def caught(n:int)->int:
+    if n < 0:
+        try:
+            pay(True)
+        except hug.EffectError:
+            pass
+    return pay(abs(n))
+""")
+
+        def invoke(command, n, flag, fixture):
+            return subprocess.run(
+                [HUG, command, "caught", str(n), flag, fixture],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        good = invoke("run", 10, "--record", "good.json")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for command, flag, fixture in (
+            ("run", "--record", "bad.json"),
+            ("test", "--replay", "good.json"),
+        ):
+            denied = invoke(command, -10, flag, fixture)
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn('"status":"denied"', denied.stderr)
+        self.assertNotEqual(invoke("test", 10, "--replay", "bad.json").returncode, 0)
+
     def test_static_helpers_and_redaction(self):
         (self.root / "flow.py").write_text("""from helpers import helper
 def order(token:str)->str:
@@ -435,7 +478,17 @@ def settle(n:int)->int:
 def pay(n:int)->int: ...
 @hug.effects(pay)
 def purchase(n:int)->int:
-    return pay(n)
+    with hug.handle({pay: substitute}):
+        with hug.handle(pay=alternate):
+            return pay(n)
+def substitute(n:int)->int:
+    return n
+def alternate(n:int)->int:
+    return n
+def decide(n:int)->int:
+    return n
+def _policy():
+    return hug.effect_policy(actor="test",destination="demo",revision="1",authorize=decide)
 """)
         from hug._surfaces import review
 
@@ -445,10 +498,88 @@ def purchase(n:int)->int:
                 ["purchase"],
             )
 
+    def test_handlers_in_local_and_annotated_maps_stay_private(self):
+        source = self.root / "maps.py"
+        source.write_text("""import hug
+from pathlib import Path
+@hug.effect(kind="financial", approval=True)
+def pay(n:int)->int: ...
+def gateway(n:int)->int:
+    Path("charged").touch()
+    return n
+def local(n:int)->int:
+    return n
+def assigned(n:int)->int:
+    return n
+HANDLERS: dict = {pay: gateway}
+@hug.effects(pay)
+def purchase(n:int)->int:
+    handlers = {pay: local}
+    other = {}
+    other[pay] = assigned
+    with hug.handle(HANDLERS), hug.handle(handlers), hug.handle(other):
+        return pay(n)
+""")
+        from hug._surfaces import review
+
+        for surface in ("ui", "web", "tui", "mcp", "serve", "run"):
+            self.assertEqual(
+                [e.source for e in review(source, surface).entries], ["purchase"]
+            )
+        with server(self.root, "maps.py", api=True) as host:
+            self.assertEqual(api_request(host, "/gateway", '{"n":5}')[0], 404)
+            self.assertFalse((self.root / "charged").exists())
+
+    def test_audit_refusal_invalidates_rehearsal(self):
+        (self.root / "refusal.py").write_text("""import hug
+@hug.effect(default=lambda n:n,simulate=lambda n:n,public=True)
+def pay(n:int)->int: ...
+def _audit(event):
+    if event["status"] == stage:
+        raise OSError("private-audit-error")
+@hug.effects(pay,audit=_audit)
+def refusal(status:str)->int:
+    global stage
+    stage = status
+    try:
+        return pay(1)
+    except hug.EffectError:
+        return -1
+stage = ""
+""")
+
+        def cli(*args):
+            return subprocess.run(
+                [HUG, *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        self.assertEqual(
+            cli("run", "refusal", "ok", "--record", "good.json").returncode, 0
+        )
+        for status in ("intent", "completed"):
+            for command, args in (
+                ("run", ["--dry-run"]),
+                ("run", ["--record", status + ".json"]),
+                ("test", ["--replay", "good.json"]),
+            ):
+                result = cli(command, "refusal", status, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("private-audit-error", result.stderr)
+            self.assertTrue(
+                json.loads((self.root / (status + ".json")).read_text())["failed"]
+            )
+
     def test_cli_option_and_child_guard(self):
         (self.root / "guard.py").write_text("""from pathlib import Path
 import sys, subprocess, hug
-def deploy(dry_run:bool=False)->bool:
+def plain(note:str,dry_run:bool=False)->str:
+    return note
+def deploy(dry_run:bool=False,record:bool=False)->bool:
     if not dry_run:
         Path("deployed").touch()
     return dry_run
@@ -474,7 +605,33 @@ def child()->bool:
                 timeout=10,
             )
 
+        for literal in ("--record", "--on"):
+            plain = subprocess.run(
+                [HUG, "run", "plain", "--dry-run", "--", literal],
+                cwd=self.root,
+                capture_output=True,
+                timeout=10,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(plain.stdout.strip(), literal)
+        refused = subprocess.run(
+            [HUG, "run", "child", "--dry-run", "--on", "example"],
+            cwd=self.root,
+            capture_output=True,
+            timeout=10,
+            text=True,
+            check=False,
+        )
+        self.assertIn("require a local function", refused.stderr)
         self.assertEqual(dry("deploy").returncode, 0)
+        subprocess.run(
+            [HUG, "run", "deploy", "--dry-run", "--record"],
+            cwd=self.root,
+            timeout=10,
+            capture_output=True,
+            check=True,
+        )
         passed = subprocess.run(
             [HUG, "run", "--local", "deploy", "--dry-run"],
             cwd=self.root,
@@ -635,3 +792,24 @@ def child()->bool:
         with self.assertRaisesRegex(hug.EffectError, "eager"):
             asyncio.run(escape())
         self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_protected_form_identity_is_read_only(self):
+        (self.root / "protected.py").write_text("""import app
+import hug
+from pathlib import Path
+
+def who(request):
+    try:
+        app.send_email("no")
+    except hug.EffectError:
+        Path("refused").touch()
+    return "Ada"
+
+@hug.ui("/form",provide={"_actor":who})
+def submit(cents:int,*,_actor)->str:
+    return app.checkout(cents)
+""")
+        with server(self.root, "protected.py", dev=True) as host:
+            self.assertEqual(api_request(host, "/form", Authorization="demo")[0], 200)
+            self.assertTrue((self.root / "refused").exists())
+            self.assertFalse((self.root / "demo.sqlite3").exists())

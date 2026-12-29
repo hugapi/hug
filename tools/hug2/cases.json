@@ -355,7 +355,7 @@
       ],
       [
         "test_validate_route_args_positive_case",
-        "failed"
+        "passed"
       ],
       [
         "test_validate_route_args_negative_case",
@@ -363,6 +363,21 @@
       ]
     ],
     "match": false
+  },
+  "isolated_invalid_args": {
+    "oracle": [
+      [
+        "test_validate_route_args_negative_case",
+        "passed"
+      ]
+    ],
+    "candidate": [
+      [
+        "test_validate_route_args_negative_case",
+        "passed"
+      ]
+    ],
+    "match": true
   },
   "codecs": {
     "oracle": [

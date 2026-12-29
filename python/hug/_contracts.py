@@ -340,7 +340,7 @@ def _module(module, version):
             or entry.kind not in ("get", "post")
         ):
             raise ValueError("Use a separate contract for custom HTTP bindings.")
-        sig = signature(fn)
+        sig = signature(fn, entry)
         params = [
             p
             for p in sig.parameters.values()

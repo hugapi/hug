@@ -325,6 +325,7 @@ class _LegacyContext(dict):
 
     challenge = None
     basic_verified = False
+    validation = None
 
 
 def http_context_owner(fn, binding, owner):
@@ -359,7 +360,14 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
     http_hooks = context_module is not None
     if not http_hooks:
         context_module = module
-    if not checks and not injections and not http_hooks and codec_context is None:
+    raise_invalid = getattr(binding, "raise_on_invalid", False)
+    if (
+        not checks
+        and not injections
+        and not http_hooks
+        and codec_context is None
+        and not raise_invalid
+    ):
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -456,6 +464,17 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                     directives.push(cleanup)
             if codec_context is not None:
                 directives.callback(codec_context.reset, codec_context.set(context))
+            if raise_invalid:
+                from ._errors import InputError
+                from ._projection import ProjectionError
+
+                if not legacy:
+                    raise PermissionError("Validation exceptions require hug.test.")
+                try:
+                    return handler(authorization, *args, **kwargs)
+                except (InputError, ProjectionError) as error:
+                    request.context.validation = getattr(error, "_hug_validation", None)
+                    raise
             return handler(authorization, *args, **kwargs)
 
     checked.__hug_request__ = True

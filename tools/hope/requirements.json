@@ -11281,6 +11281,8 @@
     "source": [
       "python/hug/_models.py",
       "python/hug/_schema.py",
+      "python/hug/_signatures.py",
+      "python/hug/_registry.py",
       "python/hug/_marshmallow.py",
       "python/hug/_worker.py",
       "crates/hug-python/src/web.rs"
@@ -11292,7 +11294,11 @@
       "tests/test_managed.py::Managed.test_schema_plan",
       "tests/test_managed.py::Managed.test_mutable_schema",
       "tests/test_managed.py::Managed.test_schema_wire_contract",
-      "tests/test_managed.py::Managed.test_schema_context"
+      "tests/test_managed.py::Managed.test_schema_context",
+      "tests/test_managed.py::Managed.test_schema_declarations",
+      "tests/test_managed.py::Managed.test_http_args",
+      "tests/test_managed.py::Managed.test_http_args_policy",
+      "tests/test_managed.py::Managed.test_http_args_marshmallow"
     ],
     "gap": ""
   },

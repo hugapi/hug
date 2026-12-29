@@ -32,7 +32,7 @@ def _inputs(entry, plan, result):
     op = _native_operation(entry, plan, "post" if body else "get", result)
     from .types import schema_for
 
-    hints = signature(entry.function).parameters
+    hints = signature(entry.function, entry).parameters
     for param in op.get("parameters", ()):
         if param["name"] in hints:
             param["schema"].update(schema_for(hints[param["name"]].annotation))
@@ -186,7 +186,7 @@ def _document(entries, title, version):
                 f"Duplicate operation ID {identifier!r}. Set operation_id explicitly."
             )
         ids.add(identifier)
-        sig = signature(entry.function)
+        sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
         op = _inputs(entry, plan, result)
         if entry.kind == "patch":
@@ -223,7 +223,7 @@ def _plans(entries, handler):
     for entry in entries:
         if entry.kind in _HTTP:
             fn = entry.function
-            yield entry, handler(fn, signature(fn), "dev", entry, None)
+            yield entry, handler(fn, signature(fn, entry), "dev", entry, None)
 
 
 @planning()

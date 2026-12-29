@@ -459,7 +459,7 @@ fn dispatch() -> Result<u8, String> {
     if managed {
         let target = args.next().ok_or("Choose a local managed function.")?;
         let rest: Vec<_> = args.collect();
-        if rest.iter().any(|s| {
+        if rest.iter().take_while(|s| s.as_str() != "--").any(|s| {
             matches!(s.as_str(), "--on" | "--aws" | "--remote-only") || s.starts_with("--on=")
         }) {
             return Err("Effect inspection and fixtures require a local function.".into());

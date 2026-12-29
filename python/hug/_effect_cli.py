@@ -117,27 +117,29 @@ def run(action, path, name, args, application):
         options = (
             ["--replay"] if action == "effects-test" else ["--dry-run", "--record"]
         )
-        flags = [v for v in args if v in options]
-        if len(flags) != 1:
-            raise EffectError("Select one effect mode.")
-        flag = flags[0]
-        pos = args.index(flag)
+        switches = args[: args.index("--")] if "--" in args else args
+        flags = [v for v in switches if v in options]
         from ._effect_source import analyze
         from ._surfaces import scan
 
         source = scan(path)
         fn = source.functions.get(name)
         managed = name in source.managed or bool(analyze(path, name)["inferred"])
-        if fn and any(
-            "--" + arg.arg.replace("_", "-") == flag
-            for arg in (*fn.args.args, *fn.args.kwonlyargs)
-        ):
-            if managed:
-                raise EffectError(
-                    "Effect option conflicts with an application parameter. Use hug run --local for application flags."
-                )
-            if action == "effects-run":
+        if fn and action == "effects-run":
+            own = {
+                "--" + arg.arg.replace("_", "-")
+                for arg in (*fn.args.args, *fn.args.kwonlyargs)
+            }
+            if own.intersection(flags):
+                if managed or not set(flags) <= own:
+                    raise EffectError(
+                        "Effect option conflicts with an application parameter. Use hug run --local for application flags."
+                    )
                 return application(str(path), name, "run", args, None, None)
+        if len(flags) != 1:
+            raise EffectError("Select one effect mode.")
+        flag = flags[0]
+        pos = args.index(flag)
         if not managed:
             raise EffectError(
                 "No recognizable managed calls. Declare @hug.effects before rehearsal."
@@ -166,7 +168,11 @@ def run(action, path, name, args, application):
             if flag == "--replay" and session.index != len(events):
                 raise EffectError("Replay has unused events.")
             if stream is not None:
-                payload = _encode({"version": 1, "target": target, "events": events})
+                document = {"version": 1, "target": target, "events": events}
+                if code or session.failed:
+                    # A caught denial or a failed body must not leave a valid prefix.
+                    document["failed"] = True
+                payload = _encode(document)
                 if len(payload) > _LIMIT:
                     raise EffectError("Recording exceeds 256 KiB.")
                 stream.write(payload)

@@ -152,7 +152,7 @@ def probe(key, old):
                 if not n.startswith("_") and inspect.isfunction(f)
             ),
         }
-    if key == "type_suite":
+    if key in ("type_suite", "isolated_invalid_args"):
         import pytest
 
         class Observations:
@@ -169,6 +169,12 @@ def probe(key, old):
         test.write_bytes(Path("tests/test_types.py").read_bytes())
         results = Observations()
         os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+        # The full archive registers GET /hello twice. Keep that observation,
+        # then exercise its invalid input and result checks on a fresh router.
+        isolated = key == "isolated_invalid_args"
+        target = str(test) + (
+            "::test_validate_route_args_negative_case" if isolated else ""
+        )
         status = pytest.main(
             [
                 "-o",
@@ -178,11 +184,11 @@ def probe(key, old):
                 "-p",
                 "no:cacheprovider",
                 "--tb=no",
-                str(test),
+                target,
             ],
             plugins=[results],
         )
-        if status not in (0, 1) or len(results.tests) != 37:
+        if status not in (0, 1) or len(results.tests) != (1 if isolated else 37):
             raise RuntimeError("Incomplete archived type suite")
         return results.tests
     if key == "codecs":
@@ -629,6 +635,7 @@ def main():
             "local",
             "local_options",
             "type_suite",
+            "isolated_invalid_args",
             "codecs",
             "local_lifecycle",
             "local_invalid",
