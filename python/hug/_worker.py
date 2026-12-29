@@ -831,26 +831,9 @@ def _application(
                     f"hug profile startup python_planning={elapsed // 1000}us",
                     file=sys.stderr,
                 )
-            from functools import partial
-
-            from ._providers import identify
-
             with resources(registered(target), await_result):
                 _native.dev(
-                    [
-                        (
-                            "template" if binding.template else binding.kind,
-                            binding.name,
-                            plan,
-                            binding.timeout_ms,
-                            binding.title,
-                            binding.button,
-                            partial(identify, binding.provide["_actor"])
-                            if binding.kind == "ui" and binding.provide
-                            else None,
-                        )
-                        for binding, plan in plans
-                    ],
+                    _http_routes(target, plans, await_result),
                     vars(target).get("__hug_assets__", []),
                     profile,
                     proxy,
@@ -1448,3 +1431,32 @@ def _async_worker(execute):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _http_routes(target, plans, bridge):
+    """Compile the identical route table for the listener and in-process client."""
+    from functools import partial
+
+    from ._providers import identify
+
+    routes = []
+    for entry, plan in plans:
+        actor = None
+        if entry.kind == "ui" and entry.provide:
+            provider = entry.provide["_actor"]
+            actor = partial(
+                identify,
+                getattr(bridge, "provider_overrides", {}).get(provider, provider),
+            )
+        routes.append(
+            (
+                "template" if entry.template else entry.kind,
+                entry.name,
+                plan,
+                entry.timeout_ms,
+                entry.title,
+                entry.button,
+                actor,
+            )
+        )
+    return routes

@@ -58,6 +58,7 @@ from ._registry import (
     stream,
     ui,
 )
+from ._response import FileResponse, Response, redirect
 from ._table_proof import preview_table
 from ._unique import Unique
 
@@ -66,6 +67,7 @@ __all__ = [
     "Duration",
     "Email",
     "File",
+    "FileResponse",
     "Group",
     "InputError",
     "Length",
@@ -73,6 +75,8 @@ __all__ = [
     "Page",
     "Range",
     "Reference",
+    "Response",
+    "TestClient",
     "TextArea",
     "Unique",
     "assets",
@@ -91,6 +95,7 @@ __all__ = [
     "link",
     "mount",
     "not_before",
+    "openapi",
     "options",
     "page",
     "patch",
@@ -99,6 +104,7 @@ __all__ = [
     "preview_table",
     "put",
     "pwa",
+    "redirect",
     "refresh",
     "require",
     "required_if",
@@ -117,9 +123,19 @@ if TYPE_CHECKING:
     from . import library as library
     from . import schedule as schedule
     from . import store as store
+    from ._client import TestClient as TestClient
+    from ._openapi import openapi as openapi
 else:
 
     def __getattr__(name: str):
+        if name == "TestClient":
+            from ._client import TestClient
+
+            return TestClient
+        if name == "openapi":
+            from ._openapi import openapi
+
+            return openapi
         if name in ("docs", "library", "schedule", "store"):
             from importlib import import_module
 

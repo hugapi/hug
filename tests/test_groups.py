@@ -11,6 +11,7 @@ from hug._registry import bindings
 class Groups(unittest.TestCase):
     def test_no_implicit_exposure(self):
         module = ModuleType("example")
+        module.__file__ = "example.py"
         exec(  # noqa: S102 - fixed declaration
             """import hug
 items = hug.Group()

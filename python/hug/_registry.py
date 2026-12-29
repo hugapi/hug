@@ -592,11 +592,21 @@ class Group:
     def route(self, method, path, include=None, **options):
         return route(method, path, include, group=self, **options)
 
-    def cli(self, name=None, *, defaults=None, output=None, aliases=(), callback=None):
+    def cli(
+        self,
+        name=None,
+        *,
+        defaults=None,
+        output=None,
+        aliases=(),
+        callback=None,
+        provide=None,
+    ):
         return _register(
             "cli",
             name,
             group=self,
+            provide=provide,
             defaults=defaults,
             output=output,
             aliases=aliases,
