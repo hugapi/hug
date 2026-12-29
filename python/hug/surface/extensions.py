@@ -50,3 +50,20 @@ class Extension:
                 raise PermissionError("Capability disabled")
             return self.fallback
         return bindings[key](**props)
+
+    def widget(self, **props):
+        """Describe a custom element without loading the host implementation."""
+        from . import node
+
+        if "web" not in self.targets or "-" not in self.name:
+            raise ValueError("Choose a web target and a custom element name")
+        self.render("web", props, bindings={}, allowed=set())
+        return node(
+            "extension",
+            tag=self.name,
+            props=props,
+            schema=self.schema,
+            trust=self.trust,
+            targets=list(self.targets),
+            fallback=self.fallback,
+        )

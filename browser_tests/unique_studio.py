@@ -1,0 +1,75 @@
+"""Exercise installed Studio in an isolated project copy."""
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from hug.surface import load
+
+
+def launch(root):
+    return subprocess.Popen(
+        ["hug", "design", "--web", "--no-open", "surface.json"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
+def check(page, root):
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.get_by_role("combobox", name="Layout").select_option("row")
+            page.get_by_label("gap", exact=True).fill("28px")
+            page.get_by_text("Review", exact=True).press("Enter")
+            page.locator("pre").filter(has_text="28px").wait_for()
+            page.get_by_text("Save", exact=True).click()
+            page.get_by_text("Saved", exact=True).wait_for()
+            assert load(root / "surface.json")["root"]["kind"] == "row"
+            page.get_by_text("Review undo").click()
+            page.get_by_text("Save", exact=True).click()
+            page.get_by_text("Saved", exact=True).wait_for()
+            assert not (root / "surface.style.json").exists()
+            page.get_by_label("gap", exact=True).fill("24px")
+            page.get_by_text("Review", exact=True).click()
+            page.get_by_text("Save", exact=True).click()
+            page.get_by_text("Saved", exact=True).wait_for()
+        finally:
+            process.terminate()
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.get_by_label("gap", exact=True).wait_for()
+            assert page.get_by_label("gap", exact=True).input_value() == "24px"
+            page.get_by_label("gap", exact=True).fill("32px")
+            page.get_by_text("Review", exact=True).click()
+            page.wait_for_selector("#save:enabled")
+            with (root / "surface.json").open("a") as out:
+                out.write("\n")
+            page.get_by_text("Save", exact=True).click()
+            page.get_by_text("Files changed", exact=False).wait_for()
+            assert load(root / "surface.json")["tokens"]["gap"] == "24px"
+        finally:
+            process.terminate()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        root = Path(tmp)
+        shutil.copyfile(sys.argv[1], root / "surface.json")
+        code = b"# Keep this comment\nraise RuntimeError('Never import')\n"
+        (root / "app.py").write_bytes(code)
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        check(page, root)
+        browser.close()
+        assert (root / "app.py").read_bytes() == code
+        print(
+            "Studio review, undo, reopen, stale refusal and source preservation passed"
+        )

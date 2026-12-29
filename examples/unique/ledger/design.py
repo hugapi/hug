@@ -10,6 +10,9 @@ facts = json.loads(
     )
 )
 form = inferred(facts, action="/api/record")
+for field in form["fields"]:
+    if field["name"] == "cents":
+        field.update(control="currency", label="Amount (USD)")
 rows = [
     {"label": "Illustration", "cents": 180000},
     {"label": "Paper", "cents": -16000},

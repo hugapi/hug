@@ -1,0 +1,165 @@
+"""Loopback Studio editor for explicit surface documents. No project imports."""
+
+import difflib
+import json
+import os
+import secrets
+import tempfile
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from hug.surface import VERSION, apply_style, validate
+
+
+class Session:
+    def __init__(self, root):
+        self.source = root / "surface.json"
+        self.path = root / "surface.style.json"
+        self.before = self.snapshot()
+        self.accepted = None
+        self.history = []
+
+    def snapshot(self):
+        for p in (self.source, self.path):
+            if p.is_symlink() or (
+                p.exists() and (not p.is_file() or p.stat().st_size > 1024 * 1024)
+            ):
+                raise ValueError("Choose regular documents up to one MiB")
+        return (
+            self.source.read_bytes(),
+            self.path.read_bytes() if self.path.exists() else None,
+        )
+
+    def review(self, style=None, undo=False):
+        self.accepted = None
+        if self.snapshot() != self.before:
+            raise ValueError("Files changed on disk. Reopen Studio.")
+        source, old = self.before
+        model = validate(json.loads(source))
+        if undo:
+            if not self.history:
+                raise ValueError("Nothing to undo")
+            next_bytes = self.history[-1]
+        elif style is not None:
+            next_bytes = (
+                json.dumps(style, indent=2, ensure_ascii=False) + "\n"
+            ).encode()
+        else:
+            next_bytes = old
+        settings = (
+            json.loads(next_bytes)
+            if next_bytes is not None
+            else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
+        )
+        apply_style(model, settings)
+        diff = "".join(
+            difflib.unified_diff(
+                (old or b"").decode().splitlines(True),
+                (next_bytes or b"").decode().splitlines(True),
+                "saved",
+                "proposed",
+            )
+        )
+        ticket = None
+        if diff:
+            ticket = secrets.token_hex(16)
+            self.accepted = (ticket, next_bytes, undo)
+        return {
+            "diff": diff,
+            "ticket": ticket,
+            "model": model,
+            "style": settings,
+            "undo": bool(self.history),
+        }
+
+    def save(self, ticket):
+        if not self.accepted or ticket != self.accepted[0]:
+            raise ValueError("Review these changes first")
+        _, data, undo = self.accepted
+        self.accepted = None
+        temp = None
+        try:
+            if data is not None:
+                with tempfile.NamedTemporaryFile(
+                    dir=self.path.parent, delete=False
+                ) as f:
+                    temp = Path(f.name)
+                    f.write(data)
+            if self.snapshot() != self.before:
+                raise ValueError("Files changed on disk. Reopen Studio.")
+            if data is None:
+                self.path.unlink()
+            elif self.before[1] is None:
+                os.link(temp, self.path)
+            else:
+                os.replace(temp, self.path)
+        finally:
+            if temp:
+                temp.unlink(missing_ok=True)
+        if undo:
+            self.history.pop()
+        else:
+            self.history.append(self.before[1])
+        self.before = self.before[0], data
+        return self.review()
+
+
+def launch(no_open):
+    session = Session(Path.cwd())
+    session.review()
+    route = "/" + secrets.token_urlsafe(24)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, body, kind):
+            self.send_response(200)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != route or self.headers.get("Host") != host:
+                return self.send_error(404)
+            self.reply(
+                Path(__file__).with_name("surface.html").read_bytes(), "text/html"
+            )
+
+        def do_POST(self):
+            if (
+                self.path != route
+                or self.headers.get("Host") != host
+                or self.headers.get("Origin") != "http://" + host
+                or self.headers.get("Content-Type") != "application/json"
+            ):
+                return self.send_error(403)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65536:
+                    raise ValueError("Request too large")
+                command = json.loads(self.rfile.read(length))
+                if "save" in command:
+                    result = session.save(command["save"])
+                else:
+                    result = session.review(
+                        command.get("style"), command.get("undo", False)
+                    )
+            except (ValueError, TypeError, OSError, KeyError) as error:
+                result = {"error": str(error)}
+            self.reply(json.dumps(result).encode(), "application/json")
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        host = f"127.0.0.1:{server.server_port}"
+        url = "http://" + host + route
+        print(url, flush=True)
+        if not no_open:
+            webbrowser.open(url)
+        server.serve_forever()

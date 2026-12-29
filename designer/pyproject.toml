@@ -22,7 +22,7 @@ native = ["PySide6-Essentials>=6.8,<7"]
 packages = ["hug_studio"]
 
 [tool.setuptools.package-data]
-hug_studio = ["icon.png", "logo.png"]
+hug_studio = ["icon.png", "logo.png", "surface.html"]
 
 [[tool.setuptools-rust.bins]]
 target = "hug-studio"

@@ -9,7 +9,7 @@ routes = hug.Group()
 
 @routes.get("/api/sample")
 def sample():
-    return {"value": round(os.getloadavg()[0], 2)}
+    return {"value": round(os.getloadavg()[0], 2), "cpus": os.cpu_count()}
 
 
 if __name__ == "__main__":

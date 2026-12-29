@@ -31,8 +31,8 @@
           },
           {
             "name": "cents",
-            "label": "Amount in cents",
-            "control": "number",
+            "label": "Amount (USD)",
+            "control": "currency",
             "type": "int",
             "required": true
           }

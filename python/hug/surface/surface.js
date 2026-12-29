@@ -8,6 +8,12 @@ if ("serviceWorker" in navigator)
     .catch(() => (statusLine.textContent = "Offline cache unavailable"));
 for (const [name, value] of Object.entries(model.tokens))
   document.documentElement.style.setProperty("--" + name, value);
+if (model.tokens.breakpoint) {
+  const query = matchMedia("(max-width:" + model.tokens.breakpoint + ")");
+  const resize = () => main.classList.toggle("compact", query.matches);
+  resize();
+  query.addEventListener("change", resize);
+}
 function el(tag, parent, text, cls) {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;
@@ -102,11 +108,20 @@ function board(spec, parent) {
   if (matchMedia("(pointer: coarse)").matches)
     hint.textContent = "Drag a card to move it. Tap to bring it forward.";
   parent.insertBefore(hint, area);
+  const choose = el("select", tools);
+  choose.setAttribute("aria-label", "Find card");
+  choose.onchange = () => {
+    area.children[Number(choose.value)]?.focus();
+    choose.selectedIndex = 0;
+  };
   let top = 1;
   function draw(rows) {
     const focus = [...area.children].indexOf(document.activeElement);
     area.replaceChildren();
+    choose.replaceChildren();
+    el("option", choose, "Find card…").value = "";
     rows.forEach((card, i) => {
+      el("option", choose, card.title).value = String(i);
       const b = button(area, "", null);
       b.onfocus = () => (b.style.zIndex = String(++top));
       el("small", b, String(i + 1).padStart(2, "0"));
@@ -295,6 +310,10 @@ function fields(spec, parent, submit) {
       input.type = "number";
       input.step = "1";
     }
+    if (f.control === "currency") {
+      input.step = "0.01";
+      input.placeholder = "0.00";
+    }
     return [f, input];
   });
   const send = el("button", form, spec.button);
@@ -307,7 +326,11 @@ function fields(spec, parent, submit) {
     const values = Object.fromEntries(
       entries.map(([f, i]) => [
         f.name,
-        f.type === "int" ? Number(i.value) : i.value,
+        f.control === "currency"
+          ? Math.round(Number(i.value) * 100)
+          : f.type === "int"
+            ? Number(i.value)
+            : i.value,
       ]),
     );
     send.disabled = true;
@@ -322,7 +345,10 @@ function fields(spec, parent, submit) {
       if (!r.ok) throw Error("Rejected");
       const row = await r.json();
       if (finish) {
-        finish(row);
+        if (!finish(row)) {
+          result.textContent = "Storage unavailable. Draft retained.";
+          return;
+        }
         result.textContent = "Recorded";
         form.reset();
         entries[0][1].focus();
@@ -331,7 +357,7 @@ function fields(spec, parent, submit) {
       finish?.(null);
       result.textContent =
         err.message === "Rejected"
-          ? "Check the values. Entry rejected."
+          ? "Entry rejected. Enter a description and a non-zero amount within the allowed range."
           : "Connection lost. Check the result before retrying.";
     } finally {
       send.disabled = false;
@@ -376,8 +402,9 @@ function register(spec, parent) {
     draw();
     return (row) => {
       pending = null;
-      if (row) data.change((items) => items.unshift(row));
+      const ok = row && data.change((items) => items.unshift(row));
       draw();
+      return ok;
     };
   });
   draw();
@@ -388,7 +415,12 @@ function album(spec, parent) {
   const data = store(spec, tools, draw);
   function draw() {
     gallery.replaceChildren();
-    data.items.forEach((row, i) => {
+    const ordered = data.items
+      .map((row, i) => ({ row, i }))
+      .sort((a, b) =>
+        (a.row.date || "9999").localeCompare(b.row.date || "9999"),
+      );
+    ordered.forEach(({ row, i }) => {
       const tile = el("article", gallery),
         img = el("img", tile);
       img.alt = row.title;
@@ -403,7 +435,15 @@ function album(spec, parent) {
           ? "Unscheduled"
           : new Date(date.value + "T23:59:59") < new Date()
             ? "Care overdue"
-            : "Next visit · " + date.value);
+            : "Scheduled");
+      button(tile, "Mark cared for", () => {
+        const now = new Date().toLocaleDateString();
+        if (
+          data.change((rows) => Object.assign(rows[i], { last: now, date: "" }))
+        )
+          draw();
+      });
+      if (row.last) el("small", tile, "Last visit · " + row.last);
       update();
       date.onchange = () => {
         if (!data.change((rows) => (rows[i].date = date.value)))
@@ -415,6 +455,7 @@ function album(spec, parent) {
   const form = el("form", parent),
     name = el("input", form),
     photo = el("input", form);
+  parent.insertBefore(form, gallery);
   name.required = photo.required = true;
   name.placeholder = "Plant name";
   name.setAttribute("aria-label", name.placeholder);
@@ -453,6 +494,7 @@ function feed(spec, parent) {
     value = el("strong", stream),
     history = el("div", stream);
   state.setAttribute("role", "status");
+  const axis = el("small", stream);
   let delay = 1000;
   async function sample() {
     try {
@@ -461,17 +503,25 @@ function feed(spec, parent) {
         signal: AbortSignal.timeout(4000),
       });
       if (!r.ok) throw Error();
-      const n = (await r.json()).value;
+      const sample = await r.json();
+      const n = sample.value;
+      const now = new Date().toLocaleTimeString();
+      axis.textContent =
+        "Scale 0–100 · " +
+        sample.cpus +
+        " logical CPUs · last 60 samples · updated " +
+        now;
       if (!Number.isFinite(n)) throw Error();
       value.textContent = n + " " + spec.unit;
       state.textContent = "● Live";
       const bar = el("i", history);
       bar.style.height = Math.min(100, Math.max(1, n)) + "%";
-      bar.title = String(n);
+      bar.title = now + " · " + n;
       if (history.children.length > 60) history.firstChild.remove();
       delay = 1000;
     } catch {
       state.textContent = "Reconnecting…";
+      value.textContent = "—";
       delay = Math.min(delay * 2, 8000);
     }
     setTimeout(sample, delay);

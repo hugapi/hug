@@ -86,8 +86,8 @@ def workflows(page, output):
             assert json.load(response) == {"label": "Print", "cents": 123}
         page.goto(url)
         page.get_by_label("Description").fill("Print")
-        amount = page.get_by_label("Amount in cents")
-        amount.fill("125")
+        amount = page.get_by_label("Amount (USD)")
+        amount.fill("1.25")
         page.get_by_text("Record entry").click()
         page.get_by_text("Recorded", exact=True).wait_for()
         page.get_by_role("searchbox").fill("Print")

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Independent journal client</title>
+  <h1>Check an entry</h1>
+  <form>
+    <label>Memo <input required name="label" /></label>
+    <label>Signed cents <input name="cents" required type="number" /></label>
+    <button>Check</button>
+  </form>
+  <output role="status"></output>
+  <script type="module">
+    const form = document.querySelector("form"),
+      result = document.querySelector("output");
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      values.cents = Number(values.cents);
+      try {
+        const response = await fetch("/api/record", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(values),
+        });
+        const item = await response.json();
+        result.textContent = response.ok
+          ? item.label + " · " + (item.cents / 100).toFixed(2)
+          : "Entry rejected";
+      } catch {
+        result.textContent = "No response";
+      }
+    };
+  </script>
+</html>

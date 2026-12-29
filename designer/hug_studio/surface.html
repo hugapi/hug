@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Hug Studio · Layout</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      margin: 4vw;
+      background: #eff1f7;
+      color: #172246;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(250px, 1fr) 2fr;
+      gap: 2rem;
+    }
+    section,
+    form {
+      background: white;
+      padding: 1.5em;
+      border-radius: 16px;
+    }
+    label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    input,
+    select,
+    button {
+      padding: 7px;
+      font: inherit;
+      max-width: 55%;
+      border: 1px solid #697597;
+      border-radius: 6px;
+    }
+    button {
+      cursor: pointer;
+      background: #283b89;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #preview {
+      display: flex;
+      flex-wrap: wrap;
+      min-height: 200px;
+      padding: 18px;
+    }
+    #preview div {
+      border: 1px dashed;
+      padding: 16px;
+    }
+    @media (max-width: 720px) {
+      main {
+        display: block;
+      }
+    }
+  </style>
+  <h1>Studio / Layout</h1>
+  <main>
+    <form>
+      <label
+        >Layout<select id="layout">
+          <option>column</option>
+          <option>row</option>
+        </select></label
+      >
+      <div id="tokens"></div>
+      <button>Review</button>
+      <button type="button" id="save" disabled>Save</button>
+      <button type="button" id="undo" disabled>Review undo</button>
+    </form>
+    <section>
+      <h2>Structure preview</h2>
+      <div id="preview"></div>
+      <h2>Changes</h2>
+      <pre></pre>
+      <output role="status"></output>
+    </section>
+  </main>
+  <script type="module">
+    const q = (s) => document.querySelector(s),
+      form = q("form"),
+      save = q("#save"),
+      undo = q("#undo"),
+      preview = q("#preview");
+    let ticket, style;
+    async function send(command) {
+      save.disabled = true;
+      const result = await (
+        await fetch(location.href, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        })
+      ).json();
+      q("output").textContent =
+        result.error || ("save" in command ? "Saved" : "");
+      if (result.error) return;
+      style = result.style;
+      ticket = result.ticket;
+      q("#layout").value = style.layout;
+      q("#tokens").replaceChildren();
+      for (const name of [
+        "paper",
+        "ink",
+        "accent",
+        "font",
+        "gap",
+        "radius",
+        "breakpoint",
+        "darkPaper",
+        "darkInk",
+        "darkAccent",
+        "gradient",
+        "shadow",
+        "border",
+        "hover",
+        "focus",
+        "duration",
+      ]) {
+        const label = document.createElement("label"),
+          input = document.createElement("input");
+        label.textContent = name;
+        input.name = name;
+        input.value = style.tokens[name] || "";
+        input.placeholder = result.model.tokens[name] || "Inherited";
+        label.append(input);
+        q("#tokens").append(label);
+      }
+      const t = result.model.tokens;
+      preview.replaceChildren();
+      Object.assign(preview.style, {
+        flexDirection: style.layout,
+        background: t.paper || "white",
+        color: t.ink || "black",
+        fontFamily: t.font || "system-ui",
+        gap: t.gap || "14px",
+      });
+      for (const item of result.model.root.children) {
+        const box = document.createElement("div");
+        box.textContent = item.value || item.kind;
+        preview.append(box);
+      }
+      q("pre").textContent = result.diff || "No pending changes";
+      undo.disabled = !result.undo;
+      save.disabled = !ticket;
+    }
+    form.oninput = () => {
+      save.disabled = true;
+      q("pre").textContent = "Review the new draft before saving";
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      send({
+        style: {
+          ...style,
+          layout: q("#layout").value,
+          tokens: Object.fromEntries(
+            [...new FormData(form)].filter(([, v]) => v),
+          ),
+        },
+      });
+    };
+    save.onclick = () => send({ save: ticket });
+    undo.onclick = () => send({ undo: true });
+    send({});
+  </script>
+</html>

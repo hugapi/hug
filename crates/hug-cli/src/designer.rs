@@ -8,6 +8,7 @@ use std::{
 
 enum Target {
     Project,
+    Surface,
     Library(Box<crate::library::Selection>),
     File(PathBuf),
     Function(PathBuf, String),
@@ -110,6 +111,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             return Err("Choose a library module or function.".into())
         }
         None | Some(".") => Target::Project,
+        Some("surface.json") if native == Some(false) => Target::Surface,
         Some(file) if file.ends_with(".py") => Target::File(project_file(&root, file)?),
         Some(name) => {
             if let Some((file, _)) = name.rsplit_once(':') {
@@ -144,6 +146,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             .arg("--library-kind")
             .arg(selection.kind()),
         Target::Project => command.arg("--project").arg(root),
+        Target::Surface => command.arg("--surface"),
         Target::File(file) => command.arg("--source").arg(file),
         Target::Function(path, name) => command
             .arg("--source")

@@ -9,13 +9,17 @@ from pathlib import Path
 from . import load
 
 
-def build(source, output):
+def build(source, output, *, trusted_modules=None):
     model = load(source / "surface.json")
     output.mkdir(parents=True)
     root = Path(__file__).parent
     files = {name: (root / name).read_bytes() for name in ("surface.css", "surface.js")}
 
+    enabled = set()
+
     def public_content(item):
+        if item["kind"] == "extension" and item["tag"] in (trusted_modules or {}):
+            enabled.add(item["tag"])
         if item["kind"] == "album":
             for row in item["items"]:
                 name = row["photo"]
@@ -40,6 +44,12 @@ def build(source, output):
         return "".join(map(public_content, item["children"]))
 
     content = public_content(model["root"])
+    for tag in sorted(enabled):
+        files[tag + ".js"] = trusted_modules[tag]
+    if enabled:
+        files["surface.js"] = (
+            "".join(f'import "./{tag}.js";\n' for tag in sorted(enabled))
+        ).encode() + files["surface.js"]
     files["surface.json"] = json.dumps(model, ensure_ascii=False).encode()
     files["index.html"] = f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
