@@ -10,6 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
+from test_preview import preview
 from test_runtime import HUG, api_request, server
 
 SHOP = Path(__file__).resolve().parents[1] / "examples/shop"
@@ -173,7 +174,10 @@ if True:
         self.assertIn("a.py", self.cli("inspect", "greet"))
         self.cli("inspect", "greet", "--examples")
         for action in ("ui", "web"):
-            self.assertIn("greet", self.cli(action, "--preview", "greet"))
+            with preview(self.root, action, "--preview", "--no-open", "greet") as get:
+                status, page = get()
+                self.assertEqual(status, 200)
+                self.assertIn("greet", page.lower())
         self.write("b.py", "def greet(name:str):return name")
         self.assertIn("Ambiguous", self.cli("run", "greet", "Bo", success=False))
         self.assertFalse((self.root / "called").exists())
