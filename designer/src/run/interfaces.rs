@@ -24,7 +24,19 @@ struct Case {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BindingNote {
+    case: usize,
+    parameter: usize,
+    message: String,
+}
+
+const FLOAT_NOTE: &str = "Direct Python calls preserve this int. Typed adapters bind a float. Use a float literal such as 10.0 if you want float behavior across interfaces.";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Plan {
+    #[serde(default)]
+    notes: Vec<BindingNote>,
     version: u8,
     revision: String,
     executed: bool,
@@ -52,6 +64,12 @@ impl Plan {
                 .bytes()
                 .all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
             || plan.cases.is_empty()
+            || plan.notes.iter().any(|note| {
+                note.case == 0
+                    || note.case > plan.cases.len()
+                    || note.parameter == 0
+                    || note.message != FLOAT_NOTE
+            })
             || !plan.cases.iter().enumerate().all(|(i, c)| {
                 c.index == i + 1
                     && matches!(c.source.as_str(), "example" | "explicit")
@@ -119,7 +137,12 @@ impl Runner {
         if Inputs::read(&review)? != inputs {
             return Err(STALE.into());
         }
-        let result = json!({"approval":review.approval,"review":review.test_notice(REVIEW),"cases":plan.cases,
+        let mut notice = review.test_notice(REVIEW);
+        if !plan.notes.is_empty() {
+            notice.push(' ');
+            notice.push_str(FLOAT_NOTE);
+        }
+        let result = json!({"approval":review.approval,"review":notice,"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});
         review.issued = Instant::now();
         self.interfaces = Some(Approval {
