@@ -337,7 +337,10 @@ cannot enforce query and header selection and refuses them. OpenAPI marks
 the bare path with `x-hug-unversioned-only`. Import-free file inspection
 expands literal path tuples and version ranges in registration order.
 The CLI and editor check those published paths for duplicate declarations.
-Dynamic versions are unresolved until runtime review.
+Required path parameters without annotations default to strings on versioned
+routes, bare-only routes and GET routes with a nonempty `examples=` string.
+Explicit converters take precedence. When this default depends on a computed
+version or example, use `hug check --runtime` in a trusted project to resolve it.
 
 On explicitly versioned routes, the unannotated names `api_version` and
 `hug_api_version` receive the selected version unless explicitly bound

@@ -339,7 +339,7 @@ impl<'a> Checks<'a> {
         }
         let http = matches!(
             kind,
-            "get" | "post" | "put" | "patch" | "delete" | "head" | "options"
+            "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "route"
         );
         let version = call.arguments.find_keyword("versions").filter(|_| http);
         let mut prefixes = versions::prefixes(version.map(|kw| &kw.value)).unwrap_or_default();
@@ -352,6 +352,21 @@ impl<'a> Checks<'a> {
                 "Cannot determine the versioned paths from source.",
                 "Use up to 100 literal version numbers, False or a bounded integer range.",
             );
+        };
+        // Match the HTTP worker's str fallback for required legacy inputs.
+        // Compute this before the expansion budget can discard route claims.
+        let examples = call
+            .arguments
+            .find_keyword("examples")
+            .filter(|_| matches!(kind, "get" | "route"));
+        let implicit_string = match (version.map(|kw| &kw.value), examples.map(|kw| &kw.value)) {
+            (_, Some(Expr::StringLiteral(s))) if !s.value.to_str().is_empty() => Some(true),
+            (
+                None | Some(Expr::NoneLiteral(_)),
+                None | Some(Expr::NoneLiteral(_) | Expr::StringLiteral(_)),
+            ) => Some(false),
+            (None | Some(Expr::NoneLiteral(_)), _) => None,
+            _ => (!prefixes.is_empty()).then_some(true),
         };
         let default_path;
         let paths: Vec<(&str, TextRange)> = match (path, target) {
@@ -433,7 +448,7 @@ impl<'a> Checks<'a> {
             };
             let dynamic = !names.is_empty();
             if dynamic {
-                self.route_inputs(target, &names, span, converters);
+                self.route_inputs(target, &names, span, converters, implicit_string);
             }
             if kind != "route" {
                 for prefix in &prefixes {
@@ -464,6 +479,7 @@ impl<'a> Checks<'a> {
         names: &[&str],
         span: TextRange,
         converters: Option<&Expr>,
+        implicit_string: Option<bool>,
     ) {
         let Some(function) = target else {
             self.report(
@@ -505,6 +521,19 @@ impl<'a> Checks<'a> {
                                 return None;
                             };
                             if key.value.to_str() == *name {
+                                if matches!(pair.value, Expr::StringLiteral(_)) {
+                                    return Some(false);
+                                }
+                                if let Some(old) = hint.and_then(super::annotation) {
+                                    if matches!(old.as_str(), "date" | "time" | "datetime") {
+                                        let new = super::annotation(&pair.value)?;
+                                        return match new.as_str() {
+                                            "int" | "str" | "float" | "bool" | "date" | "time"
+                                            | "datetime" => Some(new == old),
+                                            _ => None,
+                                        };
+                                    }
+                                }
                                 hint = Some(&pair.value);
                                 break;
                             }
@@ -512,7 +541,7 @@ impl<'a> Checks<'a> {
                     }
                     _ => return None,
                 }
-                hint.map_or(Some(false), |value| self.path_scalar(value))
+                hint.map_or(implicit_string, |value| self.path_scalar(value))
             });
             if supported != Some(true) {
                 self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},

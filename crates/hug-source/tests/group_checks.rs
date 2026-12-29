@@ -234,3 +234,39 @@ fn path_aliases_use_literal_converter_evidence() {
         }
     }
 }
+
+#[test]
+fn required_legacy_captures_default_to_strings_only_with_evidence() {
+    for option in [
+        "versions=0",
+        "versions=False",
+        "versions=range(1,3)",
+        "examples='i=x'",
+    ] {
+        let text = format!("@hug.get('/u/{{i}}', {option})\ndef show(i):pass");
+        assert!(codes(&text).is_empty());
+    }
+    for (option, severity) in [
+        ("versions=V", "unresolved"),
+        ("examples=query", "unresolved"),
+        ("examples=''", "error"),
+        ("versions=None", "error"),
+        ("args={'i':'int'}", "error"),
+        ("versions=1, args={'i':list[str]}", "error"),
+    ] {
+        let text = format!("@hug.get('/u/{{i}}', {option})\ndef show(i):pass");
+        let issues = check_text(Path::new("app.py"), &text);
+        assert!(
+            issues
+                .iter()
+                .any(|d| d.code == "HUG-ROUTE-004" && d.severity == severity),
+            "{option}"
+        );
+    }
+    for option in ["args={'i':int}", "versions=1"] {
+        let text = format!("@hug.route(M, '/u/{{i}}', {option})\ndef show(i):pass");
+        assert!(!codes(&text).contains(&"HUG-ROUTE-004"));
+    }
+    let text = "@hug.get('/{i}',args={'i':str})\ndef show(i:date):pass";
+    assert_eq!(codes(text), ["HUG-ROUTE-004"]);
+}
