@@ -394,12 +394,17 @@ class Operation:
             default = (
                 P.empty if p.default is P.empty else _wire(p.annotation, p.default, key)
             )
+            try:
+                matches = _matches(p.annotation, spec, query=self.method == "get")
+            except (TypeError, ValueError, AttributeError, KeyError):
+                raise ValueError(f"{self.name}: incompatible field {key}") from None
             if (
-                not _matches(p.annotation, spec, query=self.method == "get")
+                not matches
                 or (key in required) != (p.default is P.empty)
                 or p.default is not P.empty
                 and (
-                    type(spec.get("default")) is not type(default)
+                    "default" not in spec
+                    or type(spec["default"]) is not type(default)
                     or spec["default"] != default
                 )
                 or p.annotation not in _CALENDAR

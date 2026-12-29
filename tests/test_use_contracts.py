@@ -326,7 +326,7 @@ from uuid import UUID
         (self.root / "nulls.py").write_text(
             imports
             + """from dataclasses import dataclass
-__all__ = ["revise", "count_items"]
+__all__ = ["revise", "count_items", "history"]
 
 @dataclass
 class Draft:
@@ -343,6 +343,17 @@ def revise(draft: Draft) -> Draft | None:
 
 def count_items(items: list[int] | None = None) -> int | None:
     return None if items is None else len(items)
+
+@dataclass
+class History:
+    current: Draft | None
+    previous: list[Draft] | None
+
+def history(limit: int | None = 5) -> History:
+    if limit is None:
+        return History(None, None)
+    row = Draft(None, limit)
+    return History(row, [row])
 """
         )
         stub = self.root / "nulls.pyi"
@@ -366,6 +377,11 @@ class Output(TypedDict):
     at: time | None
     tags: list[str] | None
 
+class History(TypedDict):
+    current: Output | None
+    previous: list[Output] | None
+
+def history(limit: int | None = 5) -> History: ...
 def revise(draft: Input) -> Output | None: ...
 def count_items(items: list[int] | None = None) -> Optional[int]: ...
 """
@@ -391,6 +407,9 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         self.assertIsNone(client.revise({"name": "drop"}))
         self.assertIsNone(client.count_items())
         self.assertEqual(client.count_items([]), 0)
+        row = expected | {"quantity": 5}
+        self.assertEqual(client.history(), {"current": row, "previous": [row]})
+        self.assertEqual(client.history(None), {"current": None, "previous": None})
         if schema:
             submit = client.operation(schema, "post_revise")
             self.assertEqual(submit(draft={"name": None}).data, expected)
@@ -403,6 +422,7 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         routes = hug.Group()
         routes.post("/revise")(nulls.revise)
         routes.post("/count_items")(nulls.count_items)
+        routes.post("/history")(nulls.history)
         client = Local(routes, interface=stub)
         self.check_nullable(client, hug.openapi(routes))
         with patch.object(client, "_describe") as discover:
@@ -473,6 +493,23 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         spec = doc["paths"]["/labels"]["post"]["requestBody"]["content"][
             "application/json"
         ]["schema"]["properties"]["values"]
+        original = spec.copy()
+        for changed in (
+            {k: v for k, v in original.items() if k != "default"},
+            original | {"type": "array"},
+        ):
+            spec.clear()
+            spec.update(changed)
+            with (
+                patch.object(client, "_describe", return_value=doc),
+                patch.object(client, "_submit") as send,
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "labels: incompatible field values"
+                ):
+                    client.labels()
+                send.assert_not_called()
+        spec.update(original)
         for tags in (
             ["array", "integer"],
             ["array", "null", "string"],
@@ -1002,6 +1039,18 @@ def order(items: list[Input]) -> list[Output]: ...
         self.check_defaults(self.select("mcp", 'script="estimates.py"'))
         self.stub.write_text(self.nullable_contract().read_text())
         self.check_nullable(self.select("mcp", 'script="nulls.py"'))
+        self.stub.write_text(
+            self.stub.read_text().replace(
+                "limit: int | None = 5", "limit: int | None = 6"
+            )
+        )
+        drifted = self.select("mcp", 'script="nulls.py"')
+        with (
+            patch.object(use.MCP, "request") as send,
+            self.assertRaisesRegex(ValueError, "verify MCP contract"),
+        ):
+            drifted.history()
+        send.assert_not_called()
         self.stub.write_text(self.order_contract().read_text())
         self.check_order(self.select("mcp", 'script="orders.py"'))
         self.stub.write_text(self.slots().read_text())
@@ -1080,6 +1129,7 @@ def order(items: list[Input]) -> list[Output]: ...
             combined.post("/estimate")(estimates.estimate)
             combined.post("/revise")(nulls.revise)
             combined.post("/count_items")(nulls.count_items)
+            combined.post("/history")(nulls.history)
             combined.post("/order")(orders.order)
             combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)

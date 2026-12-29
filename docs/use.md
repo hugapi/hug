@@ -195,9 +195,10 @@ the key, declare the result field as `quantity: int | None`.
 | `{"quantity": 0}` | `0` |
 
 Local, HTTP and named MCP accept `T | None` or `Optional[T]` imported from
-`typing` for a single supported type. This includes scalar and list
-fields in JSON bodies and nullable results, including a whole returned
-record. A nullable list still requires valid items. For a defaulted
+`typing` for scalar fields and lists of scalars in JSON bodies. Keep
+input dataclasses and lists of records non-null. A result can also be
+a nullable record or a nullable list of records. A nullable list still
+requires valid items. For a defaulted
 query parameter, omit the key in a described call. Query parameters
 and path segments cannot carry JSON null.
 
