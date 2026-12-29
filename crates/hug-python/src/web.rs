@@ -29,7 +29,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::get,
+    routing::{self, get, MethodRouter},
     Router,
 };
 use hug_core::{Inputs, Source};
@@ -717,6 +717,7 @@ pub fn listen(
 }
 
 async fn operation(
+    method: axum::http::Method,
     State(site): State<Shared>,
     uri: axum::http::Uri,
     headers: HeaderMap,
@@ -766,6 +767,7 @@ async fn operation(
         }
     }
     json_response(
+        profile::method_key(method.as_str()),
         site,
         input,
         Source::Json,
@@ -776,12 +778,14 @@ async fn operation(
 }
 
 async fn query(
+    method: axum::http::Method,
     State(site): State<Shared>,
     uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, StatusCode> {
     json_response(
+        profile::method_key(method.as_str()),
         site.clone(),
         query_values(&site, raw)?,
         Source::Query,
@@ -818,17 +822,13 @@ async fn template(
 }
 
 async fn json_response(
+    method: &'static str,
     site: Shared,
     input: Inputs,
     source: Source,
     auth: Option<String>,
     captures: Inputs,
 ) -> Result<Response, StatusCode> {
-    let method = if source == Source::Query {
-        "GET"
-    } else {
-        "POST"
-    };
     match site.measure(method, "binding", || {
         site.app.bind_http(input, source, captures)
     }) {
@@ -875,6 +875,23 @@ async fn json_response(
     }
 }
 
+fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Shared>)> {
+    Ok(match kind {
+        "template" => (&["GET"], get(template)),
+        "stream" => (&["GET"], get(stream::serve)),
+        "page" => (&["GET", "POST"], get(pages::get).post(pages::post)),
+        "ui" => (&["GET", "POST"], get(show).post(submit)),
+        "get" => (&["GET"], get(query)),
+        "post" => (&["POST"], routing::post(operation)),
+        "put" => (&["PUT"], routing::put(operation)),
+        "patch" => (&["PATCH"], routing::patch(operation)),
+        "delete" => (&["DELETE"], routing::delete(query)),
+        "head" => (&["HEAD"], routing::head(query)),
+        "options" => (&["OPTIONS"], routing::options(query)),
+        _ => return Err(io::Error::other("Unrecognized binding")),
+    })
+}
+
 fn build_router(
     routes: Vec<(String, String, App)>,
     api: bool,
@@ -902,12 +919,21 @@ fn build_router(
             .map(|(_, path, _)| path.clone())
             .collect::<std::collections::BTreeSet<_>>(),
     );
-    let posts: std::collections::BTreeSet<_> = routes
-        .iter()
-        .filter(|(kind, _, _)| kind == "post")
-        .map(|(_, path, _)| path.clone())
-        .collect();
-    for (index, (kind, path, app)) in routes.into_iter().enumerate() {
+    // Plan before merging Axum routes so duplicate methods are a registration
+    // error and every path has exactly one fallback, independent of order.
+    let mut allowed = BTreeMap::<String, std::collections::BTreeSet<&str>>::new();
+    let mut endpoints = Vec::with_capacity(routes.len());
+    for (kind, path, app) in routes {
+        let (methods, endpoint) = endpoint(&kind)?;
+        let registered = allowed.entry(path.clone()).or_default();
+        for &method in methods {
+            if !registered.insert(method) {
+                return Err(io::Error::other(format!("Duplicate {method} {path}")));
+            }
+        }
+        endpoints.push((path, app, methods, endpoint));
+    }
+    for (index, (path, app, methods, mut endpoint)) in endpoints.into_iter().enumerate() {
         let site = Arc::new(Site {
             page_paths: page_paths.clone(),
             asset_prefixes: asset_prefixes.clone(),
@@ -926,36 +952,22 @@ fn build_router(
                 .as_ref()
                 .map(|output| Arc::new(profile::Route::new(path.clone(), output.clone()))),
         });
-        // Axum ordinarily lets HEAD execute GET. Avoid starting arbitrary
-        // Python callbacks and advertise only the methods we actually serve.
-        let allow = if posts.contains(&path) || matches!(kind.as_str(), "page" | "ui") {
-            "GET, POST"
-        } else {
-            "GET"
-        };
-        let rejected = move |request| async move {
-            drain_rejected(request).await;
-            (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, allow)])
-        };
-        let (methods, endpoint) = match kind.as_str() {
-            "template" => ("GET", get(template).head(rejected).fallback(rejected)),
-            "stream" => ("GET", get(stream::serve).head(rejected).fallback(rejected)),
-            "page" => (
-                "GET POST",
-                get(pages::get)
-                    .post(pages::post)
-                    .head(rejected)
-                    .fallback(rejected),
-            ),
-            "ui" => (
-                "GET POST",
-                get(show).post(submit).head(rejected).fallback(rejected),
-            ),
-            "post" => ("POST", axum::routing::post(operation)),
-            "get" => ("GET", get(query).head(rejected).fallback(rejected)),
-            _ => return Err(io::Error::other("Unrecognized binding")),
-        };
-        eprintln!("{methods} {path}");
+        if let Some(registered) = allowed.remove(&path) {
+            let allow = registered.iter().copied().collect::<Vec<_>>().join(", ");
+            let rejected = move |request| {
+                let allow = allow.clone();
+                async move {
+                    drain_rejected(request).await;
+                    (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, allow)])
+                }
+            };
+            // Axum's implicit HEAD would otherwise invoke the GET callback.
+            if registered.contains("GET") && !registered.contains("HEAD") {
+                endpoint = endpoint.head(rejected.clone());
+            }
+            endpoint = endpoint.fallback(rejected);
+        }
+        eprintln!("{} {path}", methods.join(" "));
         router = router.route(
             &path,
             endpoint

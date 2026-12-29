@@ -79,7 +79,7 @@ struct Stats {
 
 impl Stats {
     fn unknown_writes(&self, method: &str) -> u64 {
-        if method == "POST" {
+        if matches!(method, "POST" | "PUT" | "PATCH" | "DELETE") {
             self.deadlines.saturating_add(self.abandoned)
         } else {
             0
@@ -123,10 +123,15 @@ impl Stats {
     }
 }
 
-fn method_key(method: &str) -> &'static str {
+pub(super) fn method_key(method: &str) -> &'static str {
     match method {
         "GET" => "GET",
         "POST" => "POST",
+        "PUT" => "PUT",
+        "PATCH" => "PATCH",
+        "DELETE" => "DELETE",
+        "HEAD" => "HEAD",
+        "OPTIONS" => "OPTIONS",
         _ => "OTHER",
     }
 }
