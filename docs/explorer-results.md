@@ -36,7 +36,8 @@ one lookahead item to detect truncation. Advancing a generator can run
 application code or fail. A failure goes through normal call error handling.
 Browsing a declaration does none of this.
 
-For example, open `hug ui itertools.count` and enter 7 for start and 3
+For example, open `hug ui itertools.count`, choose the second signature
+and enter 7 for start and 3
 for step. Run shows a bounded preview beginning with 7, 10, 13. The
 one-shot worker closes after sending the preview. Running it again calls
 the function again, which can repeat side effects.

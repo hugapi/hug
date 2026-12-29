@@ -84,3 +84,18 @@ the compiled and fallback origins. Without a declaration, this entry is
 read-only. Hug does not consult environment switches or run the package
 to select a branch. Write a wrapper that imports the public name and
 states which operation to perform on the resulting object.
+
+If you specifically want the Python fallback, select that implementation
+by name. With msgpack 1.2.4 installed, try this in an empty directory.
+
+```sh
+hug inspect msgpack.Packer
+hug adapt msgpack.fallback.Packer.pack --construct --required-only --json-input obj --bytes hex --preview
+hug adapt msgpack.fallback.Packer.pack --construct --required-only --json-input obj --bytes hex --output packet.py
+hug inspect packet.py:pack
+```
+
+Read `packet.py` before running it. If you trust the package and wrapper,
+`hug run packet.py:pack 1` constructs the Python encoder, packs the JSON
+number 1 and displays `01` in hexadecimal. The explicit choice keeps using
+the fallback even on a system where the public alias selects compiled code.
