@@ -127,16 +127,23 @@ def command_bindings(entries):
     contracts = {}
     required = {}
     for entry in entries:
+        key = id(entry.function)
+        if entry.kind != "cli" and entry.provide:
+            required.setdefault(key, set()).update(entry.provide)
         if entry.kind in _HTTP:
-            key = id(entry.function)
             contract = (entry.include, entry.status, entry.responses, entry.media_type)
             contracts.setdefault(key, []).append(contract)
-            required.setdefault(key, set()).update(entry.provide)
 
     def resolve(entry):
         key = id(entry.function)
         routes = contracts.get(key)
-        if entry.kind != "cli" or not routes:
+        if entry.kind != "cli":
+            return entry
+        if key in required:
+            entry = replace(
+                entry, command_requires=entry.command_requires.union(required[key])
+            )
+        if not routes:
             return entry
         previous = entry.command_response or routes[0]
         return replace(
@@ -144,7 +151,6 @@ def command_bindings(entries):
             command_response=previous
             if all(route == previous for route in routes)
             else "ambiguous",
-            command_requires=entry.command_requires.union(required[key]),
         )
 
     return tuple(map(resolve, entries))

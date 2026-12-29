@@ -787,6 +787,13 @@ def _application(
             if action == "command":
                 from ._registry import bindings
 
+                switches = []
+                if name == "--traceback":
+                    if not args:
+                        raise ValueError("Choose a command after --traceback.")
+                    switches.append(name)
+                    name, *args = args
+
                 # Both installed console scripts and hug run must acquire the
                 # same resources and run the same callbacks after validation.
                 if any(
@@ -799,7 +806,7 @@ def _application(
                 ):
                     from ._commands import main as run_group
 
-                    return run_group(target, [*name.split(" "), *args])
+                    return run_group(target, [*switches, *name.split(" "), *args])
             selected = _select(target, action, name)
             if action == "command":
                 from ._commands import _run, has_command_metadata
@@ -809,7 +816,7 @@ def _application(
                 function = selected[0][0]
                 sig = signatures[id(function)] = resolved_signature(function)
                 if has_command_metadata(sig):
-                    return _run(target, [name, *args], {}, False, sig)[0]
+                    return _run(target, [*switches, name, *args], {}, False, sig)[0]
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
             return _examples(target, selected[0][0], name)

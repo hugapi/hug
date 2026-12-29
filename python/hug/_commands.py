@@ -62,8 +62,31 @@ def _named(kind, keyword, nullable, required):
     return keyword or not required or nullable or kind in ("strings", "records")
 
 
+def validate_metadata(sig):
+    """Parameter options must describe the whole value, including omission."""
+
+    def nested(hint):
+        parts = get_args(hint)
+        if get_origin(hint) is Annotated:
+            return any(
+                isinstance(item, (Option, Argument)) for item in parts[1:]
+            ) or nested(parts[0])
+        return any(nested(part) for part in parts)
+
+    for name, param in sig.parameters.items():
+        hint = param.annotation
+        if get_origin(hint) is Annotated:
+            hint = get_args(hint)[0]
+        if nested(hint):
+            raise _Usage(
+                f"{name}: put Option or Argument on the outermost Annotated, "
+                "for example Annotated[int | None, hug.Option()]."
+            )
+
+
 def has_command_metadata(sig):
     """Only explicit Option or Argument metadata opts a module command in."""
+    validate_metadata(sig)
     return any(
         isinstance(item, (Option, Argument))
         for param in sig.parameters.values()
@@ -77,6 +100,7 @@ def _plan(function, bridge, entry=None, sig=None):
 
     if sig is None:
         sig = signature(function)
+    validate_metadata(sig)
     hints = {}
     paths = set()
     params = []

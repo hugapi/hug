@@ -11259,7 +11259,9 @@
       "tests/test_named_commands.py::FileCommands.test_invalid_root_or_leaf_never_runs_callbacks",
       "tests/test_named_commands.py::FileCommands.test_mounted_path_matches_the_named_entry_point",
       "tests/test_plain_command_metadata.py::PlainCommandMetadata.test_explicit_values_override_environment_and_default",
-      "tests/test_command_pipes.py::CommandPipes.test_result_write_and_flush"
+      "tests/test_command_pipes.py::CommandPipes.test_result_write_and_flush",
+      "tests/test_plain_command_metadata.py::PlainCommandMetadata.test_nested_metadata_refused_before_dispatch",
+      "tests/test_plain_command_metadata.py::PlainCommandMetadata.test_traceback_is_explicit_for_module_and_group"
     ],
     "gap": ""
   },
@@ -11375,7 +11377,8 @@
       "tests/test_groups.py::Groups.test_command_cannot_default_a_group_provider",
       "tests/test_groups.py::Groups.test_command_has_independent_provider",
       "tests/test_command_responses.py::CommandResponses.test_module_providers_and_plain_command_output",
-      "tests/test_command_responses.py::CommandResponses.test_route_provider_requires_an_explicit_command_provider"
+      "tests/test_command_responses.py::CommandResponses.test_route_provider_requires_an_explicit_command_provider",
+      "tests/test_plain_command_metadata.py::PlainCommandMetadata.test_ui_and_page_providers_cannot_fall_back_to_command_defaults"
     ],
     "gap": ""
   },

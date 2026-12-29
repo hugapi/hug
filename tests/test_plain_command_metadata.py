@@ -105,3 +105,78 @@ def legacy():
 
     def test_legacy_stdout_is_unchanged(self):
         self.assertEqual(self.cli("run", "team.py", "legacy"), "progress\nnull\n")
+
+    def test_nested_metadata_refused_before_dispatch(self):
+        for owner in ("hug", "commands"):
+            for annotation in (
+                'hug.Option("-p", env="TEAM_PROFILE")',
+                "hug.Argument()",
+            ):
+                (self.root / "bad.py").write_text(f"""
+from typing import Annotated
+from pathlib import Path
+import hug
+commands = hug.Group()
+@{owner}.cli()
+def read(p: Annotated[int, {annotation}] | None = None):
+    Path("called").touch()
+hug.mount(commands)
+""")
+                result = self.cli("run", "bad.py", "read", profile="3", status=2)
+                self.assertIn("outermost Annotated", result)
+                checked = subprocess.run(
+                    [HUG, "check", "--runtime", "bad.py"],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertNotEqual(checked.returncode, 0)
+                self.assertIn("outermost Annotated", checked.stdout + checked.stderr)
+                self.assertFalse((self.root / "called").exists())
+
+    def test_traceback_is_explicit_for_module_and_group(self):
+        (self.root / "fault.py").write_text("""
+from typing import Annotated
+import hug
+commands = hug.Group("tools")
+@hug.cli("plain")
+@commands.cli("fail")
+def fail(p: Annotated[int | None, hug.Option("-p")] = None):
+    raise RuntimeError("detail-canary")
+hug.mount(commands)
+""")
+        for path in (["plain"], ["tools", "fail"]):
+            public = self.cli("run", "fault.py", *path, status=1)
+            self.assertIn("Command failed", public)
+            self.assertNotIn("detail-canary", public)
+            private = self.cli("run", "fault.py", "--traceback", *path, status=1)
+            self.assertIn("RuntimeError: detail-canary", private)
+
+    def test_ui_and_page_providers_cannot_fall_back_to_command_defaults(self):
+        for kind in ("ui", "page"):
+            for order in (True, False):
+                declarations = [
+                    '@hug.cli("purge")',
+                    f'@hug.{kind}("/form", provide={{"_actor": deny}})',
+                ]
+                if order:
+                    declarations.reverse()
+                (self.root / "protected.py").write_text(
+                    """
+from pathlib import Path
+import hug
+def deny(request): raise PermissionError
+"""
+                    + "\n".join(declarations)
+                    + """
+def purge(n: int, *, _actor: str | None = None) -> str:
+    Path("called").touch()
+    return str(_actor)
+"""
+                )
+                result = self.cli("run", "protected.py", "purge", "3", status=2)
+                self.assertIn("CLI provide=", result)
+                self.assertFalse((self.root / "called").exists())

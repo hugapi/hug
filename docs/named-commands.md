@@ -81,8 +81,17 @@ Run `hug run team.py greet --help` to see both spellings. With
 Pass `-p guest` or `--profile guest` to override it. Help imports the file
 and leaves the handler uncalled. Static `hug check team.py` never imports it.
 
-Opting in also sends progress from `print()` to stderr. Commands without
-either marker keep their existing parsing, help and output behavior.
+Put the marker on the entire parameter, as in
+`Annotated[int | None, hug.Option("-p")]`. A marker inside a union or list
+is rejected before invocation. Use `hug check --runtime team.py` to check
+these declarations in a trusted app.
+
+Opting in also sends progress from `print()` to stderr and keeps unexpected
+application error details private by default. For trusted local debugging,
+run `hug run team.py --traceback greet Ada`. Place the switch immediately
+after the file, before the command or group name. Tracebacks may contain
+private data. Commands without either marker keep their existing parsing,
+help and output behavior.
 
 ## Paths and root options
 

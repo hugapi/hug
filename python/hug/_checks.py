@@ -145,6 +145,20 @@ def _validate(path, load, handler):
         source = local_source(path, entry.module_file) or "<external>"
         try:
             signature = resolved_signature(entry.function)
+            if entry.kind == "cli":
+                from ._commands import validate_metadata
+
+                try:
+                    validate_metadata(signature)
+                except ValueError:
+                    yield _diagnostic(
+                        source,
+                        entry.line,
+                        "HUG-PLAN-001",
+                        "Nested command metadata cannot apply to the whole parameter.",
+                        "Put Option or Argument on the outermost Annotated, for example Annotated[int | None, hug.Option()].",
+                    )
+                    continue
             plan = handler(
                 entry.function,
                 signature,

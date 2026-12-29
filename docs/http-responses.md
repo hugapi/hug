@@ -71,11 +71,15 @@ A plain typed result keeps the command's own public projection. For example,
 `-> Item` can expose both public fields to a command while GET selects
 only `sku`. Keep private fields private in the record itself.
 
-Declare command providers separately. When an HTTP route supplies a private
-parameter, the corresponding command must explicitly bind it too, even
+Declare command providers separately. When another registration for the
+same function supplies a private parameter, the corresponding command
+must explicitly bind it too, even
 when the Python parameter has a default. For example, use
 `@hug.cli("show", provide={"_actor": local_identity})` for a local
-identity. HTTP providers do not authorize a command.
+identity. This check covers siblings in the same module or composed group,
+including UI and page registrations. Hug cannot see a provider in a separate
+group that was never included. Keep required private inputs free of defaults
+and explicitly authorize each command in the application.
 
 Only the projected body reaches the command formatter. A status from 400
 through 599 sends the result to stderr and exits 1. Other statuses use
