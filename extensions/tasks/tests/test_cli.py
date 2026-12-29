@@ -112,6 +112,9 @@ def publish():
     return Path("fetched").exists()
 """)
         plan = self.cli("task", "@publish", "--dry-run")
+        self.assertEqual(
+            plan, self.cli("task", "--key", "one", "@publish", "--dry-run")
+        )
         self.assertNotIn("private path", plan)
         self.assertEqual(
             [c["name"] for c in json.loads(plan)["plan"]], ["fetch", "publish"]

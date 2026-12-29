@@ -99,7 +99,7 @@ def cron(expression, *, zone):
 
 def tick(queue, now):
     """Coalesce missed ticks and skip active work. Never install a timer."""
-    for name, fn in queue.functions.items():
+    for name, fn in tuple(queue.functions.items()):
         if not hasattr(fn, "__hug_next__"):
             continue
         with queue.transaction(read=True) as db:
@@ -129,6 +129,9 @@ def tick(queue, now):
                     select parent.value from previous
                     join jobs on jobs.id=previous.id
                     join json_each(jobs.request,'$[2]') as parent
+                    union
+                    select submissions.child from previous
+                    join submissions on submissions.parent=previous.id
                 )
                 select 1 from previous join jobs using(id)
                 where state in ('running','queued','uncertain') limit 1""",

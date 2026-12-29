@@ -92,7 +92,10 @@ def main(action, *args):
     for hook in inventory()[0]:
         if namespace(hook.kind) == "command" and action == hook.name:
             if "--preview" in args or "--dry-run" in args:
-                selector = next((a for a in args if not a.startswith("-")), "")
+                selectors = [a for a in args if a.startswith("@")]
+                if len(selectors) > 1:
+                    raise ValueError("Preview one project call at a time")
+                selector = selectors[0] if selectors else ""
                 calls = (
                     project_plan(action, selector[1:])
                     if selector.startswith("@")

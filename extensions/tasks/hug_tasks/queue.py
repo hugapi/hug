@@ -162,6 +162,8 @@ class Queue:
         finally:
             db.close()
         with self.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS submissions(
+                parent TEXT, child TEXT, PRIMARY KEY(parent,child))""")
             db.execute("""CREATE TABLE IF NOT EXISTS jobs(
             id TEXT PRIMARY KEY, name TEXT, request TEXT, dedup TEXT UNIQUE,
             state TEXT, owner TEXT, expires REAL, attempt INTEGER DEFAULT 0,
@@ -258,6 +260,17 @@ class Queue:
         ):
             raise ValueError("Supply a nonempty idempotency key")
         with self.transaction() as db:
+            active = _active.get()
+            if active:
+                owner, outer = active
+                if owner.path != self.path:
+                    raise ValueError("Nested submissions require the parent database")
+                check_cancelled()
+                if not db.execute(
+                    "select 1 from jobs where id=? and owner=? and state='running' and cancelled=0 and expires>?",
+                    (outer["id"], outer["owner"], time.time()),
+                ).fetchone():
+                    raise CancelledError()
             ids = {}
             for node, prerequisites in order.items():
                 policy = node.__hug_task__
@@ -303,6 +316,11 @@ class Queue:
                     (ids[node], policy.name, request, key, encode(vars(policy))),
                 )
                 self.event(db, ids[node], "queued")
+            if active:
+                db.executemany(
+                    "insert or ignore into submissions values(?,?)",
+                    [(outer["id"], child) for child in ids.values()],
+                )
         return Future(self, ids[fn], frozenset(ids.values()))
 
     def get(self, job):
@@ -376,7 +394,12 @@ class Queue:
     def _failure(self, db, row, *, lost=False):
         policy = json.loads(row["policy"])
         retry = policy["repeatable"] and row["attempt"] <= policy["retries"]
-        if row["dirty"] or lost and not policy["repeatable"]:
+        # Dispatching another job commits durable work, even if this attempt
+        # dies before seeing its result. Retrying could dispatch a second copy.
+        submitted = db.execute(
+            "select 1 from submissions where parent=?", (row["id"],)
+        ).fetchone()
+        if row["dirty"] or submitted or lost and not policy["repeatable"]:
             state = "uncertain"
         elif row["cancelled"]:
             state = "cancelled"
@@ -536,6 +559,14 @@ class Queue:
                 )
 
     def run_one(self, only=None):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError(
+                "Use await asyncio.to_thread(queue.run_one) in an event loop"
+            )
         claimed = self.claim(only)
         if not claimed:
             return False
@@ -637,15 +668,27 @@ _pool = ThreadPoolExecutor(4)
 
 
 def submit(fn, /, *args, **kwargs):
-    path = Path.cwd()
-    if path not in _default:
-        _default.setdefault(path, Queue())
-    queue = _default[path]
+    if active := _active.get():
+        queue = active[0]
+    else:
+        path = Path.cwd()
+        if path not in _default:
+            _default.setdefault(path, Queue())
+        queue = _default[path]
     future = queue.submit(fn, *args, **kwargs)
 
     def drive():
+        # Local driving also owns the prerequisite futures passed by the caller.
+        # A targeted remote claim still only handles its explicitly authorized ID.
+        jobs = set(future.jobs)
+        pending = list(jobs)
+        while pending:
+            for parent in queue.dependencies(pending.pop()):
+                if parent not in jobs:
+                    jobs.add(parent)
+                    pending.append(parent)
         while future.status() in ("queued", "running"):
-            if not queue.run_one(future.jobs):
+            if not queue.run_one(jobs):
                 time.sleep(0.05)
 
     _pool.submit(hug.effect_worker(drive))

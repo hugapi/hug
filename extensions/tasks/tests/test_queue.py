@@ -446,3 +446,80 @@ class Jobs(unittest.TestCase):
         self.assertEqual(abandoned.status(), "running")
         self.q.drain()
         self.assertEqual(abandoned.status(), "uncertain")
+
+    def test_nested_write_fences_retries_and_ticks(self):
+        calls = []
+
+        @hug.effect(kind="write")
+        def send(n: int) -> int: ...
+        def lost(n):
+            calls.append(n)
+            raise TimeoutError()
+
+        @hug.task()
+        def inner():
+            send(1)
+
+        @hug.every(60)
+        @hug.task(repeatable=True, retries=2, backoff=0)
+        def outer():
+            child = self.q.submit(inner)
+            self.q.run_one(child.jobs)
+            child.result(1)
+
+        self.q.register(outer)
+        with hug.handle({send: lost}):
+            for minute in range(5):
+                tick(self.q, datetime(2026, 1, 1, 0, minute, tzinfo=UTC))
+                self.q.drain()
+        self.assertEqual(calls, [1])
+        parent, child = self.q.list()
+        self.assertEqual([parent["state"], child["state"]], ["uncertain", "uncertain"])
+        with self.assertRaises(ValueError):
+            self.q.retry(parent["id"])
+        self.q.reconcile(parent["id"], receipt="reviewed submission")
+        tick(self.q, datetime(2026, 1, 1, 0, 5, tzinfo=UTC))
+        self.assertEqual(len(self.q.list()), 2)
+
+    def test_local_drive_recovers_abandoned_future(self):
+        from contextlib import chdir
+
+        @hug.task()
+        def parent():
+            return 1
+
+        @hug.task()
+        def child(n: int):
+            return n
+
+        with chdir(self.root):
+            queue = Queue()
+            abandoned = queue.submit(parent)
+            row, *_ = queue.claim()
+            queue.update(row, expires=0)
+            future = hug_tasks.submit(child, abandoned)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "blocked"):
+                    future.result(3)
+                self.assertEqual(abandoned.status(), "uncertain")
+            finally:
+                future.cancel()
+
+    def test_running_loop_preserves_unclaimed_job(self):
+        import asyncio
+
+        @hug.task()
+        async def work():
+            return 42
+
+        job = self.q.submit(work)
+        controls = hug_tasks.Controls(self.q, authorize=lambda *_: True)
+
+        async def main():
+            with self.assertRaisesRegex(RuntimeError, "to_thread"):
+                controls.run("owner", job.id)
+            self.assertEqual(job.status(), "queued")
+            self.assertTrue(await asyncio.to_thread(controls.run, "owner", job.id))
+
+        asyncio.run(main())
+        self.assertEqual(job.result(1), 42)

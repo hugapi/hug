@@ -132,3 +132,11 @@ For HTTP, [the loopback test](tests/test_events.py) supplies an identity
 provider and scopes permission to one ID. Its synthetic identity is a test
 fixture. Supply real authentication and transport protection in deployments.
 Neither client sends code, inputs or credentials inside job IDs.
+
+Nested submissions must use the same private database. Each child has
+its own lease. Dispatching a child commits work, so a parent that fails
+after dispatch is held for reconciliation even if marked repeatable.
+The scheduler also checks nested descendants before the next occurrence.
+Review each uncertain outcome separately. A parent receipt cannot settle
+a child's write. Synchronous workers must run outside an event loop.
+In an async adapter use `await asyncio.to_thread(controls.run, actor, job)`.
