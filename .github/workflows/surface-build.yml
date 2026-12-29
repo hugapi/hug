@@ -1,0 +1,54 @@
+name: Local application distribution checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: web }
+          - { os: ubuntu-latest, target: linux }
+          - { os: ubuntu-latest, target: android }
+          - { os: windows-latest, target: windows }
+          - { os: macos-latest, target: macos }
+          - { os: macos-latest, target: ios }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev ninja-build clang cmake
+      - name: Prepare scratch paths
+        shell: bash
+        run: |
+          mkdir -p "$HOME/surface-tmp"
+          echo "TMPDIR=$HOME/surface-tmp" >> "$GITHUB_ENV"
+          echo "FLUTTER_SUPPRESS_ANALYTICS=true" >> "$GITHUB_ENV"
+      - name: Install host build tools
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          python -m pip install .
+      - if: matrix.target != 'web'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$HOME/surface-sdk"
+          export PATH="$HOME/surface-sdk/bin:$PATH"
+          flutter config --no-analytics
+          flutter precache --${{ matrix.target }}
+          flutter create --platforms=${{ matrix.target }} warmup
+          echo "$HOME/surface-sdk/bin" >> "$GITHUB_PATH"
+      - name: Generate and check a real artifact
+        shell: bash
+        run: |
+          hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial
+          python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"

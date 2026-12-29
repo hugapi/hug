@@ -7,6 +7,7 @@ from html import escape
 from pathlib import Path
 
 from . import load
+from .branding import icon
 
 
 def build(source, output, *, trusted_modules=None):
@@ -15,6 +16,18 @@ def build(source, output, *, trusted_modules=None):
     root = Path(__file__).parent
     files = {name: (root / name).read_bytes() for name in ("surface.css", "surface.js")}
 
+    files["icon.png"] = icon(model, 512)
+    files["manifest.webmanifest"] = json.dumps(
+        {
+            "name": model["title"],
+            "short_name": model["name"],
+            "display": "standalone",
+            "start_url": "./",
+            "background_color": model["tokens"].get("paper", "#ffffff"),
+            "theme_color": model["tokens"].get("accent", "#4140c9"),
+            "icons": [{"src": "icon.png", "type": "image/png", "sizes": "512x512"}],
+        }
+    ).encode()
     enabled = set()
 
     def public_content(item):
@@ -54,7 +67,7 @@ def build(source, output, *, trusted_modules=None):
     files["index.html"] = f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(model["title"])}</title><meta name="description" content="{escape(model["description"])}">
-<link rel="stylesheet" href="./surface.css"><main></main><noscript>{content}</noscript><output role="status"></output>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.png"><link rel="stylesheet" href="./surface.css"><main></main><noscript>{content}</noscript><output role="status"></output>
 <script type="module" src="./surface.js"></script></html>""".encode()
     digest = hashlib.sha256()
     for name, data in files.items():

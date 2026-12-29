@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from . import load, save, web
+from .branding import icon, native_icons
 
 
 def build(source, platform, output=None, build_number=1, android_arch="android-arm64"):
@@ -17,6 +18,22 @@ def build(source, platform, output=None, build_number=1, android_arch="android-a
         web.build(source, output)
         print(output / "index.html")
         return
+
+    def check_native(item):
+        if item["kind"] not in (
+            "column",
+            "row",
+            "heading",
+            "text",
+            "board",
+            "notebook",
+            "extension",
+        ):
+            raise ValueError(f"{item['kind']} requires the web renderer")
+        for child in item["children"]:
+            check_native(child)
+
+    check_native(model["root"])
     host = {
         "linux": "linux",
         "windows": "win32",
@@ -63,6 +80,7 @@ def build(source, platform, output=None, build_number=1, android_arch="android-a
             "\nflutter:\n", "\nflutter:\n  assets: [surface.json]\n"
         )
     )
+    native_icons(model, runner, platform)
     options = []
     if platform == "android":
         path = runner / "android/app/src/main"
@@ -100,6 +118,22 @@ def build(source, platform, output=None, build_number=1, android_arch="android-a
     if len(paths) != 1:
         raise ValueError("Flutter returned without a unique artifact")
     artifact = paths[0]
+    if platform == "linux":
+        (artifact / "icon.png").write_bytes(icon(model, 256))
+        script = (
+            (assets / "install.sh")
+            .read_text()
+            .replace("BUILD_NUMBER", str(build_number))
+            .replace("APP_NAME", name)
+        )
+        installer = artifact.parent / "install.sh"
+        installer.write_text(script)
+        installer.chmod(0o755)
+        import tarfile
+
+        with tarfile.open(output / f"{name}-{build_number}.tar.gz", "w:gz") as archive:
+            archive.add(artifact, arcname="bundle")
+            archive.add(installer, arcname="install.sh")
     receipt = {
         "platform": platform,
         "name": name,

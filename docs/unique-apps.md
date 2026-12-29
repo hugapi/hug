@@ -67,3 +67,46 @@ the installed command. Both used fresh development signing. An isolated
 KWin virtual display received a Linux Canvas frame and the client created
 its own data directory. Physical device, store signatures and clean OS
 installation remain open.
+
+## Development distribution
+
+Use `hug build . --platform web --output NEW_DIRECTORY` for static files.
+For native Flutter, select linux, windows, macos, android or ios on an
+appropriate build host. Native supports text, headings, rows, columns, the
+board, notebook and extension fallback. Other nodes fail before compilation.
+Use a cached Flutter 3.50.1 SDK, the host toolchain and an isolated HOME.
+The manual CI matrix builds Canvas, checks for output and never distributes
+it. It has not run on hosted runners. Offline pub resolution requires a
+previously populated cache. Builds are not byte-for-byte reproducible.
+
+Linux emits a tarball with the Flutter runtime, data, executable and
+install.sh. Unpack a trusted archive into an empty directory. Run
+`./install.sh "$HOME/MyCanvas"`. For an update build with
+`--build-number 2` and install from the second extracted archive into the
+same directory. Launch "$HOME/MyCanvas/current/canvas". Roll back with
+`./install.sh "$HOME/MyCanvas" switch 1`. Keep applications in separate
+installation directories. Use only data-compatible builds. App files live
+under the user data directory, outside the installation. No migration
+or automatic updater is provided. The installer requires GNU utilities.
+
+The Linux experiment built two numbered archives, installed both and
+switched back to 1. Each launch mapped the Flutter engine, had no Python
+library mapped and preserved the synthetic data on the two switches.
+It used the host GTK libraries. This was a fresh HOME on a development
+host, not a pristine OS image. Repeat with
+`python -I tools/check_surface_linux.py FIRST.tar.gz SECOND.tar.gz`.
+Android Pocket versionCode 2 installed over 1 with the disposable debug
+key. Search found the original note after restart. Canvas also retained
+its position on upgrade. No physical phones were connected.
+
+### Signing boundary
+
+The test APK comes from Flutter's development signing configuration.
+Use only a disposable home. Check the artifact with the SDK's
+`apksigner verify --verbose --print-certs APP.apk`. For a release, generate
+an unsigned runner build with the debug signing assignment removed, align
+the APK before signing in a separate organizational signing job, and
+verify the certificate against the prior approved build before upgrade.
+The iOS runner uses --no-codesign. Device signing, notarization, Windows
+installer signing and deployment are unverified. Never put signing material
+in the project, output directory or build log.

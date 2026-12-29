@@ -36,7 +36,7 @@ where = ["python"]
 include = ["hug", "hug.*"]
 
 [tool.setuptools.package-data]
-hug = ["surface/*.dart", "surface/*.kt", "surface/*.js", "surface/*.css", "py.typed", "*.pyi", "_typeshed/**/*.pyi"]
+hug = ["surface/*.sh", "surface/*.dart", "surface/*.kt", "surface/*.js", "surface/*.css", "py.typed", "*.pyi", "_typeshed/**/*.pyi"]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "hug._native"

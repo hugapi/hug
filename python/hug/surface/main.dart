@@ -49,6 +49,8 @@ class Surface extends StatelessWidget {
                 spacing: 12,
                 children: children,
               );
+      case 'extension':
+        return Text(spec['fallback']);
       case 'heading':
         return Semantics(
           header: true,
