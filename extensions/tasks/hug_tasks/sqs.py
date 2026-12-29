@@ -10,7 +10,7 @@ class Wakeups:
         self.url = url
 
     def notify(self, future):
-        if future.queue.path != self.queue.path:
+        if not self.queue._same_store(future.queue):
             raise ValueError("Use a future from this queue")
         self.queue.get(future.id)
         self.client.send_message(QueueUrl=self.url, MessageBody=future.id)

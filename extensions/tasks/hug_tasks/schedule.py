@@ -99,6 +99,8 @@ def cron(expression, *, zone):
 
 def tick(queue, now):
     """Coalesce missed ticks and skip active work. Never install a timer."""
+    if now.utcoffset() is None:
+        raise ValueError("Supply a timezone-aware instant")
     for name, fn in tuple(queue.functions.items()):
         if not hasattr(fn, "__hug_next__"):
             continue
@@ -137,15 +139,19 @@ def tick(queue, now):
                 where state in ('running','queued','uncertain') limit 1""",
                 (name,),
             ).fetchone()
-            if busy:
-                db.execute(
-                    "update timers set due=? where name=?",
-                    (following, name),
-                )
-                continue
-        queue.submit(fn, idempotency_key=f"tick/{name}/{due}")
-        with queue.transaction() as db:
+            key = f"tick/{name}/{due}"
+            # Older workers could commit the graph before advancing the timer.
+            # An occurrence belongs to the schedule even after its actor changes.
+            if (
+                not busy
+                and not db.execute(
+                    """select 1 from jobs where name=? and json_extract(dedup,'$[1]')=?
+                   and json_extract(dedup,'$[2]')=? limit 1""",
+                    (name, key, name),
+                ).fetchone()
+            ):
+                queue._submit(fn, {}, {}, key, transaction=db)
             db.execute(
-                "update timers set due=? where name=? and due=?",
-                (following, name, due),
+                "update timers set due=? where name=?",
+                (following, name),
             )

@@ -30,7 +30,10 @@ outcomes outside the queue. Never reissue an ambiguous operation blindly.
 Stack `@hug.every(60)` or `@hug.cron("30 1 * * *", zone="America/New_York")`
 with `@hug.task()` on a zero-argument function. Cron fields support numeric
 lists, stars, ranges and steps on ranges or stars. Sunday is zero. The first fold wins. Gaps are skipped. Delayed polls
-coalesce missed ticks and skip overlapping jobs.
+coalesce missed ticks and skip overlapping jobs. Enqueue and timer advancement
+share a transaction. The scheduler reserves the `tick/` idempotency prefix.
+Check for application keys using this prefix before upgrading. A matching
+legacy occurrence counts as submitted even if the worker actor changes.
 
 If app.py declares no tasks, the CLI uses Hug's inferred local functions.
 A declared task pins the selection. Explicit dependency parents are also
@@ -57,6 +60,28 @@ exception text and progress messages. A private socket example is in
 tests/test_socket.py. Optional `hug_tasks.sqs.Wakeups` transports only
 IDs to workers sharing the same database. Test it with the local SDK stub
 in tests/test_sqs.py. No queue is provisioned by the wheel.
+
+## Account isolation
+
+For a service, create each private database once with
+`Queue.provision(path, principal="north")`. Reopen it in each worker with
+`Queue(path, principal="north")`. Use stable non-secret account names.
+The worker checks the binding in each transaction and rejects unbound stores.
+A missing file fails closed. Provisioning never claims an existing file.
+Keep existing unbound projects on `Queue(path)`. The ordinary CLI opens
+unbound projects only. Stop older workers before using bound stores.
+
+The binding catches routing mistakes. It cannot protect against code with
+filesystem access. Restrict directory permissions and select both path and
+principal from trusted application state. The queue actor scopes duplicate
+submissions inside a store. The application still authorizes each caller.
+
+In a disposable copy of examples, run `python -I accounts.py` once, then
+`hug serve accounts.py` on loopback. [The service](examples/accounts.py)
+uses synthetic identities for two operators and an observer. Never expose
+those example credentials on a network. [The tests](tests/test_principals.py)
+exercise simultaneous requests, separate results and outboxes, denied
+cross-account operations and scheduler recovery.
 
 ## Installed evidence
 

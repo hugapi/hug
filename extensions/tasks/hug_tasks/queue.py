@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import CancelledError, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,7 +146,34 @@ class Future:
 
 
 class Queue:
-    def __init__(self, path=None, *, lease=30, actor="local"):
+    @classmethod
+    def provision(cls, path, *, principal: str):
+        """Create a new private store once. Never assign an existing file to a caller."""
+        if not isinstance(principal, str) or not principal.strip() or not path:
+            raise ValueError("Supply a stable principal and an explicit private path")
+        location = Path(path).absolute()
+        location.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if location.parent.is_symlink():
+            raise ValueError("Choose a private database")
+        os.close(os.open(location, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        db = sqlite3.connect(location.as_uri() + "?mode=rw", uri=True)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("select 1 from sqlite_master limit 1").fetchone():
+                    raise ValueError("Expected a fresh database")
+                db.execute("create table queue_principal(principal text not null)")
+                db.execute("insert into queue_principal values(?)", (principal,))
+        finally:
+            db.close()
+        return cls(location, principal=principal)
+
+    def __init__(self, path=None, *, lease=30, actor="local", principal=None):
+        if principal is not None and (
+            not isinstance(principal, str) or not principal.strip() or not path
+        ):
+            raise ValueError("Supply a stable principal and an explicit private path")
+        self._principal = principal
         if not isinstance(actor, str) or not actor:
             raise ValueError("Supply a trusted actor")
         self.actor = actor
@@ -154,17 +181,13 @@ class Queue:
             raise ValueError("Choose a positive lease")
         self.lease = lease
         self.path = Path(path or ".hug-tasks/jobs.sqlite3").absolute()
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if principal is None:
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.path.is_symlink() or self.path.parent.is_symlink():
             raise ValueError("Choose a private database")
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        if principal is None:
+            os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
         self.functions = {}
-        self.outbox = Outbox(self)
-        db = sqlite3.connect(self.path, timeout=10)
-        try:
-            db.execute("pragma journal_mode=wal")
-        finally:
-            db.close()
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS submissions(
                 parent TEXT, child TEXT, PRIMARY KEY(parent,child))""")
@@ -181,13 +204,42 @@ class Queue:
                 "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL)"
             )
 
+        db = self._connect()
+        try:
+            db.execute("pragma journal_mode=wal")
+        finally:
+            db.close()
+        self.outbox = Outbox(self)
+
+    def _connect(self):
+        # Never silently recreate a missing database on a retained handle.
+        return sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=10)
+
+    def _same_store(self, other):
+        return self.path == other.path and self._principal == other._principal
+
+    def _check_principal(self, db):
+        # Recheck on every connection, in the same transaction as the operation.
+        bound = db.execute(
+            "select 1 from sqlite_master where type='table' and name='queue_principal'"
+        ).fetchone()
+        if not bound:
+            if self._principal is None:
+                return
+        elif self._principal is not None and db.execute(
+            "select principal from queue_principal limit 2"
+        ).fetchall() == [(self._principal,)]:
+            return
+        raise PermissionError("Queue principal mismatch")
+
     @contextmanager
     def transaction(self, *, read=False):
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
+        db = self._connect()
         try:
             with db:
                 db.execute("BEGIN" if read else "BEGIN IMMEDIATE")
+                self._check_principal(db)
+                db.row_factory = sqlite3.Row
                 yield db
         finally:
             db.close()
@@ -227,7 +279,16 @@ class Queue:
             fn, inputs, dependencies, idempotency_key, project="@" + call.name
         )
 
-    def _submit(self, fn, inputs, dependencies, idempotency_key, *, project=None):
+    def _submit(
+        self,
+        fn,
+        inputs,
+        dependencies,
+        idempotency_key,
+        *,
+        project=None,
+        transaction=None,
+    ):
         order = {}
 
         def visit(node, trail):
@@ -255,7 +316,7 @@ class Queue:
 
         def pack(value):
             if isinstance(value, Future):
-                if value.queue.path != self.path:
+                if not self._same_store(value.queue):
                     raise ValueError("Foreign task future")
                 return ["future", value.id]
             return ["value", value]
@@ -264,11 +325,19 @@ class Queue:
             not isinstance(idempotency_key, str) or not idempotency_key
         ):
             raise ValueError("Supply a nonempty idempotency key")
-        with self.transaction() as db:
+        if (
+            transaction is None
+            and idempotency_key
+            and idempotency_key.startswith("tick/")
+        ):
+            raise ValueError("The tick/ prefix is reserved for scheduled jobs")
+        with (
+            self.transaction() if transaction is None else nullcontext(transaction)
+        ) as db:
             active = _active.get()
             if active:
                 owner, outer = active
-                if owner.path != self.path:
+                if not self._same_store(owner):
                     raise ValueError("Nested submissions require the parent database")
                 check_cancelled()
                 if not db.execute(
