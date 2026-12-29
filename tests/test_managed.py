@@ -2220,6 +2220,87 @@ hug.mount(routes)
         with hug.TestClient(parent) as client:
             self.assertEqual(client.get("/private").json(), "verified")
 
+    def test_version_stream_and_page_query(self):
+        import re
+        from urllib.parse import urlencode
+
+        module = ModuleType("versioned_views")
+        with patch.dict(sys.modules, {module.__name__: module}):
+            exec(  # noqa: S102 - isolated app
+                """from typing import Iterator
+import hug
+calls = []
+@hug.get("/{x}/{y}", versions=1)
+def broad(x:str, y:str):
+    raise AssertionError("capture invoked")
+@hug.stream("/s/events")
+def events(api_version:int=0) -> Iterator[int]:
+    yield api_version
+def save(n:int):
+    calls.append(n)
+    return n
+@hug.page("/s/page")
+def page(api_version:int=0):
+    return hug.column(hug.heading(f"version {api_version}"),hug.form(save))
+""",
+                vars(module),
+            )
+            with hug.TestClient(module) as client:
+                self.assertEqual(
+                    client.get("/s/events?api_version=7").text.strip(), "7"
+                )
+                page = client.get("/s/page?api_version=7")
+                self.assertIn("version 7", page.text)
+                token = re.search(r'name="_hug_csrf" value="([^"]+)"', page.text)[1]
+
+                def send(version):
+                    return client.post(
+                        f"/s/page?api_version={version}",
+                        headers={
+                            "Cookie": page.headers["set-cookie"].split(";")[0],
+                            "Content-Type": "application/x-www-form-urlencoded",
+                            "Origin": "http://127.0.0.1:0",
+                        },
+                        content=urlencode(
+                            {"_hug_csrf": token, "_hug_form": "save", "n": "3"}
+                        ),
+                    )
+
+                self.assertEqual(send(8).status_code, 409)
+                self.assertEqual(module.calls, [])
+                self.assertEqual(send(7).status_code, 303)
+                self.assertEqual(module.calls, [3])
+
+    def test_version_head_input_precedence(self):
+        for reverse in (True, False):
+            self.check_head_input(reverse)
+
+    def check_head_input(self, reverse):
+        app = hug.Group()
+        seen = []
+
+        @app.get("/{item}", versions=1)
+        def broad(item: str):
+            return item
+
+        def show():
+            return "get"
+
+        def head(api_version: int):
+            seen.append(api_version)
+            return "head"
+
+        actions = [(app.get, show), (app.head, head)]
+        for register, handler in reversed(actions) if reverse else actions:
+            register("/info")(handler)
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.head("/info?api_version=8").status_code, 200)
+            self.assertEqual(
+                client.get("/info", headers={"X-API-Version": "2026-01-01"}).json(),
+                "get",
+            )
+        self.assertEqual(seen, [8])
+
     def test_version_input_locations(self):
         app = hug.Group()
 

@@ -259,13 +259,20 @@ def version_path(target, pairs, default, entries, method, ordinary):
         decoded = unquote(raw)
         best = minimum
         chosen = None
+        exact_method = False
         for verb, template, inputs in ordinary:
             if verb not in (method, owner):
                 continue
             rank = _route_rank(template, decoded)
-            if rank and rank > best:
+            if rank and (
+                rank > best
+                or (chosen and rank == best and verb == method and not exact_method)
+            ):
+                # HEAD falls back to GET only when no explicit HEAD owns
+                # the same path. Registration or hash order cannot decide.
                 chosen = (template, inputs)
                 best = rank
+                exact_method = verb == method
         if chosen and _route_rank(chosen[0], raw) is None:
             raise ValueError("Use the literal operation path.")
         return chosen
@@ -298,7 +305,7 @@ def version_path(target, pairs, default, entries, method, ordinary):
             query_input, header_input = winner[1]
             if query_input:
                 return target
-            if header_input:
+            if header_input or not has_selector:
                 return path + suffix
     use_default = not values and default is not None
     if use_default:

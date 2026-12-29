@@ -307,6 +307,9 @@ same route returns 404. The selector is consumed before binding the
 remaining query inputs. When an unversioned handler owns the request,
 it retains its own declared `api_version` query input or `X-API-Version`
 header. A path or JSON field of that name still binds from its own source.
+Stream and page query inputs retain their values. For a native page form,
+submit the same query used to render the page. Changing its scope rejects
+the write with 409. Explicit HEAD bindings take precedence over GET fallback.
 An explicit mounted URL wins over an implicit capture in another group.
 If two mounts have the same implicit path, use the explicit versioned URL
 and compare their groups separately with `version_diff`.

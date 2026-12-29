@@ -135,6 +135,28 @@ def decode(content, pairs, app, method, path, *, documents=()):
     if (
         media
         and method == "post"
+        and media[0].partition(";")[0].strip().lower()
+        == "application/x-www-form-urlencoded"
+    ):
+        from ._compat import _route_rank
+        from ._registry import bindings
+
+        # Native page and UI handlers validate the form token, session and
+        # submitted fields together. Do not turn that envelope into JSON.
+        match = max(
+            (
+                (rank, entry.kind)
+                for entry in bindings(app)
+                if entry.kind in ("page", "ui", "post")
+                and (rank := _route_rank(entry.name, path))
+            ),
+            default=None,
+        )
+        if match and match[1] in ("page", "ui"):
+            return content, pairs
+    if (
+        media
+        and method == "post"
         and path in documents
         and media[0].partition(";")[0].strip().lower() == "application/json"
     ):

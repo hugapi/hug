@@ -11375,10 +11375,14 @@
       "python/hug/_client.py",
       "python/hug/_compat.py",
       "python/hug/_registry.py",
+      "python/hug/input_format.py",
       "python/hug/asgi.py"
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_managed.py::Managed.test_version_stream_and_page_query",
+      "tests/test_managed.py::Managed.test_version_head_input_precedence",
+      "tests/test_managed.py::Managed.test_version_input_locations",
       "tests/test_managed.py::Managed.test_decoded_version_owner",
       "tests/test_managed.py::Managed.test_reserved_mount_version",
       "tests/test_managed.py::Managed.test_version_ownership",

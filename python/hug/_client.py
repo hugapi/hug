@@ -95,7 +95,7 @@ def _routes(app, bridge, version_inputs=None):
             # A name alone cannot distinguish query controls from body,
             # path or directive inputs. Preserve the native binding source.
             query = ("query", "api_version") in entry.inputs.values() or (
-                entry.kind in ("get", "head", "delete", "options")
+                entry.kind in ("get", "head", "delete", "options", "stream", "page")
                 and "{api_version}" not in entry.name
                 and "api_version" not in entry.inputs
                 and any(field[0] == "api_version" for field in plan[3])
