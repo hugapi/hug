@@ -2149,5 +2149,118 @@
       ]
     ],
     "match": true
+  },
+  "version_handlers": {
+    "oracle": [
+      [
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "400 Bad Request",
+          "base"
+        ],
+        [
+          "409 Conflict",
+          "common"
+        ],
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            2
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ]
+      ],
+      [
+        "specific",
+        "base",
+        "common",
+        "specific"
+      ]
+    ],
+    "candidate": [
+      [
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "400 Bad Request",
+          "base"
+        ],
+        [
+          "409 Conflict",
+          "common"
+        ],
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            2
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ]
+      ],
+      [
+        "specific",
+        "base",
+        "common",
+        "specific"
+      ]
+    ],
+    "match": true
   }
 }

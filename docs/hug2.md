@@ -330,6 +330,47 @@ segment and generated IDs. It returns added, removed and changed operations.
 It cannot compare application behavior. For native serving use explicit URL
 paths. Header and query selection require TestClient or ASGI.
 
+### Versioned failures
+
+Register handlers in the same module as the operation. This example
+uses an explicit failure status and returns only public information.
+
+```python
+import hug
+
+@hug.exception(LookupError, versions=range(1, 3), exclude=IndexError,
+               status="410 Gone")
+def retired(exception):
+    return {"message": "This item is no longer available."}
+
+@hug.not_found(versions=(1, 2))
+def missing(api_version):
+    return {"missing": True, "version": api_version}
+
+@hug.get("/item", versions=range(1, 3))
+def item():
+    raise KeyError("internal detail")
+```
+
+`GET /v1/item` returns 410. A bodyless `GET /unknown?api_version=2`
+returns the custom 404 on TestClient and ASGI. A leading `/v2/`,
+`X-API-Version: 2` or the query parameter can select a missing-route
+handler. Conflicting selectors return 400. An unversioned
+`@hug.not_found()` supplies the fallback. A 404 returned by a matched
+handler stays intact. A version selection rejected before routing
+does not run fallback code. Keep static files and sinks on their own
+prefixes.
+
+For exceptions, the selected operation's version chooses the handler
+table. Hug uses the unversioned table when that version has no table.
+Within a table the closest exception class wins. An excluded subclass
+can still reach a broader registered class. Use
+`exceptions=(LookupError, ValueError)` for several classes or
+`@hug.exception()` for a general handler. Register each class once per
+version. The synchronous handler receives the exception as one positional
+argument. Choose a 4xx or 5xx status, defaulting to 500. Authorization
+denials, busy responses and input corrections retain their own handling.
+
 Register `hug.middleware.LogMiddleware()` with `hug.API(__name__).add_middleware`
 to record method, status and byte count. SessionMiddleware requires an
 application store with exists, get and set. Supply atomic commit_session
@@ -578,8 +619,8 @@ modules and examples without an independent probe.
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-48 of 53 observations match, including four local probes and a converter
-comparison. The archived type suite counts as a single differing observation.
+49 of 54 observations match, including four local probes, a converter
+comparison and nine requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.

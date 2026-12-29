@@ -505,6 +505,37 @@ def route(
     return _operation(None, method, path, include, options)
 
 
+def _status_code(status):
+    if type(status) is str:
+        from http import HTTPStatus
+
+        # RFC 9110 changed several reason phrases. Keep both spellings
+        # across Python releases and Falcon versions.
+        phrases = {
+            "413": (
+                "Request Entity Too Large",
+                "Payload Too Large",
+                "Content Too Large",
+            ),
+            "414": ("Request-URI Too Long", "URI Too Long"),
+            "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
+            "418": ("I'm a Teapot", "I'm a teapot"),
+            "422": ("Unprocessable Entity", "Unprocessable Content"),
+        }
+        code, _, reason = status.partition(" ")
+        if (
+            len(code) != 3
+            or not code.isascii()
+            or not code.isdecimal()
+            or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
+        ):
+            raise ValueError(
+                "Use an integer or a standard HTTP status such as '201 Created'."
+            )
+        status = int(code)
+    return status
+
+
 def _operation(group, method, path, include, options):
     """Register one standard HTTP operation. HEAD and OPTIONS are explicit."""
     kind = method.lower()
@@ -517,34 +548,7 @@ def _operation(group, method, path, include, options):
         if "status" in options:
             raise ValueError("Choose status or status_code.")
         status = options.pop("status_code")
-        if type(status) is str:
-            from http import HTTPStatus
-
-            # RFC 9110 changed several reason phrases. Keep both spellings
-            # across Python releases and Falcon versions.
-            phrases = {
-                "413": (
-                    "Request Entity Too Large",
-                    "Payload Too Large",
-                    "Content Too Large",
-                ),
-                "414": ("Request-URI Too Long", "URI Too Long"),
-                "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
-                "418": ("I'm a Teapot", "I'm a teapot"),
-                "422": ("Unprocessable Entity", "Unprocessable Content"),
-            }
-            code, _, reason = status.partition(" ")
-            if (
-                len(code) != 3
-                or not code.isascii()
-                or not code.isdecimal()
-                or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
-            ):
-                raise ValueError(
-                    "Use an integer or a standard HTTP status such as '201 Created'."
-                )
-            status = int(code)
-        options["status"] = status
+        options["status"] = _status_code(status)
     return _register(kind, path, include=include, group=group, **options)
 
 

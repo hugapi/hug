@@ -224,6 +224,55 @@ def probe(key, old):
             except ValueError as exc:
                 results.append(["ValueError", str(exc)])
         return results
+    if key == "version_handlers":
+        events = []
+
+        @hug.exception(exceptions=(LookupError, ValueError), status="409 Conflict")
+        def common(exception):
+            events.append("common")
+            return "common"
+
+        @hug.exception(Exception, versions=(1, 2), status="400 Bad Request")
+        def base(exception):
+            events.append("base")
+            return "base"
+
+        @hug.exception(
+            LookupError, versions=(1, 2), exclude=IndexError, status="410 Gone"
+        )
+        def specific(exception):
+            events.append("specific")
+            return "specific"
+
+        @hug.not_found()
+        def missing():
+            return "missing"
+
+        @hug.not_found(versions=(1, 2))
+        def version_missing(api_version):
+            return ["missing", api_version]
+
+        @hug.get("/fail", versions=range(1, 4))
+        def fail(key: str):
+            if key == "index":
+                raise IndexError("private")
+            raise KeyError("private")
+
+        observations = []
+        for path, params in [
+            ("/v1/fail", {"key": "x"}),
+            ("/v2/fail", {"key": "index"}),
+            ("/v3/fail", {"key": "x"}),
+            ("/fail", {"key": "x", "api_version": 1}),
+            ("/v1/nothing", {}),
+            ("/nothing", {"api_version": 2}),
+            ("/nothing", {"headers": {"X-API-Version": "1"}}),
+            ("/v3/nothing", {}),
+            ("/nothing", {}),
+        ]:
+            response = hug.test.get(sys.modules[__name__], path, **params)
+            observations.append([response.status, response.data])
+        return [observations, events]
     if key == "local_lifecycle":
         events = []
 
@@ -649,6 +698,7 @@ def main():
             "isolated_invalid_args",
             "isolated_converter_errors",
             "codecs",
+            "version_handlers",
             "local_lifecycle",
             "local_invalid",
             *CASES,

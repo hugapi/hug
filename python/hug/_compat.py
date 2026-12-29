@@ -11,7 +11,7 @@ from urllib.parse import unquote, unquote_plus
 
 from ._local import Request, call
 from ._projection import compile_result
-from ._registry import Group, _extend, bindings
+from ._registry import Group, _extend, _status_code, _versions, bindings
 from ._response import FileResponse, _download
 
 _starting = ContextVar("hug_starting", default=False)
@@ -139,8 +139,27 @@ def _route(kind, prefix):
     return register
 
 
-def not_found():
-    return _route("missing", "/")
+def _handler_versions(versions):
+    selected = _versions(versions)
+    if selected is None:
+        return (None,)
+    if len(set(selected)) != len(selected):
+        raise ValueError("Choose distinct handler versions.")
+    return selected
+
+
+def not_found(*, versions=None):
+    selected = _handler_versions(versions)
+
+    def register(fn):
+        routes = vars(sys.modules[fn.__module__]).setdefault("__hug_fallbacks__", {})
+        kind, handlers = routes.get("/", ("missing", {}))
+        if kind != "missing" or handlers.keys() & set(selected):
+            raise ValueError("Duplicate fallback prefix or version.")
+        routes["/"] = (kind, handlers | dict.fromkeys(selected, fn))
+        return fn
+
+    return register
 
 
 def sink(prefix):
@@ -151,8 +170,9 @@ def static(prefix):
     return _route("static", prefix.rstrip("/") or "/")
 
 
-def fallback(app, path, pairs):
+def fallback(app, path, pairs, default_version=None):
     routes = vars(app).get("__hug_fallbacks__", {})
+    target = path
     path = unquote(path.partition("?")[0], errors="strict")
     for prefix in sorted(routes, key=len, reverse=True):
         kind, fn = routes[prefix]
@@ -186,10 +206,30 @@ def fallback(app, path, pairs):
                         response.body,
                     )
             return None
+        version = None
+        if kind == "missing":
+            handlers = fn
+            if handlers.keys() != {None}:
+                raw, _, query = target.partition("?")
+                values, _, _ = _selectors(query, pairs)
+                segment = raw[1:].partition("/")[0]
+                if re.fullmatch(r"v[0-9]+", segment):
+                    values.append(segment[1:])
+                if values:
+                    try:
+                        version = int(_selected_version(values))
+                    except ValueError:
+                        return 400, [], b""
+                else:
+                    version = default_version
+            fn = handlers.get(version, handlers.get(None))
+            if fn is None:
+                return None
         params = inspect.signature(fn).parameters
-        value = call(
-            fn, **({"request": Request(path, pairs)} if "request" in params else {})
-        )
+        inputs = {"request": Request(path, pairs)} if "request" in params else {}
+        if kind == "missing" and "api_version" in params:
+            inputs["api_version"] = version
+        value = call(fn, **inputs)
         public = compile_result(inspect.signature(fn).return_annotation)(value)
         body = json.dumps(public, allow_nan=False).encode()
         if len(body) > 65536:
@@ -217,8 +257,7 @@ def _route_rank(template, path):
     return tuple(rank)
 
 
-def version_path(target, pairs, default, entries, method, ordinary):
-    path, _, query = target.partition("?")
+def _selectors(query, pairs):
     values = [v for k, v in pairs if k.lower() == "x-api-version"]
     keep = []
     has_selector = False
@@ -231,6 +270,18 @@ def version_path(target, pairs, default, entries, method, ordinary):
             keep.append(pair)
     cleaned = "&".join(keep)
     suffix = "?" + cleaned if cleaned else ""
+    return values, has_selector, suffix
+
+
+def _selected_version(values):
+    if len(set(values)) != 1 or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0]):
+        raise ValueError("Conflicting or invalid API versions.")
+    return values[0]
+
+
+def version_path(target, pairs, default, entries, method, ordinary):
+    path, _, query = target.partition("?")
+    values, has_selector, suffix = _selectors(query, pairs)
     owner = "get" if method == "head" else method
     explicit = []
     implicit = []
@@ -312,8 +363,7 @@ def version_path(target, pairs, default, entries, method, ordinary):
         values.append(str(default))
     if not values:
         return target
-    if len(set(values)) != 1 or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0]):
-        raise ValueError("Conflicting or invalid API versions.")
+    _selected_version(values)
     if explicit:
         return path + suffix
     selected = [
@@ -344,39 +394,79 @@ def version_path(target, pairs, default, entries, method, ordinary):
     return rewritten + suffix
 
 
-def exception(error, *, status=500):
-    """Map one application exception type to an explicit public HTTP failure."""
-    if not issubclass(error, Exception) or not 400 <= status <= 599:
-        raise ValueError("Choose an Exception and a failure status.")
+def _exception_types(types, *, allow_empty=False):
+    if not isinstance(types, (list, tuple)):
+        types = (types,)
+    if (
+        (not types and not allow_empty)
+        or len(types) > 100
+        or not all(
+            isinstance(cls, type) and issubclass(cls, Exception) for cls in types
+        )
+    ):
+        raise ValueError("Choose up to 100 Exception classes.")
+    if len(set(types)) != len(types):
+        raise ValueError("Choose distinct Exception classes.")
+    return tuple(types)
+
+
+def exception(
+    error=inspect.Parameter.empty,
+    *,
+    exceptions=inspect.Parameter.empty,
+    exclude=(),
+    versions=None,
+    status=500,
+):
+    """Map application exceptions to a public failure on the selected HTTP versions."""
+    if exceptions is not inspect.Parameter.empty:
+        if error is not inspect.Parameter.empty:
+            raise TypeError("Choose error or exceptions.")
+        error = exceptions
+    errors = _exception_types(Exception if error is inspect.Parameter.empty else error)
+    excluded = _exception_types(exclude, allow_empty=True)
+    selected = _handler_versions(versions)
+    status = _status_code(status)
+    if type(status) is not int or not 400 <= status <= 599:
+        raise ValueError("Choose a failure status.")
     namespace = sys._getframe(1).f_globals
 
     def register(fn):
         table = namespace.setdefault("__hug_exceptions__", {})
-        if error in table:
+        if any(cls in table.get(version, {}) for version in selected for cls in errors):
             raise ValueError("Duplicate exception handler.")
-        table[error] = (status, fn)
+        for version in selected:
+            table.setdefault(version, {}).update(
+                dict.fromkeys(errors, (status, fn, excluded))
+            )
         return fn
 
     return register
 
 
-def handle_error(function, error):
+def _handler(table, error):
     from ._errors import Busy, InputError
-    from ._response import Response
 
     if isinstance(error, (PermissionError, Busy, InputError)):
-        raise error
-    table = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})
+        return None
     for cls in type(error).__mro__:
         if cls in table:
-            status, fn = table[cls]
-            value = fn(error)
-            if inspect.isawaitable(value):
-                if inspect.iscoroutine(value):
-                    value.close()
-                raise TypeError("Use a synchronous HTTP exception handler.")
-            return Response(value, status=status)
-    raise error
+            status, fn, excluded = table[cls]
+            if not isinstance(error, excluded):
+                return status, fn
+    return None
+
+
+def handle_error(selected, error):
+    from ._response import Response
+
+    status, fn = selected
+    value = fn(error)
+    if inspect.isawaitable(value):
+        if inspect.iscoroutine(value):
+            value.close()
+        raise TypeError("Use a synchronous HTTP exception handler.")
+    return Response(value, status=status)
 
 
 def request_middleware():
@@ -412,16 +502,18 @@ def error_boundary(function, binding):
 
     if not binding or binding.kind not in _HTTP:
         return None, None
-    table = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})
+    tables = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})
+    table = tables.get(binding.version, tables.get(None, {}))
     code = getattr(function, "__code__", None)
 
     def propagate(error):
-        if not any(cls in table for cls in type(error).__mro__):
-            return False
+        selected = _handler(table, error)
+        if selected is None:
+            return None
         frame = error.__traceback__
         while frame:
             if frame.tb_frame.f_code is code:
-                return True
+                return selected
             frame = frame.tb_next
         return False
 
@@ -431,9 +523,10 @@ def error_boundary(function, binding):
             try:
                 return handler(*args, **kwargs)
             except Exception as error:
-                if not propagate(error):
+                selected = propagate(error)
+                if not selected:
                     raise
-                response = handle_error(function, error)
+                response = handle_error(selected, error)
                 return compile_response(inspect.Signature.empty, None, None, None)(
                     response, (), {}
                 )

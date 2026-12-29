@@ -474,7 +474,7 @@ class TestClient:
             ] not in ([], ["http://127.0.0.1:0"]):
                 return TestResponse(403, Message(), b"")
             try:
-                result = fallback(self.app, path, pairs)
+                result = fallback(self.app, path, pairs, self.default_version)
             except PermissionError:
                 return TestResponse(403, Message(), b"")
             if result:

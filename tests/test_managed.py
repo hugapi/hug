@@ -2760,6 +2760,147 @@ def explicit()->int:return 2
                 c.post("/upload", content=data[:-10], headers=h).status_code, 400
             )
 
+    def test_versioned_error_handlers(self):
+        mod = ModuleType("versioned_failure_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+events=[]
+@hug.exception(exceptions=[LookupError,ValueError], status="409 Conflict")
+def common(exception):
+    events.append("common")
+    return "common"
+@hug.exception(versions=range(1,3),status=400)
+def broad(error):
+    events.append("broad")
+    return "broad"
+@hug.exception(LookupError,versions=[1,2],exclude=[IndexError],status="410 Gone")
+def specific(error):
+    events.append("specific")
+    return "specific"
+@hug.get("/fail", versions=range(1,4))
+async def fail(case:int):
+    if case==1: raise IndexError("private")
+    if case==2: raise PermissionError("private")
+    if case==3: raise hug.Busy()
+    if case==4: raise hug.InputError("case","Try again")
+    raise KeyError("private")
+@hug.get("/denied",versions=1,requires=lambda: False)
+def denied():
+    events.append("unreachable")
+@hug.get("/plain")
+def plain():
+    raise ValueError("private")
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod, default_version=2) as client:
+                for path, status, body in (
+                    ("/v1/fail?case=0", 410, "specific"),
+                    ("/fail?case=1", 400, "broad"),
+                    ("/fail?api_version=3&case=0", 409, "common"),
+                    ("/plain", 409, "common"),
+                ):
+                    result = client.get(path)
+                    self.assertEqual(result.status_code, status)
+                    self.assertEqual(result.json(), body)
+                for path, status in (
+                    ("/v1/fail?case=2", 403),
+                    ("/v1/fail?case=3", 503),
+                    ("/v1/fail?case=4", 400),
+                    ("/v1/fail?case=bad", 400),
+                    ("/v1/denied", 403),
+                    ("/v1/fail?case=0&api_version=2", 400),
+                ):
+                    result = client.get(path)
+                    self.assertEqual(result.status_code, status)
+                    self.assertNotIn(b"private", result.content)
+            self.assertEqual(mod.events, ["specific", "broad", "common", "common"])
+
+    def test_versioned_not_found(self):
+        mod = ModuleType("versioned_not_found_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+events=[]
+@hug.get("/existing",versions=(1,2))
+def existing():return hug.Response(status=404)
+@hug.not_found()
+def missing():
+    events.append("common")
+    return "common"
+@hug.not_found(versions=range(3))
+def specific(request,api_version):
+    events.append(api_version)
+    return [request.path, api_version]
+@hug.sink("/other")
+def other(request):return request.path
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod, default_version=1) as client:
+                for path, headers, expected in (
+                    ("/none", {}, ["/none", 1]),
+                    ("/v2/none", {}, ["/v2/none", 2]),
+                    ("/none?api_version=0", {}, ["/none", 0]),
+                    ("/none", {"X-API-Version": "2"}, ["/none", 2]),
+                    ("/v3/none", {}, "common"),
+                ):
+                    response = client.get(path, headers=headers)
+                    self.assertEqual(response.status_code, 404)
+                    self.assertEqual(response.json(), expected)
+                self.assertEqual(client.get("/other/a").json(), "/other/a")
+                self.assertEqual(client.get("/v1/existing").status_code, 404)
+                for path in (
+                    "/v2/none?api_version=1",
+                    "/none?api_version=-1",
+                    "/none?api_version=1&api_version=2",
+                ):
+                    self.assertEqual(client.get(path).status_code, 400)
+                self.assertEqual(
+                    client.get("/none", headers={"Host": "other"}).status_code, 403
+                )
+            self.assertEqual(mod.events, [1, 2, 0, 2, "common"])
+
+    def test_handler_registration(self):
+        for versions in (True, range(101), ["1", 1], [-1], []):
+            with self.subTest(versions=versions), self.assertRaises(ValueError):
+                hug.not_found(versions=versions)
+            with self.assertRaises(ValueError):
+                hug.exception(LookupError, versions=versions)
+        for options in (
+            {"exclude": BaseException},
+            {"exceptions": []},
+            {"exceptions": [ValueError, 1]},
+            {"status": 200},
+            {"status": "404 Wrong"},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                hug.exception(**options)
+        with self.assertRaises(TypeError):
+            hug.exception(ValueError, exceptions=KeyError)
+        mod = ModuleType("duplicate_handlers_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+@hug.exception(ValueError,versions=1)
+def conflict(error): return "bad"
+@hug.not_found(versions=1)
+def missing(): return "missing"
+""",
+                vars(mod),
+            )
+            for name in (
+                "exception(ValueError, versions=(2,1))",
+                "not_found(versions=(2,1))",
+            ):
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    exec("hug." + name + "(missing)", vars(mod))  # noqa: S102 - fixed fixture
+            exec(  # noqa: S102 - fixed fixture
+                "hug.exception(ValueError, versions=2)(conflict)\nhug.not_found(versions=2)(missing)",
+                vars(mod),
+            )
+
     def test_fallback(self):
         mod = ModuleType("example_fallback")
         with fixture_modules(mod):
