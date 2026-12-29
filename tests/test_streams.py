@@ -32,13 +32,15 @@ def identify(request):
         raise hug.InputError("mode", "sensitive")
     if request.authorization == "broken":
         raise RuntimeError("sensitive")
-    if request.authorization not in ("test a", "test b"):
+    if request.authorization not in ("test a", "test b", "exit"):
         raise PermissionError(request.authorization)
     log("open")
     try:
-        yield {"test a": "Ada", "test b": "Lin"}[request.authorization]
+        yield {"test a": "Ada", "test b": "Lin", "exit": "Lin"}[request.authorization]
     finally:
         log("close")
+        if request.authorization == "exit":
+            raise hug.InputError("mode", "sensitive")
 
 
 @dataclass
@@ -85,10 +87,14 @@ async def identity(request):
 
 @hug.stream("/messages", format="sse", provide={"_actor": identity})
 @hug.stream("/live", provide={"_actor": identity})
-async def live(fail: bool = False, *, _actor) -> AsyncIterator[str]:
+async def live(fail: bool = False, mode: str = "normal", *, _actor) -> AsyncIterator[str]:
     log("start")
     try:
+        if mode == "invalid":
+            raise hug.InputError("mode", "Choose a supported mode.")
         yield _actor
+        if mode == "late":
+            raise hug.InputError("mode", "Already started.")
         if fail:
             while not Path("release").exists():
                 await asyncio.sleep(0.01)
@@ -297,6 +303,34 @@ async def cleanup(*, _value) -> AsyncIterator[int]:
             self.assertEqual(json.loads(response.readline()), {"owner": "Ada"})
             with self.assertRaises(IncompleteRead):
                 response.read()
+
+    def test_provider_cleanup_can_override_a_correction_without_disclosure(self):
+        host = self.start()
+        for route in ("/events", "/feed", "/live", "/messages"):
+            for auth, expected in (("test a", 400), ("exit", 500)):
+                with self.subTest(route=route, auth=auth):
+                    before = len(self.log())
+                    status, body = api_request(
+                        host, route + "?mode=invalid", Authorization=auth
+                    )
+                    self.assertEqual(status, expected)
+                    if expected == 400:
+                        self.assertEqual(json.loads(body)["errors"][0]["field"], "mode")
+                    else:
+                        self.assertEqual(body, b"")
+                    self.assertEqual(
+                        self.log()[before:], ["check", "open", "start", "stop", "close"]
+                    )
+
+    def test_late_async_correction_interrupts_and_releases_provider(self):
+        with self.stream(
+            self.start(), "/messages?mode=late", media="text/event-stream"
+        ) as response:
+            self.assertEqual(response.readline(), b'data: "Ada"\n')
+            self.assertEqual(response.readline(), b"\n")
+            with self.assertRaises(IncompleteRead):
+                response.read()
+        self.assert_closed()
 
     def test_failures_before_first_item(self):
         host = self.start()
