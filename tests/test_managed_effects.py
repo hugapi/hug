@@ -1,6 +1,8 @@
 import asyncio
+import json
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -10,9 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import hug
+from test_runtime import HUG, api_request, server
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/managed_effects"
-WHO = dict(actor="Ada", destination="journal", revision="v1")
+WHO = {"actor": "Ada", "destination": "journal", "revision": "v1"}
 
 
 class Checkout(unittest.TestCase):
@@ -31,13 +34,18 @@ class Checkout(unittest.TestCase):
         self.assertIn("demo-1", self.app.checkout(100))
         outbox = []
         with hug.handle(
-            charge_card=lambda n: "fake", send_email=lambda r: not outbox.append(r)
+            {
+                self.app.charge_card: lambda n: "fake",
+                self.app.send_email: lambda r: not outbox.append(r),
+            }
         ):
             self.assertIn("fake", self.app.checkout(100))
             self.assertEqual(outbox, ["fake"])
-            with hug.handle({self.app.charge_card: lambda n: True}):
-                with self.assertRaises(hug.EffectError):
-                    self.app.checkout(100)
+            with (
+                hug.handle({self.app.charge_card: lambda n: True}),
+                self.assertRaises(hug.EffectError),
+            ):
+                self.app.checkout(100)
             with self.assertRaises(hug.EffectError):
                 self.app.checkout(True)
 
@@ -67,9 +75,9 @@ class Checkout(unittest.TestCase):
         with (
             hug.handle({self.app.send_email: broken}),
             hug.effect_policy(**WHO, authorize=lambda i: i.approve()) as events,
+            self.assertRaises(OSError),
         ):
-            with self.assertRaises(OSError):
-                self.app.checkout(100)
+            self.app.checkout(100)
         self.assertEqual(raw, ["demo-1"])
         self.assertEqual(
             [e["status"] for e in events],
@@ -108,7 +116,7 @@ class Checkout(unittest.TestCase):
             self.assertIn("demo-1", self.app._via(local, 42))
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
-            endpoint = "%s:%s" % listener.getsockname()
+            endpoint = "{}:{}".format(*listener.getsockname())
             server = uvicorn.Server(
                 uvicorn.Config(
                     Application(routes, host=endpoint),
@@ -133,3 +141,295 @@ class Checkout(unittest.TestCase):
                 thread.join(5)
         client = hug.use.MCP("demo", config=self.root / "services.toml")
         self.assertIn("demo-5", self.app._via(client, 42))
+
+    def test_transport_failure(self):
+        calls = []
+
+        def lost(amount):
+            calls.append(amount)
+            raise hug.use.OutcomeUnknown("private")
+
+        with (
+            hug.handle({self.app.charge_card: lost}),
+            self.assertRaises(hug.use.OutcomeUnknown),
+        ):
+            self.app.checkout(199)
+        self.assertEqual(calls, [199])
+        log = (self.root / "audit.jsonl").read_text()
+        self.assertNotIn("private", log)
+        self.assertIn("uncertain", log)
+
+    def test_async_cancel(self):
+        @hug.effect()
+        async def notify(n: int) -> bool: ...
+
+        @hug.effects(notify)
+        async def main():
+            return await notify(1)
+
+        async def run():
+            started = asyncio.Event()
+
+            async def pause(n):
+                started.set()
+                await asyncio.Future()
+
+            with (
+                hug.handle({notify: pause}),
+                hug.effect_policy(**WHO, authorize=lambda i: i.approve()) as events,
+            ):
+                task = asyncio.create_task(main())
+                await started.wait()
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            self.assertEqual(events[-1]["status"], "uncertain")
+            with self.assertRaisesRegex(hug.EffectError, "Unhandled"):
+                await main()
+
+        asyncio.run(run())
+
+    def test_bounds_and_approval(self):
+        @hug.effect(kind="delete", approval=True, default=lambda n: n)
+        def remove(n: int) -> int: ...
+
+        @hug.effects()
+        def denied():
+            return remove(1)
+
+        with self.assertRaisesRegex(hug.EffectError, "Undeclared"):
+            denied()
+        with self.assertRaisesRegex(hug.EffectError, "approval"):
+            remove(1)
+        ticket = hug.preview(remove, inputs={"n": 1}, **WHO).approve()
+        for field in WHO:
+            with (
+                hug.effect_policy(
+                    **{**WHO, field: "changed"}, authorize=lambda i: ticket
+                ),
+                self.assertRaises(hug.EffectError),
+            ):
+                remove(1)
+        with (
+            patch("hug._effects.time.monotonic", return_value=10**12),
+            hug.effect_policy(**WHO, authorize=lambda i: ticket),
+            self.assertRaises(hug.EffectError),
+        ):
+            remove(1)
+        with self.assertRaises(ValueError):
+            hug.table(self.app.checkout, columns=["receipt"])
+
+    def test_cli(self):
+        def cli(*args, ok=True):
+            p = subprocess.run(
+                [HUG, *args],
+                cwd=self.root,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(p.returncode == 0, ok, (args, p.stdout, p.stderr))
+            return p
+
+        info = json.loads(cli("inspect", "checkout", "--effects", "--json").stdout)
+        self.assertEqual(len(info["declared"]), 2)
+        self.assertEqual(len(info["inferred"]), 2)
+        self.assertIsNone(info["observed"])
+        self.assertIn("preview-123", cli("run", "checkout", "123", "--dry-run").stdout)
+        db = self.root / "demo.sqlite3"
+        self.assertFalse(db.exists())
+        self.assertTrue((self.root / "audit.jsonl").exists())
+        cli("run", "checkout", "123", "--record", "demo.json")
+        db.unlink()
+        fixture = self.root / "demo.json"
+        data = json.loads(fixture.read_text())
+
+        def replay(amount, ok=False):
+            return cli("test", "checkout", amount, "--replay", "demo.json", ok=ok)
+
+        self.assertIn("demo-1", replay("123", True).stdout)
+        replay("124")
+        a, b = data["events"]
+        for items in (
+            [b, a],
+            [a],
+            [a, b, b],
+            [dict(a, result=False), b],
+            [dict(a, outcome="uncertain"), b],
+            [dict(a, contract={}), b],
+        ):
+            fixture.write_text(json.dumps(dict(data, events=items)))
+            replay("123")
+        fixture.write_bytes(b" " * 262145)
+        replay("123")
+        self.assertFalse(db.exists())
+
+    def test_static_helpers_and_redaction(self):
+        (self.root / "flow.py").write_text("""from helpers import helper
+def order(token:str)->str:
+    return helper(token)
+""")
+        (self.root / "helpers.py").write_text("""from pathlib import Path
+import hug
+Path("imported").touch()
+@hug.effect(public=True,default=lambda token:token)
+def secret(token:str)->str: ...
+def helper(token:str)->str:
+    if not token:
+        return helper("x")
+    return secret(token)
+""")
+
+        def run(*args):
+            return subprocess.run(
+                [HUG, *args],
+                cwd=self.root,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+
+        info = json.loads(run("inspect", "order", "--effects", "--json").stdout)
+        self.assertEqual(info["inferred"][0]["operation"], "helpers.secret")
+        self.assertTrue(info["unknown"])
+        self.assertFalse((self.root / "imported").exists())
+        self.assertNotEqual(
+            run("run", "order", "demo-private", "--dry-run").returncode, 0
+        )
+        p = run("run", "order", "demo-private", "--record", "secret.json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("demo-private", (self.root / "secret.json").read_text())
+        self.assertNotEqual(
+            run("test", "order", "demo-private", "--replay", "secret.json").returncode,
+            0,
+        )
+
+    def test_http(self):
+        (self.root / "service.py").write_text("""from contextlib import contextmanager
+from pathlib import Path
+import app
+import hug
+
+@contextmanager
+def actor(request):
+    try:
+        yield request.authorization
+    finally:
+        Path("closed").touch()
+
+@hug.post("/buy", provide={"_actor":actor})
+@hug.effects(app.charge_card, app.send_email)
+def buy(cents:int, *, _actor)->str:
+    def decide(intent):
+        if _actor == "demo Ada" and cents <= 200:
+            return intent.approve()
+        raise PermissionError("private")
+    with hug.effect_policy(actor=_actor, destination="demo", revision="1", authorize=decide):
+        return app.checkout(cents)
+""")
+        with server(self.root, "service.py", api=True) as host:
+            code, body = api_request(host, "/openapi.json")
+            self.assertEqual(code, 200)
+            op = json.loads(body)["paths"]["/buy"]["post"]
+            self.assertEqual(len(op["x-hug-effects"]), 2)
+            self.assertNotIn("_actor", str(op))
+            self.assertEqual(
+                api_request(host, "/buy", '{"cents":201}', Authorization="demo Ada")[0],
+                403,
+            )
+            self.assertTrue((self.root / "closed").exists())
+            self.assertFalse((self.root / "demo.sqlite3").exists())
+            self.assertEqual(
+                api_request(host, "/buy", '{"cents":125}', Authorization="demo Ada")[0],
+                200,
+            )
+
+    def test_mcp(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        async def run():
+            server = StdioServerParameters(
+                command=str(HUG), args=["mcp", "app.py"], cwd=self.root
+            )
+            async with (
+                asyncio.timeout(20),
+                stdio_client(server) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                (tool,) = (await client.list_tools()).tools
+                self.assertEqual(tool.name, "checkout")
+                self.assertEqual(len(tool.inputSchema["x-hug-effects"]), 2)
+                self.assertFalse((self.root / "demo.sqlite3").exists())
+                result = await client.call_tool("checkout", {"cents": 70})
+                self.assertIn("Receipt demo-1", result.structuredContent["result"])
+
+        asyncio.run(run())
+
+    def test_short_names_and_collisions(self):
+        @hug.effect()
+        def reserve_demo(units: int = 5) -> int: ...
+
+        with hug.handle(reserve_demo=lambda units: units):
+            self.assertEqual(reserve_demo(), 5)
+
+        def factory():
+            @hug.effect()
+            def reserve_demo(units: int) -> int: ...
+
+            return reserve_demo
+
+        other = factory()
+        with (
+            self.assertRaisesRegex(hug.EffectError, "ambiguous"),
+            hug.handle(reserve_demo=lambda units: 1),
+        ):
+            pass
+        with hug.handle({reserve_demo: lambda n: 1, other: lambda n: 2}):
+            self.assertEqual((reserve_demo(1), other(1)), (1, 2))
+
+    def test_crash(self):
+        (self.root / "crash.py").write_text("""import os
+import hug
+import app
+
+def stop(receipt):
+    os._exit(17)
+
+def stop_after_charge(cents:int)->str:
+    with hug.handle({app.send_email:stop}):
+        return app.checkout(cents)
+""")
+        p = subprocess.run(
+            [HUG, "run", "stop_after_charge", "123"],
+            cwd=self.root,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(p.returncode, 17)
+        statuses = [
+            json.loads(line)["status"]
+            for line in (self.root / "audit.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual(statuses, ["started", "intent", "completed", "intent"])
+
+    def test_private_handlers(self):
+        (self.root / "tools.py").write_text("""import hug
+def settle(n:int)->int:
+    return n
+@hug.effect(default=settle)
+def pay(n:int)->int: ...
+@hug.effects(pay)
+def purchase(n:int)->int:
+    return pay(n)
+""")
+        from hug._surfaces import review
+
+        for surface in ("ui", "web", "tui", "mcp", "serve", "run"):
+            self.assertEqual(
+                [e.source for e in review(self.root / "tools.py", surface).entries],
+                ["purchase"],
+            )

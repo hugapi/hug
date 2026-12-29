@@ -253,12 +253,6 @@ def scan(path, *, tree=None, imported=None):
             continue
         if qualified == "hug.effect":
             blocked[name] = "managed operation"
-            if call:
-                for option in call.keywords:
-                    if option.arg in ("default", "simulate") and isinstance(
-                        option.value, ast.Name
-                    ):
-                        blocked[option.value.id] = "effect handler"
             continue
         if qualified == "hug.local":
             blocked[name] = "managed local call"
@@ -489,18 +483,24 @@ def _callbacks(tree, functions, blocked, aliases):
                 or (qualified == "hug.refresh" and kw.arg == "after")
             ):
                 protect(kw.value, reason)
-            elif (qualified, kw.arg) == ("hug.Response", "background") or kw.arg in (
-                "provide",
-                "requires",
-                "transform",
-                "on_invalid",
-                "output_invalid",
-                "callback",
-                "output",
-                "on_success",
-                "on_change",
-                "on_submit",
-                "predicate",
+            elif (
+                (qualified == "hug.effect" and kw.arg in ("default", "simulate"))
+                or (qualified == "hug.effects" and kw.arg == "audit")
+                or (qualified, kw.arg) == ("hug.Response", "background")
+                or kw.arg
+                in (
+                    "provide",
+                    "requires",
+                    "transform",
+                    "on_invalid",
+                    "output_invalid",
+                    "callback",
+                    "output",
+                    "on_success",
+                    "on_change",
+                    "on_submit",
+                    "predicate",
+                )
             ):
                 protect(kw.value)
 

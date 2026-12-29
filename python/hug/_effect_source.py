@@ -14,7 +14,13 @@ def _name(node):
 
 def inspect_effects(path, name, machine):
     root = path.parent
-    report = dict(declared=[], inferred=[], observed=None, unknown=[], handlers={})
+    report = {
+        "declared": [],
+        "inferred": [],
+        "observed": None,
+        "unknown": [],
+        "handlers": {},
+    }
     modules = {}
     visited = set()
 
@@ -63,7 +69,7 @@ def inspect_effects(path, name, machine):
         return module, fn, decorators
 
     def evidence(key, via, category):
-        module, _, decorators = lookup(key)
+        _module, _, decorators = lookup(key)
         marker = decorators.get("hug.effect")
         if marker is None:
             report["unknown"].append(via)
@@ -81,12 +87,12 @@ def inspect_effects(path, name, machine):
             )
 
         report[category].append(
-            dict(
-                operation=key,
-                via=via,
-                kind=literal("kind", "write"),
-                approval=literal("approval", False),
-            )
+            {
+                "operation": key,
+                "via": via,
+                "kind": literal("kind", "write"),
+                "approval": literal("approval", False),
+            }
         )
         report["handlers"][key] = {
             k: _name(options[k]) for k in ("default", "simulate") if k in options

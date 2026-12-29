@@ -95,3 +95,5 @@ moderator.json
 /examples/workshop/**/sessions.json
 /examples/foundation/*.sqlite3*
 /examples/workshop_schedule/*.sqlite3*
+/examples/managed_effects/*.sqlite3*
+/examples/managed_effects/*.json*

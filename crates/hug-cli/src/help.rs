@@ -88,6 +88,8 @@ For a trusted module use hug library MODULE.FUNCTION --inspect --trust-library
 the function. --builtin selects public functions in embedded math.",
         "run" => {
             "Usage: hug run TARGET [ARG ...]
+       hug run FUNCTION [ARG ...] [--dry-run | --record NEW.json]
+Dry runs execute Python with explicit managed simulators. Recording calls live handlers.
        hug run FILE.py [--explicit] [--preview] [COMMAND [ARG ...]]
 Omit COMMAND to list commands. --preview reviews source without importing.
 --explicit requires registered commands. Otherwise new public helpers can become commands.
@@ -101,6 +103,7 @@ Use hug run TARGET --help for the live options. This imports the module."
         "inspect" => {
             "Usage: hug inspect DIRECTORY --discovery [--json] [--explicit] [--depth N | --no-recursive] [--exclude GLOB]...
        hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+       hug inspect FUNCTION --effects [--json]
        hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
        hug inspect TARGET --data [--json]
@@ -164,6 +167,8 @@ No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
             "Usage: hug test TARGET [--interfaces [--json | --plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
+       hug test FUNCTION [ARG ...] --replay FILE.json
+Replay executes trusted Python and substitutes recorded managed results.
 Use --interfaces --examples all (or cli,http) [--plan | --json] to replay public return assertions without a fixture file.
 Use --interfaces --json for a redacted report across declared adapters.
 Adapters include python, cli, tui, flutter, flutter_web, http, mcp, browser and native.

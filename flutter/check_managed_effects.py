@@ -38,7 +38,11 @@ def web(cli, folder):
             type_in(page, "Cents", "125")
             assert not (folder / "demo.sqlite3").exists()
             click(page, "Checkout")
-            expect(page.get_by_text("Receipt demo-1 for 125 cents")).to_be_visible()
+            expect(
+                page.locator("flt-semantics").get_by_text(
+                    "Receipt demo-1 for 125 cents"
+                )
+            ).to_be_visible()
         browser.close()
 
 

@@ -970,6 +970,45 @@ def select(
         and data["name"] in review.get("selected_stub_functions", ())
         and any(f.get("type_source") == "adjacent" for f in data["fields"])
     )
+    # Managed functions use the same source/registration reconciliation as
+    # explicit tools. Do not confer general wrapper eligibility.
+    if surface and reviewed is None and not page and not project:
+        from hug._surfaces import scan
+        from hug._surfaces import select as select_surface
+
+        scanned = scan(path)
+        managed = {
+            key
+            for key, node in scanned.functions.items()
+            if any(
+                isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.effects"
+                for d in node.decorator_list
+            )
+        }
+        if managed and (whole or data["name"] in managed):
+            candidate = select_surface(scanned, surface, explicit)
+            if not whole:
+                candidate = candidate.narrow([data["name"]])
+            if candidate.entries and all(
+                e.source in managed for e in candidate.entries
+            ):
+                plan = candidate
+                if plan.mode == "inferred" and scanned.entries:
+                    raise Unsupported(
+                        "Review existing registrations before opening managed forms."
+                    )
+                if Path("hug.layout.toml").exists():
+                    raise Unsupported(
+                        "Review the saved layout before opening managed forms."
+                    )
+                if items and (script := items[0].get("script")):
+                    verify(script["requires_python"], script["dependencies"])
+                return (
+                    path,
+                    [e.name for e in plan.entries],
+                    None,
+                    {"surface_plan": plan},
+                )
     if plan and plan.mode == "inferred":
         if any(e.source.startswith("_") for e in source.entries):
             raise Unsupported(
@@ -1504,7 +1543,10 @@ def _declared_reader(prepared, columns, timestamps):
     """One explicit read through the reviewed handler and public projection."""
 
     def read(cursor, limit, filters):
-        reply = prepared.submit(filters)
+        from hug._effects import reading
+
+        with reading():
+            reply = prepared.submit(filters)
         if reply["status"] != "ok" or len(reply["value"]) > 100:
             raise ValueError
         return {

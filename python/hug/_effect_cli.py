@@ -46,7 +46,7 @@ def _read(path, target):
 
 
 def _event(op, values):
-    event = dict(operation=op.identity, contract=op.contract, kind=op.kind)
+    event = {"operation": op.identity, "contract": op.contract, "kind": op.kind}
     if op.public and not any(map(_hide_default, values)):
         event["inputs"] = values
     return event
@@ -63,7 +63,7 @@ class Session:
     def report(self, item):
         if item["status"] in ("denied", "uncertain"):
             self.failed = True
-        print(_encode(dict(item, mode=self.mode)), file=sys.stderr)
+        print(_encode(item), file=sys.stderr)
 
     def substitute(self, op, values):
         if self.mode == "dry-run":
@@ -142,7 +142,7 @@ def run(action, path, name, args, application):
             if flag == "--replay" and session.index != len(events):
                 raise EffectError("Replay has unused events.")
             if stream is not None:
-                payload = _encode(dict(version=1, target=target, events=events))
+                payload = _encode({"version": 1, "target": target, "events": events})
                 if len(payload) > _LIMIT:
                     raise EffectError("Recording exceeds 256 KiB.")
                 stream.write(payload)

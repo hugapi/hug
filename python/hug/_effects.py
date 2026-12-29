@@ -9,13 +9,16 @@ from contextvars import ContextVar
 from functools import wraps
 from threading import Lock
 from typing import get_type_hints
-from weakref import WeakKeyDictionary, WeakSet
+from uuid import uuid4
+from weakref import WeakKeyDictionary, WeakSet, ref
 
 _KINDS = ("read", "write", "delete", "financial", "communication")
 _handlers = ContextVar("hug handlers", default=())
+_reading = ContextVar("hug reader", default=False)
 _bounds = ContextVar("hug effects", default=None)
 _scope = ContextVar("hug policy", default=None)
 _operations = WeakSet()
+_audits = ContextVar("hug audit", default=())
 _originals = WeakKeyDictionary()
 # Set once around the entire disposable CLI worker, including imports and threads.
 _session = None
@@ -26,7 +29,7 @@ class EffectError(RuntimeError):
 
 
 def original(fn):
-    return _originals.get(fn, fn) if inspect.isfunction(fn) else fn
+    return _originals[fn]() if inspect.isfunction(fn) and fn in _originals else fn
 
 
 def describe(fn):
@@ -62,8 +65,12 @@ def handle(mapping=None, /, **named):
         yield
 
 
-def effects(*operations):
+def effects(*operations, audit=None):
     """Limit calls, including nested helpers, to the declared operations."""
+    if audit is not None and (
+        not callable(audit) or inspect.iscoroutinefunction(audit)
+    ):
+        raise TypeError("Use a synchronous audit sink.")
     if any(op not in _operations for op in operations):
         raise TypeError("Declare managed operations with @hug.effect().")
     allowed = frozenset(operations)
@@ -72,9 +79,36 @@ def effects(*operations):
         if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
             raise TypeError("Declare effects on an eager function.")
 
+        if any(
+            entry.function is fn
+            for key in ("__hug_bindings__", "__hug_group_entries__")
+            for entry in fn.__globals__.get(key, ())
+        ):
+            raise TypeError(
+                "Place @hug.effects closest to the function, below registrations."
+            )
+
+        @contextmanager
         def enter():
             outer = _bounds.get()
-            return _bind(_bounds, allowed if outer is None else allowed & outer)
+            with _bind(_bounds, allowed if outer is None else allowed & outer):
+                if audit is None:
+                    yield
+                    return
+                receipt = uuid4().hex
+
+                def publish(item):
+                    audit(dict(item, execution=receipt))
+
+                with _bind(_audits, (*_audits.get(), publish)):
+                    publish({"status": "started"})
+                    try:
+                        yield
+                    except BaseException:
+                        publish({"status": "failed"})
+                        raise
+                    else:
+                        publish({"status": "returned"})
 
         if inspect.iscoroutinefunction(fn):
 
@@ -90,10 +124,27 @@ def effects(*operations):
                     return fn(*args, **kwargs)
 
         call.__hug_effects__ = operations
-        _originals[call] = fn
+        if operations:
+            summary = ", ".join(
+                op.__name__
+                + " ("
+                + op.kind
+                + (", approval" if op.approval else "")
+                + ")"
+                for op in operations
+            )
+            call.__doc__ = (
+                f"Managed operations · {summary}\n\n{inspect.getdoc(fn) or ''}"
+            )
+        _originals[call] = ref(fn)
         return call
 
     return decorate
+
+
+def reading():
+    """Guard automatic reads, including indirect calls through helpers."""
+    return _bind(_reading, True)
 
 
 def _handler(op):
@@ -112,7 +163,12 @@ class Approval:
 
     def consume(self, binding):
         with self._lock:
-            if self._binding != binding or time.monotonic() >= self._until:
+            if (
+                self._binding is None
+                or self._binding[1] is not binding[1]
+                or self._binding != binding
+                or time.monotonic() >= self._until
+            ):
                 raise EffectError("Approval missing, changed, expired or already used.")
             self._binding = None
 
@@ -127,7 +183,7 @@ class Intent:
         self.inputs = dict(values)
         self._binding = (
             op,
-            id(_handler(op)),
+            _handler(op),
             actor,
             destination,
             revision,
@@ -140,7 +196,9 @@ class Intent:
 
 def preview(operation, /, *, actor, destination, revision, inputs):
     """Validate a proposed operation without calling a handler or business body."""
-    return Intent(operation, operation.bind(**inputs), actor, destination, revision)
+    return Intent(
+        operation, operation.bind(**inputs).arguments, actor, destination, revision
+    )
 
 
 @contextmanager
@@ -164,13 +222,21 @@ def _check(value, expected):
 
 @contextmanager
 def _dispatch(op, args, kwargs):
-    values = op.bind(*args, **kwargs)
+    bound = op.bind(*args, **kwargs)
+    values = bound.arguments
     policy = _scope.get()
     session = _session
-    event = {"operation": op.identity, "kind": op.kind}
+    event = {
+        "operation": op.identity,
+        "kind": op.kind,
+        "attempt": uuid4().hex,
+        "mode": session.mode if session else "live",
+    }
 
     def emit(status):
         item = dict(event, status=status)
+        for publish in _audits.get():
+            publish(item)
         if policy:
             policy[5].append(item.copy())
             if policy[4] is not None:
@@ -181,6 +247,8 @@ def _dispatch(op, args, kwargs):
     emit("intent")
     status = "denied"
     try:
+        if _reading.get() and op.kind != "read":
+            raise EffectError("Automatic readers cannot perform managed writes.")
         bounds = _bounds.get()
         if bounds is not None and op not in bounds:
             raise EffectError(f"Undeclared effect {op.identity}.")
@@ -210,7 +278,7 @@ def _dispatch(op, args, kwargs):
             status = "completed"
             return result
 
-        yield handler, complete
+        yield handler, bound, complete
     finally:
         emit(status)
 
@@ -241,14 +309,14 @@ def effect(*, kind="write", default=None, simulate=None, approval=False, public=
             bound.apply_defaults()
             for name, value in bound.arguments.items():
                 _check(value, hints[name])
-            return bound.arguments
+            return bound
 
         if inspect.iscoroutinefunction(fn):
 
             @wraps(fn)
             async def op(*args, **kwargs):
-                with _dispatch(op, args, kwargs) as (handler, complete):
-                    result = handler(*args, **kwargs)
+                with _dispatch(op, args, kwargs) as (handler, bound, complete):
+                    result = handler(*bound.args, **bound.kwargs)
                     return complete(
                         await result if inspect.isawaitable(result) else result
                     )
@@ -256,8 +324,8 @@ def effect(*, kind="write", default=None, simulate=None, approval=False, public=
 
             @wraps(fn)
             def op(*args, **kwargs):
-                with _dispatch(op, args, kwargs) as (handler, complete):
-                    result = handler(*args, **kwargs)
+                with _dispatch(op, args, kwargs) as (handler, bound, complete):
+                    result = handler(*bound.args, **bound.kwargs)
                     if inspect.iscoroutine(result):
                         result.close()
                         raise EffectError(

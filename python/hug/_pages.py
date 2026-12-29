@@ -186,6 +186,9 @@ def _table_reader(function, signature, names, call, *, local_datetime=False):
         result = _page_shape(result)
     project = compile_result(result, local_datetime=local_datetime)
 
+    from ._effects import reading
+
+    @reading()
     def read(cursor, limit, selections, **scope):
         for name, value in selections.items():
             if type(value) is not str or value not in allowed.get(name, ()):

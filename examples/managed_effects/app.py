@@ -1,5 +1,8 @@
 """All data is fictitious. The only destination is a local demo journal."""
 
+import json
+from pathlib import Path
+
 import gateway
 
 import hug
@@ -25,7 +28,13 @@ def charge_card(cents: int) -> str: ...
 def send_email(receipt: str) -> bool: ...
 
 
-@hug.effects(charge_card, send_email)
+def _audit(event):
+    # Deliberately ordinary Python I/O, including during simulation and replay.
+    with Path(__file__).with_name("audit.jsonl").open("a") as stream:
+        print(json.dumps(event), file=stream)
+
+
+@hug.effects(charge_card, send_email, audit=_audit)
 def checkout(cents: int) -> str:
     """Charge demo cents and queue one fictitious receipt."""
     if cents <= 0:

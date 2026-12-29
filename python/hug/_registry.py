@@ -324,6 +324,8 @@ def _register(
     def attach(function: _F) -> _F:
         original = function
         function = raw(function)
+        if getattr(function, "__hug_effect__", False):
+            raise TypeError("Register a business function, not a managed operation.")
         if not callable(function):
             raise TypeError("Register a callable.")
         if (

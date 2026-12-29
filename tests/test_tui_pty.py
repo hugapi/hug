@@ -67,6 +67,16 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    def test_managed_checkout(self):
+        folder = Path(__file__).resolve().parents[1] / "examples/managed_effects"
+        files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}
+        with self.launch("checkout", files=files):
+            self.expect("Cents")
+            self.assertFalse((self.project / "demo.sqlite3").exists())
+            self.send("\t\r125\r\r")
+            self.expect("Receipt demo-1")
+            self.send("q")
+
     def test_file_calculator_both_operations(self):
         source = Path(__file__).resolve().parents[1] / "examples/six_interfaces/app.py"
         with self.launch("app.py", source.read_text()):
