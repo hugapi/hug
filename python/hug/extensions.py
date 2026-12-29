@@ -17,7 +17,8 @@ from pathlib import Path
 
 from ._local import validate_call as validate_call  # noqa: PLC0414 - public API
 
-API = 1
+MIN_API = 1
+API = 2
 _COMMANDS = {
     "extensions",
     "build",
@@ -276,9 +277,14 @@ def _read(ep):
         not isinstance(interval, list)
         or len(interval) != 2
         or not all(type(x) is int for x in interval)
-        or not interval[0] <= API <= interval[1]
+        or not 1 <= interval[0] <= interval[1]
     ):
-        raise ValueError(f"{dist.name} incompatible with hug.extensions {API}")
+        raise ValueError(f"{dist.name} has an invalid extension API interval")
+    if interval[0] > API or interval[1] < MIN_API:
+        raise ValueError(
+            f"{dist.name} requires hug.extensions {interval[0]}–{interval[1]}, "
+            f"incompatible with this host ({MIN_API}–{API}). Install matching wheels."
+        )
     for item in data["hooks"]:
         if (
             not isinstance(item, dict)

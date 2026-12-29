@@ -52,7 +52,7 @@ class Contract(unittest.TestCase):
                 self.write(*names)
                 with self.assertRaises(ValueError):
                     extensions.discover()
-            self.write("measure", api=(2, 3))
+            self.write("measure", api=(3, 4))
             with self.assertRaisesRegex(ValueError, "incompatible"):
                 extensions.discover()
             self.write("measure")
@@ -260,8 +260,30 @@ class Contract(unittest.TestCase):
             [(e.fraction, e.message) for e in events], [(1, "read"), (1, "")]
         )
 
+    def test_extension_api_overlap_is_static(self):
+        with patch.object(extensions, "import_module", side_effect=AssertionError):
+            for api in ((1, 1), (1, 2), (2, 2), (2, 3)):
+                self.write("measure", api=api)
+                self.assertEqual(extensions.discover()[0].name, "measure")
+            for api in ((2, 1), (0, 2), (True, 2), (2, 2.0)):
+                self.write("measure", api=api)
+                with self.assertRaisesRegex(ValueError, "invalid extension API"):
+                    extensions.discover()
+            self.write("measure", api=(2, 2))
+            with (
+                patch.object(extensions, "API", 1),
+                self.assertRaisesRegex(ValueError, "incompatible"),
+            ):
+                extensions.discover()
+            self.write("measure", api=(1, 1))
+            with (
+                patch.object(extensions, "MIN_API", 2),
+                self.assertRaisesRegex(ValueError, "incompatible"),
+            ):
+                extensions.discover()
+
     def test_bad_metadata_is_local(self):
-        self.write("broken", api=(2, 3))
+        self.write("broken", api=(3, 4))
         self.assertFalse(hasattr(hug, "broken"))
         self.assertNotIn("broken", dir(hug))
         from hug import rendering

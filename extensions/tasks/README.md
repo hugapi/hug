@@ -1,6 +1,8 @@
 # hug-tasks
 
-Install the matching development wheels together. In a trusted project add
+Install the matching development wheels together. This package requires
+Hug extension API 2 for validation before dispatch. Run `hug extensions
+check` after upgrading. In a trusted project add
 `[tool.hug.extensions]` with `enabled = ["hug-tasks"]` to pyproject.toml.
 In app.py write the following.
 

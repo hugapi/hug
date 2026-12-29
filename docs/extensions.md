@@ -37,6 +37,9 @@ generated manifest. Its decorator declaration is equivalent to this JSON.
 ```
 
 The interval includes both endpoints and refers to the extension API.
+This host accepts versions 1 and 2. The sample uses version 1. A package
+that requires `validate_call` must declare `"api": [2, 2]`. Hosts check for
+an overlap before importing a target.
 Use Python package dependencies to constrain compatible Hug releases.
 Keep targets inside the advertised package. Avoid duplicate JSON fields,
 reserved names and aliases claimed by other wheels.
