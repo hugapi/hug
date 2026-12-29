@@ -18,6 +18,7 @@ from types import (
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ._components import Page
+from ._models import is_model, public_fields
 
 
 class ProjectionError(ValueError):
@@ -108,6 +109,11 @@ def planning():
 
 
 def _public_hints(cls, path, selection):
+    if is_model(cls):
+        for name, hint in public_fields(cls).items():
+            if selection is None or name in selection:
+                yield name, hint
+        return
     # get_type_hints(cls) would also evaluate private annotations, even
     # ones that exist only for a type checker. Resolve only public fields
     # using the module of their declaring class, including inherited ones.
@@ -154,16 +160,20 @@ def _selection(annotation, include):
     record = annotation
     if get_origin(record) is list and len(get_args(record)) == 1:
         record = get_args(record)[0]
-    if not isinstance(record, type) or not is_dataclass(record):
+    if is_model(record):
+        names = public_fields(record)
+    elif isinstance(record, type) and is_dataclass(record):
+        names = (field.name for field in fields(record))
+    else:
         raise ProjectionError(
-            "result: include requires a declared dataclass or list of dataclasses"
+            "result: include requires a declared dataclass, model or list of records"
         )
     if any(name.startswith("_") for name in include):
         raise ProjectionError("result: include cannot select private fields")
     selected = frozenset(include)
     if len(selected) != len(include):
         raise ProjectionError("result: duplicate field in include")
-    if selected.difference(field.name for field in fields(record)):
+    if selected.difference(names):
         raise ProjectionError("result: unknown field in include")
     return selected
 
@@ -416,7 +426,7 @@ def compile_result(annotation, include=None, *, local_datetime=False):
                 ]
 
             return sequence
-        if isinstance(hint, type) and is_dataclass(hint):
+        if isinstance(hint, type) and (is_dataclass(hint) or is_model(hint)):
             return record_plan(hint, path, records, selection)
         if (
             hint is sys.modules["datetime"]

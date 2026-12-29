@@ -254,24 +254,24 @@ fn display(value: Value) -> String {
 type Handler = (Py<PyAny>, String, String, Vec<Description>);
 
 fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResult<App> {
-    // Only the explicit library adapter marks these fields. Its isolated
-    // worker consumes encoded JSON through the existing text form.
+    // Structured operands retain their JSON type and schema here. Python
+    // validators consume the encoded value after the shared plan binds it.
     let mut operands = api::Operands::new();
     for (name, ty, choices, ..) in &mut fields {
         let types: &[&str] = match ty.as_str() {
-            "library_array" => &["array"],
+            "library_array" | "models" => &["array"],
             "library_sequence" => &["array", "string"],
-            "library_object" | "library_typed_dict" => &["object"],
+            "library_object" | "library_typed_dict" | "model" => &["object"],
             "library_collection" => &["array", "object"],
             "library_value" => &["array", "object", "string", "number", "boolean"],
             _ => continue,
         };
-        let record = if ty == "library_typed_dict" {
+        let record = if matches!(ty.as_str(), "library_typed_dict" | "model" | "models") {
             let raw = choices.extract::<String>(py)?;
             let schema: Value = serde_json::from_str(&raw)
-                .map_err(|_| PlanError::new_err("Expected a TypedDict schema."))?;
+                .map_err(|_| PlanError::new_err("Expected a JSON object schema."))?;
             if !schema.is_object() {
-                return Err(PlanError::new_err("Expected a TypedDict schema."));
+                return Err(PlanError::new_err("Expected a JSON object schema."));
             }
             *choices = PyList::empty(py).into_any().unbind();
             Some(schema)

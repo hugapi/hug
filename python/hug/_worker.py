@@ -24,6 +24,7 @@ from ._invariants import (
     result_bounds,
 )
 from ._lifespan import registered, resources
+from ._models import model_kind, request_model
 from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
 from ._references import InputFields, Reference
@@ -217,6 +218,22 @@ def _fields(signature, overrides, converters=None, records=None):
                 nullable = True
                 if param.default is None:
                     param = param.replace(default=empty)
+        if records is not None and (model := model_kind(annotation)):
+            if param.default is not empty:
+                raise ValueError(
+                    f"{name}: use a required model or a nullable model with default None"
+                )
+            schema, converters[name] = request_model(annotation, name, model)
+            yield (
+                name,
+                model,
+                schema,
+                None,
+                param.kind == param.KEYWORD_ONLY,
+                nullable,
+                required,
+            )
+            continue
         choices = []
         kind = None
         if get_origin(annotation) is Annotated:
@@ -1188,6 +1205,15 @@ def _adapter(
     for field in _fields(signature, overrides, converters, records):
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
+        if field[1] in ("model", "models") and (
+            not binding
+            or binding.kind not in ("post", "put", "patch")
+            or "{" + field[0] + "}" in binding.name
+            or field[0] in binding.inputs
+        ):
+            raise ValueError(
+                f"{field[0]}: use a model in a POST, PUT or PATCH JSON body"
+            )
         fields.append(field)
     repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
     if repeated:

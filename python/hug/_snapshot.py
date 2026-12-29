@@ -15,6 +15,7 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 from ._components import Page
 from ._invariants import bounds, control, requirements, result_bounds
 from ._lifespan import registered
+from ._models import is_model
 from ._postconditions import guarantees
 from ._projection import _public_hints, _selection, planning
 from ._registry import prepare_site
@@ -72,7 +73,11 @@ def _shape(annotation, include):
         if origin is Page and len(args) == 1:
             # The wire representation always includes both keys, even on the last page.
             fields = (("items", list[args[0]]), ("next_cursor", str | None))
-        elif isinstance(hint, type) and is_dataclass(hint) and hint not in parents:
+        elif (
+            isinstance(hint, type)
+            and (is_dataclass(hint) or is_model(hint))
+            and hint not in parents
+        ):
             fields = _public_hints(hint, "result", selected)
         else:
             return None, {}
