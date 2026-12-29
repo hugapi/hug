@@ -88,3 +88,71 @@ def hidden(): pass
         self.assertEqual(
             json.loads(self.cli("tasks", "inspect", job))["state"], "cancelled"
         )
+
+    def test_project(self):
+        self.config.write_text(
+            self.config.read_text()
+            + """
+[tool.hug.commands.task.fetch]
+function="download"
+args=["private path"]
+[tool.hug.commands.task.publish]
+depends=["fetch"]
+"""
+        )
+        (self.root / "app.py").write_text("""import hug
+from pathlib import Path
+Path("imported").touch()
+@hug.task(name="download")
+def load(path:str):
+    Path("fetched").write_text(path)
+@hug.task()
+@hug.depends(load)
+def publish():
+    return Path("fetched").exists()
+""")
+        plan = self.cli("task", "@publish", "--dry-run")
+        self.assertNotIn("private path", plan)
+        self.assertEqual(
+            [c["name"] for c in json.loads(plan)["plan"]], ["fetch", "publish"]
+        )
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse((self.root / ".hug-tasks").exists())
+        job = self.cli("task", "@publish", "--key", "one", "--enqueue")
+        self.assertFalse((self.root / "fetched").exists())
+        self.cli("worker", ".", "--once", "--workers", "2")
+        self.assertEqual(self.cli("task", "@publish", "--key", "one", "--enqueue"), job)
+        self.assertEqual((self.root / "fetched").read_text(), "private path")
+        self.assertEqual(
+            [row["state"] for row in json.loads(self.cli("tasks"))], ["done", "done"]
+        )
+        self.config.write_text(
+            self.config.read_text().replace("private path", "other path")
+        )
+        self.cli("task", "@publish", "--key", "one", ok=False)
+        self.assertEqual(len(json.loads(self.cli("tasks"))), 2)
+
+    def test_plan_errors(self):
+        (self.root / "app.py").write_text("""import hug
+@hug.task()
+def first(): pass
+@hug.task()
+def second(required:str): pass
+""")
+        initial = (
+            self.config.read_text()
+            + """
+[tool.hug.commands.task.first]
+[tool.hug.commands.task.second]
+depends=["first"]
+"""
+        )
+        self.config.write_text(initial)
+        self.cli("task", "@second", "--enqueue", ok=False)
+        self.assertEqual(json.loads(self.cli("tasks")), [])
+        self.config.write_text(
+            initial.replace("task.first]", "task.first]\ndepends=['second']")
+        )
+        self.cli("task", "@second", "--dry-run", ok=False)
+        self.cli("task", "@second", ok=False)
+        self.assertEqual(json.loads(self.cli("tasks")), [])

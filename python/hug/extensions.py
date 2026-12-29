@@ -415,3 +415,78 @@ def implicit_functions(module):
     if plan.mode != "inferred" or not plan.entries:
         return ()
     return tuple(fn for fn, _ in resolve(module, plan))
+
+
+@dataclass(frozen=True)
+class ProjectCall:
+    """One named call in an extension command's project plan."""
+
+    name: str
+    function: str
+    args: tuple[object, ...]
+    depends: tuple[str, ...]
+
+    def preview(self) -> dict:
+        return {
+            "name": self.name,
+            "function": self.function,
+            "arguments": len(self.args),
+            "depends": self.depends,
+        }
+
+
+def project_plan(
+    command: str, name: str, *, root: Path = Path(".")
+) -> tuple[ProjectCall, ...]:
+    """Read a dependency-ordered plan without loading handlers or expanding values."""
+    path = root / "pyproject.toml"
+    data = tomllib.loads(path.read_text("utf8")) if path.is_file() else {}
+    for part in ("tool", "hug", "commands", command):
+        data = data.get(part, {})
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected a table for {part}")  # noqa: TRY004 - malformed TOML value
+    plan: dict[str, ProjectCall] = {}
+    visiting: set[str] = set()
+
+    def public(value):
+        return (
+            isinstance(value, str)
+            and value.isidentifier()
+            and not value.startswith("_")
+        )
+
+    def visit(key):
+        if key in visiting:
+            raise ValueError(f"Cyclic project dependency at {key}")
+        if key in plan:
+            return
+        if not public(key) or key not in data:
+            raise ValueError(
+                f"Unknown project call @{key} in [tool.hug.commands.{command}]"
+            )
+        spec = data[key]
+        if not isinstance(spec, dict) or set(spec) - {"function", "args", "depends"}:
+            raise ValueError(f"Expected function, args and depends for @{key}")
+        fn = spec.get("function", key)
+        args = spec.get("args", [])
+        parents = spec.get("depends", [])
+        if (
+            not public(fn)
+            or not isinstance(args, list)
+            or not isinstance(parents, list)
+            or not all(public(p) for p in parents)
+            or len(set(parents)) != len(parents)
+        ):
+            raise ValueError(f"Invalid project call @{key}")
+        try:
+            json.dumps(args, allow_nan=False)
+        except (ValueError, TypeError):
+            raise ValueError(f"Use JSON-compatible arguments for @{key}") from None
+        visiting.add(key)
+        for parent in parents:
+            visit(parent)
+        visiting.remove(key)
+        plan[key] = ProjectCall(key, fn, tuple(args), tuple(parents))
+
+    visit(name)
+    return tuple(plan.values())

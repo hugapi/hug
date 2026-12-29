@@ -14,6 +14,7 @@ from .extensions import (
     inspect_source,
     inventory,
     namespace,
+    project_plan,
 )
 
 
@@ -91,13 +92,23 @@ def main(action, *args):
     for hook in inventory()[0]:
         if namespace(hook.kind) == "command" and action == hook.name:
             if "--preview" in args or "--dry-run" in args:
-                filename = next(
-                    (
-                        a.split(":", 1)[0]
-                        for a in args
-                        if a.split(":", 1)[0].endswith(".py")
-                    ),
-                    "app.py",
+                selector = next((a for a in args if not a.startswith("-")), "")
+                calls = (
+                    project_plan(action, selector[1:])
+                    if selector.startswith("@")
+                    else ()
+                )
+                filename = (
+                    "app.py"
+                    if calls
+                    else next(
+                        (
+                            a.split(":", 1)[0]
+                            for a in args
+                            if a.split(":", 1)[0].endswith(".py")
+                        ),
+                        "app.py",
+                    )
                 )
                 path = Path(filename)
                 entries = (
@@ -110,6 +121,7 @@ def main(action, *args):
                         {
                             "command": asdict(hook),
                             "executed": False,
+                            "plan": [c.preview() for c in calls],
                             "declarations": entries,
                         },
                         indent=2,

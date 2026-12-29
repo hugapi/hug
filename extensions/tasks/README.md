@@ -72,3 +72,27 @@ worker after a local write and verifies reconciliation without replay.
 free under TMPDIR. It kills a process running two partitions, restarts
 from committed blocks and validates four partitions before publishing
 one local manifest. Both examples clean up their temporary projects.
+
+## Project plans
+
+Name a plan in the project's pyproject.toml. Use the public task names
+registered by app.py. Arguments are positional JSON values.
+
+```toml
+[tool.hug.commands.task.fetch]
+function = "download"
+args = [2026]
+
+[tool.hug.commands.task.publish]
+depends = ["fetch"]
+```
+
+Review with `hug task @publish --dry-run`. The preview reads TOML and
+Python declarations without binding or importing them. It shows argument
+counts only. Run `hug task @publish --enqueue --key release_2026` and
+`hug worker . --workers 2 --once` from the same trusted project.
+The queue combines declared prerequisites with decorator dependencies.
+Use each registered function once per plan. A shared prerequisite runs
+once. Cycles, duplicate functions, missing handlers and positional binding
+errors prevent submission. Runtime validation and authorization still apply
+when each worker executes. Reusing a key with changed inputs is an error.

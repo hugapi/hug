@@ -198,7 +198,30 @@ class Queue:
         return policy
 
     def submit(self, fn, /, *args, idempotency_key=None, **kwargs):
-        order = []
+        return self._submit(fn, {fn: (args, kwargs)}, {}, idempotency_key)
+
+    def submit_plan(self, plan, *, idempotency_key=None):
+        """Submit a named project DAG, sharing each registered function once."""
+        calls = {}
+        inputs = {}
+        dependencies = {}
+        for call in plan:
+            fn = self.functions.get(call.function)
+            if fn is None:
+                raise ValueError(f"Unknown task {call.function} for @{call.name}")
+            if fn in inputs:
+                raise ValueError(f"Duplicate project task {call.function}")
+            calls[call.name] = fn
+            inputs[fn] = (call.args, {})
+            dependencies[fn] = tuple(calls[name] for name in call.depends)
+        if not calls:
+            raise ValueError("Empty project plan")
+        return self._submit(
+            fn, inputs, dependencies, idempotency_key, project="@" + call.name
+        )
+
+    def _submit(self, fn, inputs, dependencies, idempotency_key, *, project=None):
+        order = {}
 
         def visit(node, trail):
             if node in trail:
@@ -206,9 +229,20 @@ class Queue:
             if node in order:
                 return
             self.register(node)
-            for parent in getattr(node, "__hug_parents__", ()):
+            parents = dict.fromkeys(
+                (*getattr(node, "__hug_parents__", ()), *dependencies.get(node, ()))
+            )
+            for parent in parents:
                 visit(parent, (*trail, node))
-            order.append(node)
+            if project:
+                args, kwargs = inputs.get(node, ((), {}))
+                try:
+                    inspect.signature(node).bind(*args, **kwargs)
+                except TypeError as error:
+                    raise ValueError(
+                        f"Invalid arguments for {node.__hug_task__.name}: {error}"
+                    ) from None
+            order[node] = parents
 
         visit(fn, ())
 
@@ -219,17 +253,17 @@ class Queue:
                 return ["future", value.id]
             return ["value", value]
 
-        inputs = [[pack(x) for x in args], {k: pack(v) for k, v in kwargs.items()}]
         if idempotency_key is not None and (
             not isinstance(idempotency_key, str) or not idempotency_key
         ):
             raise ValueError("Supply a nonempty idempotency key")
         with self.transaction() as db:
             ids = {}
-            for node in order:
+            for node, prerequisites in order.items():
                 policy = node.__hug_task__
-                parents = [ids[p] for p in getattr(node, "__hug_parents__", ())]
-                a, k = inputs if node is fn else ([], {})
+                parents = [ids[p] for p in prerequisites]
+                args, kwargs = inputs.get(node, ((), {}))
+                a, k = [pack(x) for x in args], {k: pack(v) for k, v in kwargs.items()}
                 request = encode([a, k, parents])
                 for tag, value in [*a, *k.values()]:
                     if (
@@ -241,7 +275,12 @@ class Queue:
                         raise ValueError("Unknown future")
                 key = (
                     encode(
-                        [self.actor, idempotency_key, fn.__hug_task__.name, policy.name]
+                        [
+                            self.actor,
+                            idempotency_key,
+                            project or fn.__hug_task__.name,
+                            project if project and node is fn else policy.name,
+                        ]
                     )
                     if idempotency_key
                     else None

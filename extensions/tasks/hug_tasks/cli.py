@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hug.extensions import implicit_functions, load_application
+from hug.extensions import implicit_functions, load_application, project_plan
 
 from .queue import Future, Queue
 from .queue import task as declare
@@ -40,12 +40,19 @@ def task(args):
     parser.add_argument("--key")
     options = parser.parse_args(args)
     path, _, name = options.function.rpartition(":")
-    queue = project(path or ".")
-    if name not in queue.functions:
-        raise ValueError("Choose a task in app.py or specify FILE.py:NAME")
-    future = queue.submit(
-        queue.functions[name], *options.inputs, idempotency_key=options.key
-    )
+    if name.startswith("@"):
+        if path or options.inputs:
+            raise ValueError("Project plans use app.py and their declared arguments")
+        plan = project_plan("task", name[1:])
+        queue = project(".")
+        future = queue.submit_plan(plan, idempotency_key=options.key)
+    else:
+        queue = project(path or ".")
+        if name not in queue.functions:
+            raise ValueError("Choose a task in app.py or specify FILE.py:NAME")
+        future = queue.submit(
+            queue.functions[name], *options.inputs, idempotency_key=options.key
+        )
     if options.enqueue:
         print(future.id)
         return
