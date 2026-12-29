@@ -12,7 +12,7 @@ from types import ModuleType
 
 from . import _native, _worker
 from ._native import project_name as public
-from ._registry import _METHODS
+from ._registry import _METHODS, bindings
 from ._surfaces import SURFACES, resolve, scan, select
 
 
@@ -54,6 +54,7 @@ class Project:
         seen = {}
         self.sources = {}
         self.relative = set()
+        self.package_roots = set()
         self.settings = set()
         self.unresolved = []
         templates = {}
@@ -178,6 +179,8 @@ class Project:
             if isinstance(node, ast.ImportFrom):
                 if node.level:
                     self.relative.add(file)
+                    if path.parent in (self.root, self.root / "src"):
+                        self.package_roots.add(path.parent)
                 prefix = package[: len(package) + 1 - node.level] if node.level else []
                 key = ".".join([*prefix, *([node.module] if node.module else [])])
                 for alias in node.names:
@@ -295,10 +298,13 @@ class Project:
         root = self.root
         if Path(file).parts[0] == "src":
             root = root / "src"
+        source_root = root
         if (root / "__init__.py").is_file():
             while (root / "__init__.py").is_file():
                 root = root.parent
-        elif path.parent == root and file in self.relative:
+        elif root in self.package_roots:
+            # Every sibling shares the namespace, including modules imported
+            # by another module before their own lifespan is registered.
             root = root.parent
         for base in dict.fromkeys((self.root, self.root / "src", root)):
             if base.is_dir() and not base.is_symlink() and str(base) not in sys.path:
@@ -308,6 +314,14 @@ class Project:
         if parts[-1] == "__init__":
             parts.pop()
         key = ".".join(parts)
+        short = (
+            path.stem
+            if path.parent == source_root and path.name != "__init__.py"
+            else None
+        )
+        if short and short != key and (prior := sys.modules.get(short)):
+            if Path(vars(prior).get("__file__") or "").resolve() == path:
+                sys.modules.setdefault(key, prior)
         try:
             module = importlib.import_module(key)
         except ModuleNotFoundError as exc:
@@ -318,10 +332,16 @@ class Project:
             raise
         if Path(vars(module).get("__file__") or "").resolve() != path:
             raise ValueError(f"Expected {file}. Check for a shadowing module.")
-        # A root module using relative imports needs its qualified package name.
-        # Reuse that identity for plain sibling imports in the same interpreter.
-        if path.parent == self.root and path.name != "__init__.py" and key != path.stem:
-            sys.modules.setdefault(path.stem, module)
+        if short and short != key:
+            prior = sys.modules.setdefault(short, module)
+            if (
+                prior is not module
+                and prior
+                and Path(vars(prior).get("__file__") or "").resolve() == path
+            ):
+                raise ValueError(
+                    f"{file} was imported twice. Use consistent package-relative imports."
+                )
         return module
 
     def bind(self, surface):
@@ -338,6 +358,10 @@ class Project:
             ):
                 continue
             module = self.load(file)
+            if not plan.entries and any(b.http for b in bindings(module)):
+                raise ValueError(
+                    f"{file}: unexpected HTTP registration. Use literal top-level declarations."
+                )
             docs = vars(module).get("__hug_docs__") or {}
             for fn, entry in resolve(module, plan) if plan.entries else ():
                 label = entry.name if entry else fn.__name__

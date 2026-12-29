@@ -202,6 +202,36 @@ def call(x:int):return x+v
             self.assertEqual(api_request(host, "/g/call", b'{"x":2}')[0], 200)
             self.assertEqual((self.root / "loads").read_text(), "g")
 
+    def test_namespace_sibling_uses_the_initialized_connection(self):
+        self.write(
+            "pkg/db.py",
+            """import hug
+conn = None
+@hug.lifespan
+def start():
+    global conn
+    conn = "open"
+    yield
+""",
+        )
+        self.write("pkg/a.py", "from . import db\ndef read():return str(db.conn)")
+        with server(self.root, "pkg/", api=True) as host:
+            status, data = api_request(host, "/a/read", b"{}")
+            self.assertEqual((status, json.loads(data)), (200, "open"))
+        self.write(
+            "pkg/settings.py",
+            """import hug
+if True:
+    @hug.lifespan
+    def setup(): yield
+    @hug.get("/conditional")
+    def hidden():return 1
+""",
+        )
+        self.assertIn(
+            "unexpected HTTP registration", self.cli("serve", "pkg/", success=False)
+        )
+
     def test_conflicts_before_import(self):
         self.write("billing/__init__.py", "def invoices(kind,n):pass")
         self.write("billing/invoices.py", "def create(n):pass")
