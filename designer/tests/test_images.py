@@ -177,11 +177,13 @@ class ImageEditor(Library):
         p = self.page = self.browser.new_page()
         self.addCleanup(p.close)
         p.set_default_timeout(5000)
+        editor = self.editor().geturl()
+        logo = urljoin(editor, "/logo.png")
         p.on(
             "request",
             lambda r: (
                 self.requests.append(r.url)
-                if r.resource_type == "image"
+                if (r.resource_type == "image" and r.url != logo)
                 or "/assets/" in r.url
                 or "/gallery/media/" in r.url
                 else None
@@ -189,7 +191,7 @@ class ImageEditor(Library):
         )
         self.dialog = p.get_by_role("dialog")
         self.preview = p.frame_locator("#preview")
-        p.goto(self.editor().geturl())
+        p.goto(editor)
         self.dialog.get_by_role("button", name="library").click()
         return p
 

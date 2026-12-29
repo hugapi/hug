@@ -116,7 +116,9 @@ class RecoveryGuide(Project):
         expect(confirm).to_be_enabled()
         stage.write_bytes(PRIVATE)
         confirm.press("Enter")
-        expect(self.modal.get_by_role("alert")).to_contain_text("Refresh list")
+        expect(self.modal.get_by_role("alert")).to_contain_text(
+            "Review interrupted saves"
+        )
         p.keyboard.press("Escape")
         p.locator("#project").press("Enter")
         self.refresh.press("Enter")

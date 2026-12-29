@@ -117,7 +117,7 @@ class Installer(unittest.TestCase):
             # its own explicit allowlist, independent of this test wheel.
             for module in sorted((DESIGNER / "hug_studio").glob("*.py")):
                 members[f"hug_studio/{module.name}"] = module.read_bytes()
-            for asset in ("icon.png", "logo.png"):
+            for asset in ("icon.png", "logo.png", "surface.html"):
                 members[f"hug_studio/{asset}"] = (
                     DESIGNER / "hug_studio" / asset
                 ).read_bytes()

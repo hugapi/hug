@@ -745,7 +745,12 @@ def desk(*, _actor):
         page = self.open_library(self.project, "legacy_tools")
         page.get_by_role("button", name="total", exact=True).click()
         expect(page.locator("#content")).to_contain_text("<img")
-        self.assertFalse(page.locator("img").count())
+        self.assertEqual(
+            page.locator("img").evaluate_all(
+                "nodes => nodes.map(n => n.getAttribute('src'))"
+            ),
+            ["/logo.png"],
+        )
         page.set_viewport_size({"width": 360, "height": 620})
         self.assertTrue(
             page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -93,11 +93,15 @@ def exercise(browser, url, folder):
         expect(control).to_have_value(value)
     (folder / "Kim.revoked").touch()
     click(a, "Refresh")
-    expect(a.get_by_text("Access ended.", exact=False)).to_be_attached()
+    expect(
+        a.locator("flt-semantics").get_by_text("Access ended.", exact=False)
+    ).to_be_attached()
     click(b, "Refresh")
     entry(b, 2, "Ash", "Jo")
     click(b, "Sign out")
-    expect(b.get_by_text("Signed out.", exact=False)).to_be_attached()
+    expect(
+        b.locator("flt-semantics").get_by_text("Signed out.", exact=False)
+    ).to_be_attached()
     expect(b.get_by_role("heading", name="Workshop for Jo")).to_have_count(0)
     assert actions_a == [
         "open",
