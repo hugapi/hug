@@ -92,7 +92,11 @@ class Session:
             if payload.get("trust") is True:
                 adapter = payload.get("adapter")
                 worker_grace = (
-                    84 if adapter == "browser" else 34 if adapter == "native" else 19
+                    84
+                    if adapter == "browser"
+                    else 34
+                    if adapter in ("native", "flutter", "flutter_web", "tui", "mcp")
+                    else 19
                 )
         elif payload.get("trust") is True:
             worker_grace = {"exampletest": 14, "libraryinspect": 19}.get(op)

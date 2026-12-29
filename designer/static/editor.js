@@ -1361,9 +1361,19 @@ const interfaceAdapters = {
   python: ["Python", "Call the function with the saved Python arguments."],
   cli: ["CLI", "Check the command line with the saved arguments."],
   http: ["HTTP", "Check the request and response inside a test worker."],
+  tui: ["Terminal", "Check a terminal session without a live terminal."],
+  mcp: ["MCP", "Check a local MCP tool over stdio. Requires hug[mcp]."],
+  flutter: [
+    "Flutter",
+    "Check a Flutter session without a window. Requires hug[app].",
+  ],
+  flutter_web: [
+    "Flutter web",
+    "Check the Flutter loopback session without drawing widgets. Requires hug[app].",
+  ],
   native: [
     "Desktop",
-    "Check an offscreen desktop form. Requires desktop support.",
+    "Check an offscreen desktop Flutter session without a window. Requires hug[app].",
   ],
   browser: [
     "Browser",

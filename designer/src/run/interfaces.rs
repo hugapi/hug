@@ -4,6 +4,7 @@ use super::{receipt, Review, Runner, Snapshot, Surface, STALE, TTL};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -24,6 +25,28 @@ struct Case {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BindingNote {
+    case: usize,
+    parameter: usize,
+    message: String,
+}
+
+fn evidence(adapter: &str) -> Option<&'static str> {
+    Some(match adapter {
+        "python" => "direct_call",
+        "cli" => "cli_process",
+        "http" => "in_memory_http",
+        "browser" => "rendered_html",
+        "native" | "flutter" => "flutter_session",
+        "tui" => "terminal_session",
+        "flutter_web" => "flutter_web_loopback",
+        "mcp" => "mcp_stdio",
+        _ => return None,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Plan {
     version: u8,
     revision: String,
@@ -36,6 +59,9 @@ struct Plan {
     docs: bool,
     presentation: bool,
     cases: Vec<Case>,
+    #[serde(default)]
+    notes: Vec<BindingNote>,
+    evidence: Option<BTreeMap<String, String>>,
 }
 impl Plan {
     fn parse(bytes: &[u8]) -> Result<Self, String> {
@@ -52,16 +78,34 @@ impl Plan {
                 .bytes()
                 .all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
             || plan.cases.is_empty()
+            || plan.notes.iter().any(|n| {
+                n.case == 0 || n.case > plan.cases.len() || n.parameter == 0 || n.message.is_empty()
+            })
             || !plan.cases.iter().enumerate().all(|(i, c)| {
                 c.index == i + 1
                     && matches!(c.source.as_str(), "example" | "explicit")
                     && matches!(c.expectation.as_str(), "returns" | "error")
                     && !c.adapters.is_empty()
-                    && c.adapters.iter().enumerate().all(|(j, a)| {
-                        matches!(a.as_str(), "python" | "cli" | "http" | "browser" | "native")
-                            && !c.adapters[..j].contains(a)
-                    })
+                    && c.adapters
+                        .iter()
+                        .enumerate()
+                        .all(|(j, a)| evidence(a).is_some() && !c.adapters[..j].contains(a))
             })
+        {
+            return Err(INVALID.into());
+        }
+        let adapters = plan.cases.iter().flat_map(|c| &c.adapters);
+        if let Some(map) = &plan.evidence {
+            if map.keys().any(|key| !adapters.clone().any(|a| a == key))
+                || adapters
+                    .clone()
+                    .any(|a| map.get(a).map(String::as_str) != evidence(a))
+            {
+                return Err(INVALID.into());
+            }
+        } else if adapters
+            .clone()
+            .any(|a| matches!(a.as_str(), "tui" | "flutter" | "flutter_web"))
         {
             return Err(INVALID.into());
         }
@@ -119,7 +163,12 @@ impl Runner {
         if Inputs::read(&review)? != inputs {
             return Err(STALE.into());
         }
-        let result = json!({"approval":review.approval,"review":review.test_notice(REVIEW),"cases":plan.cases,
+        // Do not forward arbitrary plan messages, input names or values.
+        let mut notice = review.test_notice(REVIEW);
+        if !plan.notes.is_empty() {
+            notice.push_str(" Some Python integers bind as floats on typed interfaces. Review numeric literals before comparing results.");
+        }
+        let result = json!({"approval":review.approval,"review":notice,"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});
         review.issued = Instant::now();
         self.interfaces = Some(Approval {
@@ -198,7 +247,7 @@ impl Runner {
         }
         let limit = match adapter.as_str() {
             "browser" => 80,
-            "native" => 30,
+            "native" | "flutter" | "flutter_web" | "mcp" | "tui" => 30,
             _ => 15,
         };
         let (status, bytes) = receipt::collect(cmd, Duration::from_secs(limit), FAILED, EXPIRED)?;
@@ -229,6 +278,24 @@ fn verdict(status: i32, bytes: &[u8], index: usize, adapter: &str) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn require_matching_session_evidence_and_bounded_note_references() {
+        let mut plan = json!({"version":1,"revision":"a".repeat(64),"executed":false,
+            "requires_trust":true,"external_effects":"unknown","runtime_checked":false,
+            "reset":"fresh_process_and_directory_per_check","docs":false,"doctest":false,
+            "presentation":false,"notes":[{"case":1,"parameter":1,"message":"private"}],
+            "cases":[{"index":1,"source":"example","adapters":["tui","mcp"],"expectation":"returns"}]});
+        let valid = |v: &Value| Plan::parse(&serde_json::to_vec(v).unwrap()).is_ok();
+        assert!(!valid(&plan));
+        plan["evidence"] = json!({"tui":"terminal_session","mcp":"mcp_stdio"});
+        assert!(valid(&plan));
+        plan["notes"][0]["case"] = json!(2);
+        assert!(!valid(&plan));
+        plan["notes"] = json!([]);
+        plan["evidence"]["mcp"] = json!("direct_call");
+        assert!(!valid(&plan));
+    }
+
     #[test]
     fn require_exact_selected_pair_and_exit_status() {
         let reply = br#"{"version":1,"case":2,"adapter":"http","passed":false}"#;

@@ -230,7 +230,20 @@ _ADAPTERS = {
     "python": ("Python", "Call the saved function directly."),
     "cli": ("CLI", "Check command-line input and output."),
     "http": ("HTTP", "Check a request through the HTTP router in the worker."),
-    "native": ("Native", "Use a desktop form offscreen. Requires the native extra."),
+    "native": (
+        "Native",
+        "Check an offscreen Flutter session without a window. Requires hug[app].",
+    ),
+    "flutter": (
+        "Flutter",
+        "Check a Flutter session without a window. Requires hug[app].",
+    ),
+    "flutter_web": (
+        "Flutter web",
+        "Check the Flutter loopback session without drawing widgets. Requires hug[app].",
+    ),
+    "tui": ("Terminal", "Check a terminal session without a live terminal."),
+    "mcp": ("MCP", "Check a local MCP tool over stdio. Requires hug[mcp]."),
     "browser": (
         "Browser",
         "Use a headless browser. Requires the browser extra and a prepared browser.",
