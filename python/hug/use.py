@@ -633,11 +633,14 @@ class _ExtensionClient:
         contract = settings.pop("contract", None)
         validator = settings.pop("config_hook", None)
         options = settings.pop("options", {})
+        version = settings.pop("version", None)
         if (
             settings
             or not isinstance(distribution, str)
             or not isinstance(backend, str)
             or not isinstance(options, dict)
+            or version is not None
+            and (type(version) is not int or version < 0)
             or contract is not None
             and not isinstance(contract, str)
             or validator is not None
@@ -658,15 +661,37 @@ class _ExtensionClient:
         )
         if contract is not None:
             interface = select(Kind.INTERFACE, distribution, (contract,))[0].load()
-        install(self, interface)
+        install(self, interface, version)
         if schema is not None:
             options = schema.load()(**options)
             if not isinstance(options, dict):
                 raise TypeError("A service config hook must return keyword options")
         client = factory.load()(**options)
-        if not isinstance(client, (Service, Socket, MCP, AWS)):
-            raise TypeError("A backend must return a Hug service client")
+        if not (
+            isinstance(client, (Local, HTTP))
+            and client.version == version
+            or version is None
+            and (
+                isinstance(client, AWS)
+                or isinstance(client, Socket)
+                and "endpoints" in vars(client)
+                or isinstance(client, MCP)
+                and "script" in vars(client)
+            )
+        ):
+            raise TypeError(
+                "A backend must return a typed Hug client with the selected version"
+            )
         self._client = client
+
+    def __enter__(self):
+        if isinstance(self._client, Local):
+            self._client.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        if isinstance(self._client, Local):
+            self._client.__exit__(*exc)
 
     def _invoke(self, op, values):
         return self._client._invoke(op, values)

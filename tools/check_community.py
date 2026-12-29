@@ -10,11 +10,13 @@ import tempfile
 from pathlib import Path
 
 
-def run(*args, ok=True):
+def run(*args, error=None):
     result = subprocess.run(
         args, check=False, cwd=root, text=True, capture_output=True, timeout=150
     )
-    if (result.returncode == 0) != ok:
+    if (result.returncode == 0) != (error is None) or (
+        error and error not in result.stderr
+    ):
         raise RuntimeError(result.stdout + result.stderr)
     print(result.stdout.strip())
     return result.stdout
@@ -179,9 +181,16 @@ def double(number: int) -> int:
         mcp = ["hug", "mcp", "--extension", "meter-demo", "--preview"]
         narrow = run(*mcp, "--tool", "meter_double")
         assert "meter_double" in narrow and "meter_hidden" not in narrow
-        run(*mcp, "--tool", "unlisted", ok=False)
-        run(*mcp, "--tool", "meter_double", "--tool", "meter_double", ok=False)
-        run(*mcp, "--explicit", ok=False)
+        run(*mcp, "--tool", "unlisted", error="Unknown mcp hooks")
+        run(
+            *mcp,
+            "--tool",
+            "meter_double",
+            "--tool",
+            "meter_double",
+            error="Select each hook once",
+        )
+        run(*mcp, "--explicit", error="select a single local MCP definition")
         command = ["hug", "test", "double", "--interfaces"]
         run(*command, "--plan")
         assert not marker.exists()
@@ -199,13 +208,13 @@ factor=3
             sys.executable,
             "-I",
             "-c",
-            "import hug; client=hug.use('test',config='services.toml'); assert client.scale(14)==42 and not hasattr(client,'internal')",
+            "import hug\nwith hug.use('test',config='services.toml') as client:\n assert client.scale(14)==42 and not hasattr(client,'internal')",
         ]
         config.write_text(settings.replace('contract="meter"', 'contract="absent"'))
-        run(*client, ok=False)
+        run(*client, error="Unknown interface hooks")
         assert not marker.exists()
         config.write_text(settings.replace("factor=3", "factor=-1"))
-        run(*client, ok=False)
+        run(*client, error="Choose a positive factor")
         assert marker.exists()
         marker.unlink()
         config.write_text(settings)
@@ -222,11 +231,11 @@ factor=3
         (root / "pyproject.toml").write_text(
             '[tool.hug.extensions]\ndisabled=["meter-demo"]'
         )
-        run("hug", "extensions", "inspect", "meter-demo", ok=False)
-        run(*mcp, ok=False)
-        run(*client, ok=False)
+        run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
+        run(*mcp, error="No mcp hooks")
+        run(*client, error="No backend hooks")
         assert not marker.exists()
     finally:
         run(*pip, "uninstall", "-y", "meter-demo")
     (root / "pyproject.toml").unlink()
-    run("hug", "extensions", "inspect", "meter-demo", ok=False)
+    run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")

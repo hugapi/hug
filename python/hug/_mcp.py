@@ -44,6 +44,10 @@ def _selection(target, tools, explicit=False):
     return path, plan.narrow([name] if name is not None else tools)
 
 
+class _RegistrationError(ValueError):
+    """Safe diagnostics only, never include application exception text."""
+
+
 class ExtensionTools:
     """Bind the reviewed subset through the normal project MCP planner."""
 
@@ -62,7 +66,8 @@ class ExtensionTools:
 
     def show(self):
         for hook, plan in self.tools:
-            print(f"  tool {hook.name} <- {hook.target} (line {plan.entries[0].line})")
+            print(f"  tool {hook.name} <- {hook.target}")
+            plan.show()
 
     def bind(self, surface):
         project = ModuleType("hug_extension")
@@ -72,7 +77,12 @@ class ExtensionTools:
             module = import_module(hook.target.split(":")[0])
             if Path(module.__file__).resolve() != plan.path:
                 raise ValueError("Extension module does not match its distribution")
-            ((fn, _),) = resolve(module, plan)
+            try:
+                ((fn, _),) = resolve(module, plan)
+            except ValueError:
+                raise _RegistrationError(
+                    f"Cannot reconcile MCP registration for {hook.name}. Review the dynamic declarations."
+                ) from None
             selected.append((hook.name, fn))
             for handler in _worker.registered(module, http=False):
                 if handler not in lifespans:
@@ -164,6 +174,8 @@ def _serve(path, selected, *, library=None, project=None):
                 module, tools_selected = project.bind("mcp")
             else:
                 module = _worker._load(path) if library is None else None
+        except _RegistrationError:
+            raise
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - import exceptions may include application data
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
@@ -229,7 +241,9 @@ def _serve(path, selected, *, library=None, project=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="hug mcp", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="hug mcp", description=__doc__, allow_abbrev=False
+    )
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument(
         "--extension", help="select MCP tools from a trusted distribution"

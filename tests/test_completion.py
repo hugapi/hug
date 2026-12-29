@@ -32,6 +32,7 @@ class LaunchCompletion(unittest.TestCase):
     def test_extension_review_options(self):
         self.assertIn("docs", self.complete("extensions", ""))
         self.assertIn("--extension", self.complete("mcp", "--"))
+        self.assertIn("--explicit", self.complete("mcp", "--extension", "meter", "--"))
         self.assertFalse((self.root / "imported").exists())
 
     def test_destination_flags_need_no_interpreter_or_account(self):

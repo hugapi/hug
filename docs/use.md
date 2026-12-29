@@ -198,7 +198,7 @@ or predict sustained throughput.
 ## Select an installed backend
 
 A trusted service table can select named hooks from a distribution.
-The [community wheel exercise](../tools/check_community.py) runs this example.
+The community wheel exercise in `tools/check_community.py` runs this example.
 
 ```toml
 [services.test]
@@ -223,3 +223,12 @@ Hug validates calls and responses through the existing client contract.
 Header forwarding is unavailable for extension destinations. The service
 selection imports trusted package code. Missing or disabled hooks fail
 without choosing another destination.
+
+A backend factory configures an existing typed transport. Use Local or
+HTTP for HTTP contracts, an execution Socket for Unix services, a named
+MCP client for stdio, or a configured AWS client. Raw sockets and SDK
+sessions lack the required typed operations. Use a context manager to
+share a Local application lifespan across calls. For a versioned Local or
+HTTP contract, set the service table's `version` to the same nonnegative
+integer the factory passes to the client. A factory does not implement a
+new wire protocol.

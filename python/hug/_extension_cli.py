@@ -11,6 +11,7 @@ from .extensions import (
     _normalize,
     _settings,
     aliases,
+    check_target,
     discover,
     documentation,
     inspect_source,
@@ -72,7 +73,8 @@ def main(action, *args):
             return
         if verb == "inspect" and len(rest) == 3 and rest[1] == "--source":
             if not any(
-                _normalize(h.distribution) == _normalize(rest[0]) for h in discover()
+                _normalize(h.distribution) == _normalize(rest[0])
+                for h in inventory()[0]
             ):
                 raise ValueError(f"Missing or disabled {rest[0]}")
             print(json.dumps(list(inspect_source(Path(rest[2]), rest[0])), indent=2))
@@ -87,12 +89,23 @@ def main(action, *args):
             )
         if verb == "check":
             hooks = discover()
+            for hook in hooks:
+                if not check_target(hook):
+                    print(
+                        f"Unverified binding {hook.target} (check at runtime)",
+                        file=sys.stderr,
+                    )
             for dist in {h.distribution for h in hooks if h.kind == Kind.DOCS}:
                 documentation(dist)
             for dist in {h.distribution for h in hooks if h.kind == Kind.MCP}:
                 from ._mcp import ExtensionTools
 
-                ExtensionTools(dist, (), False)
+                tools = ExtensionTools(dist, (), False)
+                if any(plan.incomplete for _, plan in tools.tools):
+                    print(
+                        f"{dist}: incomplete MCP review, verify at runtime",
+                        file=sys.stderr,
+                    )
             for h in hooks:
                 if h.kind == Kind.INSPECT and not any(
                     d.distribution == h.distribution

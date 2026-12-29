@@ -19,6 +19,7 @@ class Contract(unittest.TestCase):
             name="demo",
             files=["meter/hug-extension.json"],
             locate_file=lambda p: root / p,
+            read_text=lambda _: None,
         )
         ep = SimpleNamespace(name="demo", value="meter", dist=dist)
         self.enterContext(
@@ -80,3 +81,86 @@ class Contract(unittest.TestCase):
 
         self.assertEqual(rendering.API, 1)
         self.assertIn("incompatible", extensions.inventory()[1][0])
+
+    def test_unrelated_incompatibility_does_not_block_selection(self):
+        self.write("measure")
+        bad = SimpleNamespace(
+            name="other", value="invalid-path", dist=SimpleNamespace(name="other")
+        )
+        extensions.metadata.entry_points.return_value.append(bad)
+        with self.assertRaisesRegex(ValueError, "other"):
+            extensions.discover()
+        selected = extensions.select(extensions.Kind.DECORATOR, "demo")
+        self.assertEqual([h.name for h in selected], ["measure"])
+        self.write("measure", "measure")
+        with self.assertRaisesRegex(ValueError, "No decorator"):
+            extensions.select(extensions.Kind.DECORATOR, "demo")
+
+    def test_static_binding(self):
+        self.write("measure")
+        dist = extensions.metadata.entry_points.return_value[0].dist
+        self.enterContext(
+            patch.object(extensions.metadata, "distribution", return_value=dist)
+        )
+        (hook,) = extensions.discover()
+        with self.assertRaisesRegex(ValueError, "installed Python source"):
+            extensions.check_target(hook)
+        dist.files.append("meter/__init__.py")
+        source = self.path.with_name("__init__.py")
+        source.write_text("raise AssertionError()\n")
+        with self.assertRaisesRegex(ValueError, "missing target"):
+            extensions.check_target(hook)
+        source.write_text("from .impl import mark\n")
+        self.assertFalse(extensions.check_target(hook))
+        source.write_text("raise AssertionError()\ndef mark(): pass\n")
+        self.assertTrue(extensions.check_target(hook))
+
+    def test_reject_raw_clients(self):
+        group = hug.Group()
+
+        @group.post("/scale")
+        def scale(value: int) -> int: ...
+
+        for raw in (hug.use.Socket(("127.0.0.1", 9)), hug.use.MCP(object())):
+            with (
+                patch.object(
+                    extensions,
+                    "select",
+                    return_value=(SimpleNamespace(load=lambda raw=raw: lambda: raw),),
+                ),
+                self.assertRaisesRegex(TypeError, "typed Hug client"),
+            ):
+                hug.use._ExtensionClient(
+                    group, {"distribution": "demo", "backend": "meter"}
+                )
+
+    def test_incomplete_tool_preview_and_registration_failure(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from hug import _mcp
+
+        source = self.path.with_name("tools.py")
+        source.write_text(
+            "import hug\ndef twice(n:int)->int: return n*2\nif True:\n    hug.mcp()(twice)\n"
+        )
+        hook = extensions.Hook(
+            "demo", extensions.Kind.MCP, "double", "meter.tools:twice"
+        )
+        with (
+            patch.object(extensions, "select", return_value=(hook,)),
+            patch.object(extensions, "hook_source", return_value=source),
+            patch.object(_mcp, "import_module") as load,
+            redirect_stdout(StringIO()) as output,
+        ):
+            tools = _mcp.ExtensionTools("demo", (), False)
+            tools.show()
+            self.assertIn("incomplete, verify at runtime", output.getvalue())
+            load.assert_not_called()
+            load.return_value = SimpleNamespace(__file__=str(source))
+            with (
+                patch.object(_mcp, "resolve", side_effect=ValueError("private")),
+                self.assertRaisesRegex(ValueError, "registration for double") as error,
+            ):
+                tools.bind("mcp")
+            self.assertNotIn("private", str(error.exception))

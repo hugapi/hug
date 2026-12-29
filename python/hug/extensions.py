@@ -149,6 +149,32 @@ def hook_source(hook: Hook) -> Path:
     return candidates[0]
 
 
+def check_target(hook: Hook) -> bool:
+    """Check source ownership and binding without importing the target.
+
+    Return False for re-exports and dynamic attributes awaiting runtime checks.
+    """
+    import symtable
+
+    path = hook_source(hook)
+    attr = hook.target.split(":")[1]
+    source = path.read_bytes()
+    tree = ast.parse(source, filename=str(path))
+    symbols = symtable.symtable(ast.unparse(tree), str(path), "exec")
+    if attr in symbols.get_identifiers():
+        binding = symbols.lookup(attr)
+        if binding.is_assigned() or binding.is_namespace():
+            return True
+        if binding.is_imported():
+            return False
+    if "__getattr__" in symbols.get_identifiers() or any(
+        isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)
+        for node in tree.body
+    ):
+        return False
+    raise ValueError(f"{hook.distribution}: missing target {hook.target}")
+
+
 def select(
     kind: Kind, distribution: str, names: tuple[str, ...] = ()
 ) -> tuple[Hook, ...]:
@@ -157,13 +183,13 @@ def select(
         raise ValueError("Select each hook once")
     available = {
         hook.name: hook
-        for hook in discover()
+        for hook in inventory()[0]
         if hook.kind == kind
         and _normalize(hook.distribution) == _normalize(distribution)
     }
     if not available:
         raise ValueError(
-            f"No {kind} hooks for {distribution}. Check hug extensions list."
+            f"No {kind} hooks for {distribution}. Run hug extensions check and inspect the installed package."
         )
     missing = set(names) - available.keys()
     if missing:

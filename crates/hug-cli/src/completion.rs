@@ -471,7 +471,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 }
             }
         }
-        ("mcp", Some(_)) => add("--preview --tool"),
+        ("mcp", Some(_)) => add("--preview --tool --explicit"),
         ("tui", _) => {
             if target.is_none() {
                 add("--page --sign-in --project-browser . stdlib");
