@@ -1369,3 +1369,61 @@ passed. Both engines repeated the projection, offline and upgrade trials.
 Chromium repeated the eight workflows including the PTY, 12 accessibility
 and overflow checks, failure cases and the Ledger progression. The previous
 independent review does not cover these calendar controls.
+
+### Reinstalling an active version and recovering a held switch
+
+Independent review of 1f9b3593..66bc244e identified two failure paths.
+Both reproduced on the installed wheel. The test in
+`browser_tests/unique_update.py` now installs B while A is active, then
+offers A again with mismatched assets. Both Chromium and Firefox previously
+lost A offline. With 7026efad, a failed atomic install removes only a newly
+created cache. Both browsers retained the edit in A, activated B after A
+closed and rolled back to A. An actual second registration under the
+first app's path also reopened after the server stopped.
+
+The Linux trial interrupted an explicit upgrade from a legacy rollback
+before replacing the active link. A routine apply previously changed 9 to
+11. The fix in 033b8d56 preserves the inferred hold before recording the
+application identity. Further independent reviews found that two-number
+holds conflicted with earlier launchers, and that retrying a half-finished
+switch with an older launcher could lose the hold on another interruption.
+
+Use the same trusted updater to recover a switch. Starting with 980ae7ec
+a switch between two held versions marks the cache as transitioning until
+the active link and the single-number hold agree. Older launchers report
+an incompatible application or data version during this window. Stop and
+use the trusted updater that started the switch. Do not delete the cache
+or its identity marker. Use `check` to see which build is active. Use
+`switch` with the desired cached build to finish. Normal release checks
+still require the same application ID, data version and publisher.
+
+A mixed trial used the updater from 66bc244e against a switch from 9 to
+10 interrupted before activation. Both an older switch and an older apply
+stopped. The current updater preserved 9, then explicitly selected 10.
+The earlier updater recognized the completed hold and switched to 11
+only on request. These checks cover process interruption, not power loss.
+
+The final review also identified a migration gap specific to eed0f452.
+That experimental launcher moved its identity aside while switching.
+2dae372a verifies the earlier marker against the app and data version,
+recovers the missing active bundle from a signed archive and restores the
+ordinary marker. An independent read-only review of 980ae7ec..2dae372a
+reported no further defects in that change. These reviews were scoped to
+the listed changes. They do not establish deployment readiness.
+
+The installed 2dae372a wheel passed the offline manual and wheel checks
+and 60 surface tests, including 16 Linux release tests. The same launcher
+template with a floor of 16 repeated the signed Pocket 16 and 17 private
+display trial without Python commands. Both archives and the disposable
+public key came from the earlier trial. The installer preserved the note,
+recovered a backup and protected a conflicting edit. Both browser engines
+repeated the offline, upgrade, projection and visit tests. Chromium
+repeated the other workflows, PTY, independent client and installed plugin.
+All 12 accessibility and overflow checks passed.
+
+The 2dae372a installed checks also covered 84 managed, 18 use-contract,
+six temporal, 11 nullable, four parity, five host, 13 Studio session, nine
+bundle, 12 storage uniqueness, 42 HOPE and eight interface fixture tests.
+For the optional tests, the paired environment supplied the Flutter wheel,
+MCP, Moto and Pillow. The missing-renderer case ran separately without
+Flutter. The HOPE index still points to 966e223. Both proposals are drafts.
