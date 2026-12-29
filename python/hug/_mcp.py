@@ -46,7 +46,7 @@ def _plan(fn, bridge):
     sig = signature(fn)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "serve", None, bridge)
-        _, _, result = _shape(sig.return_annotation, None)
+        _, _, result = _shape(sig.return_annotation, None, choices=True)
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))

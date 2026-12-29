@@ -34,6 +34,10 @@ Flutter and terminal editors submit repeated text for native item conversion.
 PATCH body fields can preserve a Python omission sentinel independently
 of nullability. The shared binder, OpenAPI, Local and HTTP clients keep
 omission distinct from null, false, zero and empty arrays.
+Typed clients compare string Literal and Enum choices before submission.
+Local and HTTP accept explicit flat Pydantic inputs without dumping the
+model. MCP advertises the allowed return choices. Client stubs use Literal
+without importing the service. Model reconstruction remains unsupported.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

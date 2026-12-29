@@ -7,10 +7,12 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
+from enum import EnumType
 from functools import lru_cache
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import (
+    Literal,
     NotRequired,
     Optional,
     Required,
@@ -22,6 +24,8 @@ from typing import (
 )
 from uuid import UUID
 
+from ._enums import Choices
+from ._models import is_model, public_fields
 from ._registry import _HTTP, UNSET, bindings
 from ._signatures import _hide_default
 from .types import local_iso
@@ -69,6 +73,44 @@ def _nullable(kind):
         if len(args) == 2 and NoneType in args:
             return next(t for t in args if t is not NoneType)
     return None
+
+
+def _model(kind):
+    return is_model(kind) and hasattr(kind, "model_fields")
+
+
+def _model_contract(kind):
+    """Use declared public inputs only. Never dump a model or run a factory."""
+    fields = public_fields(kind)
+    if not 1 <= len(fields) <= 512 or fields.keys() != kind.model_fields.keys():
+        raise TypeError("Use a closed public model without excluded fields.")
+    for name, hint in fields.items():
+        field = kind.model_fields[name]
+        if (
+            not _public(name)
+            or field.validation_alias is not None
+            or field.serialization_alias is not None
+        ):
+            raise TypeError("Use public model inputs without aliases.")
+        if hint not in _TYPES.values() and not _choice(hint):
+            raise TypeError(f"{name}: use scalar or string choice model inputs.")
+        if not field.is_required():
+            fields[name] = NotRequired[hint]
+    return TypedDict("Input", fields)
+
+
+def _choice(kind):
+    return get_origin(kind) is Literal or isinstance(kind, EnumType)
+
+
+def _options(values):
+    if (
+        not 1 <= len(values) <= 128
+        or any(type(value) is not str for value in values)
+        or len(set(values)) != len(values)
+    ):
+        raise TypeError("Use 1 to 128 distinct string choices.")
+    return frozenset(values)
 
 
 def _rows(kind):
@@ -120,6 +162,13 @@ def _shape(kind, depth=0, budget=None):
             kind.__required_keys__,
             {k: _shape(_field_type(v), depth + 1, budget) for k, v in fields.items()},
         )
+    if _choice(kind):
+        values = (
+            Choices(kind, "contract").members
+            if isinstance(kind, EnumType)
+            else get_args(kind)
+        )
+        return ("choices", _options(values))
     if kind in _ARRAYS:
         return list[_ARRAYS[kind]]
     if kind in _JSON:
@@ -159,7 +208,7 @@ def _input_default(kind, value, name):
     _check(kind, value, name)
 
 
-def described_type(spec, *, result=False):
+def described_type(spec, *, result=False, model_input=False):
     """Read closed Hug records without evaluating annotations or resolving references."""
     from ._snapshot import _SCALARS
 
@@ -191,7 +240,20 @@ def described_type(spec, *, result=False):
         if not result and type(tags) is list:
             if len(tags) != 2 or tags[1] != "null" or type(tags[0]) is not str:
                 raise ValueError("Expected a nullable input with one concrete type.")
-            return read(node | {"type": tags[0]}, depth + 1) | None
+            concrete = node | {"type": tags[0]}
+            if "enum" in concrete:
+                values = concrete["enum"]
+                if type(values) is not list or values.count(None) != 1:
+                    raise ValueError("Expected a nullable choice.")
+                concrete["enum"] = [v for v in values if v is not None]
+            return read(concrete, depth + 1) | None
+        if (
+            set(clean) == {"type", "enum"}
+            and tags == "string"
+            and type(clean["enum"]) is list
+        ):
+            _options(clean["enum"])
+            return Literal[tuple(clean["enum"])]
         # The published local-time schema distinguishes a wall clock
         # from plain text with a description rather than a format.
         if (
@@ -243,6 +305,9 @@ def described_type(spec, *, result=False):
                 if is_typeddict(item):
                     return list[item]
         else:
+            if model_input and clean in ({"type": "integer"}, {"type": "number"}):
+                # Pydantic omits int64 and double. Values still go through _check.
+                return int if tags == "integer" else float
             for kind in _JSON:
                 expected = (
                     _calendar_input(kind)
@@ -258,14 +323,14 @@ def described_type(spec, *, result=False):
     return read(spec, 0)
 
 
-def described_input(spec):
+def described_input(spec, *, model_input=False):
     if type(spec) is not dict:
         raise ValueError("Expected an input schema.")
     if "default" not in spec:
-        return described_type(spec)
+        return described_type(spec, model_input=model_input)
     node = spec.copy()
     default = node.pop("default")
-    kind = described_type(node)
+    kind = described_type(node, model_input=model_input)
     _input_default(kind, default, "input")
     return kind
 
@@ -304,6 +369,8 @@ def _value(kind, value, name, *, result=False, budget=None):
         }
     if not result:
         return _wire(kind, value, name)
+    if isinstance(kind, EnumType):
+        return Choices(kind, name).decode(value)
     if kind in _FORMATS or kind in _CALENDAR:
         from .types import convert
 
@@ -325,8 +392,21 @@ def _value(kind, value, name, *, result=False, budget=None):
 
 
 def _wire(kind, value, name, *, query=False):
+    if _model(kind):
+        if type(value) is not kind or value.__pydantic_extra__:
+            raise TypeError(f"{name}: expected the declared model without extras")
+        record = _model_contract(kind)
+        supplied = value.__pydantic_fields_set__
+        if (
+            not supplied <= record.__annotations__.keys()
+            or not supplied <= vars(value).keys()
+        ):
+            raise TypeError(f"{name}: unexpected or missing model fields")
+        return _value(record, {k: vars(value)[k] for k in supplied}, name)
     if _record(kind) or _nullable(kind) is not None:
         return _value(kind, value, name)
+    if isinstance(kind, EnumType):
+        return Choices(kind, name).encode(value)
     if kind in _ARRAYS and type(value) is get_origin(kind):
         if len(value) > 128:
             raise TypeError(f"{name}: expected up to 128 items")
@@ -341,8 +421,15 @@ def _wire(kind, value, name, *, query=False):
 
 
 def _matches(kind, spec, *, result=False, query=False):
-    if _record(kind) or _nullable(kind) is not None:
-        return not query and _shape(kind) == _shape(
+    if _model(kind):
+        return (
+            not query
+            and not result
+            and _shape(_model_contract(kind))
+            == _shape(described_type(spec, model_input=True))
+        )
+    if _choice(kind) or _record(kind) or _nullable(kind) is not None:
+        return (not query or _choice(kind)) and _shape(kind) == _shape(
             described_type(spec, result=True) if result else described_input(spec)
         )
     if kind in _ARRAYS:
@@ -433,6 +520,8 @@ class Operation:
                 )
                 or p.annotation not in _CALENDAR
                 and p.annotation not in _ARRAYS
+                and not _model(p.annotation)
+                and not _choice(p.annotation)
                 and not _record(p.annotation)
                 and _nullable(p.annotation) is None
                 and set(spec)
@@ -524,6 +613,10 @@ def http_fields(method, path, op):
 
 
 def _check(kind, value, name):
+    if get_origin(kind) is Literal:
+        if type(value) is not str or value not in get_args(kind):
+            raise TypeError(f"{name}: expected a declared string choice")
+        return
     if kind in _ARRAYS:
         if type(value) is not get_origin(kind) or len(value) > 128:
             raise TypeError(
@@ -564,6 +657,17 @@ def _plain_annotation(node, types):
     if (
         isinstance(node, ast.Subscript)
         and isinstance(node.value, ast.Name)
+        and types.get(node.value.id) is Literal
+    ):
+        nodes = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        if not all(isinstance(item, ast.Constant) for item in nodes):
+            raise TypeError("Use literal strings for client choices.")
+        values = tuple(item.value for item in nodes)
+        _options(values)
+        return Literal[values]
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
         and node.value.id == "tuple"
         and isinstance(node.slice, ast.Tuple)
         and len(node.slice.elts) == 2
@@ -584,7 +688,7 @@ def _plain_annotation(node, types):
     if (
         isinstance(node, ast.Name)
         and node.id in types
-        and types[node.id] not in (TypedDict, Required, NotRequired, Optional)
+        and types[node.id] not in (TypedDict, Required, NotRequired, Optional, Literal)
     ):
         return types[node.id]
     raise TypeError("Use supported scalar annotations in the client stub.")
@@ -597,6 +701,7 @@ def _stub(path):
     for node in ast.parse(path.read_bytes()).body:
         if isinstance(node, ast.ImportFrom) and not node.level:
             permitted = {
+                ("typing", "Literal"): Literal,
                 ("typing", "TypedDict"): TypedDict,
                 ("typing", "Required"): Required,
                 ("typing", "Optional"): Optional,
@@ -609,7 +714,7 @@ def _stub(path):
                 kind = permitted.get((node.module, imported.name))
                 if kind is None or imported.asname is not None:
                     raise ValueError(
-                        "Use unaliased TypedDict, Required, NotRequired, Optional, UUID, Decimal, date, time or datetime imports in client stubs."
+                        "Use unaliased Literal, TypedDict, Required, NotRequired, Optional, UUID, Decimal, date, time or datetime imports in client stubs."
                     )
                 types[imported.name] = kind
             continue
@@ -814,14 +919,21 @@ def install(client, interface, version=None, *, http=False):
             op.sig.return_annotation,
             *(p.annotation for p in op.sig.parameters.values()),
         ):
-            if _record(hint) or _nullable(hint) is not None:
+            if _choice(hint) or _record(hint) or _nullable(hint) is not None:
                 _shape(hint)
         result = _nullable(op.sig.return_annotation) or op.sig.return_annotation
-        if not _record(result) and result not in _JSON and result not in _ARRAYS:
+        if (
+            not _choice(result)
+            and not _record(result)
+            and result not in _JSON
+            and result not in _ARRAYS
+        ):
             raise TypeError(f"{op.name}: unsupported return contract")
         for k, p in op.sig.parameters.items():
             inner = _nullable(p.annotation)
             kind = inner or p.annotation
+            if _model(kind):
+                _shape(_model_contract(kind))
             if (
                 k.startswith("_")
                 or _hide_default(k)
@@ -832,8 +944,12 @@ def install(client, interface, version=None, *, http=False):
                 )
                 or (
                     kind not in _JSON
+                    and not _choice(kind)
                     and kind not in _ARRAYS
-                    and not (op.method in ("post", "patch") and _record(kind))
+                    and not (
+                        op.method in ("post", "patch")
+                        and (_record(kind) or _model(kind))
+                    )
                 )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
             ):
@@ -845,9 +961,9 @@ def install(client, interface, version=None, *, http=False):
             if p.default is not P.empty and not (
                 inner is not None and p.default is None
             ):
-                if kind not in _JSON:
+                if kind not in _JSON and not _choice(kind):
                     raise TypeError(f"{op.name}: unsupported default for {k}")
-                _check(kind, p.default, k)
+                _wire(kind, p.default, k)
         if version is not None and op.version != version:
             raise ValueError("Choose an explicitly versioned module contract.")
         selected[op.name] = op

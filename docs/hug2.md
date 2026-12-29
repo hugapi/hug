@@ -207,7 +207,9 @@ shape and restore nested UUID and Decimal values. Use `NotRequired[T]` for
 keys that may be omitted, or `Required[T]` inside a `total=False` record.
 A field typed as `T | None` accepts JSON null. Use `NotRequired[T | None]`
 to allow [both omission and null](use.md#distinguish-omission-from-null).
-Legacy model reconstruction still needs an explicit adapter.
+For string literals, enum members and flat Pydantic inputs, see
+[choice and model contracts](use.md#share-string-choices-and-model-inputs).
+Legacy model result reconstruction still needs an explicit adapter.
 For public parameters and dataclass inputs annotated with `Decimal` or
 `UUID`, declare native Python defaults such as `Decimal("1.20")` or
 `UUID(int=1)`. Hug publishes text in the schema and leaves omitted values

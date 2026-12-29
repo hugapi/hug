@@ -14,8 +14,10 @@ import threading
 import time
 import unittest
 from datetime import UTC
+from enum import Enum
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from unittest.mock import patch
 
 import hug
@@ -82,7 +84,6 @@ class Inventory(unittest.TestCase):
 
     def test_description_envelopes(self):
         from dataclasses import dataclass
-        from typing import Literal
 
         app = hug.Group()
 
@@ -128,6 +129,202 @@ class Inventory(unittest.TestCase):
         self.assertEqual(request("/mix/{n}", "post")(n=2, delta=1).data, {"value": 3})
         self.assertEqual(request("/update", "put")(n=2).data, 2)
         self.assertEqual(request("/remove/{n}", "delete")(n=1).data, 1)
+
+    def choice_contract(self):
+        class Role(Enum):
+            VIEW = "view"
+            EDIT = "edit"
+
+            @classmethod
+            def _missing_(cls, value):
+                raise AssertionError("Do not resolve unknown members")
+
+        app = hug.Group()
+
+        @app.patch("/role")
+        def assign(
+            role: Role = hug.UNSET, mode: Literal["auto", "manual"] | None = hug.UNSET
+        ) -> Role:
+            if mode is None:
+                return Role.VIEW
+            return Role.EDIT if role is hug.UNSET else role
+
+        @app.get("/mode")
+        def select_mode(
+            mode: Literal["auto", "manual"] = "auto",
+        ) -> Literal["auto", "manual"]:
+            return mode
+
+        return app, Role
+
+    def check_choices(self, client, role):
+        self.assertIs(client.assign(), role.EDIT)
+        self.assertIs(client.assign(role.VIEW, "manual"), role.VIEW)
+        self.assertIs(client.assign(role.EDIT, None), role.VIEW)
+        self.assertEqual(client.select_mode(), "auto")
+        self.assertEqual(client.select_mode("manual"), "manual")
+        with patch.object(client, "_describe") as describe:
+            for args in [("edit",), (None,), (role.EDIT, "bad")]:
+                with self.assertRaises((TypeError, ValueError)):
+                    client.assign(*args)
+            describe.assert_not_called()
+
+    def test_patch_choices(self):
+        app, role = self.choice_contract()
+        client = Local(app)
+        self.check_choices(client, role)
+        doc = hug.openapi(app)
+        operation = doc["paths"]["/role"]["patch"]
+        request = client.operation(doc, operation["operationId"])
+        self.assertEqual(request(role="view", mode=None).data, "view")
+        with self.assertRaises(TypeError):
+            request(mode="unexpected")
+        for change in ("result", "input", "missing null", "duplicate", "extra"):
+            doc = hug.openapi(app)
+            op = doc["paths"]["/role"]["patch"]
+            props = op["requestBody"]["content"]["application/json"]["schema"][
+                "properties"
+            ]
+            if change == "result":
+                op["responses"]["200"]["content"]["application/json"]["schema"][
+                    "enum"
+                ].append("owner")
+            elif change == "input":
+                props["role"]["enum"].remove("view")
+            elif change == "missing null":
+                props["mode"]["enum"].remove(None)
+            elif change == "duplicate":
+                props["mode"]["enum"].append("manual")
+            else:
+                props["role"]["pattern"] = ".*"
+            with (
+                self.subTest(change=change),
+                patch.object(client, "_describe", return_value=doc),
+                patch.object(client, "_submit") as send,
+            ):
+                with self.assertRaises(ValueError):
+                    client.assign()
+                send.assert_not_called()
+        with (
+            patch.object(
+                client, "_invoke", return_value=use.Response("owner", 200, {})
+            ),
+            self.assertRaisesRegex(TypeError, "Check effects"),
+        ):
+            client.assign()
+
+    def choice_stub(self):
+        self.stub.write_text(
+            "from typing import Literal\n"
+            'def choose(mode: Literal["low","high"]) -> Literal["high","low"]: ...'
+        )
+
+    def test_choice_stub(self):
+        app = hug.Group()
+
+        @app.post("/choose")
+        def choose(mode: Literal["low", "high"]) -> Literal["low", "high"]:
+            return mode
+
+        self.choice_stub()
+        client = Local(app, interface=self.stub)
+        self.assertEqual(client.choose("low"), "low")
+        with self.assertRaises(TypeError):
+            client.choose("medium")
+        with patch.object(use, "Execution") as connect:
+            with self.assertRaisesRegex(ValueError, "scalar contracts"):
+                use.Socket(self.root / "unused.sock", interface=self.stub).choose("low")
+            connect.assert_not_called()
+        for expr in [
+            "print(1)",
+            "1",
+            '"a","a"',
+            ",".join(repr(str(i)) for i in range(129)),
+        ]:
+            self.stub.write_text(
+                f"from typing import Literal\ndef choose(mode: Literal[{expr}]) -> str: ..."
+            )
+            with self.assertRaises(TypeError):
+                Local(app, interface=self.stub)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_choice_mcp(self):
+        self.choice_stub()
+        (self.root / "modes.py").write_text(
+            'from typing import Literal\ndef choose(mode: Literal["low","high"]) -> Literal["low","high"]:\n    return mode\n'
+        )
+        client = self.select("mcp", 'script="modes.py"')
+        self.assertEqual(client.choose("high"), "high")
+
+    @unittest.skipUnless(importlib.util.find_spec("pydantic"), "optional Pydantic")
+    def test_patch_model(self):
+        from pydantic import VERSION
+
+        if not VERSION.startswith("2.") or int(VERSION.split(".")[1]) < 12:
+            self.skipTest("needs pydantic>=2.12,<3")
+        from pydantic import BaseModel, Field, model_serializer
+
+        class Update(BaseModel):
+            units: int
+            mode: Literal["new", "used"]
+            label: str = "server"
+
+            @model_serializer
+            def dump(self):
+                raise AssertionError("Never serialize the whole instance")
+
+        app = hug.Group()
+        calls = []
+
+        @app.patch("/apply")
+        def apply(change: Update = hug.UNSET) -> str:
+            if change is hug.UNSET:
+                return "absent"
+            calls.append(change.model_fields_set)
+            return change.label
+
+        client = Local(app)
+        self.assertEqual(client.apply(), "absent")
+        item = Update(units=0, mode="new")
+        self.assertEqual(client.apply(item), "server")
+        self.assertEqual(client.apply(Update(units=3, mode="used", label="")), "")
+        self.assertEqual(calls, [{"units", "mode"}, {"units", "mode", "label"}])
+        with patch.object(client, "_describe") as describe:
+            for invalid in (
+                None,
+                {},
+                Update.model_construct(units=True, mode="new"),
+                Update.model_construct(mode="used"),
+            ):
+                with self.assertRaises(TypeError):
+                    client.apply(invalid)
+            describe.assert_not_called()
+        doc = hug.openapi(app)
+        dynamic = client.operation(doc, doc["paths"]["/apply"]["patch"]["operationId"])
+        self.assertEqual(dynamic(change={"units": 1, "mode": "used"}).data, "server")
+        with self.assertRaises(TypeError):
+            dynamic(change={"units": True, "mode": "used"})
+        body = doc["paths"]["/apply"]["patch"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        body["properties"]["change"]["required"].append("label")
+        with (
+            patch.object(client, "_describe", return_value=doc),
+            patch.object(client, "_submit") as send,
+        ):
+            with self.assertRaises(ValueError):
+                client.apply(item)
+            send.assert_not_called()
+
+        class Private(BaseModel):
+            internal: str = Field(exclude=True)
+
+        @app.patch("/private")
+        def save(row: Private) -> str:
+            raise AssertionError
+
+        with self.assertRaisesRegex(TypeError, "excluded"):
+            Local(app, interface=app)
 
     def patch_contract(self, calls):
         app = hug.Group()
@@ -1328,6 +1525,8 @@ def order(items: list[Input]) -> list[Output]: ...
             patch_calls = []
             changes = self.patch_contract(patch_calls)
             combined.include(changes)
+            choices, role = self.choice_contract()
+            combined.include(choices)
             app = Application(combined, host=endpoint)
             server = uvicorn.Server(
                 uvicorn.Config(app, lifespan="on", ws="none", log_level="error")
@@ -1342,6 +1541,7 @@ def order(items: list[Input]) -> list[Output]: ...
                     time.sleep(0.01)
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
+                self.check_choices(use.HTTP(url, interface=choices), role)
                 tuples = use.HTTP(url, interface=self.tuple_stub())
                 self.assertEqual(tuples.reverse((1, 2)), (2, 1))
                 versioned = use.HTTP(url, interface=mounted, version=2)

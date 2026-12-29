@@ -213,6 +213,47 @@ budget of 65,536 steps including list entries. Keep larger transfers paged.
 A malformed success response fails after submission. Check the effects
 before retrying. Execution sockets and AWS still require scalar operations.
 
+## Share string choices and model inputs
+
+A client with the route definitions can use the same enum members as the
+handler. Omit the argument to leave a value unchanged.
+
+```python
+from enum import Enum
+from typing import Literal
+import hug
+
+class Role(Enum):
+    VIEW = "view"
+    EDIT = "edit"
+
+routes = hug.Group()
+
+@routes.patch("/role")
+def assign(role: Role = hug.UNSET) -> Literal["keep", "view", "edit"]:
+    return "keep" if role is hug.UNSET else role.value
+
+client = hug.use.Local(routes)
+assert client.assign() == "keep"
+assert client.assign(Role.EDIT) == "edit"
+```
+
+Local, HTTP and named MCP clients compare the full set of choices before
+calling the operation. The order may differ. Contracts support 1 to 128
+distinct strings. In a POST stub, import `Literal` from `typing` and write
+`def choose(mode: Literal["low", "high"]) -> Literal["low", "high"]: ...`.
+Pass strings for literals and enum members for enum annotations. A client
+bound only to the OpenAPI document takes strings for either declaration.
+
+For a named POST or PATCH body field annotated with a Pydantic 2.12 model,
+pass an instance of that exact class to the route-based client. It copies
+explicitly supplied fields and leaves defaults to the server. It never
+calls model serializers. Use public, unaliased fields with plain str, int,
+bool, float or string choices. Exclusions, nested models, custom constraints
+and model result reconstruction need a separate contract. Use a public
+`TypedDict` for projected records. Execution sockets and AWS require their
+scalar contracts.
+
 ## Contracts and failures
 
 * Select clients directly with `hug.use.Local(api.routes)`,

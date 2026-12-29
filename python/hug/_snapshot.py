@@ -38,7 +38,7 @@ _SCALARS = {
 }
 
 
-def _shape(annotation, include, *, for_openapi=False):
+def _shape(annotation, include, *, for_openapi=False, choices=False):
     """Describe selected fields once for both diff and response schemas."""
     from ._marshmallow import is_schema, plan
     from .types import result_type
@@ -121,7 +121,7 @@ def _shape(annotation, include, *, for_openapi=False):
         if isinstance(hint, EnumType) or (
             origin is Literal and args and all(type(value) is str for value in args)
         ):
-            if for_openapi:
+            if for_openapi or choices:
                 from ._enums import Choices
 
                 values = (

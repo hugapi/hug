@@ -164,7 +164,7 @@ class Service:
                     and spec.get("items", {}).get("type") == "object"
                 )
             ):
-                return described_input(spec)
+                return described_input(spec, model_input=True)
             if spec.get("type") == "array":
                 for option in _LISTS:
                     if _matches(option, spec, query=query):
@@ -576,15 +576,18 @@ class Execution:
 
 
 def _execute(op, values, **options):
-    from ._contracts import _ARRAYS, _nullable, _record
+    from ._contracts import _ARRAYS, _choice, _model, _nullable, _record
     from ._execution import digest, encode
 
     if (
-        _record(op.sig.return_annotation)
+        _choice(op.sig.return_annotation)
+        or _record(op.sig.return_annotation)
         or _nullable(op.sig.return_annotation) is not None
         or op.sig.return_annotation in _ARRAYS
         or any(
-            _record(p.annotation)
+            _choice(p.annotation)
+            or _model(p.annotation)
+            or _record(p.annotation)
             or _nullable(p.annotation) is not None
             or p.annotation in _ARRAYS
             for p in op.sig.parameters.values()

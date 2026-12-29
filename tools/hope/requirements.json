@@ -4367,6 +4367,7 @@
       "tests/test_use_contracts.py::Inventory.test_mounted_version_contract",
       "tests/test_use_contracts.py::Inventory.test_scalar_lists",
       "tests/test_use_contracts.py::Inventory.test_scalar_tuples",
+      "tests/test_use_contracts.py::Inventory.test_choice_stub",
       "tests/test_use_contracts.py::Inventory.test_optional_tuple",
       "tests/test_use_contracts.py::Inventory.test_native_defaults",
       "tests/test_use_contracts.py::Inventory.test_nullable_records",
@@ -11290,6 +11291,7 @@
       "tests/test_groups.py::GroupResources.test_unset_stays_on_patch_body",
       "tests/test_asgi.py::Bridge.test_patch_omission_keeps_provider_and_validation",
       "tests/test_use_contracts.py::Inventory.test_patch_contract",
+      "tests/test_use_contracts.py::Inventory.test_patch_choices",
       "tests/test_use_contracts.py::Inventory.test_patch_policy_before_change"
     ],
     "gap": ""
