@@ -98,43 +98,29 @@ def _shape(annotation, include):
 @planning()
 def openapi(path, name, load, select, handler):
     """Export only explicitly registered JSON operations to local stdout."""
-    from . import _native
+    from ._openapi import _document, _plans
 
-    paths = {}
     try:
         with open(os.devnull, "w") as sink, redirect_stdout(sink):
-            for fn, entry in select(load(path), "runtime", name):
-                if entry.kind not in ("get", "post"):
-                    continue
-                signature = resolved_signature(fn)
-                plan = handler(fn, signature, "dev", entry, None)
-                _, _, result = _shape(signature.return_annotation, entry.include)
-                operation = _native.openapi_operation(
-                    plan, entry.kind, entry.name, json.dumps(result), entry.timeout_ms
-                )
-                paths.setdefault(entry.name, {})[entry.kind] = json.loads(operation)
+            target = load(path)
+            entries = (entry for _, entry in select(target, "runtime", name))
+            settings = vars(target).get("__hug_docs__") or {}
+            document = _document(
+                _plans(entries, handler),
+                settings.get("title") or path.stem,
+                settings.get("version") or "unversioned",
+            )
+            encoded = json.dumps(document, sort_keys=True)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - trusted imports can raise with private data
         print(
             f"Cannot export OpenAPI ({type(exc).__name__}). Try hug check --runtime {path.name}",
             file=sys.stderr,
         )
         return 1
-    if not paths:
-        print(
-            "No registered JSON routes selected. Choose a @hug.get or @hug.post function.",
-            file=sys.stderr,
-        )
+    if not document["paths"]:
+        print("No registered HTTP operations selected.", file=sys.stderr)
         return 1
-    print(
-        json.dumps(
-            {
-                "openapi": "3.1.0",
-                "info": {"title": path.stem, "version": "unversioned"},
-                "paths": paths,
-            },
-            sort_keys=True,
-        )
-    )
+    print(encoded)
     return 0
 
 

@@ -1,0 +1,166 @@
+"""Describe explicitly registered HTTP operations without invoking callbacks."""
+
+import json
+import re
+from http import HTTPStatus
+
+from ._examples import examples
+from ._projection import planning
+from ._signatures import signature
+from ._snapshot import _shape, output_shape
+
+_HTTP = {"get", "post", "put", "patch", "delete", "head", "options", "stream"}
+_JSON = "application/json"
+
+
+def _native_operation(entry, plan, method, result):
+    from . import _native
+
+    return json.loads(
+        _native.openapi_operation(
+            plan, method, entry.name, json.dumps(result), entry.timeout_ms
+        )
+    )
+
+
+def _inputs(entry, plan, result):
+    # Keep both body and URL encodings (especially nullable values and arrays)
+    # in the native generator. The registration only selects their locations.
+    body = entry.kind in ("post", "put", "patch")
+    op = _native_operation(entry, plan, "post" if body else "get", result)
+    locations = getattr(entry, "inputs", {})
+    if body and locations:
+        schema = op["requestBody"]["content"][_JSON]["schema"]
+        for param in _native_operation(entry, plan, "get", {})["parameters"]:
+            name = param["name"]
+            if name in locations and param["in"] != "path":
+                del schema["properties"][name]
+                if name in schema["required"]:
+                    schema["required"].remove(name)
+                op.setdefault("parameters", []).append(param)
+
+    cases = [case for case in examples(entry.function) if case.kind != "raises"]
+    for param in op.get("parameters", ()):
+        name = param["name"]
+        if name in locations:
+            param["in"], param["name"] = locations[name]
+        samples = {
+            f"case{i}": {"value": case.inputs[name]}
+            for i, case in enumerate(cases, 1)
+            if case.inputs.get(name) is not None
+        }
+        if samples:
+            param["examples"] = samples
+    if body and cases:
+        media = op["requestBody"]["content"][_JSON]
+        media["examples"] = {
+            f"case{i}": {
+                "value": {
+                    k: v
+                    for k, v in case.inputs.items()
+                    if k in media["schema"]["properties"]
+                }
+            }
+            for i, case in enumerate(cases, 1)
+        }
+    return op
+
+
+def _responses(entry, op, result):
+    responses = op["responses"]
+    success = responses.pop("200")
+    status = getattr(entry, "status", 200)
+    if entry.kind == "stream":
+        success = {
+            "description": "One JSON value per line",
+            "content": {
+                "application/x-ndjson": {
+                    "schema": {"type": "string"},
+                    "x-hug-item-schema": result,
+                }
+            },
+        }
+    responses[str(status)] = success
+    responses.setdefault("403", {"description": "Access denied"})
+    responses.setdefault("500", {"description": "Operation failed"})
+    if "requestBody" in op:
+        responses.setdefault("413", {"description": "Request body too large"})
+    for code, annotation in getattr(entry, "responses", {}).items():
+        reason = (
+            HTTPStatus(code).phrase
+            if code in HTTPStatus._value2member_map_
+            else "Application response"
+        )
+        response = {"description": reason}
+        if annotation is not None:
+            response["content"] = {_JSON: {"schema": _shape(annotation, None)[2]}}
+        responses[str(code)] = response
+    for code, response in responses.items():
+        if entry.kind == "head" or code in ("204", "205", "304"):
+            response.pop("content", None)
+
+
+def _document(entries, title, version):
+    paths = {}
+    ids = set()
+    schemes = {}
+    for entry, plan in entries:
+        if entry.kind not in _HTTP:
+            continue
+        method = "get" if entry.kind == "stream" else entry.kind
+        path = entry.name
+        methods = paths.setdefault(path, {})
+        if method in methods:
+            raise ValueError(f"Duplicate operation {method.upper()} {path}")
+        identifier = getattr(entry, "operation_id", None) or (
+            method + "_" + (re.sub("[^a-zA-Z0-9]+", "_", path).strip("_") or "root")
+        )
+        if identifier in ids:
+            raise ValueError(
+                f"Duplicate operation ID {identifier!r}. Set operation_id explicitly."
+            )
+        ids.add(identifier)
+        result = output_shape(signature(entry.function), entry)[2]
+        op = _inputs(entry, plan, result)
+        op["operationId"] = identifier
+        op["description"] = op["description"].partition(">>>")[0].rstrip()
+        if getattr(entry, "tags", None):
+            op["tags"] = list(entry.tags)
+        if getattr(entry, "security", None):
+            for name, scheme in entry.security.items():
+                if schemes.setdefault(name, dict(scheme)) != scheme:
+                    raise ValueError(f"Conflicting security scheme {name!r}")
+            op["security"] = [{name: [] for name in entry.security}]
+        _responses(entry, op, result)
+        methods[method] = op
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": title, "version": version},
+        "paths": paths,
+    }
+    if schemes:
+        document["components"] = {"securitySchemes": schemes}
+    return document
+
+
+def _plans(entries, handler):
+    for entry in entries:
+        if entry.kind in _HTTP:
+            fn = entry.function
+            yield entry, handler(fn, signature(fn), "dev", entry, None)
+
+
+@planning()
+def openapi(group, *, title=None, version=None):
+    """Build an OpenAPI 3.1 document for a trusted application or group."""
+    from ._worker import _handler
+
+    settings = getattr(group, "__hug_docs__", None) or {}
+    return _document(
+        _plans(group.__hug_bindings__, _handler),
+        title or settings.get("title") or getattr(group, "title", None) or "Hug API",
+        version
+        or settings.get("version")
+        or getattr(group, "version", None)
+        or "unversioned",
+    )
