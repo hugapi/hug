@@ -62,36 +62,60 @@ def check_served_validation(entry):
         )
 
 
-def _migration_response(scheme, path, pairs):
+def _migration_response(app, scheme, path, pairs):
     """Reject a reserved route without parsing its body or invoking user code."""
+    import re
+
     from ._local import Request
+    from ._response import _TOKEN
     from .authentication import _Challenge, _credentials
+    from .middleware import CORSMiddleware
 
     fields = Message()
     fields["content-type"] = "application/json; charset=utf-8"
     fields["cache-control"] = "no-store"
+    # This precedes native binding. Keep the ASGI budget and allow HTAB
+    # in field values, as the native parser does.
+    if (
+        len(pairs) > 100
+        or any(not isinstance(v, str) for _, v in pairs)
+        or sum(len(k) + len(v) for k, v in pairs) > 16384
+        or any(
+            not re.fullmatch(_TOKEN, k) or not re.fullmatch(r"[ -~\t]*", v)
+            for k, v in pairs
+        )
+    ):
+        return TestResponse(400, fields, b"")
+    request = Request(path, pairs)
+    if len(request.headers) != len(pairs) or (
+        scheme == "api_key" and "authorization" in request.headers
+    ):
+        return TestResponse(400, fields, b"")
+    if request.get_header("host", "127.0.0.1:0") != "127.0.0.1:0":
+        return TestResponse(403, fields, b"")
+    # Apply only the built-in allowlist. Custom hooks and subclasses may
+    # depend on application context and cannot run for a reserved route.
+    origin = request.get_header("origin")
+    cors = [
+        hook.source
+        for hook in vars(app).get("__hug_middleware__", ())
+        if type(hook.source) is CORSMiddleware and origin in hook.source.origins
+    ]
+    if origin not in (None, "http://127.0.0.1:0") and not cors:
+        return TestResponse(403, fields, b"")
+
+    response = TestResponse(
+        501, fields, b'{"error":"This operation requires migration."}'
+    )
     if scheme:
-        # This response precedes native binding. Keep the ASGI header budget
-        # and reject ambiguous credentials here as on a live operation.
-        if (
-            len(pairs) > 100
-            or any(not isinstance(v, str) for _, v in pairs)
-            or sum(len(k) + len(v) for k, v in pairs) > 16384
-        ):
-            return TestResponse(400, fields, b"")
-        request = Request(path, pairs)
-        if (
-            len(request.headers) != len(pairs)
-            or (scheme == "api_key" and "authorization" in request.headers)
-            or any(not v.isascii() or not v.isprintable() for _, v in pairs)
-        ):
-            return TestResponse(400, fields, b"")
         try:
             _credentials(scheme, request)
         except _Challenge as error:
             failure, fields["www-authenticate"] = error.response()
-            return TestResponse(401, fields, _json.dumps(failure).encode())
-    return TestResponse(501, fields, b'{"error":"This operation requires migration."}')
+            response = TestResponse(401, fields, _json.dumps(failure).encode())
+    for hook in cors:
+        CORSMiddleware.process_response(hook, request, response)
+    return response
 
 
 def _unavailable(*args, **kwargs):
@@ -434,7 +458,7 @@ class TestClient:
             route = (method.upper(), path.partition("?")[0])
             if unavailable is None and route in self.legacy_issues:
                 return _migration_response(
-                    self._bridge.migration_auth[route], route[1], pairs
+                    self.app, self._bridge.migration_auth[route], route[1], pairs
                 )
             content, pairs = decode(
                 content or b"",

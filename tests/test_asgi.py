@@ -256,6 +256,7 @@ def sink():
             headers = (
                 HOST,
                 (b"x-api-version", b"2"),
+                (b"user-agent", b"demo\tclient"),
                 (b"content-type", b"application/json"),
             )
             if auth:

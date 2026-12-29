@@ -2234,6 +2234,12 @@ def dumped()->Sample():return {"n":2,"internal":1}
         ):
             for path, headers, status in [
                 ("/basic", {}, 401),
+                ("/basic", {"User-Agent": "demo\ttest"}, 401),
+                ("/basic", {"Authorization": "a\tb"}, 401),
+                ("/basic", {"Host": "elsewhere"}, 403),
+                ("/basic", {"Origin": "http://elsewhere"}, 403),
+                ("/basic", {"X A": "invalid"}, 400),
+                ("/basic", {"X-A": "invalid\nvalue"}, 400),
                 ("/basic?password=private", {"authorization": "Basic !!!"}, 401),
                 ("/basic", {"authorization": "Basic YTpi"}, 501),
                 ("/basic", [("authorization", "a"), ("Authorization", "b")], 400),
@@ -2259,6 +2265,66 @@ def dumped()->Sample():return {"n":2,"internal":1}
                 client.get("/key", headers={"Authorization": "demo"}).status_code, 400
             )
         self.assertFalse(events)
+
+    def test_reserved_and_live_challenges(self):
+        module = ModuleType("reserved_cors")
+        with fixture_modules(module):
+            exec(  # noqa: S102 - isolated registration fixture
+                """import hug
+events=[]
+api=hug.API(__name__)
+api.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://ok.example"))
+@hug.request_middleware()
+def observe(request,response):
+    events.append(request.path)
+
+def verify(*args):
+    events.append("verify")
+    return True
+
+def register(scheme):
+    check = scheme(verify)
+    @hug.get("/reserved/" + scheme.__name__,requires=check)
+    def reserved(password:str):
+        events.append("reserved")
+    @hug.get("/live/" + scheme.__name__,requires=check)
+    def live():
+        events.append("live")
+for scheme in (hug.auth.basic,hug.auth.bearer,hug.auth.token,hug.auth.api_key):
+    register(scheme)
+""",
+                vars(module),
+            )
+            with (
+                self.assertWarns(RuntimeWarning),
+                hug.TestClient(module, legacy_http=True) as client,
+            ):
+                for scheme in ("basic", "bearer", "token", "api_key"):
+                    headers = {
+                        "Origin": "https://ok.example",
+                        "User-Agent": "test\tclient",
+                    }
+                    live = client.get("/live/" + scheme, headers=headers)
+                    reserved = client.get("/reserved/" + scheme, headers=headers)
+                    self.assertEqual(
+                        (live.status_code, reserved.status_code), (401, 401)
+                    )
+                    self.assertEqual(reserved.json(), live.json())
+                    for key in (
+                        "www-authenticate",
+                        "access-control-allow-origin",
+                        "vary",
+                        "access-control-max-age",
+                    ):
+                        self.assertIn(key, live.headers)
+                        self.assertEqual(reserved.headers[key], live.headers[key])
+                self.assertEqual(
+                    module.events,
+                    [
+                        "/live/" + name
+                        for name in ("basic", "bearer", "token", "api_key")
+                    ],
+                )
 
     def test_legacy_context_and_challenges(self):
         api = ModuleType("mounted_legacy_api")

@@ -785,8 +785,12 @@ a runtime warning and exposes `client.legacy_issues[(method, path)]` after
 startup. Requests to the exact route normally receive 501. When the first
 requirement is a built-in Basic, bearer, token or API key check, Hug can
 challenge a missing or malformed credential with 401 using the same header
-parser as a live route. Duplicate headers or conflicting authorization on
-an API key route receive 400. A syntactically valid header still receives
+parser as a live Hug 3 route. The legacy client uses the ASGI limit of
+100 headers and 16 KiB of header names and values on reserved routes.
+Duplicate headers or conflicting authorization on an API key route receive
+400. A foreign Host or unlisted Origin receives 403. The built-in
+`CORSMiddleware` applies its exact origin allowlist without running custom
+middleware or subclasses. A syntactically valid header still receives
 501. This says nothing about whether the credential is valid. Hug never
 runs the verifier, context factory, policy callbacks or handler on these
 reserved paths. A custom requirement or wrapper in first position keeps
@@ -822,7 +826,7 @@ modules and examples without an independent probe.
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | Basic success, missing, invalid and malformed credentials, and missing and invalid API keys and tokens match. The separate login operation requires migration. |
 | Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
-| SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes return the original challenges for missing and malformed Basic headers. Accepting public passwords still requires migration. |
+| SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes match for missing credentials. The first also matches for `Basic` and the second for `Basic !!!`. Accepting public passwords still requires migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 | Matplotlib | The Agg backend produces the same PNG length and SHA-256 in both pinned environments. |
 | TinyDB | Each process starts with an empty database. Basic and API key challenges match, including 401 with a missing job ID. No user or key is created. |
@@ -855,7 +859,9 @@ that public password input with 501. For SQLAlchemy user creation the
 differential checks both endpoints with missing credentials and one
 malformed Basic header per endpoint. All four 401 responses match,
 including the body, content type and challenge. The user count remains
-unchanged. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+unchanged. Other malformed credentials can produce different messages
+and challenge casing. Hug 3 keeps strict Base64 decoding, including
+rejection of embedded non-alphabet characters before verification. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
 and uses the compatibility test helper. The selected dependency pins are
 fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
 They are optional to the installed Hug 3 framework. The managed tutorial
