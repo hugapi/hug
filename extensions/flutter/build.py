@@ -22,6 +22,7 @@ INPUTS = (
     "flutter/.metadata",
     "LICENSE",
     "tools/check_wheel.py",
+    "tools/check_extension_boundaries.py",
     "tools/build_flutter.sh",
     "tools/build_flutter_wheel.py",
 )

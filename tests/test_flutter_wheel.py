@@ -52,6 +52,12 @@ class FlutterWheel(unittest.TestCase):
     def build(self):
         return PACK["build"](self.out, self.root)
 
+    def test_reject_private_import_before_copying_wheel(self):
+        (self.app / "runtime.py").write_text("from hug import _native")
+        with self.assertRaisesRegex(SystemExit, "runtime.py:1"):
+            self.build()
+        self.assertFalse(list(self.out.glob("*.whl")))
+
     def test_deterministic_offline_pair_omits_scratch_files_and_preserves_runner(self):
         (self.web / "notes.txt").write_bytes(b"private")
         wheel = self.build()

@@ -16,9 +16,14 @@ def _name(node, aliases):
         return f"{_name(node.value, aliases)}.{node.attr}"
     if isinstance(node, ast.Call):
         function = _name(node.func, aliases)
-        if function == "getattr" and len(node.args) >= 2:
+        if function in {"getattr", "builtins.getattr"} and len(node.args) >= 2:
             return f"{_name(node.args[0], aliases)}.{_literal(node.args[1])}"
-        if function in {"__import__", "import_module", "importlib.import_module"}:
+        if function in {
+            "__import__",
+            "builtins.__import__",
+            "import_module",
+            "importlib.import_module",
+        }:
             kwargs = {kw.arg: kw.value for kw in node.keywords}
             name = _literal(node.args[0] if node.args else kwargs.get("name"))
             if name.startswith("."):
@@ -43,39 +48,67 @@ def _literal(node):
     )
 
 
-def violations(source):
-    tree = ast.parse(source)
-    aliases = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    aliases[alias.asname] = alias.name
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-        elif isinstance(node, ast.Assign):
-            value = _name(node.value, aliases)
-            if value == "hug" or value.startswith("hug."):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        aliases[target.id] = value
+class _Boundary(ast.NodeVisitor):
+    """Follow literal bindings in source order, isolating function parameters."""
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            names = [f"{node.module}.{a.name}" for a in node.names]
-        elif isinstance(node, (ast.Attribute, ast.Call)):
-            names = [_name(node, aliases)]
-        else:
-            continue
-        if any(
-            name.startswith("hug.")
-            and any(part.startswith("_") for part in name.split("."))
-            for name in names
+    def __init__(self):
+        self.aliases = {}
+        self.errors = []
+
+    def inspect(self, node, name):
+        if name.startswith("hug.") and any(
+            part.startswith("_") and part not in {"__name__", "__doc__", "__module__"}
+            for part in name.split(".")
         ):
-            yield node.lineno
+            self.errors.append(node.lineno)
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            self.inspect(node, alias.name)
+            if alias.asname:
+                self.aliases[alias.asname] = alias.name
+
+    def visit_ImportFrom(self, node):
+        if not node.level:
+            for alias in node.names:
+                name = f"{node.module}.{alias.name}"
+                self.inspect(node, name)
+                self.aliases[alias.asname or alias.name] = name
+
+    def visit_FunctionDef(self, node):
+        outer = self.aliases
+        self.aliases = outer.copy()
+        for arg in ast.iter_child_nodes(node.args):
+            if isinstance(arg, ast.arg):
+                self.aliases[arg.arg] = ""
+        self.generic_visit(node)
+        self.aliases = outer
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+
+    def visit_Assign(self, node):
+        self.generic_visit(node)
+        value = _name(node.value, self.aliases)
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name) and value:
+                self.aliases[target.id] = value
+
+    visit_AnnAssign = visit_Assign
+    visit_NamedExpr = visit_Assign
+
+    def visit_Attribute(self, node):
+        self.inspect(node, _name(node, self.aliases))
+        self.generic_visit(node)
+
+    visit_Call = visit_Attribute
+
+
+def violations(source):
+    visitor = _Boundary()
+    visitor.visit(ast.parse(source))
+    return visitor.errors
 
 
 def _archive(path):

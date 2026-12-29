@@ -123,6 +123,8 @@ def mode(name):
 
 def verify(wheel, root=ROOT):
     """Check the exact build inputs, executable bit, native ABI and RECORD."""
+    boundary = runpy.run_path(str(ROOT / "tools/check_extension_boundaries.py"))
+    boundary["check"](root, [str(wheel)])
     sources = inputs(root)
     names = set(sources) | set(GENERATED) | {RECORD}
     with ZipFile(wheel) as archive:

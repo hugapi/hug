@@ -22,9 +22,20 @@ class Boundary(unittest.TestCase):
         module = root / "extensions/demo/src/demo/nested/widget.py"
         module.parent.mkdir(parents=True)
         module.write_text("from . import _local\nfrom hug.extensions import Widget\n")
+        module.write_text(
+            "from hug.extensions import Widget\n"
+            "name = Widget.__name__\n"
+            "def other(Widget): return Widget._helper()\n"
+        )
         check(root)
         for snippet in (
             "from hug import _native",
+            "def f():\n if True:\n  import hug as h\n api = h.extensions\n api._settings()",
+            'import hug, builtins\nbuiltins.getattr(hug, "_native")',
+            'from builtins import getattr\ngetattr(hug, "_native")',
+            'import builtins\nbuiltins.__import__("hug._native")',
+            "api: object = hug.extensions\napi._settings()",
+            "if (api := hug.extensions): api._settings()",
             "from hug import extensions as e\ne._settings()",
             "from hug import extensions\nextensions._settings()",
             "import hug._native as native",
