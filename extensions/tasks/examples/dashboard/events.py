@@ -47,7 +47,11 @@ def _update(event):
 @hug.mcp()
 def history(job: str, offset: int = 0) -> list[Update]:
     """Read one page without waiting. Resume after the last complete event."""
-    lines = _controls().event_lines("observer", job, offset=offset)
+    view = _controls()
+    try:
+        lines = view.event_lines("observer", job, offset=offset)
+    except ValueError:
+        raise hug.InputError("offset", "Use zero or an offset from this job.") from None
     return [_update(json.loads(line)) for line in lines]
 
 
@@ -55,7 +59,8 @@ def history(job: str, offset: int = 0) -> list[Update]:
 def watch(job: str) -> str:
     """Report progress to the local observer without releasing the task result."""
     view = _controls()
-    for event in view.follow("observer", job):
-        if event["fraction"] is not None:
-            hug.progress(event["fraction"])
+    with closing(view.follow("observer", job)) as stream:
+        for event in stream:
+            if event["fraction"] is not None:
+                hug.progress(event["fraction"])
     return view.request("observer", "inspect", job)["state"]

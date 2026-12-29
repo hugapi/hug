@@ -126,6 +126,14 @@ class Dashboard(unittest.TestCase):
                 return result.structuredContent["result"]
 
             # A queued job with no worker must release the tool slot.
+            for invalid in (-1, 999):
+                bad = await client.call_tool(
+                    "history", {"job": self.parent, "offset": invalid}
+                )
+                self.assertTrue(bad.isError)
+                self.assertIn(
+                    "Use zero or an offset from this job.", bad.content[0].text
+                )
             first = await page(0)
             self.assertTrue(first)
             self.assertTrue(

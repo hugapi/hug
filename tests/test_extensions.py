@@ -207,6 +207,23 @@ class Contract(unittest.TestCase):
             next(hug.progress(read()))
         self.assertEqual(events, [])
 
+    def test_progress_cancellation_during_final_read(self):
+        cancelled = Event()
+
+        class Sized:
+            def __len__(self):
+                return 1
+
+            def __iter__(self):
+                yield 1
+                cancelled.set()
+
+        with extensions.execution(lambda event: None, cancelled.is_set):
+            items = hug.progress(Sized())
+            self.assertEqual(next(items), 1)
+            with self.assertRaises(CancelledError):
+                next(items)
+
     def test_progress_delayed_start_and_input_validation(self):
         calls = []
 

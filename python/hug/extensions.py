@@ -521,6 +521,7 @@ def progress(value, message=""):
             try:
                 item = next(source)
             except StopIteration:
+                check_cancelled()
                 if not total:
                     progress(1, message)
                 return

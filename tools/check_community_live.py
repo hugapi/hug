@@ -168,6 +168,13 @@ async def exercise(terminal, root):
                 bad = await http.get(url + f"&offset={invalid}", headers=headers)
                 assert bad.status_code == 400, public(bad.text)
                 assert "offset" in public(bad.text)
+                invalid_page = await client.call_tool(
+                    "history", {"job": job, "offset": invalid}
+                )
+                assert invalid_page.isError
+                assert "Use zero or an offset from this job." in public(
+                    invalid_page.content[0].text
+                )
             resumed = await http.get(url + "&offset=" + str(offset), headers=headers)
             resumed.raise_for_status()
             tail = [
