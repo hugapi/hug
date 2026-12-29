@@ -1,8 +1,28 @@
 const prefix = self.registration.scope + "surface/";
 const cache = prefix + "REVISION";
-const urls = ASSETS.map((path) => new URL(path, self.registration.scope).href);
+const requests = Object.entries(ASSETS).map(
+  ([path, integrity]) =>
+    new Request(new URL(path, self.registration.scope), {
+      cache: "reload",
+      integrity,
+      redirect: "error",
+    }),
+);
+const urls = requests.map((request) => request.url);
 self.oninstall = (e) =>
-  e.waitUntil(caches.open(cache).then((c) => c.addAll(urls)));
+  e.waitUntil(
+    (async () => {
+      const next = await caches.open(cache);
+      try {
+        // addAll commits the public assets as one batch. Each response
+        // must match this build, even while a publisher replaces files.
+        await next.addAll(requests);
+      } catch (error) {
+        await caches.delete(cache);
+        throw error;
+      }
+    })(),
+  );
 self.onactivate = (e) =>
   e.waitUntil(
     (async () => {

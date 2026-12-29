@@ -1,5 +1,6 @@
 """Build an offline static site from an explicit public document."""
 
+import base64
 import hashlib
 import json
 import re
@@ -89,15 +90,20 @@ def build(source, output, *, trusted_modules=None):
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.png"><link rel="stylesheet" href="./surface.css"><main></main><noscript>{content}</noscript><output role="status"></output>
 <script type="module" src="./surface.js"></script></html>""".encode()
     output.mkdir(parents=True)
-    digest = hashlib.sha256()
+    integrity = {}
     for name, data in files.items():
         (output / name).write_bytes(data)
-        digest.update(data)
-    worker = (
-        (root / "offline.js")
-        .read_text()
-        .replace("ASSETS", json.dumps(list(files)))
-        .replace("REVISION", digest.hexdigest())
+        integrity[name] = "sha256-" + base64.b64encode(
+            hashlib.sha256(data).digest()
+        ).decode("ascii")
+    # Include the worker itself and the filename-to-content mapping in the
+    # revision. A failed installation must never share the active cache.
+    worker = (root / "offline.js").read_text()
+    revision = hashlib.sha256(
+        (worker + json.dumps(integrity, sort_keys=True)).encode()
+    ).hexdigest()
+    worker = worker.replace("REVISION", revision).replace(
+        "ASSETS", json.dumps(integrity)
     )
     (output / "offline.js").write_text(worker)
 
