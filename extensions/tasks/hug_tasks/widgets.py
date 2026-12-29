@@ -15,6 +15,7 @@ def _counts(states):
             "cancelled",
             "uncertain",
             "reconciled",
+            "incompatible",
         }
         or type(count) is not int
         or count < 0

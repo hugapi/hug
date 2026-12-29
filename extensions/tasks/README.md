@@ -201,3 +201,15 @@ open `hug tui overview.py` for a compact summary or
 `hug web --flutter --no-open overview.py` for a headed list. Reopen to
 refresh. Native Studio's F8 dialog explains the installed task plan tool
 without executing it. The panel does not read the job database.
+
+## Optional SQS wakeups
+
+Install `hug-tasks[sqs]`. The [adapter](hug_tasks/sqs.py) takes a queue,
+a configured SDK client and its queue URL. Send a job ID with `notify`
+and call `receive` in a trusted worker using the same private SQLite
+database. Only the ID crosses SQS. Keep producers and consumers within
+that principal's trust boundary. A message does not carry an actor or a
+grant. The [loopback test](tests/test_sqs.py) rejects the first delete
+request after completion. The redelivery observes the committed result
+without repeating the local write. The emulator models these exchanges
+only. It does not simulate IAM or qualify a shared filesystem.

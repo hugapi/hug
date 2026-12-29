@@ -17,6 +17,36 @@ class Jobs(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.q = Queue(self.root / "queue.db")
 
+    def test_competing_clocks_on_one_private_database(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        calls = []
+
+        @hug.every(60)
+        @hug.task()
+        def refresh():
+            calls.append(1)
+
+        workers = [Queue(self.q.path) for _ in range(4)]
+        for worker in workers:
+            worker.register(refresh)
+        barrier = Barrier(len(workers), timeout=10)
+
+        def poll(worker, minute):
+            barrier.wait()
+            tick(worker, datetime(2026, 1, 1, 0, minute, tzinfo=UTC))
+
+        with ThreadPoolExecutor(len(workers)) as pool:
+            for minute, expected in [(0, 0), (5, 1), (6, 1), (7, 2)]:
+                results = [pool.submit(poll, w, minute) for w in workers]
+                for result in results:
+                    result.result(timeout=15)
+                self.assertEqual(len(self.q.list()), expected)
+                if minute in (6, 7):
+                    list(pool.map(lambda worker: worker.drain(), workers))
+                    self.assertEqual(len(calls), expected)
+
     def test_stack(self):
         self.assertIs(hug.task, hug_tasks.task)
 

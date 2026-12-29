@@ -140,7 +140,9 @@ jobs:
           mkdir "$RUNNER_TEMP/task-source"
           tar -xzf "$RUNNER_TEMP"/task-dist/hug_tasks-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/task-source"
           python -m pip install --only-binary=:all: "${HUG_TRIAL_WHEEL}[mcp]"
-          python -I -c 'import mcp'
+          tasks=("$RUNNER_TEMP"/task-dist/*.whl)
+          python -m pip install --only-binary=:all: "${tasks[0]}[sqs]"
+          python -I -c 'import mcp, boto3'
           python -I -m unittest discover -s "$RUNNER_TEMP/task-source/tests"
           python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task
           python -m pip uninstall -y hug-tasks
