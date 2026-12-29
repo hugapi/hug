@@ -56,7 +56,7 @@ css = 'h1 {color: #245c90; font-family: serif} .column {gap: 2rem}'
                         )
                         loads = []
 
-                        def inspect(route, *, loads=loads):
+                        def inspect(route, _request, *, loads=loads):
                             if route.request.url.startswith(url):
                                 route.continue_()
                             else:
