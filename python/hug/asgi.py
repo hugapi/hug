@@ -161,27 +161,31 @@ class Application:
         finally:
             self._ready = False
 
-            async def drain():
-                await asyncio.gather(*self._pending, return_exceptions=True)
-                try:
-                    await loop.run_in_executor(self._pool, self._client.close)
-                except Exception:  # noqa: BLE001 - keep resource details private
-                    return False
-                return True
+            # asyncio.wait leaves its inputs running on cancellation. A
+            # separate cleanup task could itself be cancelled by Runner.
+            cancelled = None
 
-            # Cancelling gather would also cancel other requests' futures
-            # while their native calls still own application resources.
-            cleanup = asyncio.create_task(drain())
-            cancelled = False
-            try:
-                while not cleanup.done():
+            async def drain(pending):
+                nonlocal cancelled
+                while pending:
                     try:
-                        await asyncio.shield(cleanup)
-                    except asyncio.CancelledError:
-                        cancelled = True
-                closed = cleanup.result()
-                if cancelled:
-                    raise asyncio.CancelledError
+                        _, pending = await asyncio.wait(pending)
+                    except asyncio.CancelledError as exc:
+                        if cancelled is None:
+                            cancelled = exc
+                        pending = {f for f in pending if not f.done()}
+
+            try:
+                await drain(set(self._pending))
+                close = loop.run_in_executor(self._pool, self._client.close)
+                await drain({close})
+                try:
+                    close.result()
+                    closed = True
+                except Exception:  # noqa: BLE001 - keep resource details private
+                    closed = False
+                if cancelled is not None:
+                    raise cancelled
             finally:
                 self._stream_pool.shutdown(wait=False)
                 if self._requests is not self._pool:

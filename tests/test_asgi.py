@@ -495,6 +495,48 @@ def sealed():
             with self.subTest(cancel_shutdown=cancel):
                 await self._concurrent_drain(cancel)
 
+        # Runner cancels all live tasks together. A new cleanup task
+        # created during shutdown would also be cancelled.
+        events = []
+        routes = hug.Group()
+        entered = threading.Event()
+        release = threading.Event()
+
+        @routes.lifespan
+        def lifetime():
+            yield
+            events.append("closed")
+
+        @routes.get("/hello")
+        def hold():
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release handler")
+            events.append("finished")
+            return True
+
+        async def shutdown():
+            app = Application(routes, host="testserver", concurrency=2)
+            incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+            task = asyncio.create_task(
+                app({"type": "lifespan"}, incoming.get, outgoing.put)
+            )
+            await incoming.put({"type": "lifespan.startup"})
+            self.assertEqual(
+                (await asyncio.wait_for(outgoing.get(), 5))["type"],
+                "lifespan.startup.complete",
+            )
+            request = asyncio.create_task(http(app))
+            self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+            await incoming.put({"type": "lifespan.shutdown"})
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertFalse(request.done())
+            asyncio.get_running_loop().call_later(0.05, release.set)
+
+        await asyncio.to_thread(asyncio.run, shutdown())
+        self.assertEqual(events, ["finished", "closed"])
+
     async def _concurrent_drain(self, cancel):
         events = []
         routes = hug.Group()
@@ -536,13 +578,13 @@ def sealed():
             self.assertFalse(done)
             self.assertEqual(len(events), 1)
             if cancel:
-                lifespan.cancel()
+                lifespan.cancel("shutdown timeout")
                 await asyncio.wait([lifespan], timeout=0.05)
         finally:
             release.set()
         self.assertEqual((await running[1])[0]["status"], 200)
         if cancel:
-            with self.assertRaises(asyncio.CancelledError):
+            with self.assertRaisesRegex(asyncio.CancelledError, "shutdown timeout"):
                 await asyncio.wait_for(lifespan, 5)
             self.assertTrue(outgoing.empty())
         else:
