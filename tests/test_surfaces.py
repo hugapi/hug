@@ -59,6 +59,15 @@ def web_sum(): pass
             web=["web_sum"],
         )
 
+    def test_terminal_module_and_decorator_coexist(self):
+        import hug
+        from hug import tui
+        from hug.tui import Application
+
+        self.assertIs(tui.Application, Application)
+        self.assertTrue(callable(hug.tui))
+        self.table("import hug\n@hug.tui()\ndef visible(): pass", [], tui=["visible"])
+
     def test_stack(self):
         self.table(
             "import hug\n@hug.get()\n@hug.cli()\n@hug.ui()\n@hug.web()\n@hug.tui()\n@hug.mcp()\ndef add(): return 1\n",
@@ -91,6 +100,7 @@ def web_sum(): pass
             for surface in SURFACES:
                 with self.subTest(surface=surface, source=source):
                     plan = review(self.path, surface)
+                    self.assertTrue(plan.incomplete)
                     with self.assertRaises(ValueError):
                         resolve(_worker._load(self.path), plan)
 

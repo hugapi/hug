@@ -156,6 +156,8 @@ def scan(path):
                 if not isinstance(target, ast.Name):
                     incomplete = True
                     continue
+                if target.id in functions:
+                    incomplete = True
                 if target.id == "__all__":
                     value = literal(node.value)
                     if (

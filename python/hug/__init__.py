@@ -58,7 +58,6 @@ from ._registry import (
     route,
     site,
     stream,
-    tui,
     ui,
     web,
 )
@@ -141,6 +140,7 @@ if TYPE_CHECKING:
     from ._commands import Option as Option
     from ._openapi import openapi as openapi
     from ._providers import provider as provider
+    from ._registry import tui as tui
 else:
 
     def __getattr__(name: str):
@@ -160,7 +160,7 @@ else:
             from ._openapi import openapi
 
             return openapi
-        if name in ("docs", "library", "schedule", "store"):
+        if name in ("docs", "library", "schedule", "store", "tui"):
             from importlib import import_module
 
             return import_module("." + name, __name__)
@@ -168,4 +168,4 @@ else:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | {"docs", "library", "schedule", "store"})
+    return sorted(set(globals()) | {"docs", "library", "schedule", "store", "tui"})

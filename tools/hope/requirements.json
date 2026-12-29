@@ -2260,9 +2260,9 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_mcp.py::MCP.test_no_implicit_exports"
+      "tests/test_mcp.py::MCP.test_implicit_exports_and_explicit_pin"
     ],
-    "gap": ""
+    "gap": "Draft change pending. Plain public helpers are inferred unless pinned with --explicit or replaced by MCP registrations."
   },
   {
     "id": "mcp-interfaces-provider",
