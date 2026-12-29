@@ -20,7 +20,53 @@ import hug
 
 
 class Managed(unittest.TestCase):
+    def test_converter_cancellation(self):
+
+        for fail in (True, False):
+            self.check_converter_cancellation(fail)
+
+    def check_converter_cancellation(self, fail):
+        from concurrent.futures import ThreadPoolExecutor
+
+        app = hug.Group()
+        entered = threading.Event()
+        release = threading.Event()
+        events = []
+
+        @hug.type()
+        def first(value):
+            events.append("first")
+            entered.set()
+            if not release.wait(8):
+                raise TimeoutError
+            if fail:
+                raise ValueError("private")
+            return value
+
+        @hug.type()
+        def second(value):
+            events.append("second")
+            return value
+
+        @app.get("/check", timeout_ms=500)
+        def check(a: first, b: second):
+            events.append("handler")
+
+        with hug.TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(client.get, "/check?a=x&b=y")
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(result.result(timeout=4).status_code, 504)
+            finally:
+                release.set()
+        self.assertEqual(events, ["first"])
+
     def test_converter_message_fallback_and_cleanup(self):
+        import copy
+        import pickle
+
+        from hug._errors import public_corrections
+
         seen = []
         for unsafe in ("line\nbreak", " ", "x" * 513, "\x1b"):
             app = hug.Group()
@@ -61,6 +107,15 @@ class Managed(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             self.assertIsInstance(seen[0], hug.InputError)
             self.assertEqual((seen[0].field, seen[0].message), ("a", "Invalid value."))
+            for restored in (
+                copy.copy(seen[0]),
+                pickle.loads(pickle.dumps(seen[0])),
+            ):
+                self.assertEqual(restored.args, seen[0].args)
+                self.assertEqual(
+                    public_corrections(restored),
+                    [("a", "Invalid value."), ("b", "Choose a size.")],
+                )
             with self.assertRaisesRegex(ValueError, "private q"):
                 rewrite("q")
 

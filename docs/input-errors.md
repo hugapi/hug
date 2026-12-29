@@ -51,7 +51,9 @@ side effects. The handler never runs on failure. An undeclared converter
 exception gives the caller `Invalid value.` Keep private data out of
 declared strings. The same message limits apply to every correction.
 If a rewrite returns an exception or its text fails the limits, Hug uses a
-safe `error_text=` on the converter when available. Otherwise it returns
+safe `error_text=` on the parameter’s outermost converter when available.
+For example, a fallback on an inner converter wrapped in `Nullable` does
+not apply to the wrapper. Without a safe outer fallback, Hug returns
 `Invalid value.` Direct calls to the converter keep the original rewrite.
 
 CLI fixtures can check any failing field. MCP names each field when several

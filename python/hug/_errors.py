@@ -50,6 +50,11 @@ class _Corrections(InputError):
         super().__init__(first.field, first.message)
         self.errors = (first, *others)
 
+    def __reduce__(self):
+        # args describes the first correction for cleanup hooks. Rebuild
+        # from all original corrections when copying across a boundary.
+        return type(self), self.errors
+
 
 def public_corrections(error: ValueError) -> list[tuple[str, str]] | None:
     errors = error.errors if type(error) is _Corrections else (error,)
