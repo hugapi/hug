@@ -578,7 +578,16 @@ def _desktop_help(name, args):
 
 
 def _application(
-    filename, name, action, args, profile, proxy, source=None, drafts=None
+    filename,
+    name,
+    action,
+    args,
+    profile,
+    proxy,
+    source=None,
+    drafts=None,
+    *,
+    project=None,
 ):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
@@ -708,7 +717,15 @@ def _application(
                 )
                 file_plan.require_entries()
                 action = "command" if surface == "run" else "dev"
-            target = _load(Path(filename))
+            if project is not None and action == "dev":
+                target, selected = project.bind("serve")
+                vars(target).setdefault(
+                    "__hug_docs__", {"openapi_url": "/openapi.json"}
+                )
+            elif project is not None:
+                target, file_plan = project
+            else:
+                target = _load(Path(filename))
             if adaptive:
                 from . import _adaptive
 
@@ -778,7 +795,9 @@ def _application(
                     file=sys.stderr,
                 )
                 return 2
-        if pages_only:
+        if project is not None and action == "dev":
+            pass
+        elif pages_only:
             from ._registry import bindings
 
             selected = [
@@ -1105,7 +1124,7 @@ def _missing_import_line(function, error):
     return None
 
 
-def _select(target, action, name):
+def _select(target, action, name, *, adaptive=False):
     from ._registry import bindings, declarations
 
     entries = bindings(target)
@@ -1145,7 +1164,9 @@ def _select(target, action, name):
         )
     if action != "test":
         source = scan(Path(target.__file__))
-        if source.blocked.get(name) == "provider or callback":
+        if source.blocked.get(name) == "provider or callback" or (
+            not adaptive and source.blocked.get(name) == "refresh"
+        ):
             raise ValueError(f"{name}: choose a public operation, not a callback.")
     return [(function, None)]
 

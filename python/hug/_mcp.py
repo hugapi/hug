@@ -92,7 +92,7 @@ def _invoke(types, plan, arguments):
         return error("Tool failed. Check the outcome before trying again.")
 
 
-def _serve(path, selected, *, library=None):
+def _serve(path, selected, *, library=None, project=None):
     try:
         import anyio
         from mcp import types
@@ -113,7 +113,10 @@ def _serve(path, selected, *, library=None):
         os.dup2(empty.fileno(), 0)
         os.dup2(2, 1)
         try:
-            module = _worker._load(path) if library is None else None
+            if project is not None:
+                module, tools_selected = project.bind("mcp")
+            else:
+                module = _worker._load(path) if library is None else None
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - import exceptions may include application data
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
@@ -121,7 +124,9 @@ def _serve(path, selected, *, library=None):
         server = Server("hug", version=_native.version())
         plans = {}
         tools = []
-        if library is not None:
+        if project is not None:
+            entries = [(name, _plan(fn, bridge)) for name, fn in tools_selected]
+        elif library is not None:
             from ._library_service import plan as library_plan
 
             plan = library_plan(library, bridge)

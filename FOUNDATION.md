@@ -15,7 +15,7 @@ The previous [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
 
-Use **codex/hug-3**. Run `git log -1 --oneline` for the checkout and
+Use **hug3** as the canonical base in an isolated task worktree. Run `git log -1 --oneline` for the checkout and
 `~/Projects/hug-beta/start status` for the installed pair. The foundation
 runtime is **5d325709**, with optional studio built at **b7a20553**.
 The intervening studio changes are regression tests. Merge 065d979b

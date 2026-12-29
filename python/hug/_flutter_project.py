@@ -118,8 +118,7 @@ class Project:
                         and query.isprintable()
                         and len(query) <= 128
                     ):
-                        options = ("--package", self.package) if self.package else ()
-                        results = _catalog("--search", query, "--picker", *options)
+                        results = self._search(query)
                         return {
                             "project": {
                                 "query": query,
@@ -136,14 +135,15 @@ class Project:
                     and message["trusted"] is True
                 ):
                     _, filename, previous = review
-                    if catalog(previous["module"], picker=True) != previous:
+                    if not self._current(previous):
                         return {"error": "Source changed. Refresh and review it again."}
                     # No repeat imports after a failed startup with unknown effects.
-                    activate, self.activate = self.activate, None
                     try:
-                        self.session = activate(filename, previous["module_review"])
+                        self.session = self._activate(filename, previous)
+                        self.activate = None
                         return self.session.respond({"action": "open"})
                     except Exception:  # noqa: BLE001 - exceptions may contain user data
+                        self.activate = None
                         return {
                             "error": "Could not start this module. Check its imports, supported controls and access rules before reopening."
                         }
@@ -158,6 +158,16 @@ class Project:
             return {
                 "error": "Cannot read that selection. Refresh the project and review it again."
             }
+
+    def _search(self, query):
+        options = ("--package", self.package) if self.package else ()
+        return _catalog("--search", query, "--picker", *options)
+
+    def _current(self, previous):
+        return catalog(previous["module"], picker=True) == previous
+
+    def _activate(self, filename, previous):
+        return self.activate(filename, previous["module_review"])
 
     def _inside(self, name):
         return type(name) is str and (
@@ -221,3 +231,91 @@ class Project:
                 view["initializers"] = []
             self.review = (ticket, filename, data)
         return {"project": view}
+
+
+class Directory(Project):
+    """Browse the reviewed project without querying the library catalog again."""
+
+    def __init__(self, project, activate):
+        super().__init__(activate)
+        self.project = project
+        self.surface = project.surfaces[0]
+        self.entries = {
+            name: project.plans[file][self.surface]
+            for name, file in project.modules.items()
+            if project.plans[file][self.surface].entries
+        }
+
+    def _browse(self, module):
+        if type(module) is not str:
+            raise ValueError
+        prefix = module + "." if module else ""
+        children = sorted(
+            {
+                prefix + name[len(prefix) :].split(".")[0]
+                for name in self.entries
+                if name.startswith(prefix) and name != module
+            }
+        )
+        view = {
+            "module": module,
+            "scope": "",
+            "warnings": [],
+            "callables": [],
+            "modules": [
+                {"name": name, "kind": "source" if name in self.entries else "namespace"}
+                for name in children
+            ],
+        }
+        if plan := self.entries.get(module):
+            names = [e.name for e in plan.entries]
+            file = self.project.modules[module]
+            ticket = secrets.token_hex(16)
+            view.update(
+                review=ticket,
+                file=file,
+                capability="page" if plan.entries[0].kind == "page" else "forms",
+                sections=[{"names": names}],
+                initializers=[
+                    p
+                    for p in self.project.plans
+                    if p.endswith("__init__.py")
+                    and file.startswith(p[:-11])
+                    and p != file
+                ],
+                callables=[
+                    {"name": n, "evidence": "source", "origin": module} for n in names
+                ],
+            )
+            self.review = (ticket, file, plan)
+        return {"project": view}
+
+    def _search(self, query):
+        matches = [
+            {"name": e.name, "module": name}
+            for name, plan in self.entries.items()
+            for e in plan.entries
+            if query.casefold() in f"{name}.{e.name}".casefold()
+        ]
+        return {"matches": matches[:100], "skipped": 0, "truncated": len(matches) > 100}
+
+    def _current(self, plan):
+        # A ticket must not outlive the source or a changed exclusion.
+        project = self.project
+        current = type(project)(project.options, project.surfaces)
+        return (
+            current.revisions == project.revisions
+            and current.inventory == project.inventory
+        )
+
+    def _activate(self, filename, plan):
+        project = self.project
+        if (project.root / "hug.layout.toml").exists():
+            raise ValueError(
+                "Use the layout-aware --project-browser for curated projects."
+            )
+        page = plan.entries[0].kind == "page"
+        names = None if page else [e.name for e in plan.entries]
+        return self.activate(
+            (plan.path, names, None, {} if page else {"surface_plan": plan})
+        )

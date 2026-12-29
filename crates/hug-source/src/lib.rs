@@ -364,7 +364,7 @@ fn incomplete(error: String) -> String {
 
 fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = vec![];
-    visit_files(&absolute(root)?, |path| {
+    project::walk(&absolute(root)?, &[], None, false, |path| {
         files.push(path);
         std::ops::ControlFlow::Continue(())
     })?;
@@ -386,49 +386,9 @@ fn reparse_point(metadata: &fs::Metadata) -> bool {
 // The visitor may stop once it has enough evidence, before sorting or parsing.
 fn visit_files(
     root: &Path,
-    mut visit: impl FnMut(PathBuf) -> std::ops::ControlFlow<()>,
+    visit: impl FnMut(PathBuf) -> std::ops::ControlFlow<()>,
 ) -> Result<(), String> {
-    let mut pending = vec![root.to_owned()];
-    while let Some(directory) = pending.pop() {
-        let entries =
-            fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("{}: {e}", directory.display()))?;
-            let name = entry.file_name();
-            if name.as_encoded_bytes().starts_with(b".") {
-                continue;
-            }
-            let path = entry.path();
-            let kind = entry
-                .file_type()
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            #[cfg(windows)]
-            if reparse_point(
-                &entry
-                    .metadata()
-                    .map_err(|e| format!("{}: {e}", path.display()))?,
-            ) {
-                continue;
-            }
-            if kind.is_dir() {
-                if !matches!(
-                    name.to_str(),
-                    Some("__pycache__" | "node_modules" | "build" | "dist")
-                ) && matches!(
-                    path.join("pyvenv.cfg").symlink_metadata(),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
-                ) {
-                    pending.push(path);
-                }
-            } else if kind.is_file()
-                && path.extension().is_some_and(|ext| ext == "py")
-                && visit(path).is_break()
-            {
-                return Ok(());
-            }
-        }
-    }
-    Ok(())
+    project::walk(root, &[], None, true, visit).map(|_| ())
 }
 
 #[derive(Default)]
@@ -643,3 +603,5 @@ pub struct ResetTarget {
     pub selected: Option<usize>,
     pub group: usize,
 }
+
+pub mod project;

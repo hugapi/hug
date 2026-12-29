@@ -83,7 +83,11 @@ pub(super) type Snapshot = Result<Arc<Graph>, String>;
 /// hug studio stages a single or grouped save beside the entry file. Inspect names
 /// only, never open a manifest or attempt recovery on the user's behalf.
 pub(super) fn check_recovery(entry: &Path) -> Result<(), String> {
-    let directory = entry.parent().ok_or("Expected an application file")?;
+    let directory = if entry.is_dir() {
+        entry
+    } else {
+        entry.parent().ok_or("Expected an application file")?
+    };
     let entries = fs::read_dir(directory).map_err(|e| {
         format!(
             "Cannot check {} for pending saves: {e}",
@@ -176,6 +180,46 @@ fn import_root(path: &Path) -> Result<&Path, String> {
 }
 
 pub(super) fn snapshot(path: &Path, previous: Option<&Snapshot>) -> Snapshot {
+    if path.is_dir() {
+        let project = hug_source::project::discover(path, &[], None)?;
+        let mut files = BTreeMap::new();
+        let mut stamps = BTreeMap::new();
+        let mut remaining = MAX_BYTES;
+        let mut pending: BTreeSet<_> = project.modules.into_keys().collect();
+        pending.extend(
+            project
+                .inputs
+                .into_iter()
+                .map(|p| p.strip_prefix(path).unwrap().to_owned()),
+        );
+        while let Some(name) = pending.pop_first() {
+            let bytes = read(
+                path,
+                &name,
+                remaining,
+                stamps.entry(name.clone()).or_default(),
+            )?;
+            if let Some(data) = &bytes {
+                remaining -= data.len();
+                if name.extension().is_some_and(|e| e == "py") {
+                    check_recovery(&path.join(&name))?;
+                    if let Ok(text) = std::str::from_utf8(data) {
+                        for candidate in hug_source::local_imports(text, &name)? {
+                            if candidate != name && !files.contains_key(&candidate) {
+                                pending.insert(candidate);
+                            }
+                        }
+                    }
+                }
+            }
+            files.insert(name, bytes);
+        }
+        return Ok(Arc::new(Graph {
+            root: path.into(),
+            files,
+            stamps,
+        }));
+    }
     let root = import_root(path)?;
     let mut stamps = BTreeMap::new();
     if let Some(Ok(last)) = previous {

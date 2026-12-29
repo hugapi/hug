@@ -13,3 +13,12 @@ Python functions. No dependency on Hug 2 behavior.
 - Check formatting, lint, relevant Rust and installed-wheel tests per CONTRIBUTING.md.
 - Before handoff, inspect the diff for hidden policy and unnecessary layers. Report untested claims.
 - Never commit credentials, generated distributions or workstation paths.
+
+## Integration
+
+Local `hug3` is canonical. Use an isolated feature branch and linked worktree
+per task. Sync committed hug3 before final verification. Request independent
+integration-review and run combined regressions on the reconciled revision
+before merge. One designated integration owner manages the canonical checkout
+and merges. Rehearse beta candidates only from verified commits. Candidate
+testing never authorizes activation, publication or remote changes.

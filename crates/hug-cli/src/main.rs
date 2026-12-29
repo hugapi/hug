@@ -12,6 +12,7 @@ mod library;
 mod library_web;
 mod lsp;
 mod preview;
+mod project;
 mod reload;
 mod static_tools;
 mod test_example;
@@ -27,7 +28,10 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HELP: &str = "Hug · turn a Python function into a tool
 
-Usage: hug <command> [options] <name | file.py:name | module.name>
+Usage: hug <command> [options] <name | file.py:name | module.name | directory>
+
+Review a directory with hug inspect . --discovery [--json].
+Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.
 
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
@@ -36,7 +40,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   example    Review and save a public return example for a standalone function
   review     Explain source, stub evidence and interface changes without import
   diff       Compare two saved function descriptions offline
-  dev        Run explicitly registered routes from an app file
+  dev        Watch a directory or registered app file
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
   start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
@@ -278,6 +282,9 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if let Some(result) = project::dispatch(&action, &env::args().skip(2).collect::<Vec<_>>()) {
+        return result;
+    }
     if matches!(
         action.as_str(),
         "adapt" | "build" | "install" | "mcp" | "review" | "example"

@@ -794,7 +794,10 @@ def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
             plan = review_file(path.resolve(), surface, explicit)
         except ValueError as exc:
             raise Unsupported(str(exc)) from None
-        if not plan.entries:
+        if not plan.entries and not explicit and "refresh" in plan.excluded.values():
+            # A declared reader and its writer belong to adaptive layout.
+            plan = None
+        if plan is not None and not plan.entries:
             raise Unsupported(
                 f"No {surface} entries. Check __all__ or register @hug.{surface}()."
             )
@@ -865,6 +868,16 @@ def select(target, *, reviewed=None, surface=None, explicit=False, page=False):
         and data["name"] in review.get("selected_stub_functions", ())
         and any(f.get("type_source") == "adjacent" for f in data["fields"])
     )
+    if plan and plan.mode == "inferred":
+        from hug._surfaces import scan
+
+        source = scan(path)
+        if any(e.source.startswith("_") for e in source.entries):
+            raise Unsupported(
+                "Review private registrations before opening this module."
+            )
+        if not source.entries and review.get("module_capability") != "forms":
+            raise refusal("Choose a reviewed form with typed inputs.")
     if plan and not any(e.kind == "page" for e in plan.entries):
         if items and (script := items[0].get("script")):
             verify(script["requires_python"], script["dependencies"])
@@ -2765,7 +2778,7 @@ def _library_form(function, aw):
     return session
 
 
-def main(*, terminal=None):
+def main(*, terminal=None, project=None):
     browser = "--web" in sys.argv[1:]
     parser = argparse.ArgumentParser(
         prog="hug web --flutter" if browser else "hug ui --flutter",
@@ -3035,7 +3048,11 @@ def main(*, terminal=None):
                 host = "Terminal" if terminal else "Flutter"
                 print(f"{host} · running trusted {path.name}", file=sys.stderr)
                 try:
-                    module = _worker._load(path)
+                    module = (
+                        project.load(str(path.relative_to(project.root)))
+                        if project
+                        else _worker._load(path)
+                    )
                 except Exception as exc:  # noqa: BLE001 - no application text
                     line = _app_line(path, exc)
                     advice = _startup_hint(exc) or (
@@ -3085,7 +3102,11 @@ def main(*, terminal=None):
                         _initial(session.root, focus)
                 return session
 
-            if selection is None:
+            if project is not None:
+                from hug._flutter_project import Directory
+
+                session = Directory(project, activate)
+            elif selection is None:
                 from hug._flutter_project import Project
 
                 session = Project(

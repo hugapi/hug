@@ -27,6 +27,8 @@ class Entry:
     name: str
     source: str
     line: int
+    aliases: tuple = ()
+    origin: str | None = None
 
 
 @dataclass
@@ -106,11 +108,12 @@ class Source:
     exports: list[str] | None
     incomplete: bool
     composed: bool
+    groups: dict
 
 
-def scan(path):
+def scan(path, *, tree=None, imported=None):
     """Read the file once, recording unpublished handlers before selection."""
-    tree = ast.parse(path.read_bytes(), filename=str(path))
+    tree = tree or ast.parse(path.read_bytes(), filename=str(path))
     functions = {}
     groups = {}
     mounts = {}
@@ -187,7 +190,7 @@ def scan(path):
                 mounts[ast.unparse(call.args[0])] = {
                     k.arg: literal(k.value) for k in call.keywords
                 }
-                if ast.unparse(call.args[0]) not in groups:
+                if ast.unparse(call.args[0]) not in groups and imported is None:
                     incomplete = True
                     composed = True
             elif (
@@ -264,6 +267,7 @@ def scan(path):
             incomplete = True
             continue
         line = (node.decorator_list or [node])[0].lineno if node else decorator.lineno
+        aliases_for_entry = tuple(opts.get("aliases") or ()) if kind == "cli" else ()
         if owner in groups:
             command, prefix = groups[owner]
             if not isinstance(command, str) or not isinstance(prefix, str):
@@ -274,9 +278,29 @@ def scan(path):
                 if kind == "cli"
                 else (prefix if prefix and label == "/" else prefix + label)
             )
-            grouped[owner].append(Entry(kind, label, name, line))
+            grouped[owner].append(
+                Entry(
+                    kind,
+                    label,
+                    name,
+                    line,
+                    tuple(
+                        " ".join(filter(None, (command, a))) for a in aliases_for_entry
+                    ),
+                )
+            )
         else:
-            entries.append(Entry(kind, label, name, line))
+            entries.append(Entry(kind, label, name, line, aliases_for_entry))
+
+    if imported is not None:
+        for group in [*mounts, *(child for _, child, _ in includes)]:
+            if group not in grouped:
+                other = imported(group)
+                if other is None:
+                    incomplete = True
+                    composed = composed or group in mounts
+                else:
+                    grouped[group] = other
 
     def selected(group, opts):
         return [
@@ -288,8 +312,9 @@ def scan(path):
     for parent, child, opts in includes:
         if parent == child:
             raise ValueError("A group cannot include itself.")
-        if parent not in groups or child not in groups:
-            incomplete = composed = True
+        if parent not in groups or child not in grouped:
+            incomplete = True
+            composed = composed or parent in mounts
             continue
         command, prefix = groups[parent]
         if not all(
@@ -304,11 +329,32 @@ def scan(path):
             else:
                 base = (prefix or "") + (opts.get("prefix") or "")
                 label = base if base and entry.name == "/" else base + entry.name
-            grouped[parent].append(Entry(entry.kind, label, entry.source, entry.line))
+            aliases_for_entry = tuple(
+                " ".join(filter(None, (command, opts.get("name"), alias)))
+                for alias in entry.aliases
+            )
+            grouped[parent].append(
+                Entry(
+                    entry.kind,
+                    label,
+                    entry.source,
+                    entry.line,
+                    aliases_for_entry,
+                    entry.origin,
+                )
+            )
     for group, opts in mounts.items():
         entries.extend(selected(group, opts))
     return Source(
-        path, functions, imports, blocked, entries, exports, incomplete, composed
+        path,
+        functions,
+        imports,
+        blocked,
+        entries,
+        exports,
+        incomplete,
+        composed,
+        grouped,
     )
 
 
@@ -321,7 +367,7 @@ def _callbacks(tree, functions, blocked, aliases):
                 if isinstance(target, ast.Name):
                     targets[target.id] = node.value
 
-    def protect(value):
+    def protect(value, reason="provider or callback"):
         pending = [value]
         seen = set()
         while pending:
@@ -329,7 +375,8 @@ def _callbacks(tree, functions, blocked, aliases):
                 if isinstance(ref, ast.Name) and ref.id not in seen:
                     seen.add(ref.id)
                     if ref.id in functions:
-                        blocked[ref.id] = "provider or callback"
+                        if reason != "refresh" or ref.id not in blocked:
+                            blocked[ref.id] = reason
                     elif ref.id in targets:
                         pending.append(targets[ref.id])
 
@@ -347,7 +394,10 @@ def _callbacks(tree, functions, blocked, aliases):
             "hug.ensure",
             "hug.lifespan",
         ):
-            protect(call.args[0])
+            protect(
+                call.args[0],
+                "refresh" if qualified == "hug.refresh" else "provider or callback",
+            )
         for kw in call.keywords:
             if (qualified, kw.arg) in {
                 ("hug.Response", "background"),
@@ -364,7 +414,10 @@ def _callbacks(tree, functions, blocked, aliases):
                 "on_submit",
                 "predicate",
             ):
-                protect(kw.value)
+                protect(
+                    kw.value,
+                    "refresh" if qualified == "hug.refresh" else "provider or callback",
+                )
 
 
 def review(path, surface, explicit=False):
@@ -534,6 +587,25 @@ def resolve(module, plan, *, defer_command_policy=False):
             f"The {surface} registrations changed. Use literal names and mounts."
         )
     for e in plan.entries:
+        if e.origin:
+            matches = [
+                b
+                for b in live
+                if b.grouped
+                and b.kind == e.kind
+                and b.name == e.name
+                and b.module_file
+                and Path(b.module_file).resolve() == Path(e.origin)
+                and b.function.__name__ == e.source
+                and b.function.__code__.co_firstlineno == e.line
+                and b.aliases == e.aliases
+            ]
+            if len(matches) != 1:
+                raise ValueError(f"{e.name}: mounted registration changed.")
+            binding = matches[0]
+            check_policy(module, binding.function, binding)
+            result.append((binding.function, binding))
+            continue
         fn = vars(module).get(e.source)
         imported = (
             plan.mode == "explicit"

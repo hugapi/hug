@@ -947,6 +947,18 @@ fn execute(
     Ok(0)
 }
 
+#[pyfunction]
+fn project_sources(
+    root: std::path::PathBuf,
+    exclude: Vec<String>,
+    depth: Option<usize>,
+) -> PyResult<String> {
+    let project = hug_source::project::discover(&root, &exclude, depth)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    serde_json::to_string(&project)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ScalarRule>()?;
@@ -959,6 +971,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.py().get_type::<_IncompleteLibraryResult>(),
     )?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
+    module.add_function(wrap_pyfunction!(project_sources, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_dev, module)?)?;

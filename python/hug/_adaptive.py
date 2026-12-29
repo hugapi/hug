@@ -37,7 +37,7 @@ def select(module, names):
         raise ValueError("Choose an authored interface or a plain module.")
     functions = []
     for name in names:
-        function, _ = _worker._select(module, "ui", name)[0]
+        function, _ = _worker._select(module, "ui", name, adaptive=True)[0]
         if (
             not inspect.isfunction(function)
             or function.__qualname__ != name
