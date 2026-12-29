@@ -124,8 +124,8 @@ retain their fixed protocol and reject pool and timeout options.
 ## Share a record contract
 
 Run this from `examples/inventory_client` with Hug installed. The server
-uses dataclasses in [receipts.py](../examples/inventory_client/receipts.py).
-The client only needs [receipts.pyi](../examples/inventory_client/receipts.pyi),
+uses dataclasses in `receipts.py`.
+The client only needs `receipts.pyi`,
 which declares the projected dictionaries using `from typing import TypedDict`.
 The private warehouse field stays on the server.
 
@@ -147,7 +147,7 @@ Serve the same routes and use `hug.use.HTTP(url, interface="receipts.pyi")`,
 or select a named MCP service with `script="receipts.py"` and
 `interface="receipts.pyi"`. Keep the call unchanged. For static checking,
 use `import receipts as client` in a `TYPE_CHECKING` branch as in
-[shop.py](../examples/inventory_client/shop.py).
+`shop.py`.
 
 Declare each record before referring to it. Use required public fields,
 exact dictionaries and named JSON body arguments. Results can also be
