@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import runpy
 import subprocess
 import tempfile
@@ -11,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import uvicorn
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 import hug
 from hug.surface import from_inspection, save
@@ -113,16 +114,11 @@ def exercise(root, output):
             page.get_by_text("Preview only.", exact=False).wait_for()
             body = page.locator("body")
             page.emulate_media(color_scheme="dark")
-            page.wait_for_function(
-                "getComputedStyle(document.body).backgroundImage === 'none'"
-            )
-            assert (
-                body.evaluate("b => getComputedStyle(b).backgroundColor")
-                == "rgb(17, 17, 17)"
-            )
+            expect(body).to_have_css("background-image", "none")
+            expect(body).to_have_css("background-color", "rgb(17, 17, 17)")
             page.emulate_media(color_scheme="light")
-            page.wait_for_function(
-                "getComputedStyle(document.body).backgroundImage.startsWith('linear-gradient')"
+            expect(body).to_have_css(
+                "background-image", re.compile(r"^linear-gradient")
             )
             assert page.get_by_role("button", name="Calculate").is_disabled()
             page.get_by_label("Project").fill("Paper")
