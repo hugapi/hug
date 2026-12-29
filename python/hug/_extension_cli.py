@@ -1,6 +1,7 @@
 """Isolated CLI bridge for installed extensions."""
 
 import json
+import keyword
 import re
 import sys
 from dataclasses import asdict
@@ -8,7 +9,9 @@ from pathlib import Path
 
 from .extensions import (
     Kind,
+    _catalog,
     _normalize,
+    _reserved_aliases,
     _settings,
     aliases,
     check_target,
@@ -22,13 +25,34 @@ from .extensions import (
 
 
 def scaffold(name):
-    if not re.fullmatch("[a-z][a-z0-9_]*", name):
-        raise ValueError("Choose a lowercase Python package name")
+    if (
+        not re.fullmatch("[a-z][a-z0-9_]*", name)
+        or name.endswith("_")
+        or keyword.iskeyword(name)
+    ):
+        raise ValueError(
+            "Choose a lowercase Python package name ending in a letter or digit"
+        )
+    if name == "hug" or name in sys.stdlib_module_names or name in _reserved_aliases():
+        raise ValueError(
+            f"Reserved name {name}. Choose a different package and decorator name"
+        )
+    hooks, _, conflicts, installed = _catalog(set())
+    key = ("alias", name)
+    if (
+        key in hooks
+        or key in conflicts
+        or _normalize(name) in installed
+        or any(name in packages for packages in installed.values())
+    ):
+        raise ValueError(
+            f"An installed extension already claims {name}. Choose another name"
+        )
     root = Path(name)
     root.mkdir()
     package = root / name
     package.mkdir()
-    dist = name.replace("_", "-")
+    dist = _normalize(name)
     (root / "pyproject.toml").write_text(f'''[build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"

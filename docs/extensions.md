@@ -16,6 +16,12 @@ installed in a disposable environment. For the build below also install
 hug extensions new meter_demo
 ```
 
+The scaffold uses the same name for the package and its first decorator.
+Choose a lowercase Python identifier starting with a letter and ending in a
+letter or digit. Before creating a directory, Hug checks for Python keywords,
+standard library names, Hug API names and conflicts with installed extension
+packages, distributions and aliases, including disabled extensions.
+
 Open `meter_demo/pyproject.toml`. The distribution name is `meter-demo`.
 Its `hug.extensions` entry points to the importable package `meter_demo`.
 The package data includes `hug-extension.json` and `py.typed`. Keep the

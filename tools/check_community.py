@@ -153,6 +153,9 @@ decorator, application = re.findall(
 (task_settings,) = re.findall(r"^```toml\n(.*?)^```", guide, re.MULTILINE | re.DOTALL)
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    for invalid in ("progress", "class", "ends_", "json", "hug"):
+        run("hug", "extensions", "new", invalid, error="Choose")
+        assert not (root / invalid).exists()
     run("hug", "extensions", "new", "meter_demo")
     project = root / "meter_demo"
     package = project / "meter_demo"
@@ -276,6 +279,9 @@ def unlisted() -> int:
     pip = [sys.executable, "-m", "pip"]
     run(*pip, "install", "--no-deps", str(next((project / "dist").glob("*.whl"))))
     try:
+        run("hug", "extensions", "new", "meter_units", error="already claims")
+        assert not (root / "meter_units").exists()
+        assert not marker.exists()
         if options.studio:
             run(sys.executable, "-IB", str(studio), "--meter")
             assert not marker.exists()

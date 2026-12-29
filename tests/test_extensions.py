@@ -63,6 +63,49 @@ class Contract(unittest.TestCase):
                 with self.assertRaisesRegex(AttributeError, "disabled.*pyproject.toml"):
                     _ = hug.measure
 
+    def test_scaffold_validates_before_creating_files(self):
+        from contextlib import chdir
+
+        from hug._extension_cli import scaffold
+
+        self.write("measure")
+        with (
+            chdir(self.path.parent.parent),
+            patch.object(extensions, "import_module", side_effect=AssertionError),
+        ):
+            for name in (
+                "class",
+                "ends_",
+                "hug",
+                "json",
+                "progress",
+                "extensions",
+                "measure",
+                "demo",
+            ):
+                with self.subTest(name=name):
+                    with self.assertRaises(ValueError):
+                        scaffold(name)
+                    self.assertFalse(Path(name).exists())
+            with self.assertRaisesRegex(ValueError, "already claims"):
+                scaffold("meter")
+            self.write("measure", "measure")
+            with self.assertRaises(ValueError):
+                scaffold("measure")
+            self.assertFalse(Path("measure").exists())
+            scaffold("meter_2")
+            self.assertTrue(Path("meter_2/meter_2/hug-extension.json").is_file())
+
+    def test_invalid_python_target_cannot_generate_broken_stubs(self):
+        for target in ("meter:class", "meter.for:mark"):
+            with self.subTest(target=target):
+                self.write("measure")
+                data = json.loads(self.path.read_text())
+                data["hooks"][0]["target"] = target
+                self.path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    extensions.discover()
+
     def test_completion_metadata(self):
         spec = {
             "flags": {"--format": ["json", "text"], "-q": None},

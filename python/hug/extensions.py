@@ -251,7 +251,11 @@ def _unique_fields(pairs):
 def _read(ep):
     dist = ep.dist
     package = ep.value
-    if not package.isidentifier() or _normalize(ep.name) != _normalize(dist.name):
+    if (
+        not package.isidentifier()
+        or keyword.iskeyword(package)
+        or _normalize(ep.name) != _normalize(dist.name)
+    ):
         raise ValueError(f"Invalid extension identity for {dist.name}")
     path = f"{package}/hug-extension.json"
     location = _installed_file(dist, path)
@@ -304,6 +308,7 @@ def _read(ep):
         if (
             not re.fullmatch(r"[a-z][a-z0-9_]*", hook.name)
             or keyword.iskeyword(hook.name)
+            or any(keyword.iskeyword(part) for part in re.split(r"[.:]", hook.target))
             or not re.fullmatch(
                 package + r"(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*", hook.target
             )
@@ -326,21 +331,33 @@ def inventory(*, include_disabled=False):
         enabled, disabled = _settings()
     except (OSError, ValueError, AttributeError) as exc:
         return (), [f"Invalid extension configuration: {exc}"]
-    found = set()
-    hooks = {}
-    issues = []
-    conflicts = set()
+    hooks, issues, _, found = _catalog(set() if include_disabled else disabled)
+    if missing := enabled - disabled - found.keys():
+        issues.append("Missing extension. Run pip install " + " ".join(sorted(missing)))
+    return tuple(hooks.values()), issues
+
+
+def _reserved_aliases():
     hug = sys.modules["hug"]
-    reserved = (
+    return (
         set(vars(hug))
         | set(hug.__all__)
         | {p.stem for p in Path(__file__).parent.iterdir()}
     )
+
+
+def _catalog(disabled):
+    """Keep conflicts visible to scaffold validation even after suppressing hooks."""
+    found = {}
+    hooks = {}
+    issues = []
+    conflicts = set()
+    reserved = _reserved_aliases()
     for ep in metadata.entry_points(group="hug.extensions"):
         dist = _normalize(ep.name)
-        if dist in disabled and not include_disabled:
+        if dist in disabled:
             continue
-        found.add(dist)
+        found.setdefault(dist, set()).add(ep.value)
         try:
             contributions = list(_read(ep))
         except (OSError, ValueError, TypeError, AttributeError) as exc:
@@ -360,9 +377,7 @@ def inventory(*, include_disabled=False):
                 issues.append(f"Reserved or duplicate {space} {hook.name} in {ep.name}")
             else:
                 hooks[key] = hook
-    if missing := enabled - disabled - found:
-        issues.append("Missing extension. Run pip install " + " ".join(sorted(missing)))
-    return tuple(hooks.values()), issues
+    return hooks, issues, conflicts, found
 
 
 def discover(*, include_disabled=False) -> tuple[Hook, ...]:
