@@ -404,6 +404,11 @@ impl<'a> Checks<'a> {
                 )
             }
         };
+        // A computed method cannot claim paths. Its literal aliases still
+        // need the syntax and parameter checks below.
+        if kind == "route" {
+            prefixes.clear();
+        }
         // Charge only additional claims against the shared expansion budget.
         let extra = (prefixes.len() * paths.len()).saturating_sub(1);
         if extra > self.remaining_claims {
@@ -450,24 +455,22 @@ impl<'a> Checks<'a> {
             if dynamic {
                 self.route_inputs(target, &names, span, converters, implicit_string);
             }
-            if kind != "route" {
-                for prefix in &prefixes {
-                    if prefix.len() + label.len() > self.remaining_bytes {
-                        self.unresolved_group(range);
-                        break;
-                    }
-                    if prefix.is_empty() {
-                        self.claim_route(owner, label, range, methods, mount, kind);
-                    } else {
-                        self.claim_route(
-                            owner,
-                            &format!("{prefix}{label}"),
-                            range,
-                            methods,
-                            mount,
-                            kind,
-                        );
-                    }
+            for prefix in &prefixes {
+                if prefix.len() + label.len() > self.remaining_bytes {
+                    self.unresolved_group(range);
+                    break;
+                }
+                if prefix.is_empty() {
+                    self.claim_route(owner, label, range, methods, mount, kind);
+                } else {
+                    self.claim_route(
+                        owner,
+                        &format!("{prefix}{label}"),
+                        range,
+                        methods,
+                        mount,
+                        kind,
+                    );
                 }
             }
         }

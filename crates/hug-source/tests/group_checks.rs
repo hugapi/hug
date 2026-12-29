@@ -270,3 +270,21 @@ fn required_legacy_captures_default_to_strings_only_with_evidence() {
     let text = "@hug.get('/{i}',args={'i':str})\ndef show(i:date):pass";
     assert_eq!(codes(text), ["HUG-ROUTE-004"]);
 }
+
+#[test]
+fn computed_methods_leave_the_claim_budget_for_known_routes() {
+    // 41 * 99 + 37 would consume every additional claim if charged.
+    let mut text = String::new();
+    for index in 0..42 {
+        let count = if index == 41 { 38 } else { 100 };
+        text.push_str(&format!(
+            "@hug.route(M, '/r{index}', versions=range({count}))\ndef r{index}(): pass\n"
+        ));
+    }
+    text.push_str(
+        "@hug.get('/x', versions=(1,2))\ndef one(): pass\n@hug.get('/v2/x')\ndef two(): pass",
+    );
+    let findings = codes(&text);
+    assert!(findings.contains(&"HUG-ROUTE-001"));
+    assert!(!findings.contains(&"HUG-GROUP-001"));
+}
