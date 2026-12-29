@@ -528,6 +528,7 @@ def operation_signature(sig, entry):
             if (
                 param is not None
                 and param.annotation is sig.empty
+                and name not in (hints or {})
                 and name not in entry.inputs
                 and "{" + name + "}" not in entry.name.split("/")
                 and param.kind in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)

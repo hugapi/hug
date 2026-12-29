@@ -5,6 +5,7 @@ mod keys;
 mod record_types;
 pub(super) mod siblings;
 pub(super) mod storage;
+mod versions;
 pub use storage::StorageField;
 #[path = "tables.rs"]
 mod tables;
@@ -329,19 +330,6 @@ impl<'a> Checks<'a> {
         let path = call
             .arguments
             .find_argument_value(if mount { "prefix" } else { "path" }, offset);
-        if kind == "get" && path.is_none() {
-            if let Some(function) = target {
-                self.claim_route(
-                    owner,
-                    &format!("/{}", function.name),
-                    range,
-                    methods,
-                    false,
-                    kind,
-                );
-                return;
-            }
-        }
         if kind == "ui"
             && call.arguments.find_keyword("path").is_none()
             && (path.is_none()
@@ -349,46 +337,113 @@ impl<'a> Checks<'a> {
         {
             return;
         }
-        let Some(Expr::StringLiteral(path)) = path else {
-            self.report(
+        let http = matches!(
+            kind,
+            "get" | "post" | "put" | "patch" | "delete" | "head" | "options"
+        );
+        let version = call.arguments.find_keyword("versions").filter(|_| http);
+        let Some(prefixes) = versions::prefixes(version.map(|kw| &kw.value)) else {
+            return self.report(
                 "HUG-ROUTE-002",
                 "unresolved",
                 range,
                 None,
-                "The route path is unknown from source.",
-                "Use a literal path to check for duplicates.",
+                "Cannot determine the versioned paths from source.",
+                "Use up to 100 literal version numbers, False or a bounded integer range.",
             );
-            return;
         };
-        let label = path.value.to_str();
-        let patterned = !matches!(kind, "ui" | "assets");
-        let names = route::parameters(label).ok().filter(|names| {
-            (patterned || names.is_empty())
-                && (!mount
-                    || label[1..]
-                        .split('/')
-                        .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with('.')))
-        });
-        let Some(names) = names else {
-            self.report(
-                "HUG-ROUTE-003", "error", path.range(), None,
-                "Invalid local route.",
-                if patterned {
+        let default_path;
+        let paths: Vec<(&str, TextRange)> = match (path, target) {
+            (None, Some(function)) if kind == "get" => {
+                default_path = format!("/{}", function.name);
+                vec![(&default_path, range)]
+            }
+            (Some(Expr::StringLiteral(value)), _) => vec![(value.value.to_str(), value.range())],
+            (Some(Expr::Tuple(tuple)), _) if http && (1..=64).contains(&tuple.elts.len()) => {
+                let mut paths = Vec::new();
+                for item in &tuple.elts {
+                    if let Expr::StringLiteral(value) = item {
+                        paths.push((value.value.to_str(), value.range()));
+                    } else {
+                        self.report(
+                            "HUG-ROUTE-002",
+                            "unresolved",
+                            item.range(),
+                            None,
+                            "A route alias is unknown from source.",
+                            "Use literal paths to check for duplicates.",
+                        );
+                    }
+                }
+                paths
+            }
+            _ => {
+                return self.report(
+                    "HUG-ROUTE-002",
+                    "unresolved",
+                    range,
+                    None,
+                    "The route path is unknown from source.",
+                    "Use a literal path to check for duplicates.",
+                )
+            }
+        };
+        // Charge only additional claims against the shared expansion budget.
+        let extra = (prefixes.len() * paths.len()).saturating_sub(1);
+        if extra > self.remaining_claims {
+            return self.unresolved_group(range);
+        }
+        self.remaining_claims -= extra;
+        for (label, span) in paths {
+            let patterned = !matches!(kind, "ui" | "assets");
+            let names = route::parameters(label).ok().filter(|names| {
+                (patterned || names.is_empty())
+                    && (!mount
+                        || label[1..]
+                            .split('/')
+                            .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with('.')))
+            });
+            let Some(names) = names else {
+                let correction = if patterned {
                     "Start with / and use single slashes and ASCII path segments. Each {name} must be a distinct public parameter occupying one whole segment."
                 } else if mount {
                     "Start with / and use a literal asset prefix such as /assets without trailing slashes or hidden segments."
                 } else {
                     "Start with / and use a literal local route such as /timer without placeholders."
-                },
-            );
-            return;
-        };
-        let dynamic = !names.is_empty();
-        if dynamic {
-            self.route_inputs(target, &names, path.range());
-        }
-        if kind != "route" {
-            self.claim_route(owner, label, range, methods, mount, kind);
+                };
+                self.report(
+                    "HUG-ROUTE-003",
+                    "error",
+                    span,
+                    None,
+                    "Invalid local route.",
+                    correction,
+                );
+                continue;
+            };
+            let dynamic = !names.is_empty();
+            if dynamic {
+                self.route_inputs(target, &names, span);
+            }
+            if kind != "route" {
+                for prefix in &prefixes {
+                    if prefix.len() + label.len() > self.remaining_bytes {
+                        return self.unresolved_group(range);
+                    }
+                    if prefix.is_empty() {
+                        self.claim_route(owner, label, range, methods, mount, kind);
+                    } else {
+                        self.claim_route(
+                            owner,
+                            &format!("{prefix}{label}"),
+                            range,
+                            methods,
+                            mount,
+                            kind,
+                        );
+                    }
+                }
+            }
         }
     }
 

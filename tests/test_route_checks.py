@@ -95,6 +95,23 @@ def write(): pass
         for path in ("/", "/v2.0/team-a_1/", "/.well-known"):
             self.assertEqual(self.check(f"hug.page({path!r})(home)"), [])
 
+    def test_versioned_aliases(self):
+        source = """import hug
+@hug.get("/echo", versions=False)
+def bare(): pass
+@hug.get(("/echo","/repeat"), versions=range(1, 4))
+def numbered(): pass
+"""
+        self.assertEqual(self.check(source), [])
+        (conflict,) = self.check(source + "hug.get('/v2/repeat')(other)", 1)
+        self.assertEqual(
+            (conflict["code"], conflict["related"]["line"]), ("HUG-ROUTE-001", 4)
+        )
+        (unknown,) = self.check(
+            source + "hug.get('/repeat',versions=choose())(other)", strict=False
+        )
+        self.assertEqual(unknown["severity"], "unresolved")
+
     def test_required_route_inputs_and_matching_method_pairs(self):
         self.assertEqual(
             self.check("""

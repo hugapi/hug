@@ -336,10 +336,12 @@ numbered operation. Use ASGI for these registrations. The native listener
 cannot enforce query and header selection and refuses them. OpenAPI marks
 the bare path with `x-hug-unversioned-only`. Import-free file inspection
 expands literal path tuples and version ranges in registration order.
+The CLI and editor check those published paths for duplicate declarations.
+Dynamic versions are unresolved until runtime review.
 
 On explicitly versioned routes, the unannotated names `api_version` and
 `hug_api_version` receive the selected version unless explicitly bound
-to an input or path. The caller does not supply an extra field. Use
+by `args=`, `inputs=` or a path capture. The caller does not supply an extra field. Use
 `version: hug.directives.api_version` for another spelling. For managed
 Python calls, `@hug.local(version=2)` supplies a missing `hug_api_version`.
 Ordinary Python calls retain the original signature.

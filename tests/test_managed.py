@@ -2871,6 +2871,12 @@ def page(api_version:int=0):
         def capture(first: str, second: str):
             self.fail("unexpected capture")
 
+        @app.post(
+            "/declared", versions=2, args={"api_version": int, "hug_api_version": str}
+        )
+        def declared(api_version, hug_api_version):
+            return [api_version, hug_api_version]
+
         @app.post("/s/body")
         def body(api_version: int):
             return api_version
@@ -2897,6 +2903,12 @@ def page(api_version:int=0):
             return api_version
 
         with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.post(
+                    "/v2/declared", json={"api_version": 7, "hug_api_version": "data"}
+                ).json(),
+                [7, "data"],
+            )
             self.assertEqual(
                 client.post("/s/body?api_version=1", json={"api_version": 5}).json(), 5
             )

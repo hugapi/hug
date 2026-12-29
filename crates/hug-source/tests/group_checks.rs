@@ -141,3 +141,55 @@ fn explicit_mount_is_evidence_even_without_local_functions() {
         assert!(codes(source).is_empty());
     }
 }
+
+#[test]
+fn versioned_aliases_reserve_their_published_paths() {
+    let routes = r#"import hug
+api = hug.Group(prefix="/api")
+@api.get(("/items", "/item"), versions=(False, 0, "02"))
+def read(): pass
+@api.get("/item", versions=range(5,2,-1))
+def recent(): pass
+@hug.get(versions=1)
+def item(): pass
+hug.mount(api)
+"#;
+    assert!(codes(routes).is_empty());
+    for path in [
+        "/api/items",
+        "/api/v0/item",
+        "/api/v2/items",
+        "/api/v3/item",
+        "/api/v5/item",
+        "/v1/item",
+    ] {
+        let text = format!("{routes}hug.get('{path}')(other)");
+        let diagnostics = check_text(Path::new("app.py"), &text);
+        assert_eq!(codes(&text), ["HUG-ROUTE-001"]);
+        assert_eq!(diagnostics[0].span.line, 10);
+        assert!(diagnostics[0].related.is_some());
+    }
+    for path in ["/item", "/api/v1/item", "/api/v4/items", "/api/v6/item"] {
+        assert!(codes(&format!("{routes}hug.get('{path}')(other)")).is_empty());
+    }
+}
+
+#[test]
+fn unknown_or_excessive_versions_do_not_claim_the_unversioned_path() {
+    for value in [
+        "pick()",
+        "range(101)",
+        "range(3,1)",
+        "range(1,4,0)",
+        "range(10**100)",
+        "(None,1)",
+        "True",
+        "'private-value'",
+    ] {
+        let source = format!("hug.get('/a')(a)\nhug.get('/a',versions={value})(b)");
+        let diagnostics = check_text(Path::new("app.py"), &source);
+        assert_eq!(codes(&source), ["HUG-ROUTE-002"]);
+        assert_eq!(diagnostics[0].severity, "unresolved");
+        assert!(!diagnostics[0].reason.contains("private-value"));
+    }
+}
