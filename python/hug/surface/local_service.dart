@@ -13,6 +13,11 @@ class LocalService {
   StreamIterator<String>? _replies;
   bool _busy = false;
 
+  void _discardReplies() {
+    unawaited(_replies?.cancel());
+    _replies = null;
+  }
+
   Future<LocalReply> request(
     Uri endpoint, [
     Map<String, dynamic>? values,
@@ -66,7 +71,10 @@ class LocalService {
         );
         unawaited(
           worker.exitCode.then((_) {
-            if (identical(_worker, worker)) _worker = null;
+            if (identical(_worker, worker)) {
+              _worker = null;
+              if (!_busy) _discardReplies();
+            }
           }),
         );
       }
@@ -75,7 +83,7 @@ class LocalService {
       worker.stdin.add(frame);
       await worker.stdin.flush();
       if (!await replies.moveNext()) {
-        throw const FormatException('Service closed');
+        throw const ProcessException('python', [], 'Service closed');
       }
       final result = jsonDecode(replies.current);
       if (result is! List || result.length != 2 || result.first is! int) {
@@ -95,6 +103,7 @@ class LocalService {
       rethrow;
     } finally {
       _busy = false;
+      if (_worker == null) _discardReplies();
     }
   }
 }

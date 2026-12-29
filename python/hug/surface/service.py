@@ -1,8 +1,10 @@
 """Review explicit local grants and package a private Python route group."""
 
+import io
 import json
 import re
 import shutil
+import tokenize
 from pathlib import Path
 
 from .._bundle import _read
@@ -32,6 +34,9 @@ def review(target, runtime, wheels, actions, feeds, trusted_actions, trusted_fee
             raise ValueError(f"Grant each local {flag} /api/path exactly once")
     _check(p.name for p in wheels)
     source = _read(Path(filename))
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(source.encode()).readline)
+    if encoding not in ("utf-8", "utf-8-sig"):
+        raise ValueError("Use UTF-8 source for the local service")
     compile(source, "app.py", "exec")
     grants = {"group": group, "POST": sorted(actions), "GET": sorted(feeds)}
     return source, grants

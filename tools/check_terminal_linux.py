@@ -1,7 +1,6 @@
 """Check installed Dispatch and Orbit without exposing a host Python command."""
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -13,7 +12,7 @@ from pathlib import Path
 import pexpect
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_surface_linux import without_python
+from check_surface_linux import sign_trials, without_python
 
 
 def rehearse(name, first, second, evidence):
@@ -31,40 +30,10 @@ def rehearse(name, first, second, evidence):
         }
         confined = without_python(folder, verify=True)
         public = root / "trial-public.pem"
-        # The private key stays outside the directory bound into the guest.
-        with tempfile.TemporaryDirectory() as signer:
-            private = Path(signer) / "key.pem"
-
-            def sign(*args):
-                subprocess.run(["openssl", *args], check=True)
-
-            sign(
-                "genpkey",
-                "-algorithm",
-                "EC",
-                "-pkeyopt",
-                "ec_paramgen_curve:P-256",
-                "-out",
-                private,
-            )
-            sign("pkey", "-in", private, "-pubout", "-out", public)
-            shutil.copyfile(public, evidence / public.name)
-            feed = root / "feed"
-            feed.mkdir()
-            for number, path in enumerate((first, second), 1):
-                receipt = json.loads((path / "build.json").read_text())
-                assert receipt["runtime"] == "python" and receipt["build"] == number
-                assert receipt["appId"] == f"org.hugtrial.{name}"
-                archive = path / f"{name}-{number}.tar.gz"
-                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-                assert digest == receipt["installerSha256"]
-                release = path / receipt["signingInput"]
-                assert (
-                    release.read_text()
-                    == f"hug.linux/1\norg.hugtrial.{name}\n{number}\n{digest}\n"
-                )
-                signature = evidence / (archive.name + ".sig")
-                sign("dgst", "-sha256", "-sign", private, "-out", signature, release)
+        sign_trials(name, first, second, evidence, "python")
+        shutil.copyfile(evidence / public.name, public)
+        feed = root / "feed"
+        feed.mkdir()
         updater = root / "update.sh"
         shutil.copy(first / f"{name}-update.sh", updater)
         executable = prefix / "current" / name

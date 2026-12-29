@@ -458,7 +458,9 @@ class _FormState extends State<PreviewForm> {
       message = await widget.submit(endpoint, Node.unmodifiable(values));
     } catch (_) {
       uncertain = true;
-      message = 'Outcome unknown. Check the server before submitting again.';
+      message = endpoint.scheme == 'hug-local'
+          ? 'Outcome unknown. Check your local records before submitting again.'
+          : 'Outcome unknown. Check the server before submitting again.';
     }
     if (!mounted) return;
     setState(() {

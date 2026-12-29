@@ -1,6 +1,8 @@
 """Exercise two trusted Linux archives in a private compositor and empty HOME."""
 
 import argparse
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -85,6 +87,41 @@ def without_python(d, *, verify=False):
         check=True,
     )
     return cmds
+
+
+def sign_trials(name, first, second, evidence, runtime):
+    public = evidence / "trial-public.pem"
+    # The private key stays outside the directory bound into the guest.
+    with tempfile.TemporaryDirectory() as signer:
+        private = Path(signer) / "key.pem"
+
+        def sign(*args):
+            subprocess.run(["openssl", *args], check=True)
+
+        sign(
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-out",
+            private,
+        )
+        sign("pkey", "-in", private, "-pubout", "-out", public)
+        for number, path in enumerate((first, second), 1):
+            receipt = json.loads((path / "build.json").read_text())
+            assert receipt["runtime"] == runtime and receipt["build"] == number
+            assert receipt["appId"] == f"org.hugtrial.{name}"
+            archive = path / f"{name}-{number}.tar.gz"
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            assert digest == receipt["installerSha256"]
+            release = path / receipt["signingInput"]
+            assert (
+                release.read_text()
+                == f"hug.linux/1\norg.hugtrial.{name}\n{number}\n{digest}\n"
+            )
+            signature = evidence / (archive.name + ".sig")
+            sign("dgst", "-sha256", "-sign", private, "-out", signature, release)
 
 
 def main():
