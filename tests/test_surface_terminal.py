@@ -85,12 +85,24 @@ if path.exists(): path.write_text('edited')
                 [sys.executable, "-IB", self.root / "entry.py", "argument with spaces"],
                 env={**os.environ, "XDG_DATA_HOME": str(self.root / "user")},
                 cwd=self.root,
+                stderr=subprocess.PIPE,
                 text=True,
             ).strip()
 
+        base = self.root / "user/hug/terminal/org.example.demo"
+        base.mkdir(parents=True)
+        base.chmod(0o755)
         self.assertEqual(launch(), "first")
+        data = base / "1"
+        self.assertEqual(data.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((data / "inbox.json").stat().st_mode & 0o777, 0o600)
         (seeds / "inbox.json").write_text("upgrade")
         self.assertEqual(launch(), "edited")
-        (self.root / "user/hug/terminal/org.example.demo/1/inbox.json").unlink()
+        data.chmod(0o755)
+        with self.assertRaises(subprocess.CalledProcessError):
+            launch()
+        self.assertEqual(data.stat().st_mode & 0o777, 0o755)
+        data.chmod(0o700)
+        (data / "inbox.json").unlink()
         self.assertEqual(launch(), "deleted")
         self.assertEqual((seeds / "inbox.json").read_text(), "upgrade")

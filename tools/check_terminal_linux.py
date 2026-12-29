@@ -145,6 +145,13 @@ def rehearse(name, first, second, evidence):
         else:
             orbit("rollback")
         switch(2)
+        if name == "dispatch":
+            assert queue("list")[0] == ["B-11"]
+        else:
+            orbit("resume")
+        data = root / f"User data/hug/terminal/org.hugtrial.{name}/1"
+        assert not data.stat().st_mode & 0o077
+        assert all(not f.stat().st_mode & 0o077 for f in data.iterdir())
         print(name, "passed private install, upgrade, offline rollback and resume")
 
 
