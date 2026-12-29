@@ -286,6 +286,29 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    let words: Vec<_> = env::args().skip(2).collect();
+    let website = words
+        .iter()
+        .any(|s| matches!(s.as_str(), "--static" | "--hybrid"));
+    let site_dir = words.first().map(Path::new).is_some_and(|dir| {
+        dir.join("site.toml").is_file()
+            || dir.join("routes.json").is_file() && dir.join("backend").is_dir()
+    });
+    if action == "build" && website
+        || matches!(action.as_str(), "dev" | "serve")
+            && (website || site_dir)
+            && !words.iter().any(|s| s == "--preview" || s == "--plan")
+        || action == "design" && words.iter().any(|s| s == "--site")
+    {
+        let module = if action == "design" {
+            "hug_studio.website"
+        } else {
+            "hug._website"
+        };
+        let mut cmd = catalog(&catalog_python()?, module);
+        cmd.arg(action);
+        return launch(cmd, args);
+    }
     if let Some(result) = project::dispatch(&action, &env::args().skip(2).collect::<Vec<_>>()) {
         return result;
     }

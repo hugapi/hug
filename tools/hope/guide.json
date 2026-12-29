@@ -242,5 +242,9 @@
   "managed-effects": {
     "purpose": "Review managed operations, handler selection and approval before a write.",
     "next": "Compare a changed checkout amount against a single-use grant, then reconcile the journal after a crash."
+  },
+  "static-and-hybrid-websites": {
+    "purpose": "Publish public pages as HTML and retain authority on runtime routes.",
+    "next": "Compare a clean export with an edited journal and submit the hybrid contact form."
   }
 }

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+<p class="eyebrow">QUICKSTART &nbsp; / &nbsp; HTML</p>
+<h1>Your first page</h1>
+<p>Install the development wheel with the sites extra. Save this in a new folder as <code>app.py</code>.</p>
+<pre><code>import hug
+
+@hug.page("/")
+def home():
+    return hug.heading("Hello, coast!")</code></pre>
+<p>Inspect the route, then run the build if you trust the project.</p>
+<pre><code>hug build . --static --plan
+hug build . --static
+python -m http.server -d dist 8000</code></pre>
+<p>Visit localhost on port 8000. The server only needs the files in <code>dist</code>.</p>
+<a href="/manual">Read the manual →</a>
+</article>
+{% endblock %}
