@@ -592,9 +592,9 @@ impl Project {
             }
             _ => return Err("Open the project folder to change the application layout.".into()),
         };
-        // Transactions seal even private siblings. Only model the files that
-        // directory discovery offered to the user.
-        let visible = if self.scope.recursive() {
+        // Keep every dependency in the transaction seal. Project discovery
+        // can omit private and ignored modules from the editable projection.
+        let discovered = if self.scope.recursive() {
             Some(
                 adaptive::files(&self.root)?
                     .into_iter()
@@ -603,14 +603,14 @@ impl Project {
         } else {
             None
         };
-        let included = |path: &Path| {
-            visible
+        let visible = |path: &Path| {
+            discovered
                 .as_ref()
                 .is_none_or(|paths| paths.contains(&self.root.join(path)))
         };
         let mut symbols = Vec::new();
         for (path, bytes) in &files {
-            if !included(path) {
+            if !visible(path) {
                 continue;
             }
             if path.extension().is_some_and(|ext| ext == "py") {
@@ -678,7 +678,7 @@ impl Project {
             files
                 .iter()
                 .map(|(p, _)| p.as_path())
-                .filter(|p| included(p)),
+                .filter(|p| visible(p)),
         );
         let selection_only = edit.module_selection.is_some() && candidate == text;
         let candidate = if let Some(selection) = &edit.module_selection {

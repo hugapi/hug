@@ -1,5 +1,6 @@
 """Run only in a disposable installed Hug environment with pip and fixture extras."""
 
+import importlib.metadata
 import json
 import subprocess
 import sys
@@ -17,6 +18,10 @@ def run(*args, ok=True):
     return result.stdout
 
 
+if sys.prefix == sys.base_prefix or any(
+    d.name == "meter-demo" for d in importlib.metadata.distributions()
+):
+    raise SystemExit("Use a disposable venv without meter-demo installed.")
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     run("hug", "extensions", "new", "meter_demo")

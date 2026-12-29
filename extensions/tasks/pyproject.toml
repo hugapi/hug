@@ -16,3 +16,6 @@ hug-tasks = "hug_tasks"
 
 [tool.setuptools.package-data]
 hug_tasks = ["hug-extension.json", "py.typed"]
+
+[project.optional-dependencies]
+sqs = ["boto3>=1.41,<2"]

@@ -6,7 +6,15 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from .extensions import _settings, aliases, discover, namespace
+from .extensions import (
+    _normalize,
+    _settings,
+    aliases,
+    discover,
+    inspect_source,
+    inventory,
+    namespace,
+)
 
 
 def scaffold(name):
@@ -64,23 +72,51 @@ def main(action, *args):
             raise ValueError(
                 "Use hug extensions [list | check | stubs | inspect DIST | new PACKAGE]"
             )
-        hooks = discover()
         if verb == "check":
+            discover()
             return
+        hooks, issues = inventory()
+        for issue in issues:
+            print(issue, file=sys.stderr)
         if rest:
-            hooks = [h for h in hooks if h.distribution == rest[0]]
+            hooks = [
+                h for h in hooks if _normalize(h.distribution) == _normalize(rest[0])
+            ]
             if not hooks:
                 raise ValueError(
                     f"Missing or disabled {rest[0]}. Check pip install {rest[0]}"
                 )
         print(json.dumps([asdict(h) for h in hooks], indent=2))
         return
-    for hook in discover():
+    for hook in inventory()[0]:
         if namespace(hook.kind) == "command" and action == hook.name:
             if "--preview" in args or "--dry-run" in args:
-                print(json.dumps(asdict(hook)))
+                filename = next(
+                    (
+                        a.split(":", 1)[0]
+                        for a in args
+                        if a.split(":", 1)[0].endswith(".py")
+                    ),
+                    "app.py",
+                )
+                path = Path(filename)
+                entries = (
+                    list(inspect_source(path, hook.distribution))
+                    if path.is_file()
+                    else []
+                )
+                print(
+                    json.dumps(
+                        {
+                            "command": asdict(hook),
+                            "executed": False,
+                            "declarations": entries,
+                        },
+                        indent=2,
+                    )
+                )
                 return
-            if hook.distribution not in _settings()[0]:
+            if _normalize(hook.distribution) not in _settings()[0]:
                 raise ValueError(
                     f"Enable {hook.distribution} in [tool.hug.extensions].enabled"
                 )
@@ -91,5 +127,5 @@ def main(action, *args):
 if __name__ == "__main__":
     try:
         sys.exit(main(*sys.argv[1:]))
-    except (ValueError, OSError, LookupError) as error:
+    except (ValueError, OSError, LookupError, SyntaxError) as error:
         sys.exit(f"hug: {error}")

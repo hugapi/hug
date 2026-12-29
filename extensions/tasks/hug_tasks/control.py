@@ -31,3 +31,28 @@ class Controls:
             return self.queue.cancel(job)
         self.queue.retry(job)
         return True
+
+    def follow(self, actor, job, *, offset=0, interval=0.2):
+        """Replay and follow redacted history. Recheck access before each event."""
+        import time
+
+        if type(offset) is not int or offset < 0 or not interval > 0:
+            raise ValueError("Choose a valid event offset and positive interval")
+        while True:
+            events = self.request(actor, "events", job)
+            for event in events[offset:]:
+                if self.authorize(actor, "events", job) is not True:
+                    raise PermissionError("Task access denied")
+                offset += 1
+                yield dict(event, offset=offset)
+            if events and events[-1]["kind"] in {
+                "done",
+                "failed",
+                "incompatible",
+                "reconciled",
+                "uncertain",
+                "blocked",
+                "cancelled",
+            }:
+                return
+            time.sleep(interval)

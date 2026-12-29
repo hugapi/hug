@@ -1,5 +1,6 @@
 """Public extension contract. Discovery only reads installed distribution data."""
 
+import ast
 import json
 import keyword
 import re
@@ -80,6 +81,10 @@ class Hook:
         return getattr(import_module(module), name)
 
 
+def _normalize(name):
+    return re.sub("[-_.]+", "-", name).lower()
+
+
 def _settings():
     path = Path("pyproject.toml")
     config = (
@@ -95,7 +100,7 @@ def _settings():
         items = config.get(key, [])
         if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
             raise ValueError(f"Expected a list of distributions for {key}")
-        return set(items)
+        return {_normalize(name) for name in items}
 
     return names("enabled"), names("disabled")
 
@@ -103,12 +108,26 @@ def _settings():
 def _read(ep):
     dist = ep.dist
     package = ep.value
-    if not package.isidentifier() or ep.name != dist.name:
+    if not package.isidentifier() or _normalize(ep.name) != _normalize(dist.name):
         raise ValueError(f"Invalid extension identity for {dist.name}")
     path = f"{package}/hug-extension.json"
+    location = dist.locate_file(path)
     if path not in map(str, dist.files or ()):
-        raise ValueError(f"{dist.name} missing {path}")
-    data = json.loads(dist.locate_file(path).read_bytes())
+        # A PEP 660 install records its source directory instead of package files.
+        from urllib.parse import unquote, urlsplit
+
+        origin = json.loads(dist.read_text("direct_url.json") or "{}")
+        url = urlsplit(origin.get("url", ""))
+        if (
+            origin.get("dir_info", {}).get("editable") is not True
+            or url.scheme != "file"
+            or url.netloc
+        ):
+            raise ValueError(f"{dist.name} missing {path}")
+        location = Path(unquote(url.path)) / path
+        if not location.is_file():
+            location = Path(unquote(url.path)) / "src" / path
+    data = json.loads(location.read_bytes())
     if (
         not isinstance(data, dict)
         or set(data) != {"api", "hooks"}
@@ -158,10 +177,16 @@ def namespace(kind):
     return kind.value
 
 
-def discover(*, include_disabled=False) -> tuple[Hook, ...]:
-    enabled, disabled = _settings()
+def inventory(*, include_disabled=False):
+    """Return valid contributions and separate diagnostics without imports."""
+    try:
+        enabled, disabled = _settings()
+    except (OSError, ValueError, AttributeError) as exc:
+        return (), [f"Invalid extension configuration: {exc}"]
     found = set()
     hooks = {}
+    issues = []
+    conflicts = set()
     hug = sys.modules["hug"]
     reserved = (
         set(vars(hug))
@@ -169,31 +194,44 @@ def discover(*, include_disabled=False) -> tuple[Hook, ...]:
         | {p.stem for p in Path(__file__).parent.iterdir()}
     )
     for ep in metadata.entry_points(group="hug.extensions"):
-        if ep.name in disabled and not include_disabled:
+        dist = _normalize(ep.name)
+        if dist in disabled and not include_disabled:
             continue
-        found.add(ep.name)
-        for hook in _read(ep):
+        found.add(dist)
+        try:
+            contributions = list(_read(ep))
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            issues.append(f"{dist}: {exc}")
+            continue
+        for hook in contributions:
             space = namespace(hook.kind)
             key = (space, hook.name)
             if (
                 key in hooks
+                or key in conflicts
                 or (space == "alias" and hook.name in reserved)
                 or (space == "command" and hook.name in _COMMANDS)
             ):
-                raise ValueError(
-                    f"Reserved or duplicate {space} {hook.name} in {ep.name}"
-                )
-            hooks[key] = hook
+                conflicts.add(key)
+                hooks.pop(key, None)
+                issues.append(f"Reserved or duplicate {space} {hook.name} in {ep.name}")
+            else:
+                hooks[key] = hook
     if missing := enabled - disabled - found:
-        raise ValueError(
-            "Missing extension. Run pip install " + " ".join(sorted(missing))
-        )
-    return tuple(hooks.values())
+        issues.append("Missing extension. Run pip install " + " ".join(sorted(missing)))
+    return tuple(hooks.values()), issues
+
+
+def discover(*, include_disabled=False) -> tuple[Hook, ...]:
+    hooks, issues = inventory(include_disabled=include_disabled)
+    if issues:
+        raise ValueError("\n".join(issues))
+    return hooks
 
 
 def resolve(kind: Kind, name: str):
     """Deliberate selection of a public hook."""
-    for hook in discover():
+    for hook in inventory()[0]:
         if hook.kind == kind and hook.name == name:
             return hook.load()
     raise LookupError(f"No enabled {kind} named {name}. Check hug extensions list.")
@@ -201,7 +239,7 @@ def resolve(kind: Kind, name: str):
 
 def alias(name):
     if not name.startswith("_"):
-        for hook in discover():
+        for hook in inventory()[0]:
             if namespace(hook.kind) == "alias" and hook.name == name:
                 return hook.load()
     raise AttributeError(
@@ -280,14 +318,90 @@ def load_application(path: Path):
 
 def invoke(function, /, *args, **kwargs):
     """Run a trusted local binding, refusing unsatisfied adapter policy."""
-    from ._local import call, raw
+    from ._local import local, raw
     from ._surfaces import check_policy
 
     fn = raw(function)
     check_policy(sys.modules[fn.__module__], fn, None)
-    return call(function, *args, **kwargs)
+    wrapper = local()(fn) if fn is function else function
+    return wrapper.__hug_invoke__(args, kwargs, strict=True)
 
 
 def aliases():
     """Editor names without importing contribution modules."""
-    return {h.name: h.target for h in discover() if namespace(h.kind) == "alias"}
+    return {h.name: h.target for h in inventory()[0] if namespace(h.kind) == "alias"}
+
+
+@contextmanager
+def before_effect(guard):
+    """Fence an authorized managed operation immediately before dispatch."""
+    from ._effects import _before_dispatch, _bind
+
+    with _bind(_before_dispatch, (*_before_dispatch.get(), guard)):
+        yield
+
+
+def inspect_source(path: Path, distribution: str):
+    """Project literal decorator locations and dependency names, omitting values."""
+    hooks = inventory()[0]
+    selected = {
+        h.name
+        for h in hooks
+        if h.distribution == distribution and h.kind == Kind.DECORATOR
+    }
+    qualified = {
+        h.target.replace(":", "."): h.name
+        for h in hooks
+        if h.distribution == distribution and h.kind == Kind.DECORATOR
+    }
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    imports = {}
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for entry in node.names:
+                imports[entry.asname or entry.name.split(".")[0]] = (
+                    f"{node.module}.{entry.name}"
+                    if isinstance(node, ast.ImportFrom)
+                    else entry.name
+                )
+        elif isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ) and not node.name.startswith("_"):
+            markers = []
+            for call in node.decorator_list:
+                if not isinstance(call, ast.Call):
+                    continue
+                root, sep, member = ast.unparse(call.func).partition(".")
+                target = imports.get(root, root) + sep + member
+                name = (
+                    target.removeprefix("hug.")
+                    if target.startswith("hug.")
+                    else qualified.get(target)
+                )
+                if name in selected:
+                    markers.append(
+                        {
+                            "name": name,
+                            "line": call.lineno,
+                            "references": [
+                                a.id for a in call.args if isinstance(a, ast.Name)
+                            ],
+                            "options": [k.arg for k in call.keywords if k.arg],
+                        }
+                    )
+            if markers:
+                yield {
+                    "function": node.name,
+                    "line": node.lineno,
+                    "decorators": markers,
+                }
+
+
+def implicit_functions(module):
+    """Reconcile public source definitions with trusted functions for local use."""
+    from ._surfaces import resolve, review
+
+    plan = review(Path(module.__file__).resolve(), "run")
+    if plan.mode != "inferred" or not plan.entries:
+        return ()
+    return tuple(fn for fn, _ in resolve(module, plan))

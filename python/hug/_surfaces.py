@@ -130,6 +130,7 @@ def scan(path, *, tree=None, imported=None):
     composed = False
     imports = {}
     managed = set()
+    decorators = None
     blocked = {}
     entries = []
     exports = None
@@ -300,6 +301,17 @@ def scan(path, *, tree=None, imported=None):
             blocked[name] = kind
             continue
         if kind not in _METHODS and kind != "route":
+            if owner == "hug" and call:
+                if decorators is None:
+                    from .extensions import Kind, inventory
+
+                    decorators = {
+                        h.name for h in inventory()[0] if h.kind == Kind.DECORATOR
+                    }
+                if kind in decorators:
+                    # Resolve still checks origin, identity, signature and policy.
+                    managed.add(name)
+                    continue
             if not qualified.startswith("hug.example"):
                 incomplete = True
             continue

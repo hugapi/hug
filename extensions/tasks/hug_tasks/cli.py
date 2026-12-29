@@ -2,13 +2,15 @@
 
 import argparse
 import json
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hug.extensions import load_application
+from hug.extensions import implicit_functions, load_application
 
 from .queue import Future, Queue
+from .queue import task as declare
 from .schedule import tick
 
 
@@ -24,6 +26,9 @@ def project(path):
             and hasattr(fn, "__hug_task__")
         ):
             queue.register(fn)
+    if not queue.functions:
+        for fn in implicit_functions(module):
+            queue.register(declare()(fn))
     return queue
 
 
@@ -64,6 +69,13 @@ def worker(args):
     while True:
         tick(queue, datetime.now(UTC))
         queue.drain(options.workers)
+        missing = {
+            row["name"]
+            for row in queue.list()
+            if row["state"] == "queued" and row["name"] not in queue.functions
+        }
+        if missing:
+            raise ValueError("No registered handler for " + ", ".join(sorted(missing)))
         if options.once:
             break
         time.sleep(0.2)
@@ -73,21 +85,18 @@ def tasks(args):
     parser = argparse.ArgumentParser(prog="hug tasks")
     parser.add_argument(
         "action",
-        choices=["list", "inspect", "logs", "cancel", "retry"],
+        choices=["list", "inspect", "logs", "cancel", "retry", "reconcile"],
         nargs="?",
         default="list",
     )
     parser.add_argument("id", nargs="?")
     parser.add_argument("--ui", action="store_true")
+    parser.add_argument("--project", default=".")
+    parser.add_argument("--receipt")
     options = parser.parse_args(args)
-    queue = Queue()
+    queue = Queue(Path(options.project) / ".hug-tasks/jobs.sqlite3")
     if options.ui:
-        print(
-            "ID                                Task                State       Attempts"
-        )
-        for job in queue.list():
-            print("{id}  {name:18}  {state:10}  {attempt}".format(**job))
-        return
+        return dashboard(queue)
     if options.action == "list":
         print(json.dumps(queue.list()))
         return
@@ -97,6 +106,8 @@ def tasks(args):
         print(json.dumps(queue.cancel(job)))
     elif options.action == "logs":
         print(json.dumps(Future(queue, job).progress()))
+    elif options.action == "reconcile":
+        queue.reconcile(job, receipt=options.receipt)
     elif options.action == "retry":
         queue.retry(job)
     else:
@@ -108,3 +119,47 @@ def tasks(args):
                 }
             )
         )
+
+
+def dashboard(queue):
+    """Keyboard-operated local view. Never expose payloads on refresh."""
+    while True:
+        jobs = queue.list()
+        print(" #  Task                State         Attempt  Progress  ID")
+        for index, job in enumerate(jobs, 1):
+            events = queue.events(job["id"])
+            value = next(
+                (e["fraction"] for e in reversed(events) if e["kind"] == "progress"),
+                None,
+            )
+            percent = "—" if value is None else f"{value:.0%}"
+            print(
+                f"{index:2}  {job['name']:18}  {job['state']:12}  {job['attempt']:7}  {percent:8}  {job['id']}"
+            )
+        if not sys.stdin.isatty():
+            return
+        try:
+            command = input(
+                "Refresh [Enter] | logs N | cancel N | retry N | quit [q] > "
+            ).split()
+            if command in (["q"], ["quit"]):
+                return
+            if not command:
+                continue
+            if (
+                len(command) != 2
+                or command[0] not in {"logs", "cancel", "retry"}
+                or not 1 <= int(command[1]) <= len(jobs)
+            ):
+                raise ValueError("Choose a listed row")
+            job = jobs[int(command[1]) - 1]["id"]
+            if command[0] == "logs":
+                print(json.dumps(queue.events(job)))
+            elif command[0] == "cancel":
+                queue.cancel(job)
+            else:
+                queue.retry(job)
+        except EOFError:
+            return
+        except ValueError as error:
+            print(error)

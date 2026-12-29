@@ -71,3 +71,12 @@ class Contract(unittest.TestCase):
         self.assertEqual([e.fraction for e in events], [0.5, 1, 1])
         with self.assertRaises(ValueError):
             hug.progress(float("nan"))
+
+    def test_bad_metadata_is_local(self):
+        self.write("broken", api=(2, 3))
+        self.assertFalse(hasattr(hug, "broken"))
+        self.assertNotIn("broken", dir(hug))
+        from hug import rendering
+
+        self.assertEqual(rendering.API, 1)
+        self.assertIn("incompatible", extensions.inventory()[1][0])

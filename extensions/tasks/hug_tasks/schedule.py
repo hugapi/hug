@@ -37,6 +37,16 @@ def cron(expression, *, zone):
     limits = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 6)]
     groups = [field(text, *bounds) for text, bounds in zip(fields, limits, strict=True)]
 
+    if fields[4] == "*" and not any(
+        day <= limit
+        for month, limit in enumerate(
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], 1
+        )
+        if month in groups[3]
+        for day in groups[2]
+    ):
+        raise ValueError("No valid calendar date for cron expression")
+
     def next_time(after):
         cursor = after.astimezone(UTC).replace(second=0, microsecond=0)
         for _ in range(366 * 24 * 60 * 5):
@@ -67,6 +77,13 @@ def tick(queue, now):
     for name, fn in queue.functions.items():
         if not hasattr(fn, "__hug_next__"):
             continue
+        with queue.transaction(read=True) as db:
+            current = db.execute(
+                "select due from timers where name=?", (name,)
+            ).fetchone()
+        if current and current[0] > now.timestamp():
+            continue
+        following = fn.__hug_next__(now).timestamp()
         with queue.transaction() as db:
             saved = db.execute(
                 "select due from timers where name=?", (name,)
@@ -74,7 +91,7 @@ def tick(queue, now):
             if not saved:
                 db.execute(
                     "insert into timers values(?,?)",
-                    (name, fn.__hug_next__(now).timestamp()),
+                    (name, following),
                 )
                 continue
             due = saved[0]
@@ -87,12 +104,12 @@ def tick(queue, now):
             if busy:
                 db.execute(
                     "update timers set due=? where name=?",
-                    (fn.__hug_next__(now).timestamp(), name),
+                    (following, name),
                 )
                 continue
         queue.submit(fn, idempotency_key=f"tick/{name}/{due}")
         with queue.transaction() as db:
             db.execute(
                 "update timers set due=? where name=? and due=?",
-                (fn.__hug_next__(now).timestamp(), name, due),
+                (following, name, due),
             )

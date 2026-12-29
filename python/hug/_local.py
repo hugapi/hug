@@ -76,6 +76,7 @@ def _invocation(
     kwargs,
     *,
     composed_signature=None,
+    strict=False,
     directives,
     validate,
     version,
@@ -140,6 +141,8 @@ def _invocation(
                 if denied is False:
                     raise PermissionError
                 if denied and denied is not True:
+                    if strict:
+                        raise PermissionError("Managed requirement denied")
                     outcome["lacks_requirement"] = denied
                     yield None, denied, output
                     return
@@ -190,6 +193,8 @@ def _invocation(
                 else:
                     errors = validate(bound.arguments)
             if errors:
+                if strict:
+                    raise ValueError("Invalid managed inputs")
                 invalid = {"errors": errors}
                 if on_invalid:
                     invalid = on_invalid(invalid)
@@ -269,10 +274,10 @@ def local(
         if transform is not None and on_invalid is None:
             options["on_invalid"] = transform
 
-        def prepare(args, kwargs):
+        def prepare(args, kwargs, *, strict=False):
             if not getattr(fn, "__hug_inject__", None):
                 return (
-                    _invocation(fn, args, kwargs, **options),
+                    _invocation(fn, args, kwargs, strict=strict, **options),
                     fn,
                     inspect.iscoroutinefunction(fn),
                 )
@@ -293,7 +298,9 @@ def local(
                 return plan.invoke(values, supplied)
 
             return (
-                _invocation(fn, (), named, composed_signature=sig, **options),
+                _invocation(
+                    fn, (), named, composed_signature=sig, strict=strict, **options
+                ),
                 execute,
                 plan.async_call,
             )
@@ -308,6 +315,19 @@ def local(
                         value = step(value)
             return formatter(value) if formatter else value
 
+        def invoke(args, kwargs, *, strict):
+            context, execute, is_async = prepare(args, kwargs, strict=strict)
+            if is_async:
+                return asynchronous(context, execute)
+            with context as (bound, step, formatter):
+                if bound is None:
+                    value = step
+                else:
+                    value = execute(*bound.args, **bound.kwargs)
+                    if step:
+                        value = step(value)
+            return formatter(value) if formatter else value
+
         if inspect.iscoroutinefunction(fn):
 
             @wraps(fn)
@@ -318,18 +338,9 @@ def local(
 
             @wraps(fn)
             def wrapper(*args, **kwargs):
-                context, execute, is_async = prepare(args, kwargs)
-                if is_async:
-                    return asynchronous(context, execute)
-                with context as (bound, step, formatter):
-                    if bound is None:
-                        value = step
-                    else:
-                        value = execute(*bound.args, **bound.kwargs)
-                        if step:
-                            value = step(value)
-                return formatter(value) if formatter else value
+                return invoke(args, kwargs, strict=False)
 
+        wrapper.__hug_invoke__ = invoke
         if requires is not None:
             add_checks(fn, hooks(requires))
         wrapper.__hug_local__ = wrapper

@@ -23,6 +23,7 @@ _bounds = ContextVar("hug effects", default=None)
 _default_policy = ContextVar("hug default policy", default=None)
 _scope = ContextVar("hug policy", default=None)
 _operations = WeakSet()
+_before_dispatch = ContextVar("before effect dispatch", default=())
 _audits = ContextVar("hug audit", default=())
 _originals = WeakKeyDictionary()
 # Set once around the entire disposable CLI worker, including imports and threads.
@@ -357,6 +358,8 @@ def _dispatch(op, args, kwargs):
             grant.consume(intent._binding)
         elif op.approval:
             raise EffectError(f"Trusted approval required for {op.identity}.")
+        for guard in _before_dispatch.get():
+            guard(event.copy())
         slot = session.begin(op, values) if session else None
         status = "uncertain"
 

@@ -61,7 +61,7 @@ Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recurs
   run        Run a command with positional arguments and named options
   mcp        Offer selected trusted functions to a local MCP client over stdio
   tui        Open an interactive terminal form or page app
-  ui         Open a native desktop form or page app
+  ui         Open a native desktop form or page app (--qt for Qt Widgets)
   web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
 
 Try this in file.py:
@@ -437,8 +437,9 @@ fn dispatch() -> Result<u8, String> {
         }
         return launch(command, args);
     }
-    let html = action == "web" && args.next_if(|s| s == "--html").is_some();
-    if !html
+    let qt = action == "ui" && args.next_if(|s| s == "--qt").is_some();
+    let builtin_renderer = qt || (action == "web" && args.next_if(|s| s == "--html").is_some());
+    if !builtin_renderer
         && matches!(action.as_str(), "ui" | "web")
         && args.next_if(|s| s == "--flutter").is_some()
     {
@@ -514,7 +515,7 @@ fn dispatch() -> Result<u8, String> {
             "run" | "ui" | "web" | "serve" | "inspect" | "test"
         ))
     {
-        if !html && matches!(action.as_str(), "ui" | "web") {
+        if !builtin_renderer && matches!(action.as_str(), "ui" | "web") {
             return flutter::launch(action == "web", args);
         }
         let mut cmd = Command::new(interpreter()?);
@@ -553,7 +554,11 @@ fn dispatch() -> Result<u8, String> {
     let mut no_open = false;
     let mut preview_only = false;
     let ui = matches!(action.as_str(), "ui" | "web");
-    let mut native = (action == "web").then_some(false);
+    let mut native = if qt {
+        Some(true)
+    } else {
+        (action == "web").then_some(false)
+    };
     let mut project_review = None;
     let mut project_browser = false;
     let mut package = None;
@@ -723,7 +728,7 @@ fn dispatch() -> Result<u8, String> {
             }
             if project_review.is_none()
                 || sign_in
-                || html
+                || builtin_renderer
                 || preview_only
                 || project_browser
                 || trust_library
@@ -749,7 +754,7 @@ fn dispatch() -> Result<u8, String> {
                 || target != "."
                 || !context_flags.is_empty()
                 || preview_only
-                || html
+                || builtin_renderer
                 || page.is_some()
                 || sign_in
                 || project_review.is_some()
@@ -780,7 +785,7 @@ fn dispatch() -> Result<u8, String> {
         }
         if !context_flags.is_empty()
             && (preview_only
-                || html
+                || builtin_renderer
                 || !target.ends_with(".py")
                 || (page.is_none() && project_review.is_none())
                 || library_root.is_some()
@@ -801,7 +806,7 @@ fn dispatch() -> Result<u8, String> {
         } else if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
         }
-        if !preview_only && !html && (desktop || action == "web") {
+        if !preview_only && !builtin_renderer && (desktop || action == "web") {
             if sign_in && !target.ends_with(".py") {
                 return Err("Use --sign-in with a local page file.".into());
             }

@@ -127,3 +127,146 @@ class Jobs(unittest.TestCase):
         self.q.drain()
         tick(self.q, datetime(2026, 11, 1, 6, 30, tzinfo=UTC))
         self.assertEqual(len(self.q.list()), 1)
+
+    def test_outbox(self):
+        @hug.task()
+        def stage(success: bool):
+            hug_tasks.defer("once", {"name": "hidden"})
+            if not success:
+                raise ValueError("abort")
+
+        self.q.submit(stage, False)
+        self.q.drain()
+        box = self.q.outbox
+        self.assertFalse(box.list())
+        future = self.q.submit(stage, True)
+        self.q.drain()
+        self.assertEqual(future.status(), "done")
+        self.assertNotIn("hidden", str(box.list()))
+        attempts = []
+
+        def delivery(key, payload):
+            attempts.append(key)
+            raise TimeoutError()
+
+        with self.assertRaises(TimeoutError):
+            box.deliver("once", delivery)
+        with self.assertRaises(ValueError):
+            box.deliver("once", delivery)
+        box.confirm("once", "verified-receipt")
+        self.assertEqual(box.list()[0]["state"], "delivered")
+        self.assertEqual(attempts, ["once"])
+
+    def test_deny_blocks_children_without_treating_results_as_errors(self):
+        calls = []
+
+        @hug.task()
+        @hug.local(requires=lambda: "private denial")
+        def denied():
+            calls.append(1)
+
+        @hug.task()
+        def publish(value: str):
+            calls.append(value)
+
+        @hug.task()
+        def stats():
+            return {"errors": 0}
+
+        parent = self.q.submit(denied)
+        child = self.q.submit(publish, parent)
+        result = self.q.submit(stats)
+        self.q.drain()
+        self.assertEqual((parent.status(), child.status()), ("failed", "blocked"))
+        self.assertEqual(result.result(1), {"errors": 0})
+        self.assertFalse(calls)
+
+    def test_reconcile_and_recover_schedule(self):
+        @hug.every(60)
+        @hug.task()
+        def hourly():
+            pass
+
+        self.q.register(hourly)
+        tick(self.q, datetime(2026, 1, 1, tzinfo=UTC))
+        tick(self.q, datetime(2026, 1, 1, 0, 1, tzinfo=UTC))
+        row, *_ = self.q.claim()
+        self.q.update(row, expires=0)
+        self.q.drain()
+        tick(self.q, datetime(2026, 1, 1, 0, 2, tzinfo=UTC))
+        self.assertEqual(len(self.q.list()), 1)
+        self.q.reconcile(row["id"], receipt="confirmed externally")
+        tick(self.q, datetime(2026, 1, 1, 0, 3, tzinfo=UTC))
+        self.assertEqual(len(self.q.list()), 2)
+        with self.assertRaises(ValueError):
+            hug.cron("0 0 30 2 *", zone="UTC")
+
+    def test_no_handler_is_no_dispatch(self):
+        @hug.effect(kind="write")
+        def save(value: int) -> int: ...
+        @hug.task()
+        def attempt():
+            return save(2)
+
+        future = self.q.submit(attempt)
+        self.q.drain()
+        self.assertEqual(future.status(), "failed")
+
+    def test_changed_policy_and_actor(self):
+        @hug.task()
+        def action():
+            pass
+
+        @hug.task(name="action", timeout=1)
+        def changed():
+            pass
+
+        future = self.q.submit(action, idempotency_key="key")
+        other = Queue(self.q.path, actor="other")
+        self.assertNotEqual(other.submit(action, idempotency_key="key").id, future.id)
+        worker = Queue(self.q.path)
+        worker.register(changed)
+        worker.drain()
+        self.assertEqual(future.status(), "incompatible")
+
+    def test_imported_dependency(self):
+        @hug.task()
+        def leaf():
+            pass
+
+        @hug.workflow()
+        @hug.depends(leaf)
+        def flow():
+            pass
+
+        future = self.q.submit(flow)
+        worker = Queue(self.q.path)
+        worker.register(flow)
+        worker.drain()
+        self.assertEqual(future.status(), "done")
+
+    def test_transient_heartbeat_lock(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        self.q.lease = 0.6
+
+        @hug.task()
+        def slow():
+            time.sleep(0.85)
+            return 1
+
+        write = self.q.update
+        failed = []
+
+        def flaky(row, **changes):
+            if "expires" in changes and not failed:
+                failed.append(True)
+                raise sqlite3.OperationalError("database is locked")
+            return write(row, **changes)
+
+        future = self.q.submit(slow)
+        with patch.object(self.q, "update", flaky):
+            self.q.drain()
+        self.assertTrue(failed)
+        self.assertEqual(future.result(1), 1)

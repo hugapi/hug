@@ -18,7 +18,9 @@ from typing import TypeVar
 from uuid import uuid4
 
 import hug
-from hug.extensions import check_cancelled, execution, invoke, observe_effects
+from hug.extensions import before_effect, check_cancelled, execution, invoke
+
+from .outbox import Outbox, _pending
 
 F = TypeVar("F", bound=Callable)
 _active = ContextVar("current_job", default=None)
@@ -126,7 +128,13 @@ class Future:
                 return json.loads(row["result"])
             if row["state"] == "cancelled":
                 raise CancelledError()
-            if row["state"] in ("failed", "blocked", "uncertain"):
+            if row["state"] in (
+                "failed",
+                "blocked",
+                "uncertain",
+                "reconciled",
+                "incompatible",
+            ):
                 raise RuntimeError(row["state"])
             if end is not None and time.monotonic() >= end:
                 raise TimeoutError()
@@ -134,7 +142,10 @@ class Future:
 
 
 class Queue:
-    def __init__(self, path=None, *, lease=30):
+    def __init__(self, path=None, *, lease=30, actor="local"):
+        if not isinstance(actor, str) or not actor:
+            raise ValueError("Supply a trusted actor")
+        self.actor = actor
         if not math.isfinite(lease) or lease <= 0:
             raise ValueError("Choose a positive lease")
         self.lease = lease
@@ -144,6 +155,7 @@ class Queue:
             raise ValueError("Choose a private database")
         os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
         self.functions = {}
+        self.outbox = Outbox(self)
         db = sqlite3.connect(self.path, timeout=10)
         try:
             db.execute("pragma journal_mode=wal")
@@ -173,12 +185,16 @@ class Queue:
         finally:
             db.close()
 
-    def register(self, fn):
+    def register(self, fn, trail=()):
+        if fn in trail:
+            raise ValueError("Cyclic task dependency")
         policy = getattr(fn, "__hug_task__", None)
         if not policy:
             raise ValueError("Register an explicit @task() function")
         if self.functions.setdefault(policy.name, fn) is not fn:
             raise ValueError(f"Duplicate task {policy.name}")
+        for parent in getattr(fn, "__hug_parents__", ()):
+            self.register(parent, (*trail, fn))
         return policy
 
     def submit(self, fn, /, *args, idempotency_key=None, **kwargs):
@@ -224,7 +240,9 @@ class Queue:
                     ):
                         raise ValueError("Unknown future")
                 key = (
-                    encode([idempotency_key, fn.__hug_task__.name, policy.name])
+                    encode(
+                        [self.actor, idempotency_key, fn.__hug_task__.name, policy.name]
+                    )
                     if idempotency_key
                     else None
                 )
@@ -287,6 +305,13 @@ class Queue:
             ).rowcount
             if changed:
                 self.event(db, job, "cancel_requested")
+                if (
+                    db.execute("select state from jobs where id=?", (job,)).fetchone()[
+                        0
+                    ]
+                    == "cancelled"
+                ):
+                    self.event(db, job, "cancelled")
             return bool(changed)
 
     def update(self, row, *, event=None, fraction=None, **changes):
@@ -304,6 +329,8 @@ class Queue:
                 (*changes.values(), row["id"], row["owner"], time.time()),
             ).rowcount:
                 raise CancelledError()
+            if changes.get("state") == "done":
+                self.outbox.commit(db, row["id"], _pending.get())
             if event:
                 self.event(db, row["id"], event, fraction)
 
@@ -322,6 +349,18 @@ class Queue:
             (state, time.time() + delay, row["id"]),
         )
         self.event(db, row["id"], state)
+
+    def reconcile(self, job, *, receipt):
+        """Archive a reviewed uncertain attempt without replay or releasing children."""
+        if not isinstance(receipt, str) or not receipt.strip():
+            raise ValueError("Supply a verified reconciliation receipt")
+        with self.transaction() as db:
+            if not db.execute(
+                "update jobs set state='reconciled',result=? where id=? and state='uncertain'",
+                (encode(receipt), job),
+            ).rowcount:
+                raise ValueError("Only uncertain outcomes can be reconciled")
+            self.event(db, job, "reconciled")
 
     def retry(self, job):
         with self.transaction() as db:
@@ -350,7 +389,13 @@ class Queue:
                 if only is not None and row["id"] not in only:
                     continue
                 fn = self.functions.get(row["name"])
-                if fn is None or encode(vars(fn.__hug_task__)) != row["policy"]:
+                if fn is None:
+                    continue
+                if encode(vars(fn.__hug_task__)) != row["policy"]:
+                    db.execute(
+                        "update jobs set state='incompatible' where id=?", (row["id"],)
+                    )
+                    self.event(db, row["id"], "incompatible")
                     continue
                 args, kwargs, parents = json.loads(row["request"])
                 refs = parents + [
@@ -363,7 +408,15 @@ class Queue:
                     for key in refs
                 }
                 if any(
-                    d["state"] in ("failed", "cancelled", "blocked", "uncertain")
+                    d["state"]
+                    in (
+                        "failed",
+                        "cancelled",
+                        "blocked",
+                        "uncertain",
+                        "reconciled",
+                        "incompatible",
+                    )
                     for d in deps.values()
                 ):
                     db.execute(
@@ -406,21 +459,36 @@ class Queue:
         def cancelled():
             current = self.get(row["id"])
             return (
-                current["owner"] != row["owner"]
+                lost.is_set()
+                or current["owner"] != row["owner"]
                 or current["cancelled"]
                 or current["expires"] <= time.time()
                 or (timeout is not None and time.monotonic() - started >= timeout)
             )
 
+        lost = threading.Event()
+
         def heartbeat():
-            while not stop.wait(self.lease / 3):
+            delay = self.lease / 3
+            expires = row["expires"]
+            while not stop.wait(delay):
                 try:
-                    self.update(row, expires=time.time() + self.lease)
+                    renewed = time.time() + self.lease
+                    self.update(row, expires=renewed)
+                    expires = renewed
+                    delay = self.lease / 3
+                except sqlite3.OperationalError:
+                    if time.time() < expires:
+                        delay = min(0.05, self.lease / 10)
+                        continue
+                    lost.set()
+                    return
                 except CancelledError:
-                    break
+                    lost.set()
+                    return
 
         def observe(item):
-            if item["status"] == "intent" and item["kind"] != "read":
+            if item["kind"] != "read":
                 check_cancelled()
                 self.update(row, dirty=1, event="write_intent")
 
@@ -430,25 +498,27 @@ class Queue:
         timer = threading.Thread(target=heartbeat, daemon=True)
         timer.start()
         token = _active.set((self, row))
+        messages = _pending.set({})
         try:
-            with execution(report, cancelled), observe_effects(observe):
+            with execution(report, cancelled), before_effect(observe):
                 check_cancelled()
                 result = invoke(fn, *args, **kwargs)
                 if inspect.isawaitable(result):
                     result = asyncio.run(result)
-                if isinstance(result, dict) and "errors" in result:
-                    raise ValueError("Invalid task inputs")
                 check_cancelled()
                 self.update(row, state="done", result=encode(result), event="done")
-        except Exception:  # noqa: BLE001 - project exceptions may contain secrets
+        except BaseException as error:
             with self.transaction() as db:
                 current = db.execute(
                     "select * from jobs where id=? and state='running' and owner=? and expires>?",
                     (row["id"], row["owner"], time.time()),
                 ).fetchone()
                 if current:
-                    self._failure(db, current)
+                    self._failure(db, current, lost=not isinstance(error, Exception))
+            if not isinstance(error, Exception):
+                raise
         finally:
+            _pending.reset(messages)
             _active.reset(token)
             stop.set()
             timer.join()

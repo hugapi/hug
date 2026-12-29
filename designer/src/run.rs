@@ -256,7 +256,7 @@ impl Review {
         } else if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
         } else if self.kind == "native" {
-            cmd.arg("ui");
+            cmd.args(["ui", "--qt"]);
             if self.page {
                 let route = self.route.as_deref().ok_or(STALE)?;
                 if route != "/" {
@@ -550,7 +550,7 @@ impl Surface {
     fn form_args(self, cmd: &mut Command) -> Result<(), String> {
         match self {
             Self::Native => {
-                cmd.arg("ui");
+                cmd.args(["ui", "--qt"]);
             }
             Self::Web => {
                 cmd.args(["web", "--html", "--no-open"]);
@@ -937,7 +937,7 @@ mod tests {
         for (surface, expected) in [
             (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
             (Surface::Web, vec!["web", "--html", "--no-open"]),
-            (Surface::Native, vec!["ui"]),
+            (Surface::Native, vec!["ui", "--qt"]),
         ] {
             let mut cmd = Command::new("hug");
             surface.form_args(&mut cmd).unwrap();
