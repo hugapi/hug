@@ -49,8 +49,9 @@ data: {"label":"ready","step":4}
 
 ```
 
-The response type is `text/event-stream`. A browser on the same origin
-can read this public example with `EventSource`.
+The response type is `text/event-stream`. Use `EventSource` on a page whose
+content security policy permits same-origin connections. For example,
+a mounted group's docs page permits them. A JSON response page blocks them.
 
 ```js
 const feed = new EventSource("/events?start=4");
