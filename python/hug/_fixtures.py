@@ -609,6 +609,31 @@ def _revision(*parts):
     return digest.hexdigest()
 
 
+def _check_stub_roots(path):
+    # Match hug-source's overrides_clear. Staging as case.py loses the
+    # original lookup name, even when an override points at the script itself.
+    from ._stubs import _candidates, _overrides
+
+    def absent(candidate):
+        try:
+            candidate.lstat()
+        except FileNotFoundError:
+            return True
+        return False
+
+    for root in _overrides():
+        if (
+            not path.stem.isascii()
+            or not path.stem.isidentifier()
+            or path.stem.startswith("_")
+            or not absent(path.with_name("__init__.py"))
+            or not all(absent(p) for p in _candidates(root / path.stem))
+        ):
+            raise ValueError(
+                "Unset HUG_STUB_PATH and use a regular adjacent .pyi for disposable checks."
+            )
+
+
 def _adjacent_stub(path):
     """Freeze the contract before staging a script under a different name."""
     from ._stubs import find_stub
@@ -617,6 +642,7 @@ def _adjacent_stub(path):
     selected = find_stub(path.stem, path)
     if selected is None:
         return None
+    _check_stub_roots(path)
     if (
         selected != path.with_suffix(".pyi")
         or selected.is_symlink()

@@ -95,6 +95,21 @@ UTF-8 and at most 1 MiB. The merge skips private inputs, overloads,
 variadics and external overrides. For assertions that depend on a stub,
 review `hug test TARGET --interfaces --examples all --plan` first.
 
+An override can point to the adjacent file itself. For example, with
+`HUG_STUB_PATH=.`, `file.pyi` is an override for `file.py`. Type review
+can show that declaration, but local scalar example checks and numeric
+single replay cannot borrow it. Disposable checks refuse it before copying
+the script, even if another root contains an identical declaration. Unset
+`HUG_STUB_PATH` to check the adjacent contract.
+
+For a standalone script with a public ASCII module name, unrelated roots
+are fine. Hug checks for both `file/__init__.pyi` and `file.pyi` under
+each root. An invalid candidate blocks adjacent evidence too. With roots
+configured, package scripts and other module names require a clean
+environment for adjacent example checks because the runtime lookup name
+can differ. Empty path entries are ignored. This restriction leaves
+ordinary override lookup and direct Python argument handling unchanged.
+
 For external declarations, try `hug inspect parcel.rates.quote --types`
 with an installed stub package or a matching `HUG_STUB_PATH`. Hug lists
 the alternatives and marks the implementation unverified. It does not

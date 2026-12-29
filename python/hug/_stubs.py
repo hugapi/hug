@@ -53,8 +53,12 @@ def _supported(module):
     return False
 
 
+def _candidates(base):
+    return base / "__init__.pyi", base.with_suffix(".pyi")
+
+
 def _lookup(base):
-    for candidate in (base / "__init__.pyi", base.with_suffix(".pyi")):
+    for candidate in _candidates(base):
         if candidate.is_file():
             return candidate
     return None

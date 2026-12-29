@@ -14,10 +14,36 @@ pub fn inspect_adjacent(original: Symbol) -> Symbol {
     inspect(&original).unwrap_or(original)
 }
 
+// Match the disposable fixture check before it renames the script. Only
+// establish absence here. Never read a declaration from an override root.
+fn overrides_clear(path: &Path) -> bool {
+    let Some(value) = std::env::var_os("HUG_STUB_PATH") else {
+        return true;
+    };
+    let mut roots = std::env::split_paths(&value)
+        .filter(|root| !root.as_os_str().is_empty())
+        .peekable();
+    if roots.peek().is_none() {
+        return true;
+    }
+    let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    // A package may bind a different dotted name in the trusted worker.
+    let absent = |p: &Path| {
+        p.symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    crate::library::public_identifier(name)
+        && absent(&path.with_file_name("__init__.py"))
+        && roots.all(|root| {
+            let base = root.join(name);
+            absent(&base.join("__init__.pyi")) && absent(&base.with_extension("pyi"))
+        })
+}
+
 fn declarations(path: &Path) -> Option<super::ModModule> {
-    if path.extension().is_none_or(|ext| ext != "py")
-        || std::env::var_os("HUG_STUB_PATH").is_some_and(|value| !value.is_empty())
-    {
+    if path.extension().is_none_or(|ext| ext != "py") || !overrides_clear(path) {
         return None;
     }
     let stub = path.with_extension("pyi");

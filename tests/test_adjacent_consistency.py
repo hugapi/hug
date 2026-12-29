@@ -37,6 +37,7 @@ DOMESTIC = (
 class AdjacentConsistency(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.stub_path = ""
         self.source = self.root / "file.py"
         self.stub = self.root / "file.pyi"
         self.source.write_text(QUOTE)
@@ -47,7 +48,9 @@ class AdjacentConsistency(unittest.TestCase):
             [HUG, *args, *(["--json"] if machine else [])],
             cwd=self.root,
             check=False,
-            env=dict(os.environ, HUG_PYTHON=sys.executable, HUG_STUB_PATH=""),
+            env=dict(
+                os.environ, HUG_PYTHON=sys.executable, HUG_STUB_PATH=self.stub_path
+            ),
             capture_output=True,
             text=True,
             timeout=90,
@@ -65,6 +68,102 @@ class AdjacentConsistency(unittest.TestCase):
         )
         self.assertFalse((self.root / "imported").exists())
         return static, review
+
+    def override_project(self):
+        other = self.root / "other"
+        other.mkdir()
+        self.stub_path = str(other)
+        # A disposable copy has a different working directory. Track imports
+        # in the original project for both single and suite replay.
+        marker = self.root / "imported"
+        self.source.write_text(
+            QUOTE.replace(".returns", '.named("Ship").returns').replace(
+                'Path("imported")', f"Path({str(marker)!r})"
+            )
+        )
+        return other
+
+    def assert_stub_blocked(self):
+        static = self.command("inspect", "file.py:quote", "--examples")
+        self.assertIsNone(static["fields"][0]["type"])
+        self.assertFalse(static["examples"]["cases"])
+        self.command("check", "file.py", "--examples", "--strict", status=1)
+        self.command("test", "quote", "--example", "Ship", machine=False, status=2)
+        args = ("test", "quote", "--interfaces", "--examples", "python")
+        for flags in (("--plan",), ()):
+            report = self.command(*args, *flags, status=2)
+            self.assertEqual(report["status"], "not_executed")
+            self.assertEqual(report["checks"], [])
+            self.assertIsNone(report["revision"])
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_matching_override_never_becomes_adjacent_in_disposable_checks(self):
+        other = self.override_project()
+        for roots in ((".",), (self.root, self.root), (other, self.root)):
+            with self.subTest(roots=roots):
+                self.stub_path = os.pathsep.join(map(str, roots))
+                self.assert_stub_blocked()
+        self.command(
+            "test",
+            "quote",
+            "--interfaces",
+            "--examples",
+            "python",
+            machine=False,
+            status=2,
+        )
+        self.assertIn("HUG_STUB_PATH", self.stderr)
+
+    def test_conflicting_or_invalid_override_never_falls_back(self):
+        other = self.override_project()
+        candidate = other / "file.pyi"
+        candidate.write_text(STUB.replace("weight: float", "weight: str"))
+        review = self.command("inspect", "file.py:quote", "--types")["items"][0]
+        self.assertEqual(review["fields"][0]["stub_type"], "str")
+        self.assert_stub_blocked()
+        candidate.write_text("def quote(")
+        self.assert_stub_blocked()
+        candidate.unlink()
+        (other / "file").mkdir()
+        (other / "file" / "__init__.pyi").write_text(STUB)
+        self.assert_stub_blocked()
+        self.stub.unlink()
+        self.assert_stub_blocked()
+
+    def test_uncertain_override_never_supplies_adjacent_evidence(self):
+        other = self.override_project()
+        candidate = other / "file.pyi"
+        candidate.mkdir()
+        self.assert_stub_blocked()
+        candidate.rmdir()
+        (self.root / "__init__.py").touch()
+        self.assert_stub_blocked()
+
+    def test_unrelated_override_keeps_adjacent_checks_and_python_literals(self):
+        other = self.override_project()
+        self.source.write_text(
+            self.source.read_text().replace(
+                "return weight",
+                'Path("kind").write_text(type(weight).__name__)\n    return weight',
+            )
+        )
+        (other / "case.pyi").write_text("def quote(")
+        self.stub_path = os.pathsep.join(["", "other", "other", "missing"])
+        static, _ = self.inspect()
+        self.assertEqual(static["fields"][0]["type_source"], "adjacent")
+        self.command("check", "file.py", "--examples", "--strict")
+        args = ("test", "quote", "--interfaces", "--examples", "python")
+        plan = self.command(*args, "--plan")
+        self.assertFalse((self.root / "imported").exists())
+        report = self.command(*args)
+        self.assertEqual(report["revision"], plan["revision"])
+        self.assertEqual(report["status"], "passed")
+        (self.root / "imported").unlink()
+        self.command("test", "quote", "--example", "Ship", machine=False)
+        self.assertEqual((self.root / "kind").read_text(), "int")
+        (self.root / "imported").unlink()
+        self.stub.unlink()
+        self.assert_stub_blocked()
 
     def test_inspection_lists_use_checked_stubs_without_importing(self):
         with self.source.open("a") as f:
