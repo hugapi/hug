@@ -154,7 +154,7 @@ def inputs(commit):
         "hug_studio/session.py",
     ):
         paths[name] = paths.pop("designer/" + name)
-    # Rust embeds the same PNGs that ships with the installed package.
+    # Rust embeds the same PNGs that ship with the installed package.
     for image in ("icon.png", "logo.png"):
         paths[f"hug_studio/{image}"] = paths[f"designer/hug_studio/{image}"]
     stage_workspace(paths)
@@ -174,7 +174,7 @@ run_path(str(Path(__file__).parent / "designer/setup.py"), run_name="__main__")
 This source package contains the editor and its local Rust dependencies.
 Build from this folder using Python 3.11 or later and a stable Rust toolchain.
 Use cargo test --locked --manifest-path designer/Cargo.toml for native tests.
-Install the matching hug wheel and run hug design from your application.
+Install the matching hug wheel and run `hug design --web .` from your application directory.
 
 Source revision {commit}
 """.encode()
