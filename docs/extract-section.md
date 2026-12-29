@@ -51,8 +51,8 @@ nothing. Check for concurrent edits before saving. Then
 [insert a call on the loans page](section-insertion.md). A subsequent
 [shared text edit](section-text.md) will affect both pages.
 
-Choose a nested row or column containing only literal headings, text
-and unkeyed display groups. Comments inside the group move with it.
+Choose a nested row or column containing literal headings, text, local
+page links, mounted images and unkeyed display groups. Comments inside the group move with it.
 Comments next to its placement stay on the page. Choose an unused public
 Python name. The planner leaves export lists unchanged and requires the
 new helper to be visible in the section catalog.

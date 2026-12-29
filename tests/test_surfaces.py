@@ -77,6 +77,33 @@ def view():
             ["core", "view"],
         )
 
+    def test_component_operations_and_background_roles(self):
+        self.path.write_text("""import hug
+def save(): pass
+def done(): pass
+def view():
+    hug.form(save)
+    hug.form(done)
+    return hug.Response("ok", background=done)
+""")
+        module = _worker._load(self.path)
+        self.assertEqual(_worker._select(module, "run", "save"), [(module.save, None)])
+        with self.assertRaisesRegex(ValueError, "callback"):
+            _worker._select(module, "run", "done")
+
+    def test_refresh_does_not_infer_remote_operations(self):
+        self.path.write_text("""import hug
+def save(): pass
+def recent(): return []
+hug.refresh(recent, after=save)
+""")
+        for surface in SURFACES:
+            with self.subTest(surface=surface):
+                expected = [] if surface in ("serve", "mcp") else ["save", "recent"]
+                self.assertEqual(
+                    [e.source for e in review(self.path, surface).entries], expected
+                )
+
     def test_formatter_is_not_a_raw_result_on_another_surface(self):
         self.path.write_text("""import hug
 def public(value): return "redacted"

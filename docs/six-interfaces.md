@@ -31,7 +31,10 @@ See [group composition](first-class.md) for prefixes and command aliases.
    `__all__` list or tuple limits inference, including an empty list. Imported
    functions, private names, Hug handlers (even unmounted), providers, hooks
    and callbacks stay out. This includes form actions, table readers and response
-   background callbacks. Explicit registrations are independent of exports.
+   background callbacks. You can still name a public form action or table
+   reader directly. Public functions linked only through `hug.refresh` remain
+   available to the CLI and interactive forms. HTTP and MCP require explicit
+   registration for those functions. Explicit registrations are independent of exports.
    A wrapper does not hide a separate public core. Rename private helpers.
 3. Register the operations each client should see. The first registration
    replaces that interface's inferred set. Reuse a name across interfaces.

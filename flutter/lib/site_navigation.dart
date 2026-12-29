@@ -6,11 +6,13 @@ class _Site extends StatefulWidget {
     required this.initial,
     required this.navigation,
     required this.request,
+    required this.guarded,
     required this.refreshOnResume,
   });
   final Data initial;
   final Data navigation;
   final Request request;
+  final bool guarded;
   final bool refreshOnResume;
   @override
   State<_Site> createState() => _SiteState();
@@ -22,6 +24,20 @@ class _SiteState extends State<_Site> {
   late final _pages = <String, Data>{_current: widget.initial};
   bool _opening = false;
   int _writes = 0;
+  DialogRoute<bool>? _confirmation;
+
+  @override
+  void dispose() {
+    final route = _confirmation;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
+    super.dispose();
+  }
+
+  bool _unknown = false;
   String? _error;
 
   Data get _style => (_nav['theme'] as Map).cast<String, dynamic>();
@@ -30,7 +46,7 @@ class _SiteState extends State<_Site> {
 
   Future<Data> _request(String page, Data message) async {
     if (message['action'] == 'open') return {'root': _pages[page]};
-    if (page != _current || _opening) {
+    if (_unknown || page != _current || _opening) {
       return {'error': 'Wait for the page to open.'};
     }
     final write = message['action'] == 'submit';
@@ -41,7 +57,8 @@ class _SiteState extends State<_Site> {
     } finally {
       if (write) _writes--;
     }
-    if (write &&
+    if (!widget.guarded &&
+        write &&
         result.containsKey('result') &&
         result['next_page'] is String) {
       final view = _nav['view'];
@@ -55,7 +72,34 @@ class _SiteState extends State<_Site> {
   }
 
   Future<void> visit([String? path]) async {
-    if (_opening || path == _current) return;
+    if (_opening || _confirmation != null || _unknown || path == _current) return;
+    if (_writes == 0 && widget.guarded && _hasForm(_pages[_current]!)) {
+      final route = DialogRoute<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('Leave this page?'),
+          content: const Text(
+            'Unsent entries will be discarded. Access is checked again each time you open a protected page.',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Leave page'),
+            ),
+          ],
+        ),
+      );
+      _confirmation = route;
+      final leave = await Navigator.of(context).push(route);
+      _confirmation = null;
+      if (!mounted || leave != true) return;
+    }
     if (_writes > 0) {
       setState(() => _error = 'Wait for the result before changing pages.');
       return;
@@ -73,21 +117,44 @@ class _SiteState extends State<_Site> {
       });
       if (!mounted) return;
       final next = result['navigation'];
-      if (next is Data && result['root'] is Data) {
+      if (next is Data &&
+          result['root'] is Data &&
+          (next['protected'] == true) == widget.guarded &&
+          (!widget.guarded ||
+              (next['view'] is String &&
+                  next['view'] != _nav['view'] &&
+                  next['route'] is String &&
+                  next['route'] != _current &&
+                  (path == null || next['route'] == path)))) {
+        // A protected page is always rebuilt after authorization. Never
+        // restore the previous form, table or scroll state from our cache.
+        if (widget.guarded) _pages.clear();
         _nav = next;
         _pages[_current] = result['root'];
       } else {
         _error = result['error'] ?? 'Could not open this page.';
+        if (widget.guarded && result['error'] == null) _unknown = true;
       }
     } catch (_) {
+      _unknown = widget.guarded;
       _error = 'Could not confirm which page is open. Reopen the app.';
     } finally {
       if (mounted) setState(() => _opening = false);
     }
   }
 
+  static bool _hasForm(Data node) =>
+      node['kind'] == 'form' ||
+      (node['children'] as List? ?? const []).cast<Data>().any(_hasForm);
+
   @override
-  Widget build(BuildContext context) => Theme(
+  Widget build(BuildContext context) => _unknown
+      ? const Center(
+          child: Text('Could not confirm which page is open. Reopen the app.'),
+        )
+      : _body(context);
+
+  Widget _body(BuildContext context) => Theme(
     data: hugSiteTheme(context, _style),
     child: Column(
       children: [
@@ -101,10 +168,16 @@ class _SiteState extends State<_Site> {
                 spacing: 8,
                 children: [
                   if (_nav['back'])
-                    IconButton(
-                      tooltip: 'Back',
-                      onPressed: _opening ? null : visit,
-                      icon: const Icon(Icons.arrow_back),
+                    Tooltip(
+                      message: 'Back',
+                      excludeFromSemantics: true,
+                      child: IconButton(
+                        onPressed: _opening ? null : visit,
+                        icon: const Icon(
+                          Icons.arrow_back,
+                          semanticLabel: 'Back',
+                        ),
+                      ),
                     ),
                   for (final link in _nav['menu']) _PageLink(link: link),
                 ],

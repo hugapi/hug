@@ -375,7 +375,11 @@ def _callbacks(tree, functions, blocked, aliases):
                 if isinstance(ref, ast.Name) and ref.id not in seen:
                     seen.add(ref.id)
                     if ref.id in functions:
-                        if reason != "refresh" or ref.id not in blocked:
+                        # Stronger restrictions win when a callable has multiple roles.
+                        if reason == "provider or callback" or blocked.get(ref.id) in (
+                            None,
+                            "refresh operation",
+                        ):
                             blocked[ref.id] = reason
                     elif ref.id in targets:
                         pending.append(targets[ref.id])
@@ -384,28 +388,31 @@ def _callbacks(tree, functions, blocked, aliases):
         expr = ast.unparse(call.func)
         root, _, tail = expr.partition(".")
         qualified = aliases.get(root, root) + ("." + tail if tail else "")
-        if call.args and qualified in (
-            "hug.form",
-            "hug.table",
-            "hug.refresh",
+        components = {
+            "hug.form": "function",
+            "hug.table": "reader",
+            "hug.refresh": "reader",
+        }
+        reason = (
+            "refresh operation" if qualified == "hug.refresh" else "component operation"
+        )
+        if call.args and qualified in components:
+            protect(call.args[0], reason)
+        elif call.args and qualified in (
             "hug.action",
             "hug.button",
             "hug.require",
             "hug.ensure",
             "hug.lifespan",
         ):
-            protect(
-                call.args[0],
-                "refresh" if qualified == "hug.refresh" else "provider or callback",
-            )
+            protect(call.args[0])
         for kw in call.keywords:
-            if (qualified, kw.arg) in {
-                ("hug.Response", "background"),
-                ("hug.table", "reader"),
-                ("hug.form", "function"),
-                ("hug.refresh", "reader"),
-                ("hug.refresh", "after"),
-            } or kw.arg in (
+            if qualified in components and (
+                kw.arg == components[qualified]
+                or (qualified == "hug.refresh" and kw.arg == "after")
+            ):
+                protect(kw.value, reason)
+            elif (qualified, kw.arg) == ("hug.Response", "background") or kw.arg in (
                 "provide",
                 "callback",
                 "output",
@@ -414,10 +421,7 @@ def _callbacks(tree, functions, blocked, aliases):
                 "on_submit",
                 "predicate",
             ):
-                protect(
-                    kw.value,
-                    "refresh" if qualified == "hug.refresh" else "provider or callback",
-                )
+                protect(kw.value)
 
 
 def review(path, surface, explicit=False):
@@ -445,7 +449,10 @@ def select(source, surface, explicit=False):
             continue
         if name.startswith("_"):
             excluded[name] = "private"
-        elif name in source.blocked:
+        elif name in source.blocked and not (
+            source.blocked[name] == "refresh operation"
+            and surface in ("run", "ui", "web", "tui")
+        ):
             excluded[name] = source.blocked[name]
         elif source.exports is not None and name not in source.exports:
             excluded[name] = "outside __all__"

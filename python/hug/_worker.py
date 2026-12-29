@@ -1124,7 +1124,7 @@ def _missing_import_line(function, error):
     return None
 
 
-def _select(target, action, name, *, adaptive=False):
+def _select(target, action, name):
     from ._registry import bindings, declarations
 
     entries = bindings(target)
@@ -1164,9 +1164,7 @@ def _select(target, action, name, *, adaptive=False):
         )
     if action != "test":
         source = scan(Path(target.__file__))
-        if source.blocked.get(name) == "provider or callback" or (
-            not adaptive and source.blocked.get(name) == "refresh"
-        ):
+        if source.blocked.get(name) == "provider or callback":
             raise ValueError(f"{name}: choose a public operation, not a callback.")
     return [(function, None)]
 

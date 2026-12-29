@@ -6,6 +6,8 @@ import 'appearance.dart';
 
 typedef VisualNode = Map<String, dynamic>;
 
+const _arrangements = {'row', 'column', 'grid'};
+
 const _symbols = <String, IconData>{
   'home': Icons.home,
   'info': Icons.info_outline,
@@ -33,6 +35,22 @@ List<VisualNode> _children(VisualNode node) =>
     (node['children'] as List? ?? const []).cast<VisualNode>();
 double _number(VisualNode node, String key, double fallback) =>
     (node[key] as num?)?.toDouble() ?? fallback;
+
+// Keep source indices for insertion points and full placement IDs for keys.
+// Linked copies prefix the local ID with their placement path.
+Iterable<int> _positions(List<VisualNode> children, Object? order) {
+  final shared = children.asMap().keys;
+  if (order is! List || order.isEmpty) return shared;
+  final indices = <String, int>{
+    for (final (index, child) in children.indexed)
+      if (child['id'] case final String id) id.split('/').last: index,
+  };
+  return <int>{
+    for (final id in order)
+      if (indices[id] case final int index) index,
+    ...shared,
+  };
+}
 
 bool _varies(VisualNode node, String key) =>
     (node['variants'] as Map?)?.values.any(
@@ -222,14 +240,21 @@ class HugVisualBlock extends StatelessWidget {
       if (values.isEmpty && item['children'] == null) return item;
       final children = <VisualNode>[];
       final positions = <int>[];
-      for (final (index, child) in _children(item).indexed) {
-        final rendered = project(child);
+      final source = _children(item);
+      final order = _arrangements.contains(item['kind'])
+          ? values['order']
+          : null;
+      for (final index in _positions(source, order)) {
+        final rendered = project(source[index]);
         if (rendered == null) continue;
         if (gap != null) positions.add(index);
         children.add(rendered);
       }
       final projected = <String, dynamic>{
         ...item,
+        if (_arrangements.contains(item['kind']) &&
+            _arrangements.contains(values['layout']))
+          'kind': values['layout'],
         for (final key in const [
           'text',
           'label',
@@ -242,8 +267,8 @@ class HugVisualBlock extends StatelessWidget {
         ])
           if (values.containsKey(key)) key: values[key],
         if (item['children'] != null) 'children': children,
-        if (gap != null && children.length != _children(item).length)
-          '_positions': <int>[...positions, _children(item).length],
+        if (gap != null && (order != null || children.length != source.length))
+          '_positions': <int>[...positions, source.length],
       };
       _targetSize(projected, 'width', values['width']);
       _targetSize(projected, 'height', values['height']);
@@ -391,6 +416,12 @@ class HugVisualBlock extends StatelessWidget {
     body = _size(item, body);
     if (initialFocus && kind != 'heading') {
       body = _LaunchLocation(child: body);
+      // A copy can have the same headings as its definition. Name only
+      // the requested container, leaving all child controls independent.
+      if (const {'column', 'row', 'grid', 'stack', 'tabs'}.contains(kind) &&
+          content.isNotEmpty) {
+        body = Semantics(container: true, label: content, child: body);
+      }
     }
     if (decorate != null && item['id'] != null) body = decorate!(item, body);
     return present?.call(item, body) ?? body;
@@ -445,7 +476,14 @@ class HugVisualBlock extends StatelessWidget {
 
   Widget _empty(VisualNode parent) => gap == null
       ? const SizedBox.shrink()
-      : SizedBox(height: 48, child: gap!(parent, 0, false));
+      : SizedBox(
+          height: 48,
+          child: gap!(
+            parent,
+            (parent['_positions'] as List<int>?)?.last ?? 0,
+            false,
+          ),
+        );
 
   Widget _slot(
     BuildContext context,
@@ -509,7 +547,7 @@ class HugVisualBlock extends StatelessWidget {
     if (children.isEmpty) return _empty(parent);
     final grid = parent['kind'] == 'grid';
     final row = parent['kind'] == 'row';
-    final nowrap = parent['wrap'] == false && (row || grid);
+    final nowrap = row && parent['wrap'] == false;
     final gapX = _number(
       parent,
       'gap',
@@ -535,7 +573,6 @@ class HugVisualBlock extends StatelessWidget {
         var extent = width;
         bool full(VisualNode child) =>
             grid &&
-            !nowrap &&
             const {
               'heading',
               'text',
@@ -608,7 +645,9 @@ class HugVisualBlock extends StatelessWidget {
               ),
           ],
         );
-        if (nowrap || _varies(parent, 'wrap')) {
+        // Keep this ancestor when an unwrapped row becomes a column or
+        // grid. Only the effective row can extend beyond the viewport.
+        if (parent['wrap'] == false || _varies(parent, 'wrap')) {
           content = SingleChildScrollView(
             primary: false,
             scrollDirection: Axis.horizontal,
@@ -726,6 +765,23 @@ class _LaunchLocationState extends State<_LaunchLocation> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Focus(autofocus: true, skipTraversal: true, child: widget.child);
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    skipTraversal: true,
+    child: Builder(
+      builder: (context) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Focus.of(context).hasPrimaryFocus
+              ? Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 2,
+                  strokeAlign: BorderSide.strokeAlignOutside,
+                )
+              : null,
+        ),
+        child: widget.child,
+      ),
+    ),
+  );
 }

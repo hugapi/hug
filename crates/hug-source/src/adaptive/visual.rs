@@ -103,6 +103,20 @@ fn supplied<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
+    /// Rearrange the same ordered children without changing the shared block kind.
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub layout: Option<String>,
+    /// Direct child IDs to place first. Unlisted children follow in shared order.
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub order: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "supplied",
