@@ -12,6 +12,27 @@ from uuid import UUID
 from ._schema import Schema  # noqa: F401 - public hug.types.Schema
 
 
+class _DeclaredMessage:
+    def __init__(self, message):
+        self.message = message
+
+
+def _conversion_message(error):
+    if type(error) is ValueError:
+        marker = getattr(error, "_hug_declared_message", None)
+        if type(marker) is _DeclaredMessage:
+            return marker.message
+    return None
+
+
+def _declared_error(message):
+    # Preserve the original ValueError contract for direct Python callers.
+    # Only a static declaration can supply text to a wire adapter.
+    error = ValueError(message)
+    error._hug_declared_message = _DeclaredMessage(message)
+    return error
+
+
 def create(
     doc=None,
     error_text=None,
@@ -31,12 +52,12 @@ def create(
                 for exception, rewrite in (exception_handlers or {}).items():
                     if isinstance(exc, exception):
                         raise (
-                            ValueError(rewrite)
+                            _declared_error(rewrite)
                             if isinstance(rewrite, str)
                             else rewrite(value)
                         ) from None
                 if error_text:
-                    raise ValueError(error_text) from None
+                    raise _declared_error(error_text) from None
                 raise
 
         cast.__doc__ = doc or fn.__doc__

@@ -12,7 +12,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from ._errors import Busy
+from ._errors import Busy, InputError, _Corrections
 from ._invariants import (
     Duration,
     PreconditionError,
@@ -375,10 +375,10 @@ def _fields(
                         value,
                         context.get() if context is not None else None,
                     )
-                except Exception:  # noqa: BLE001 - never expose converter failures
-                    from ._errors import InputError
+                except Exception as error:  # noqa: BLE001 - never stringify converter failures
+                    from .types import _conversion_message
 
-                    message = getattr(hint, "__hug_error_text__", None)
+                    message = _conversion_message(error)
                     raise InputError(key, message or "Invalid value.") from None
 
             parse.__hug_schema__ = schema_for(annotation)
@@ -1821,15 +1821,40 @@ def _adapter(
         if p.kind == p.POSITIONAL_ONLY
     )
 
+    # Collect only independent wire conversions. Reference checks, providers,
+    # model loading and explicit exception propagation retain their short circuit.
+    collect = (
+        len(converters) > 1
+        and not getattr(binding, "raise_on_invalid", False)
+        and not getattr(binding, "provide", None)
+        and all(
+            hasattr(converter, "__hug_schema__") for converter in converters.values()
+        )
+    )
+
     def arguments(kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
+        corrections = []
         for field, convert in converters.items():
             if kwargs.get(field) is not None:
                 if isinstance(convert, Reference):
                     convert.validate(field, kwargs[field], kwargs.get("_actor"))
                 else:
-                    kwargs[field] = convert(kwargs[field])
+                    try:
+                        kwargs[field] = convert(kwargs[field])
+                    except InputError as error:
+                        if not collect:
+                            raise
+                        corrections.append(error)
+                    if collect and _native.cancelled():
+                        from concurrent.futures import CancelledError
+
+                        raise CancelledError
+        if corrections:
+            if len(corrections) == 1:
+                raise corrections[0]
+            raise _Corrections(*corrections)
         if check:
             check(kwargs)
         if records or repeated:
@@ -1915,7 +1940,6 @@ def _adapter(
             )
 
     if getattr(binding, "raise_on_invalid", False):
-        from ._errors import InputError
         from ._marshmallow import is_schema
         from .exceptions import InvalidTypeData
 

@@ -152,7 +152,11 @@ def probe(key, old):
                 if not n.startswith("_") and inspect.isfunction(f)
             ),
         }
-    if key in ("type_suite", "isolated_invalid_args"):
+    isolated = {
+        "isolated_invalid_args": "test_validate_route_args_negative_case",
+        "isolated_converter_errors": "test_extending_types_with_context_with_error_messages",
+    }.get(key)
+    if key == "type_suite" or isolated:
         import pytest
 
         class Observations:
@@ -169,12 +173,9 @@ def probe(key, old):
         test.write_bytes(Path("tests/test_types.py").read_bytes())
         results = Observations()
         os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-        # The full archive registers GET /hello twice. Keep that observation,
-        # then exercise its invalid input and result checks on a fresh router.
-        isolated = key == "isolated_invalid_args"
-        target = str(test) + (
-            "::test_validate_route_args_negative_case" if isolated else ""
-        )
+        # The archive repeats /hello and /check_the_types. Also run the
+        # original error assertions without the preceding registrations.
+        target = str(test) + (f"::{isolated}" if isolated else "")
         status = pytest.main(
             [
                 "-o",
@@ -636,6 +637,7 @@ def main():
             "local_options",
             "type_suite",
             "isolated_invalid_args",
+            "isolated_converter_errors",
             "codecs",
             "local_lifecycle",
             "local_invalid",

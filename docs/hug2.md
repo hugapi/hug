@@ -549,13 +549,17 @@ modules and examples without an independent probe.
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-47 of 52 observations match, including four local probes and a converter
+48 of 53 observations match, including four local probes and a converter
 comparison. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.
 * Process-wide Marshmallow context hooks are unsupported. Keep context local to an operation.
-* Three tests expect raw exception text, aggregated converter failures or repeated registrations of one route. Use explicit error messages and unique paths.
+* Three tests reuse the same converter route. In fresh processes the
+  [declared messages](input-errors.md#give-each-converter-a-safe-correction)
+  test passes, including multiple failures in one request. The other two
+  expect exception text from application code. Public adapters substitute
+  `Invalid value.` for undeclared messages.
 * The two HTTP `args=` tests both register GET `/hello`. The second fails on
   duplicate registration in the full suite. A separate fresh-process probe
   runs that unchanged test and confirms both expected exceptions.

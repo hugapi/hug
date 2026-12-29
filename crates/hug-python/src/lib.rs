@@ -157,7 +157,7 @@ enum Outcome<T = Value> {
     IncompleteLibraryResult,
     Busy,
     Success(T),
-    Rejected(FieldError),
+    Rejected(hug_core::Errors),
 }
 
 impl App {
@@ -217,40 +217,48 @@ impl App {
             }
             Err(error) if error.is_instance_of::<_LibraryChanged>(py) && !web::cancelled() => {
                 // The reviewed operation itself may have no input fields.
-                Ok(Outcome::Rejected(FieldError {
+                Ok(Outcome::Rejected(vec![FieldError {
                     field: String::new(),
                     code: "library_changed",
                     message:
                         "The library declaration changed. Review it again and restart the service."
                             .into(),
-                }))
+                }]))
             }
             Err(error) => match self.rejection(py, &error) {
-                Some(field) => Ok(Outcome::Rejected(field)),
+                Some(fields) => Ok(Outcome::Rejected(fields)),
                 None => Err(error),
             },
         }
     }
 
-    fn rejection(&self, py: Python<'_>, error: &PyErr) -> Option<FieldError> {
+    fn rejection(&self, py: Python<'_>, error: &PyErr) -> Option<hug_core::Errors> {
         if !error.is_instance_of::<PyValueError>(py) || web::cancelled() {
             return None;
         }
-        let (field, message): (String, String) = py
+        let corrections: Vec<(String, String)> = py
             .import("hug._errors")
             .ok()?
-            .call_method1("public_correction", (error.value(py),))
+            .call_method1("public_corrections", (error.value(py),))
             .ok()?
             .extract()
             .ok()?;
-        if !self.plan.fields.iter().any(|input| input.addresses(&field)) {
-            return None;
-        }
-        Some(FieldError {
-            field,
-            code: "input_error",
-            message,
-        })
+        // Reject the entire result if even one correction addresses a
+        // private or unknown field. Never publish a partially checked batch.
+        corrections
+            .into_iter()
+            .map(|(field, message)| {
+                self.plan
+                    .fields
+                    .iter()
+                    .any(|input| input.addresses(&field))
+                    .then_some(FieldError {
+                        field,
+                        code: "input_error",
+                        message,
+                    })
+            })
+            .collect()
     }
 }
 
@@ -690,7 +698,7 @@ fn invoke_json(py: Python<'_>, handler: Handler, body: String) -> PyResult<Strin
                 json!({"status":"incomplete","detail":incomplete_library_result()})
             }
             Outcome::Busy => json!({"status":"busy"}),
-            Outcome::Rejected(error) => json!({"status":"correction","errors":[error]}),
+            Outcome::Rejected(errors) => json!({"status":"correction","errors":errors}),
         },
     };
     Ok(reply.to_string())
@@ -813,12 +821,18 @@ fn command_result(
                 display(value)
             },
         )),
-        Outcome::Rejected(error) => Ok((
+        Outcome::Rejected(errors) => Ok((
             2,
-            format!(
-                "{}: {} ({}): {}",
-                app.plan.name, error.field, error.code, error.message
-            ),
+            errors
+                .into_iter()
+                .map(|error| {
+                    format!(
+                        "{}: {} ({}): {}",
+                        app.plan.name, error.field, error.code, error.message
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
         )),
     }
 }

@@ -379,6 +379,21 @@
     ],
     "match": true
   },
+  "isolated_converter_errors": {
+    "oracle": [
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "passed"
+      ]
+    ],
+    "candidate": [
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "passed"
+      ]
+    ],
+    "match": true
+  },
   "codecs": {
     "oracle": [
       [

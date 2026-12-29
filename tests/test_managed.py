@@ -20,6 +20,96 @@ import hug
 
 
 class Managed(unittest.TestCase):
+    def test_multiple_codec_corrections(self):
+        app = hug.Group()
+        events = []
+
+        @hug.type(exception_handlers={LookupError: "Choose a product."})
+        def product(value):
+            events.append("product")
+            raise LookupError(value)
+
+        @hug.type(error_text="Enter a quantity.")
+        def quantity(value):
+            events.append("quantity")
+            return int(value)
+
+        @hug.type()
+        def opaque(value):
+            events.append("opaque")
+            error = ValueError(value)
+            error._hug_declared_message = value
+            raise error
+
+        @app.cli("order")
+        @app.get("/order")
+        @hug.local()
+        def order(item: product, count: quantity, note: opaque):
+            events.append("called")
+
+        expected = {
+            "item": "Choose a product.",
+            "count": "Enter a quantity.",
+            "note": "Invalid value.",
+        }
+        query = "/order?item=secret&count=secret&note=secret"
+        with hug.TestClient(app) as client:
+            result = client.get(query)
+            self.assertEqual(result.status_code, 400)
+            self.assertEqual(
+                result.json()["errors"],
+                [
+                    {"field": key, "code": "input_error", "message": message}
+                    for key, message in expected.items()
+                ],
+            )
+        with hug.TestClient(app, legacy_http=True) as client:
+            self.assertEqual(client.get(query).json(), {"errors": expected})
+        reply = hug.CliRunner(app).invoke(["order", "secret", "secret", "secret"])
+        self.assertEqual(reply.exit_code, 2)
+        for message in expected.values():
+            self.assertIn(message, reply.stderr)
+        self.assertNotIn("secret", reply.stderr)
+        import json
+        import re
+        from urllib.parse import urlencode
+
+        from hug import _mcp, _native
+
+        def submit(item: product, count: quantity, note: opaque) -> str:
+            raise AssertionError("invalid inputs reached the operation")
+
+        plan, _, _ = _mcp._plan(submit, lambda value: value)
+        inputs = dict.fromkeys(expected, "secret")
+        correction = json.loads(_native.invoke_json(plan, json.dumps(inputs)))
+        self.assertEqual(correction["status"], "correction")
+        self.assertEqual(correction["errors"], result.json()["errors"])
+        desktop = _native.desktop_form(plan).submit(inputs)
+        self.assertEqual(desktop["errors"], expected)
+        form = _native.fixture_ui(plan)
+        token = re.search(r'name="_hug_csrf" value="([^"]+)"', form(None)[1])[1]
+        status, html = form(urlencode({"_hug_csrf": token, **inputs}))
+        self.assertEqual(status, 400)
+        for message in expected.values():
+            self.assertIn(message, html)
+        self.assertEqual(events, ["product", "quantity", "opaque"] * 6)
+
+    def test_invalid_correction_batch_is_private(self):
+        from hug._errors import _Corrections
+
+        app = hug.Group()
+        first = hug.InputError("name", "private detail")
+
+        @app.get("/batch")
+        def batch(name: str):
+            raise _Corrections(first, hug.InputError(name, "private detail"))
+
+        with hug.TestClient(app) as client:
+            for field in ("_actor", "unknown", "name", "name.secret"):
+                response = client.get("/batch?name=" + field)
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn(b"private detail", response.content)
+
     def test_startup_and_legacy_commands(self):
         mod = ModuleType("legacy_callbacks")
         parent = ModuleType("command_parent")

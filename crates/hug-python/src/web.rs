@@ -561,13 +561,13 @@ async fn submit(
                         None,
                     )
                 }
-                Ok(crate::Outcome::Rejected(error)) => {
-                    codes.insert(error.field.clone(), error.code);
-                    (
-                        StatusCode::BAD_REQUEST,
-                        Fields::from([(error.field, error.message)]),
-                        None,
-                    )
+                Ok(crate::Outcome::Rejected(errors)) => {
+                    let mut messages = Fields::new();
+                    for error in errors {
+                        codes.insert(error.field.clone(), error.code);
+                        messages.insert(error.field, error.message);
+                    }
+                    (StatusCode::BAD_REQUEST, messages, None)
                 }
                 Ok(crate::Outcome::Success(value)) => {
                     let output = match value {
@@ -1001,10 +1001,10 @@ async fn json_response(
                         .into_response())
                 }
                 Ok(crate::Outcome::Success(value)) => value,
-                Ok(crate::Outcome::Rejected(error)) => {
+                Ok(crate::Outcome::Rejected(errors)) => {
                     return Ok((
                         StatusCode::BAD_REQUEST,
-                        axum::Json(serde_json::json!({"errors":[error]})),
+                        axum::Json(serde_json::json!({"errors":errors})),
                     )
                         .into_response())
                 }

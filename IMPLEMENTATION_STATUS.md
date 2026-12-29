@@ -9,7 +9,9 @@ negative calls, drift refusal before submission, no write replay and
 documented transport costs. Local, HTTP and named MCP also exercise closed
 TypedDict records against public dataclass projections. Legacy requirements
 now gate native field errors, including the archived TinyDB challenge.
-Timed ASGI callbacks retain capacity until cleanup after HTTP 504. Optional
+Independent wire converters report all declared field corrections together.
+The archived test for these messages passes on a fresh router. Raw exception
+text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504. Optional
 model fields, complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

@@ -37,3 +37,20 @@ def public_correction(error: ValueError) -> tuple[str, str] | None:
     ):
         return field, message
     return None
+
+
+class _Corrections(ValueError):
+    """Independent wire conversion failures from a single invocation."""
+
+
+def public_corrections(error: ValueError) -> list[tuple[str, str]] | None:
+    errors = error.args if type(error) is _Corrections else (error,)
+    if not 1 <= len(errors) <= 512:
+        return None
+    messages = {}
+    for item in errors:
+        correction = public_correction(item)
+        if correction is None or correction[0] in messages:
+            return None
+        messages[correction[0]] = correction[1]
+    return list(messages.items())
