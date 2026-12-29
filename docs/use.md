@@ -121,6 +121,46 @@ operations and must be positive and at most 300 seconds. Use
 `client.settimeout(seconds)` to change it. Path-based execution sockets
 retain their fixed protocol and reject pool and timeout options.
 
+## Share a record contract
+
+Run this from `examples/inventory_client` with Hug installed. The server
+uses dataclasses in [receipts.py](../examples/inventory_client/receipts.py).
+The client only needs [receipts.pyi](../examples/inventory_client/receipts.pyi),
+which declares the projected dictionaries using `from typing import TypedDict`.
+The private warehouse field stays on the server.
+
+```python
+from decimal import Decimal
+from uuid import UUID
+import hug
+import receipts
+
+routes = hug.Group()
+routes.post("/quote")(receipts.quote)
+with hug.use.Local(routes, interface="receipts.pyi") as client:
+    line = {"item": UUID(int=1), "price": Decimal("3.20"), "quantity": 2}
+    receipt = client.quote([line])
+    assert receipt == {"lines": [line], "total": Decimal("6.40")}
+```
+
+Serve the same routes and use `hug.use.HTTP(url, interface="receipts.pyi")`,
+or select a named MCP service with `script="receipts.py"` and
+`interface="receipts.pyi"`. Keep the call unchanged. For static checking,
+use `import receipts as client` in a `TYPE_CHECKING` branch as in
+[shop.py](../examples/inventory_client/shop.py).
+
+Declare each record before referring to it. Use required public fields,
+exact dictionaries and named JSON body arguments. Results can also be
+records or lists of records. Closed schemas must agree on required keys,
+scalar formats and supported list bounds. Optional fields, recursive types,
+field constraints and arbitrary model construction need a separate client.
+The client accepts input record lists of up to 32 rows even when a schema
+permits 128. The result limit is 128 rows per list. Each record contract
+allows 512 expanded nodes and 16 levels of nesting. A value has a traversal
+budget of 65,536 steps including list entries. Keep larger transfers paged.
+A malformed success response fails after submission. Check the effects
+before retrying. Execution sockets and AWS still require scalar operations.
+
 ## Contracts and failures
 
 * Select clients directly with `hug.use.Local(api.routes)`,
@@ -129,12 +169,12 @@ retain their fixed protocol and reject pool and timeout options.
   select matching named config. An execution socket without a supplied
   interface describes the requested operation on first attribute access.
 * A registered module or group supplies its explicit GET or POST signatures.
-  A plain module with an explicit `__all__` or an external scalar function
+  A plain module with an explicit `__all__` or an external function
   stub maps each operation to POST /name. Stub parsing uses the AST and
   literal defaults. Arbitrary imports, executable statements, decorators,
   overloads, variadics, optional unions and model reconstruction are unsupported.
   The checked return types are str, bool, finite float and signed 64-bit int.
-  Local and HTTP also support
+  Local, HTTP and named MCP also support
   `from uuid import UUID` and `from decimal import Decimal` in a stub.
   They encode these values as text and reconstruct typed results after
   checking the schema format. Local, HTTP and named MCP calls can import
@@ -157,7 +197,7 @@ retain their fixed protocol and reject pool and timeout options.
 * Local compiles the live public description. HTTP reads /openapi.json before
   each typed call. Set `description=` to another local path or a trusted
   document. A document snapshot cannot detect subsequent deployment changes.
-  HTTP and MCP check scalar shapes and required fields. Neither protocol
+  HTTP and MCP check public shapes and required fields. Neither protocol
   pins the server between discovery and submission. Unix and AWS also check
   the execution contract and pin a generation for submission. A matching
   shape cannot prove identical business behavior.
@@ -170,7 +210,7 @@ retain their fixed protocol and reject pool and timeout options.
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
   parameter location. GET and DELETE accept path and query fields. POST,
-  PUT and PATCH accept path fields and a JSON object. Inputs support scalars and the bounded lists above.
+  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and required JSON records.
   Record and dynamic responses retain their projected JSON shape. A change to
   the operation or shared components requires a fresh description. A server
   without public discovery needs a trusted `HTTP(description=document)`

@@ -120,7 +120,7 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        from ._contracts import _LISTS, _matches, _wire, http_fields
+        from ._contracts import _LISTS, _matches, _wire, described_record, http_fields
         from ._signatures import _hide_default
 
         if self.version is not None and not path.startswith(f"/v{self.version}/"):
@@ -145,6 +145,14 @@ class Service:
         def input_type(spec):
             if type(spec.get("type")) is list:
                 raise ValueError("Use an explicit client for nullable or union inputs.")
+            if not query and (
+                spec.get("type") == "object"
+                or (
+                    spec.get("type") == "array"
+                    and spec.get("items", {}).get("type") == "object"
+                )
+            ):
+                return described_record(spec)
             if spec.get("type") == "array":
                 for option in _LISTS:
                     if _matches(option, spec, query=query):
@@ -553,11 +561,16 @@ class Execution:
 
 
 def _execute(op, values, **options):
-    from ._contracts import _LISTS
+    from ._contracts import _LISTS, _record
     from ._execution import digest, encode
 
-    if op.sig.return_annotation in _LISTS or any(
-        p.annotation in _LISTS for p in op.sig.parameters.values()
+    if (
+        _record(op.sig.return_annotation)
+        or op.sig.return_annotation in _LISTS
+        or any(
+            _record(p.annotation) or p.annotation in _LISTS
+            for p in op.sig.parameters.values()
+        )
     ):
         raise ValueError("Execution destinations require scalar contracts.")
     service = Execution(op.name, remote_only=True, **options)
