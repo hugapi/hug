@@ -2,6 +2,13 @@
 
 Desktop editing requires the [Flutter Studio bundle](flutter/README.md). The base editor wheel supports explicit browser editing. Earlier Qt checkpoints are historical.
 
+Layout review, save and undo now use the same project discovery rules as
+the module picker. The Rust tests in `editor::adaptive::picker` and
+`transaction::tests::layout_follows_discovery_and_rechecks_ignored_modules_before_save_and_undo`
+cover restoration without imports, excluded files and changes to
+`.hugignore` that invalidate an approval. All 318 Studio Rust tests passed
+on Linux with the locked dependencies.
+
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 
