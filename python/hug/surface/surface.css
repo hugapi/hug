@@ -525,6 +525,9 @@ nav button:not([aria-current="true"]):enabled:hover {
   overflow-wrap: anywhere;
 }
 
+form + [role="status"] {
+  overflow-wrap: anywhere;
+}
 form.entry-form {
   margin: 0;
   max-width: 38rem;

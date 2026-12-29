@@ -189,7 +189,7 @@ def exercise(root, output):
             page.get_by_label("Note mode").select_option("none")
             expect(note).to_be_hidden()
             page.get_by_label("Stock mode").select_option("value")
-            page.get_by_label("Stock", exact=True).select_option("none")
+            page.get_by_role("combobox", name="Stock", exact=True).select_option("none")
             page.get_by_label("Extra mode").select_option("value")
             extra = page.get_by_label("Extra", exact=True)
             extra.fill("0")
@@ -198,7 +198,9 @@ def exercise(root, output):
             assert len(posts) == 1
             page.get_by_label("Extra mode").select_option("none")
             page.get_by_label("Proof mode").select_option("value")
-            page.get_by_label("Proof", exact=True).select_option("false")
+            page.get_by_role("combobox", name="Proof", exact=True).select_option(
+                "false"
+            )
             button.click()
             expect(status).to_contain_text('"stock":"none"')
             assert posts[-1] == {
@@ -212,6 +214,7 @@ def exercise(root, output):
             }
             actual = json.loads(status.inner_text())
             assert actual["extra"] is None and actual["proof"] is False
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=output / "nullable.png", full_page=True)
             page.get_by_label("Note mode").select_option("value")
             expect(note).to_have_value("Draft")
