@@ -1728,7 +1728,9 @@ class Wrapper(fields.Field):
     def _bind_to_schema(self,name,schema):
         super()._bind_to_schema(name,schema)
         self.inner._bind_to_schema(name,self)
+        self.owner=schema
     def _serialize(self,*args,**kwargs):
+        assert self.owner is self.parent
         return self.inner._serialize(*args,**kwargs)
 class Wrapped(Schema):
     n=Wrapper()
@@ -1771,6 +1773,72 @@ def receive(x:Recursive()):
             with self.assertRaisesRegex(UnsupportedSchema, "nested levels"):
                 mod.receive({})
             self.assertEqual(mod.events, [])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_schema_field_selection(self):
+        mod = ModuleType("selected_fields_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+from marshmallow import Schema, fields, validates, post_load, post_dump
+@hug.context_factory()
+def context():
+    return {"v":1}
+class Child(Schema):
+    n=fields.Integer()
+shared=Child()
+class Sample(Schema):
+    nested=fields.Nested(lambda:shared,dump_only=True)
+    n=fields.Integer(required=True)
+    m=fields.Integer()
+    identifier=fields.Integer(dump_only=True)
+    internal=fields.Integer(load_only=True)
+    @validates("m")
+    def validate_m(self,value,**kwargs):
+        raise AssertionError
+    @validates("identifier")
+    def validate_id(self,value,**kwargs):
+        raise AssertionError
+    @post_load
+    def loaded(self, data, **kwargs):
+        if "identifier" in self.declared_fields and self.only is None:
+            assert self.fields["identifier"].parent is self
+            assert self.fields["nested"].schema.context["v"]==1
+        return data
+    @post_dump
+    def dumped(self,data,**kwargs):
+        assert self.fields["internal"].parent is self
+        return data
+class Envelope(Schema):
+    item=fields.Nested(Sample,only=("n",))
+@hug.post("/only")
+@hug.local()
+def only(x:Sample(only=("n",)))->int:return x["n"]
+@hug.post("/excluded")
+@hug.local()
+def excluded(x:Sample(exclude=("m",)))->int:return x["n"]
+@hug.post("/nested")
+@hug.local()
+def nested(x:Envelope())->int:return x["item"]["n"]
+@hug.local()
+def dumped()->Sample():return {"n":2,"internal":1}
+""",
+                vars(mod),
+            )
+            self.assertEqual(mod.dumped(), {"n": 2})
+            self.addCleanup(self.assertFalse, mod.shared.context)
+            with hug.TestClient(mod) as client:
+                for name in ("only", "excluded", "nested"):
+                    with self.subTest(name=name):
+                        value = {"n": 2}
+                        if name == "nested":
+                            value = {"item": value}
+                        self.assertEqual(getattr(mod, name)(value), 2)
+                        self.assertEqual(
+                            client.post("/" + name, json={"x": value}).json(), 2
+                        )
 
     def test_local_policy(self):
         app = hug.Group()

@@ -587,7 +587,8 @@ Marshmallow's field errors. Use `raise_on_invalid=True` to catch
 `transform=` can also format the result. Local loading and dumping run
 with copies of the schema bound to the current context. For a typed list,
 the adapter binds the input schema once for the call. Each direction binds
-only its active fields. A dump-only subtree is skipped on input. Nested
+only its active fields. Hooks can still inspect field metadata. A dump-only
+subtree is skipped on input unless a hook explicitly accesses it. Nested
 factories for active fields resolve when binding, even for omitted keys.
 Use nonrecursive schemas with up to 512 fields and 16 nested levels in
 each direction. A schema that exceeds these limits raises a configuration

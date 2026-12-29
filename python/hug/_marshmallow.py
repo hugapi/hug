@@ -39,9 +39,10 @@ def with_context(schema, context, *, output=False):
             )
         return other
 
-    def bind(field, parent, root, depth):
+    def bind(field, parent, root, depth, *, active=True):
         nonlocal remaining
-        remaining -= 1
+        if active:
+            remaining -= 1
         if remaining < 0 or depth > 16:
             raise UnsupportedSchema(
                 "Use up to 512 fields and 16 nested levels for context."
@@ -51,16 +52,29 @@ def with_context(schema, context, *, output=False):
         bound = private(field)
         bound.parent = parent
         bound.root = root
+        if isinstance(field, fields.Inferred):
+            # Cached fields retain their original parent and its context.
+            bound._field_cache = {}
+        if not active:
+            if isinstance(field, fields.Nested):
+                # A schema hook can inspect an inactive nested field. Never
+                # let Marshmallow update a shared factory result's context.
+                def resolve():
+                    owner = private(root)
+                    owner.context = {}
+                    detached = private(field)
+                    detached.parent = detached.root = owner
+                    return clone(detached.schema, depth + 1)
+
+                bound._schema = None
+                bound.nested = resolve
+            return bound
         if isinstance(field, fields.Nested):
             # Nested.schema may shallow-copy the result of a lazy factory,
             # then update its context in place. Resolve with an empty parent
             # context before attaching any per-call data.
             bound._schema = clone(bound.schema, depth + 1)
         else:
-            # Inferred memoizes fields bound to its parent. A shared memo
-            # would retain the first invocation and its context.
-            if isinstance(field, fields.Inferred):
-                bound._field_cache = {}
             if isinstance(field, fields.Method):
                 bound._bind_to_schema(field.name, parent)
             if isinstance(field, fields.Tuple):
@@ -72,7 +86,11 @@ def with_context(schema, context, *, output=False):
             for name, child in vars(field).items():
                 if name in ("parent", "root", "load_default", "dump_default"):
                     continue
-                if isinstance(child, fields.Field):
+                if child is field.parent and child is not None:
+                    setattr(bound, name, parent)
+                elif child is field.root and child is not None:
+                    setattr(bound, name, root)
+                elif isinstance(child, fields.Field):
                     setattr(bound, name, bind(child, bound, root, depth + 1))
                 elif is_schema(child):
                     setattr(bound, name, clone(child, depth + 1))
@@ -84,14 +102,15 @@ def with_context(schema, context, *, output=False):
         # Match the plan for this direction. A recursive dump-only field
         # cannot affect a request that only loads the input fields.
         active = model.dump_fields if output else model.load_fields
-        result.fields = {k: bind(f, result, result, depth) for k, f in active.items()}
-        result.declared_fields = result.fields.copy()
-        result.load_fields = {
-            k: result.fields[k] for k in model.load_fields if k in active
+        # Hooks see all selected fields. Marshmallow also checks the
+        # declarations to distinguish excluded validators from misspellings.
+        result.fields = {
+            k: bind(f, result, result, depth, active=k in active)
+            for k, f in model.fields.items()
         }
-        result.dump_fields = {
-            k: result.fields[k] for k in model.dump_fields if k in active
-        }
+        result.declared_fields = {**model.declared_fields, **result.fields}
+        result.load_fields = {k: result.fields[k] for k in model.load_fields}
+        result.dump_fields = {k: result.fields[k] for k in model.dump_fields}
         result.context = context
         return result
 
