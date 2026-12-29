@@ -33,7 +33,7 @@ class _AdaptationState extends State<_Adaptation> {
   static const choices = {
     '': 'Generated default',
     'raw': 'Keep the original result',
-    'image': 'Mode, dimensions and top-left pixel',
+    'image': 'Mode, size and pixel',
     'records': 'Table rows · records',
     'size': 'Image dimensions · .size',
     'mode': 'Image mode · .mode',
@@ -464,7 +464,7 @@ class _AdaptationState extends State<_Adaptation> {
                         icon: const Icon(Icons.restore),
                         label: const Text('Undo edits'),
                       ),
-                    if (!form['name'].contains('.'))
+                    if (!form['name'].contains('.')) ...[
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
@@ -484,6 +484,11 @@ class _AdaptationState extends State<_Adaptation> {
                                 ),
                         ),
                       ),
+                      if (conversions.contains('image'))
+                        const Text(
+                          'Use Objects to view the image, resize it or save it to a file. The wrapper omits those steps.',
+                        ),
+                    ],
                     _entry('Filename', initial: filename),
                     _entry('Function name', initial: function),
                     const Text(
@@ -580,6 +585,10 @@ class _AdaptationState extends State<_Adaptation> {
                             ? null
                             : (value) => _change(() => conversion = value!),
                       ),
+                      if (conversion == 'image')
+                        const Text(
+                          'Return the mode, dimensions and top-left pixel. Reading a pixel can load image data.',
+                        ),
                       if (conversion == 'columns' || conversion == 'records')
                         Text(
                           conversion == 'columns'

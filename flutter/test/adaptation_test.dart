@@ -116,6 +116,22 @@ void main() {
     });
   }
 
+  testWidgets('Image choices distinguish live work from returned data', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final calls = await open(tester, 'PIL.Image', 'Image', symbol: 'new');
+    expect(find.textContaining('save it to a file'), findsOneWidget);
+    await tap(tester, 'Generated default');
+    await tap(tester, 'Mode, size and pixel');
+    expect(find.textContaining('top-left pixel'), findsOneWidget);
+    expect(calls.map((c) => c['action']), ['open', 'describe']);
+    await tap(tester, 'Preview Python');
+    expect(calls.last['conversion'], 'image');
+    expect(calls.last['json_inputs'], isEmpty);
+  });
+
   testWidgets(
     'DataFrame factories returning Self offer explicit table shapes',
     (tester) async {
