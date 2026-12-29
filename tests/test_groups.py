@@ -52,6 +52,45 @@ def read():
         with self.assertRaises(ValueError):
             users.get("/later")(show)
 
+    def test_command_cannot_default_a_group_provider(self):
+        def deny(request):
+            raise PermissionError
+
+        def purge(*, _actor=None):
+            self.fail("No handler during registration")
+
+        group = hug.Group(provide={"_actor": deny})
+        with self.assertRaisesRegex(ValueError, "purge.*CLI provide=.*_actor"):
+            group.cli("purge")(purge)
+        self.assertEqual(bindings(group), ())
+
+        child = hug.Group()
+        child.cli("purge")(purge)
+        child.delete("/purge")(purge)
+        with self.assertRaisesRegex(ValueError, "Group providers are HTTP-only"):
+            group.include(child)
+        self.assertEqual(bindings(group), ())
+        group.include(child, cli=False)
+        self.assertIs(bindings(group)[0].provide["_actor"], deny)
+
+    def test_command_has_independent_provider(self):
+        def deny(request):
+            raise PermissionError
+
+        group = hug.Group(provide={"_actor": deny})
+
+        @group.get("/who")
+        @group.cli("who", provide={"_actor": lambda request: "local"})
+        def who(*, _actor=None) -> str:
+            return _actor or "direct"
+
+        self.assertEqual(who(), "direct")
+        with hug.TestClient(group) as client:
+            self.assertEqual(client.get("/who").status_code, 403)
+        result = hug.CliRunner(group).invoke(["who"])
+        self.assertEqual(result.exit_code, 0, result.stderr)
+        self.assertIn("local", result.stdout)
+
     def test_atomic_conflicts(self):
         group, app = hug.Group(), hug.Group()
 

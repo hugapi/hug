@@ -339,9 +339,13 @@ class Contracts(unittest.TestCase):
         from dataclasses import dataclass
 
         @dataclass
-        class Item:
+        class Base:
             sku: str
             cost: int
+
+        @dataclass
+        class Item(Base):
+            name: str
 
         @dataclass
         class Internal(Item):
@@ -358,6 +362,7 @@ class Contracts(unittest.TestCase):
             Item | None,
             dict[str, Item],
             tuple[Item, ...],
+            Base,
             Internal,
             Wrapper,
         ):

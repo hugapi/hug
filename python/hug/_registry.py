@@ -681,6 +681,17 @@ class Group:
         command = " ".join(filter(None, (self.name, name)))
         for entry in entries:
             if entry.kind == "cli":
+                # A request provider cannot establish a command's identity.
+                # A private default must never stand in for that decision.
+                unbound = self.provide.keys() - entry.provide.keys()
+                if unbound:
+                    parameters = inspect.signature(entry.function).parameters
+                    missing = sorted(unbound.intersection(parameters))
+                    if missing:
+                        raise ValueError(
+                            f"Command {entry.name!r} needs explicit CLI provide= "
+                            f"for {', '.join(missing)}. Group providers are HTTP-only."
+                        )
 
                 def nested(label):
                     return f"{command} {label}" if command else label

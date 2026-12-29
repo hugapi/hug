@@ -169,7 +169,7 @@ def response_include(annotation, alternate, include):
         return include
 
     # A different error type is fine. A wrapper around the same record,
-    # a subclass or a dynamic projection could silently widen the selection.
+    # a related class or a dynamic projection could silently widen the selection.
     seen = set()
 
     def check(hint):
@@ -188,7 +188,13 @@ def response_include(annotation, alternate, include):
             )
             or (
                 isinstance(hint, type)
-                and any(base is selected for base in hint.__mro__)
+                and (
+                    any(base is selected for base in hint.__mro__)
+                    or (
+                        isinstance(selected, type)
+                        and any(base is hint for base in selected.__mro__)
+                    )
+                )
             )
         ):
             raise ProjectionError(
