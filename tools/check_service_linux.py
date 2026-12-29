@@ -116,6 +116,25 @@ def main():
                 ui.tap("button", "Resume")
                 see("4 / 60 samples")
 
+        def interrupted_startup():
+            app = install / "current/hug-service/app.py"
+            original = app.read_bytes()
+            try:
+                app.write_text("""import os
+with open("starts", "a") as f:
+    f.write("I")
+os._exit(1)
+""")
+                with running(*prefix, install / "current" / name):
+                    see("Reopen the app.")
+                    time.sleep(2.3)
+                    assert not visible("Try again")
+                    assert (state / "starts").read_text() == "I"
+                    picture("interrupted")
+            finally:
+                app.write_bytes(original)
+            wait(lambda: not list(ui.nodes()), "Close failed startup")
+
         for stage, n, path in [
             ("install", 1, first),
             ("upgrade", 2, second),
@@ -143,6 +162,8 @@ def main():
             if path:
                 shutil.rmtree(feed)
             assert os.readlink(install / "current") == str(n)
+            if stage == "rollback" and name == "pulse":
+                interrupted_startup()
             binary = install / str(n) / "hug-service/app.py"
             if name == "pulse":
                 # Python starts, then closes the pipe before a reply.

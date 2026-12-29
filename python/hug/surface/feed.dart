@@ -10,7 +10,8 @@ import 'local_service.dart';
 typedef Reading = ({double value, int? cpus});
 
 class FeedStopped implements Exception {
-  const FeedStopped(this.reason);
+  const FeedStopped(this.reason, {this.retryable = true});
+  final bool retryable;
   final String reason;
 }
 
@@ -48,7 +49,10 @@ Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
   if (endpoint.scheme == 'hug-local') {
     final reply = await localService.request(endpoint);
     if (reply.code == 0) {
-      throw const FeedStopped('Local service failed to start. Reopen the app.');
+      throw const FeedStopped(
+        'Local service failed to start. Reopen the app.',
+        retryable: false,
+      );
     }
     _checkStatus(reply.code);
     return decodeReading(jsonEncode(reply.data));
@@ -111,6 +115,7 @@ class _LiveFeedState extends State<LiveFeed> with WidgetsBindingObserver {
   int delay = 1, generation = 0;
   bool paused = false, hidden = false;
   String? stopped;
+  bool retryable = true;
   String status = 'Connecting…';
   String updated = '';
   bool get enabled => !hidden && !paused && stopped == null;
@@ -176,6 +181,7 @@ class _LiveFeedState extends State<LiveFeed> with WidgetsBindingObserver {
       delay = 1;
     } on Exception catch (error) {
       if (ticket != generation) return;
+      retryable = error is! FeedStopped || error.retryable;
       stopped = switch (error) {
         FeedStopped() => error.reason,
         FormatException() => 'Invalid sample',
@@ -233,24 +239,25 @@ class _LiveFeedState extends State<LiveFeed> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  if (stopped != null) {
-                    stopped = null;
-                  } else {
-                    paused = !paused;
-                  }
-                  restart();
-                },
-                icon: Icon(enabled ? Icons.pause : Icons.play_arrow),
-                label: Text(
-                  stopped != null
-                      ? 'Try again'
-                      : paused
-                      ? 'Resume'
-                      : 'Pause',
+              if (retryable)
+                OutlinedButton.icon(
+                  onPressed: () {
+                    if (stopped != null) {
+                      stopped = null;
+                    } else {
+                      paused = !paused;
+                    }
+                    restart();
+                  },
+                  icon: Icon(enabled ? Icons.pause : Icons.play_arrow),
+                  label: Text(
+                    stopped != null
+                        ? 'Try again'
+                        : paused
+                        ? 'Resume'
+                        : 'Pause',
+                  ),
                 ),
-              ),
             ],
           ),
           Wrap(
