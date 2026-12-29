@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import warnings
 from pathlib import Path
 
 from .._components import _Layout, _Text
@@ -376,7 +377,14 @@ def load(path):
             and "base" in settings
             and settings["base"] != hashlib.sha256(source).hexdigest()
         )
-        apply_style(model, settings, stale_controls=[] if changed else None)
+        ignored = []
+        apply_style(model, settings, stale_controls=ignored if changed else None)
+        if ignored:
+            warnings.warn(
+                "Incompatible controls ignored. Choose Inherit in Studio for "
+                + ", ".join(ignored),
+                stacklevel=2,
+            )
     return model
 
 

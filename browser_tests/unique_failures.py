@@ -49,6 +49,14 @@ def verify(page, url):
         with page.expect_response("**/api/record"):
             page.get_by_text("Record entry").click()
         page.get_by_text(expected, exact=False).wait_for()
+        if status >= 500:
+            count = len(sent)
+            submit = page.get_by_text("Record entry")
+            assert submit.is_disabled()
+            page.locator("form").evaluate("form=>form.requestSubmit()")
+            assert len(sent) == count
+            page.get_by_role("button", name="I checked the outcome").click()
+            assert submit.is_enabled() and len(sent) == count
         assert page.locator(".chart div").count() == (4 if status == 200 else 3)
     saved = page.evaluate("JSON.stringify(localStorage)")
     assert "Check" in saved and "PRIVATE" not in saved

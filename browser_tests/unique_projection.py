@@ -18,6 +18,8 @@ from hug.surface import from_inspection, save
 from hug.surface.web import application, build
 
 SOURCE = """def estimate(memo: str, taxable: bool, price: float, rush: bool=True, count: int=8):
+    if price == 0:
+        return hug.Response(None, status=204)
     if price < 0:
         return hug.Response({"error":"Invalid price"}, status=400)
     return {"total": price * count, "rush": rush, "taxable":taxable,"memo":memo}
@@ -143,6 +145,18 @@ def exercise(root, output):
             page.get_by_text("Entry rejected.").wait_for()
             assert posts[-1]["rush"] is False
             page.screenshot(path=output / "denied.png", full_page=True)
+            page.get_by_label("Price").fill("0")
+            button.click()
+            page.get_by_text("Submitted.", exact=True).wait_for()
+            assert button.is_enabled()
+            page.route("**/api/estimate", lambda route: route.abort())
+            button.click()
+            page.get_by_text("Outcome unknown", exact=False).wait_for()
+            assert button.is_disabled()
+            attempts = len(posts)
+            page.locator("form").evaluate("form=>form.requestSubmit()")
+            page.get_by_role("button", name="I checked the outcome").click()
+            assert button.is_enabled() and len(posts) == attempts
         browser.close()
     print(
         "Source-only inference, disconnected form, typed submissions, default omission and Python rejection passed"

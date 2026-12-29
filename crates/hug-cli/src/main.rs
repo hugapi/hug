@@ -1316,6 +1316,9 @@ fn dispatch() -> Result<u8, String> {
         output["version"] = 1.into();
         if surface {
             let doc = source::surface::project(&output)?;
+            if !s.warnings.is_empty() {
+                eprintln!("Source inspection has warnings. Check hug inspect FUNCTION --json before binding this form.");
+            }
             writeln!(io::stdout().lock(), "{doc:#}")
                 .map_err(|err| format!("Cannot write the surface document: {err}"))?;
             return Ok(0);

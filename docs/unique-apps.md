@@ -508,3 +508,42 @@ accepted negative amount, HTTP 307 refusal and a lost response after the
 server read the body. Android AOSP 35 x86-64 accepted 2.75 as 275 cents
 after rejecting zero. Removing the loopback mapping exercised the unknown
 outcome state. These were development builds. No public service was used.
+
+### Review follow-up for connected forms
+
+The independent review of 13cd64a8 through 28484f54 requested changes.
+Switching a row to a column destroyed its state and allowed a second
+submission after a lost response. The native renderer now uses a single
+Flex subtree across breakpoints. Generated widget tests rotate both
+pending and uncertain submissions. They check that the draft, arithmetic
+and collection state survive. They also test feedback above a simulated
+keyboard and refuse input changes during submission. The test failed on
+the previous renderer with the bottom of the feedback at 374 logical
+pixels in a 355 pixel viewport.
+
+Web and native plain forms now accept an empty HTTP 204 success. The
+browser also requires explicit acknowledgement after an uncertain write.
+Browser tests exercise a dropped connection, HTTP 500 and 503, optional
+fields, a rejected out-of-range integer and the optimistic journal rollback
+path. Stale text controls ignored after a base type change produce a build
+warning. Source projection refuses conditional requirements, positive
+dependencies and references. The CLI warns when inspection has caveats.
+Review the full inspection before attaching any route. A client lock is
+local to the current view and does not replace server checks.
+
+The Linux network test uses a locally started ASGI service. It checks two
+HTTP posts in the service log, then starts a separate HTTP stub for
+redirect and loss after receipt. Run the generated suite in the runner
+with `flutter analyze --no-pub` and `flutter test --no-pub`. The hosted
+workflow was edited locally and has not run.
+
+The AOSP 35 emulator installed Ledger entry build 4 over build 3 with
+the disposable development identity. With the keyboard open, the editable
+amount kept focus after rejection. UI Automator read both 275 cents after
+correction and the uncertain outcome after removing the port mapping.
+The server recorded exactly two POSTs. After closing the keyboard the
+acknowledgement button was visible. An earlier emulator restart after
+build 2 left package metadata with a missing application path. This trial
+does not establish retention across an emulator reboot. Ledger entry
+intentionally keeps no persistent draft. The native form rehearsal did
+not test remote TLS, authenticated submissions or physical phones.

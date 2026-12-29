@@ -24,6 +24,10 @@ def secret(password:str="HIDDEN"): pass
 def unsafe(value:bytes): pass
 from typing import Annotated
 import hug
+@hug.requires_positive("minutes", field="alarm", message="Set minutes first.")
+def timer(minutes:int,alarm:bool=False): pass
+@hug.required_if("rush",field="reason",message="Add a reason.")
+def order(rush:bool,reason:str=""): pass
 def timed(n:Annotated[int,hug.Duration("minutes")]): pass
 def counted(n:Annotated[int,hug.Range(ge=1,le=5)]): pass
 def nonempty(n:Annotated[str,hug.NonEmpty()]): pass
@@ -111,7 +115,7 @@ class FormProjection(unittest.TestCase):
             from_inspection(facts)
 
     def test_rules_are_preserved_or_refused_by_both_paths(self):
-        for name in ("hidden", "timed", "counted", "nonempty"):
+        for name in ("hidden", "timed", "counted", "nonempty", "timer", "order"):
             with self.subTest(name=name):
                 self.assertNotEqual(self.inspect(name, "--surface").returncode, 0)
                 raw = self.inspect(name, "--json", "--presentation").stdout

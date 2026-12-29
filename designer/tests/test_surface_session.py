@@ -88,9 +88,11 @@ class SurfaceSession(unittest.TestCase):
         editor = Session(root)
         projection = editor.review()
         self.assertIn("Incompatible controls", projection["warning"])
-        self.assertEqual(projection["model"], load(source))
+        with self.assertWarnsRegex(UserWarning, "record.memo"):
+            loaded = load(source)
+        self.assertEqual(projection["model"], loaded)
         self.assertEqual(
-            load(source)["root"]["children"][0]["fields"][0]["control"], "number"
+            loaded["root"]["children"][0]["fields"][0]["control"], "number"
         )
         style = projection["style"]
         with self.assertRaisesRegex(ValueError, "Only text"):

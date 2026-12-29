@@ -153,6 +153,9 @@ void main() {
   testWidgets('validate locally, submit once, preserve values on failure', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 900);
+    addTearDown(tester.view.reset);
     final calls = <Node>[];
     final gate = Completer<String>();
     final endpoint = Uri.parse('https://example.org/api/estimate');
@@ -160,45 +163,53 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: PreviewForm(
-              {
-                'fields': [
+            child: ResponsiveGroup(
+              horizontal: true,
+              breakpoint: 600,
+              gap: 12,
+              children: [
+                const Text('Quote'),
+                PreviewForm(
                   {
-                    'name': 'memo',
-                    'type': 'str',
-                    'label': 'Memo',
-                    'required': true,
+                    'fields': [
+                      {
+                        'name': 'memo',
+                        'type': 'str',
+                        'label': 'Memo',
+                        'required': true,
+                      },
+                      {
+                        'name': 'qty',
+                        'type': 'int',
+                        'label': 'Count',
+                        'required': false,
+                      },
+                      {
+                        'name': 'tax',
+                        'type': 'bool',
+                        'label': 'Include tax',
+                        'required': true,
+                      },
+                      {
+                        'name': 'cost',
+                        'type': 'int',
+                        'control': 'currency',
+                        'label': 'Cost',
+                        'required': true,
+                      },
+                    ],
+                    'button': 'Estimate',
+                    'action': '/api/estimate',
                   },
-                  {
-                    'name': 'qty',
-                    'type': 'int',
-                    'label': 'Count',
-                    'required': false,
+                  endpoint: endpoint,
+                  submit: (url, values) async {
+                    expect(url, endpoint);
+                    calls.add(values);
+                    if (calls.length == 1) return gate.future;
+                    throw const SocketException('PRIVATE');
                   },
-                  {
-                    'name': 'tax',
-                    'type': 'bool',
-                    'label': 'Include tax',
-                    'required': true,
-                  },
-                  {
-                    'name': 'cost',
-                    'type': 'int',
-                    'control': 'currency',
-                    'label': 'Cost',
-                    'required': true,
-                  },
-                ],
-                'button': 'Estimate',
-                'action': '/api/estimate',
-              },
-              endpoint: endpoint,
-              submit: (url, values) async {
-                expect(url, endpoint);
-                calls.add(values);
-                if (calls.length == 1) return gate.future;
-                throw const SocketException('PRIVATE');
-              },
+                ),
+              ],
             ),
           ),
         ),
@@ -223,12 +234,27 @@ void main() {
     expect(calls, [
       {'memo': 'Clay', 'tax': false, 'cost': 125},
     ]);
+    tester.view.physicalSize = const Size(900, 900);
+    await tester.pumpAndSettle();
+    expect(find.text('Clay'), findsOneWidget);
+    expect(find.text('Checking…'), findsOneWidget);
+    await tester.enterText(memo, 'Unsent');
+    await tester.pump();
+    expect(find.text('Clay'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
     gate.complete('Access denied.');
     await tester.pumpAndSettle();
     expect(find.text('Access denied.'), findsOneWidget);
     expect(find.text('Clay'), findsOneWidget);
     await tester.tap(button);
     await tester.pumpAndSettle();
+    expect(find.textContaining('Outcome unknown'), findsOneWidget);
+    tester.view.physicalSize = const Size(400, 900);
+    await tester.pumpAndSettle();
+    expect(find.text('Clay'), findsOneWidget);
     expect(find.textContaining('Outcome unknown'), findsOneWidget);
     expect(find.textContaining('PRIVATE'), findsNothing);
     expect(
@@ -244,6 +270,56 @@ void main() {
       isNotNull,
     );
   });
+  testWidgets(
+    'feedback scrolls above the keyboard without losing input focus',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 285);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 136),
+                child: PreviewForm(
+                  {
+                    'fields': [
+                      {
+                        'name': 'memo',
+                        'type': 'str',
+                        'label': 'Memo',
+                        'required': true,
+                      },
+                    ],
+                    'button': 'Submit',
+                    'action': '/api/entry',
+                  },
+                  endpoint: Uri.parse('https://example.org/api/entry'),
+                  submit: (uri, body) async =>
+                      'Entry rejected. Check the submitted values.',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byKey(const ValueKey('memo')), 'Paper');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      final feedback = find.textContaining('Entry rejected');
+      expect(tester.getBottomLeft(feedback).dy, lessThanOrEqualTo(355.1));
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+    },
+  );
   test(
     'typed native values never round cents or overflow a portable integer',
     () {
@@ -259,4 +335,44 @@ void main() {
       expect(fieldValue({'type': 'bool'}, ''), isNull);
     },
   );
+
+  testWidgets('responsive arithmetic and collection state survive rotation', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(430, 1100);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Surface({
+        'title': 'Planning',
+        'tokens': <String, dynamic>{},
+        'root': {
+          'kind': 'row',
+          'children': [
+            {
+              'kind': 'calculation',
+              'title': 'Print',
+              'inputs': {
+                'copies': {'label': 'Copies', 'min': 1, 'max': 9, 'initial': 3},
+              },
+              'outputs': {
+                'Margin': ['*', 'copies', 18],
+              },
+            },
+            {'kind': 'board', 'key': 'cards', 'items': []},
+          ],
+        },
+      }, directory),
+    );
+    final state = tester.state(find.byType(Collection));
+    await tester.tap(find.byType(Slider));
+    await tester.pumpAndSettle();
+    expect(find.text('Margin · 90'), findsOneWidget);
+    tester.view.physicalSize = const Size(1100, 430);
+    await tester.pumpAndSettle();
+    expect(find.text('Margin · 90'), findsOneWidget);
+    expect(tester.state(find.byType(Collection)), same(state));
+  });
 }

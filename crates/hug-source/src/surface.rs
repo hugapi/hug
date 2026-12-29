@@ -52,7 +52,10 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         let name = identifier(name)?;
         let field = fields.remove(name).ok_or(INVALID)?;
         let style = &presentation["fields"][name];
-        if !field["bounds"].is_null()
+        if !field["requirement"].is_null()
+            || !field["requires_positive"].is_null()
+            || field["reference"] == true
+            || !field["bounds"].is_null()
             || !field["duration_unit"].is_null()
             || field["validation"]
                 .as_str()
@@ -62,7 +65,7 @@ pub fn project(facts: &Value) -> Result<Value, String> {
                 .is_some_and(|items| !items.is_empty())
         {
             return Err(
-                "Use an explicit interface for bounds, units, validation rules or choices.".into(),
+                "Use an explicit interface for dependencies, references, bounds, units, validation rules or choices.".into(),
             );
         }
         let required = field["required"].as_bool().ok_or(INVALID)?;

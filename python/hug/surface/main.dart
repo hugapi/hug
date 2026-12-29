@@ -34,6 +34,44 @@ Future<void> main() async {
 
 Color color(String hex) => Color(int.parse('ff${hex.substring(1)}', radix: 16));
 
+/// Keep the element tree stable across rotation and window resizing.
+/// In particular a pending or unconfirmed write must not become a new form.
+class ResponsiveGroup extends StatelessWidget {
+  const ResponsiveGroup({
+    super.key,
+    required this.children,
+    required this.gap,
+    required this.horizontal,
+    required this.breakpoint,
+  });
+  final List<Widget> children;
+  final double gap, breakpoint;
+  final bool horizontal;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final row = horizontal && size.maxWidth >= breakpoint;
+      return Flex(
+        direction: row ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: row
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.stretch,
+        mainAxisSize: row ? MainAxisSize.max : MainAxisSize.min,
+        spacing: gap,
+        children: [
+          for (final child in children)
+            Flexible(
+              flex: row ? 1 : 0,
+              fit: row ? FlexFit.tight : FlexFit.loose,
+              child: child,
+            ),
+        ],
+      );
+    },
+  );
+}
+
 class Surface extends StatelessWidget {
   const Surface(this.model, this.directory, {super.key});
   final Node model;
@@ -48,21 +86,11 @@ class Surface extends StatelessWidget {
       case 'row':
         final children = [for (final item in spec['children']) render(item)];
         final gap = pixels('gap', 12);
-        return LayoutBuilder(
-          builder: (context, size) {
-            if (kind == 'row' && size.maxWidth >= pixels('breakpoint', 600)) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: gap,
-                children: [for (final item in children) Expanded(child: item)],
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: gap,
-              children: children,
-            );
-          },
+        return ResponsiveGroup(
+          gap: gap,
+          horizontal: kind == 'row',
+          breakpoint: pixels('breakpoint', 600),
+          children: children,
         );
       case 'extension':
         return plugins.widgets[spec['tag']]?.call(
@@ -173,7 +201,7 @@ Future<String> postForm(Uri endpoint, Node values) async {
       case 422:
         return 'Entry rejected. Check the submitted values.';
       case 401:
-        return 'Sign in to continue.';
+        return 'Authentication required. This form sends no credentials.';
       case 403:
         return 'Access denied.';
       case 409:
@@ -253,6 +281,7 @@ class PreviewForm extends StatefulWidget {
 
 class _FormState extends State<PreviewForm> {
   final form = GlobalKey<FormState>();
+  final feedback = GlobalKey();
   final values = <String, dynamic>{};
   bool pending = false, uncertain = false;
   String status = '';
@@ -282,6 +311,18 @@ class _FormState extends State<PreviewForm> {
     setState(() {
       pending = false;
       status = message;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = feedback.currentContext;
+      if (mounted && target != null) {
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: MediaQuery.disableAnimationsOf(target)
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
+        );
+      }
     });
   }
 
@@ -329,7 +370,11 @@ class _FormState extends State<PreviewForm> {
     return TextFormField(
       key: ValueKey(name),
       maxLines: rows,
-      readOnly: pending,
+      // Switching to readOnly dismisses and reopens Android's keyboard,
+      // which can move feedback back under the keyboard after a fast reply.
+      inputFormatters: [
+        TextInputFormatter.withFunction((old, next) => pending ? old : next),
+      ],
       validator: validate,
       onSaved: save,
       keyboardType: numeric
@@ -375,7 +420,11 @@ class _FormState extends State<PreviewForm> {
             if (widget.endpoint == null)
               const Text('Preview only. No action connected.'),
             if (status.isNotEmpty)
-              Semantics(liveRegion: true, child: Text(status)),
+              Padding(
+                key: feedback,
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Semantics(liveRegion: true, child: Text(status)),
+              ),
             if (uncertain)
               OutlinedButton(
                 onPressed: () => setState(() {

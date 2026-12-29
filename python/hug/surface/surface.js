@@ -466,6 +466,18 @@ function fields(spec, parent, submit) {
       return;
     }
     let blocked = false;
+    function uncertain() {
+      blocked = true;
+      result.textContent = "Outcome unknown. Verify before retrying.";
+      const confirm = el("button", parent, "I checked the outcome");
+      confirm.type = "button";
+      confirm.onclick = () => {
+        confirm.remove();
+        result.textContent = "";
+        send.disabled = false;
+        send.focus();
+      };
+    }
     try {
       const r = await fetch(spec.action, {
         method: "POST",
@@ -475,14 +487,19 @@ function fields(spec, parent, submit) {
       });
       if (!r.ok) {
         finish?.(null);
-        result.textContent =
-          {
-            400: "Entry rejected. Check the submitted values.",
-            422: "Entry rejected. Check the submitted values.",
-            401: "Sign in to continue.",
-            403: "Access denied.",
-            409: "Conflict. Refresh before editing again.",
-          }[r.status] ?? "Outcome unknown. Verify before retrying.";
+        const rejection = {
+          400: "Entry rejected. Check the submitted values.",
+          422: "Entry rejected. Check the submitted values.",
+          401: "Sign in to continue.",
+          403: "Access denied.",
+          409: "Conflict. Refresh before editing again.",
+        }[r.status];
+        if (rejection) result.textContent = rejection;
+        else uncertain();
+        return;
+      }
+      if (!finish && r.status === 204) {
+        result.textContent = "Submitted.";
         return;
       }
       const row = await r.json();
@@ -505,7 +522,7 @@ function fields(spec, parent, submit) {
       } else result.textContent = JSON.stringify(row);
     } catch {
       finish?.(null);
-      result.textContent = "Outcome unknown. Verify before retrying.";
+      uncertain();
     } finally {
       send.disabled = blocked;
     }
