@@ -86,7 +86,7 @@ class TableFilters(DevServerTests):
     def exercise(self, scripts):
         page = self.open_library(scripts=scripts)
         requests = []
-        page.on("request", requests.append)
+        page.on("request", lambda event: requests.append(event))
         self.note.fill("draft")
         page.keyboard.press("Tab")
         expect(page.get_by_role("button", name="Save")).to_be_focused()
@@ -177,7 +177,7 @@ class TableFilters(DevServerTests):
         self.note.fill("keep this")
         self.format.select_option("map")
         held = []
-        page.route("**/*", held.append, times=1)
+        page.route("**/*", lambda event: held.append(event), times=1)
         with page.expect_request(lambda r: r.headers.get("x-hug-table") == "desk"):
             self.apply.press("Enter")
         self.shelf.get_by_role("combobox").select_option("all")
@@ -203,7 +203,7 @@ class TableFilters(DevServerTests):
         page = self.open_library()
         self.format.select_option("map")
         held = []
-        page.route("**/*", held.append, times=1)
+        page.route("**/*", lambda event: held.append(event), times=1)
         with page.expect_request(lambda r: r.headers.get("x-hug-table") == "desk"):
             self.apply.press("Enter")
         self.note.fill("confirmed")
@@ -219,7 +219,7 @@ class TableFilters(DevServerTests):
         page = self.open_library()
         self.note.fill("confirmed")
         held = []
-        page.route("**/*", held.append, times=1)
+        page.route("**/*", lambda event: held.append(event), times=1)
         with page.expect_request(lambda r: r.method == "POST"):
             self.note.press("Enter")
         self.format.select_option("map")

@@ -103,7 +103,7 @@ def tree(page):
 
 
 def node(nodes, role, name):
-    (result,) = [props for r, n, props in nodes if (r, n) == (role, name)]
+    (result,) = [props for r, n, props in nodes if (r, n.strip()) == (role, name)]
     return result
 
 

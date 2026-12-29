@@ -153,7 +153,7 @@ class TrackerTests(unittest.TestCase):
         page = self.inbox(self.ada)
         pending = []
         page.set_extra_http_headers({})
-        page.route(self.url, pending.append)
+        page.route(self.url, lambda event: pending.append(event))
         refresh = page.get_by_role("link", name="Refresh")
         with page.expect_request(lambda req: "x-hug-table" in req.headers):
             refresh.press("Enter")

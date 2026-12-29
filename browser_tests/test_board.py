@@ -68,7 +68,7 @@ class BoardTests(DevServerTests):
         self.start_board()
         page = self.open_board(True, 320)
         errors = []
-        page.on("pageerror", errors.append)
+        page.on("pageerror", lambda event: errors.append(event))
         email = page.get_by_label("Email")
         submit = page.get_by_role("button", name="Create Post")
         longest = "a@" + ("b" * 63 + ".") * 3 + "c" * 60

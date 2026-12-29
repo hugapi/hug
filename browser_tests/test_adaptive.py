@@ -325,7 +325,7 @@ groups = {{ "file.py:calculate_shipping" = "Quotes", "file.py:estimate_tax" = "Q
         expect(nav.get_by_role("button", name="Parcel price")).to_be_visible()
         # Pause the submission, switch tools, then release it.
         pending = []
-        page.route(self.url, pending.append, times=1)
+        page.route(self.url, lambda event: pending.append(event), times=1)
         page.get_by_label("Weight").fill("10")
         with page.expect_request(lambda r: r.method == "POST"):
             page.get_by_role("button", name="Quote").click()

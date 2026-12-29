@@ -90,7 +90,7 @@ class ErrorRecoveryTests(DevServerTests):
     def test_delayed_validation_preserves_sibling_focus(self):
         page = self.open_page()
         pending = []
-        page.route(self.url, pending.append)
+        page.route(self.url, lambda event: pending.append(event))
         with page.expect_request(lambda req: req.method == "POST"):
             page.get_by_role("button", name="Send").press("Enter")
         phrase = page.get_by_label("Phrase")
