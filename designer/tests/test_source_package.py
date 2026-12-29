@@ -101,7 +101,8 @@ class SourcePackage(unittest.TestCase):
                     "recovery",
                     "session",
                 )
-            },
+            }
+            | {"hug_studio/icon.png", "hug_studio/logo.png"},
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
 

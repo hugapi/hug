@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "flutter_backend"
+backend-path = ["tools"]
+
+[project]
+name = "hug-flutter"
+version = "0.1.0a1"
+requires-python = ">=3.11"
+dependencies = ["hug==3.0.0a2"]
+license = "MIT"
+
+[tool.setuptools]
+packages = []
