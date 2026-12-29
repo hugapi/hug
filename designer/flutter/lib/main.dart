@@ -641,18 +641,6 @@ class _EditorState extends State<Editor> {
       ],
     ),
   );
-  // The icon names the button. Keep both the tooltip and its visible
-  // overlay out of the accessible name when a new field moves under the mouse.
-  Widget moveButton(String label, IconData icon, VoidCallback? onPressed) =>
-      Tooltip(
-        excludeFromSemantics: true,
-        richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
-        child: IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 18, semanticLabel: label),
-        ),
-      );
-
   Widget settings() {
     final names = orderOf(doc!, draft);
     final explanations = {

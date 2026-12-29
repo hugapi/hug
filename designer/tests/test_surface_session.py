@@ -131,18 +131,30 @@ class SurfaceSession(unittest.TestCase):
         editor = Session(path.parent)
         change = editor.review(dict(style, tokens={"gap": "11px"}))
         ticket = writer.review(undo=True)["ticket"]
-        lstat = Path.lstat
         undone = False
+        is_link = Path.is_symlink
 
-        def undo(file):
-            nonlocal undone
-            if file == editor.ordered and not undone:
-                undone = True
-                writer.save(ticket)
-            return lstat(file)
+        def after_type_check(check):
+            def checked(file):
+                nonlocal undone
+                result = check(file)
+                if file == editor.ordered and not undone:
+                    undone = True
+                    writer.save(ticket)
+                return result
+
+            return checked
 
         with (
-            patch.object(Path, "lstat", undo),
+            # is_symlink can itself call lstat. The fixture is a regular
+            # file and must survive until the successful file type check.
+            patch.object(
+                Path,
+                "is_symlink",
+                lambda p: False if p == editor.ordered else is_link(p),
+            ),
+            patch.object(Path, "is_file", after_type_check(Path.is_file)),
+            patch.object(Path, "lstat", after_type_check(Path.lstat)),
             self.assertRaisesRegex(ValueError, "Files changed"),
         ):
             editor.review()

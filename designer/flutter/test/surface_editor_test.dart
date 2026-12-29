@@ -70,6 +70,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final button = find.byKey(const ValueKey('Move stats earlier'));
+    expect(find.bySemanticsLabel('Move stats earlier'), findsOneWidget);
     await tester.ensureVisible(button);
     tester.widget<IconButton>(button).focusNode!.requestFocus();
     await tester.pumpAndSettle();

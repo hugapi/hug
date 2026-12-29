@@ -6,6 +6,25 @@ import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
 
+// Name the icon for AT-SPI. Avoid repeating the name when a tooltip
+// opens under the pointer after a move.
+Widget moveButton(
+  String label,
+  IconData icon,
+  VoidCallback? onPressed, {
+  FocusNode? focusNode,
+  Key? key,
+}) => Tooltip(
+  excludeFromSemantics: true,
+  richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
+  child: IconButton(
+    key: key,
+    focusNode: focusNode,
+    onPressed: onPressed,
+    icon: Icon(icon, size: 18, semanticLabel: label),
+  ),
+);
+
 /// Only the reviewed model is previewed. No project assets or handlers run.
 class SurfaceEditor extends StatefulWidget {
   const SurfaceEditor({
@@ -152,15 +171,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         final key = keys[index];
         final target = index + offset;
         final label = 'Move $key ${offset < 0 ? "earlier" : "later"}';
-        return IconButton(
-          key: ValueKey(label),
-          tooltip: label,
-          focusNode: fields.putIfAbsent(
-            label,
-            () => FocusNode(debugLabel: label),
-          ),
-          icon: Icon(offset < 0 ? Icons.arrow_upward : Icons.arrow_downward),
-          onPressed: busy || target < 0 || target >= keys.length
+        return moveButton(
+          label,
+          offset < 0 ? Icons.arrow_upward : Icons.arrow_downward,
+          busy || target < 0 || target >= keys.length
               ? null
               : () {
                   final next = List.of(keys)..removeAt(index);
@@ -178,6 +192,11 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                       focus?.requestFocus();
                   });
                 },
+          key: ValueKey(label),
+          focusNode: fields.putIfAbsent(
+            label,
+            () => FocusNode(debugLabel: label),
+          ),
         );
       }
 
