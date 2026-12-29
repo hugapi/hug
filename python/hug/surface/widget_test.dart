@@ -399,6 +399,11 @@ void main() {
                       'control': 'currency',
                       'name': 'cents',
                       'label': 'Amount',
+                      'bounds': {
+                        'scalar': 'int',
+                        'limits': {'ge': -200, 'le': 200},
+                        'requirement': 'at least -200 and at most 200',
+                      },
                       'required': true,
                     },
                   ],
@@ -431,7 +436,7 @@ void main() {
       );
       final inputs = find.byType(TextField);
       await tester.enterText(inputs.at(1), 'Draft');
-      await tester.enterText(inputs.last, '-1.25');
+      await tester.enterText(inputs.last, '-2.01');
       expect(calls, 0);
       Future<void> click(String label) async {
         final target = find.text(label);
@@ -440,6 +445,12 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await click('Record');
+      expect(find.textContaining('Outside limits.'), findsOneWidget);
+      await tester.enterText(inputs.last, '-1.25');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Outside limits.'), findsNothing);
+      expect(calls, 0);
       await click('Record');
       expect(find.text(r'$8.75'), findsOneWidget);
       first.complete((code: 400, message: 'Rejected', data: null));

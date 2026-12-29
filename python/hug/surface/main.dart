@@ -485,6 +485,7 @@ class _FormState extends State<PreviewForm> {
         isExpanded: true,
         key: ValueKey(name),
         initialValue: '',
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         validator: validate,
         onSaved: save,
         decoration: InputDecoration(labelText: label, helperText: hint),
@@ -527,6 +528,7 @@ class _FormState extends State<PreviewForm> {
           (old, next) => pending || widget.disabled ? old : next,
         ),
       ],
+      autovalidateMode: AutovalidateMode.onUserInteractionIfError,
       validator: validate,
       onSaved: save,
       keyboardType: numeric

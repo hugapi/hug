@@ -998,3 +998,35 @@ conversion. Length counts Unicode code points, including spaces and
 combining marks. Empty optional controls still omit the argument so
 Python supplies its default. A client can skip these controls entirely,
 so declare the rules on the Python handler as well.
+
+### Studio history and scalar verification
+
+The independent history review of 36d92839 found that a first save could
+fail when the private store was unavailable. A refused first save could
+also leave an empty database, and a process exit with a pending rollback
+journal could disable later history. The follow-up 876a16da falls back
+to session history on storage failure, allows SQLite recovery and clears
+discarded entries using secure deletion. It does not retry a failed style
+write. File replacement remains separate from the SQLite transaction.
+This trial forced a writer exit during an update in a temporary profile.
+It did not simulate disk or power loss. A real remount and Windows folder
+permissions remain untested.
+
+On Linux, 014c903d passed 750 Rust tests and Clippy. Studio passed 484
+Flutter tests before its Linux and web builds. The paired wheel carried
+the limits into both Studio previews. Ledger build 6 upgraded an AOSP 35
+emulator at $1,200.00, refused 1000000.01 without contacting the service,
+accepted 3.25 once, and reopened offline at $1,203.25. The amount field
+temporarily showed its earlier range error after correction. Updated
+controls clear stale errors locally while keeping uncertain server outcomes
+visible. Zero still reaches the Python action, which rejects it.
+
+To exercise the browser and native editors with installed packages, use a
+new capture directory and a disposable user profile. Use the matching
+Studio wheel for each trial. Both checks create isolated copies.
+
+```sh
+python -I browser_tests/unique_studio.py examples/unique/ledger/surface.json "$TMPDIR/studio-history"
+/usr/bin/python3 -I designer/flutter/rehearse_surface_native.py "$(command -v hug)" examples/unique/ledger/surface.json --screenshot "$TMPDIR/studio-history.png"
+python -I -m unittest discover -s designer/tests -p test_surface_session.py
+```

@@ -162,6 +162,7 @@ def exercise(root, output):
                 expect(control).to_be_focused()
                 assert not posts
                 control.fill(previous)
+                expect(page.locator('div[role="status"]')).to_be_empty()
             # A separate client cannot evade Python validation by skipping these controls.
             response = page.request.post(
                 url + "/api/estimate",
@@ -195,6 +196,9 @@ def exercise(root, output):
             assert button.is_enabled()
             page.route("**/api/estimate", lambda route: route.abort())
             button.click()
+            page.get_by_text("Outcome unknown", exact=False).wait_for()
+            assert button.is_disabled()
+            count.fill("3")
             page.get_by_text("Outcome unknown", exact=False).wait_for()
             assert button.is_disabled()
             attempts = len(posts)

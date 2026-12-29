@@ -80,6 +80,10 @@ def main():
                         assert ui.value("Amount (USD)") == "1000000.01"
                         snap("limit")
                     ui.enter("Amount (USD)", "0")
+                    if journal:
+                        wait(
+                            lambda: not visible("Outside limits."), "Stale range error"
+                        )
                     assert (
                         "POST /api/record HTTP"
                         not in (capture / "service.log").read_text()

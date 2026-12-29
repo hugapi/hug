@@ -602,6 +602,15 @@ function fields(spec, parent, submit) {
   if (!spec.action) el("small", form, "Preview only. No action connected.");
   const result = el("div", parent);
   result.setAttribute("role", "status");
+  // An edit supersedes a local validation message. Never dismiss pending,
+  // uncertain or accepted-but-unsaved outcomes as a side effect of typing.
+  let invalid = false;
+  form.addEventListener("input", () => {
+    if (!send.disabled && (invalid || submit)) {
+      invalid = false;
+      result.textContent = "";
+    }
+  });
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!spec.action || send.disabled) return;
@@ -626,16 +635,19 @@ function fields(spec, parent, submit) {
           field.control === "currency"
             ? "Use up to two decimal places within the supported range."
             : "Enter a number within the supported range.";
+        invalid = true;
         input.focus();
         return;
       }
       if (!withinBounds(field, value)) {
         result.textContent = field.label + " — " + guidance(field);
+        invalid = true;
         input.focus();
         return;
       }
       values[field.name] = value;
     }
+    invalid = false;
     send.disabled = true;
     result.textContent = "Checking…";
     const finish = submit?.(values);
