@@ -304,8 +304,9 @@ route has both declarations, a selector chooses the matching versioned
 one. If a default has no matching version, an existing unversioned route
 stays available. An explicit selector for an unavailable version of the
 same route returns 404. The selector is consumed before binding the
-remaining query inputs. An unversioned handler that declares its own
-`api_version` input keeps the value when it owns the request.
+remaining query inputs. When an unversioned handler owns the request,
+it retains its own declared `api_version` query input or `X-API-Version`
+header. A path or JSON field of that name still binds from its own source.
 An explicit mounted URL wins over an implicit capture in another group.
 If two mounts have the same implicit path, use the explicit versioned URL
 and compare their groups separately with `version_diff`.

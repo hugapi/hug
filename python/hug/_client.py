@@ -91,18 +91,20 @@ def _routes(app, bridge, version_inputs=None):
             plan = (_unavailable, fn.__name__, "Migration required", [])
         else:
             plan = _worker._handler(fn, sig, "dev", entry, bridge)
-        if (
-            version_inputs is not None
-            and entry.version is None
-            and (
-                ("query", "api_version") in entry.inputs.values()
-                or (
-                    "api_version" not in entry.inputs
-                    and any(field[0] == "api_version" for field in plan[3])
-                )
+        if version_inputs is not None and entry.version is None:
+            # A name alone cannot distinguish query controls from body,
+            # path or directive inputs. Preserve the native binding source.
+            query = ("query", "api_version") in entry.inputs.values() or (
+                entry.kind in ("get", "head", "delete", "options")
+                and "{api_version}" not in entry.name
+                and "api_version" not in entry.inputs
+                and any(field[0] == "api_version" for field in plan[3])
             )
-        ):
-            version_inputs.add((entry.kind, entry.name))
+            header = any(
+                source == "header" and key.lower() == "x-api-version"
+                for source, key in entry.inputs.values()
+            )
+            version_inputs[entry.kind, entry.name] = (query, header)
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -230,7 +232,7 @@ class TestClient:
 
             entries = bindings(self.app)
             self._versioned = tuple(e for e in entries if e.version is not None)
-            version_inputs = set()
+            version_inputs = {}
             routes = _routes(
                 self.app, bridge, version_inputs if self._versioned else None
             )
@@ -238,13 +240,13 @@ class TestClient:
                 from ._registry import _METHODS
 
                 self._ordinary = {
-                    (method.lower(), e.name, (e.kind, e.name) in version_inputs)
+                    (method.lower(), e.name, version_inputs[e.kind, e.name])
                     for e in entries
                     if e.http and e.version is None
                     for method in _METHODS[e.kind]
                 }
                 self._ordinary.update(
-                    ("get", name, False)
+                    ("get", name, (False, False))
                     for kind, name, *_ in routes
                     if kind in ("schema", "docs")
                 )

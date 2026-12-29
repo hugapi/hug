@@ -221,12 +221,16 @@ def version_path(target, pairs, default, entries, method, ordinary):
     path, _, query = target.partition("?")
     values = [v for k, v in pairs if k.lower() == "x-api-version"]
     keep = []
+    has_selector = False
     for pair in query.split("&"):
         key, _, value = pair.partition("=")
         if unquote_plus(key) == "api_version":
+            has_selector = True
             values.append(unquote_plus(value))
         else:
             keep.append(pair)
+    cleaned = "&".join(keep)
+    suffix = "?" + cleaned if cleaned else ""
     owner = "get" if method == "head" else method
     explicit = []
     implicit = []
@@ -255,12 +259,12 @@ def version_path(target, pairs, default, entries, method, ordinary):
         decoded = unquote(raw)
         best = minimum
         chosen = None
-        for verb, template, accepts_version in ordinary:
+        for verb, template, inputs in ordinary:
             if verb not in (method, owner):
                 continue
             rank = _route_rank(template, decoded)
             if rank and rank > best:
-                chosen = (template, accepts_version)
+                chosen = (template, inputs)
                 best = rank
         if chosen and _route_rank(chosen[0], raw) is None:
             raise ValueError("Use the literal operation path.")
@@ -274,20 +278,28 @@ def version_path(target, pairs, default, entries, method, ordinary):
             for entry, number in explicit
             if str(entry.version) == number
         ]
+        winner = ordinary_owner(path, max(exact)[0] if exact else ())
+        if winner:
+            return target if winner[1][0] else path + suffix
         if exact:
             values.append(max(exact)[1])
         else:
             values.extend(number for _, number in explicit)
     elif not implicit:
-        if not values:
+        # No versioned operation competes here. An ordinary header is
+        # application data and need not be a numeric API version.
+        if not has_selector:
             return target
         winner = ordinary_owner(path)
-        if not winner or winner[1]:
-            return target
+        return target if not winner or winner[1][0] else path + suffix
     elif values:
         winner = ordinary_owner(path, max(rank for _, rank in implicit))
-        if winner and winner[1]:
-            return target
+        if winner:
+            query_input, header_input = winner[1]
+            if query_input:
+                return target
+            if header_input:
+                return path + suffix
     use_default = not values and default is not None
     if use_default:
         values.append(str(default))
@@ -295,9 +307,7 @@ def version_path(target, pairs, default, entries, method, ordinary):
         return target
     if len(set(values)) != 1 or not re.fullmatch("0|[1-9][0-9]{0,8}", values[0]):
         raise ValueError("Conflicting or invalid API versions.")
-    query = "&".join(keep)
-    suffix = "?" + query if query else ""
-    if explicit or not implicit:
+    if explicit:
         return path + suffix
     selected = [
         (entry, rank) for entry, rank in implicit if str(entry.version) == values[0]
@@ -305,7 +315,7 @@ def version_path(target, pairs, default, entries, method, ordinary):
     best = max(rank for _, rank in selected or implicit)
     winner = ordinary_owner(path, () if use_default and not selected else best)
     if winner:
-        return target if winner[1] else path + suffix
+        return target if winner[1][0] else path + suffix
     if not selected:
         return None
     prefixes = {entry.version_prefix for entry, rank in selected if rank == best}

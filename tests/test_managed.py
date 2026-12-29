@@ -2220,6 +2220,53 @@ hug.mount(routes)
         with hug.TestClient(parent) as client:
             self.assertEqual(client.get("/private").json(), "verified")
 
+    def test_version_input_locations(self):
+        app = hug.Group()
+
+        @app.get("/{first}/{second}", versions=1)
+        @app.post("/{first}/{second}", versions=1)
+        def capture(first: str, second: str):
+            self.fail("unexpected capture")
+
+        @app.post("/s/body")
+        def body(api_version: int):
+            return api_version
+
+        @app.get("/s/{api_version}")
+        def detail(api_version: int):
+            return api_version
+
+        @app.get("/health")
+        def health():
+            return "up"
+
+        @app.get("/header", inputs={"value": ("header", "x-api-version")})
+        @app.get("/z/header", inputs={"value": ("header", "x-api-version")})
+        def custom(value: str):
+            return value
+
+        @app.get("/z/report", inputs={"value": ("query", "api_version")})
+        def report(value: str):
+            return value
+
+        @app.get("/v3/s/status")
+        def status(api_version: int = 0):
+            return api_version
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.post("/s/body?api_version=1", json={"api_version": 5}).json(), 5
+            )
+            self.assertEqual(client.get("/s/4?api_version=1").json(), 4)
+            self.assertEqual(client.get("/v3/s/status?api_version=7").json(), 7)
+            headers = {"X-API-Version": "2026-01-01"}
+            self.assertEqual(client.get("/health", headers=headers).json(), "up")
+            for path in ("/header", "/z/header"):
+                self.assertEqual(client.get(path, headers=headers).json(), "2026-01-01")
+            self.assertEqual(
+                client.get("/z/report?api_version=custom").json(), "custom"
+            )
+
     def test_decoded_version_owner(self):
         app = hug.Group()
 
