@@ -44,6 +44,60 @@ Data document({String? ticket, bool saved = false}) => {
   'undo': saved,
 };
 void main() {
+  testWidgets('Repair keeps a fresh order after reset', (tester) async {
+    Data? reviewed;
+    await tester.pumpWidget(
+      Studio(
+        request: (request) async {
+          final doc = document()
+            ..['childOrders'] = {
+              '@root': ['a', 'b', 'c'],
+            }
+            ..['repair'] = {
+              'orders': ['@root'],
+              'placements': ['b'],
+            }
+            ..['placementChoices'] = {
+              'groups': ['@root'],
+              'parents': {'a': '@root', 'b': '@root', 'c': '@root'},
+            };
+          doc['style']['placements'] = {
+            'b': ['@root', 'removed'],
+          };
+          doc['style']['orders'] = {
+            '@root': ['c', 'a', 'removed'],
+          };
+          if (request['op'] == 'project')
+            return {
+              'ok': true,
+              'result': {'surface': doc},
+            };
+          reviewed = request['style'];
+          return {
+            'ok': true,
+            'result': {...doc, 'ticket': 'edit', 'style': reviewed},
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final item in [
+      find.text('Reset order'),
+      find.byKey(const ValueKey('Move c earlier')),
+      find.text('Move between groups'),
+      find.text('Review removal of stale moves'),
+    ]) {
+      await tester.ensureVisible(item);
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+    expect(reviewed?['orders'], {
+      '@root': ['a', 'c', 'b'],
+    });
+    expect(reviewed?['placements'], isEmpty);
+  });
+
   testWidgets('Review a group move without a write or per-key request', (
     tester,
   ) async {

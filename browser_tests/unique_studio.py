@@ -257,6 +257,56 @@ def repair_groups(page, root, source, reset_first):
             process.terminate()
 
 
+def repair_fresh_order(page, root, source):
+    """A reset followed by keyboard reordering supersedes the saved order."""
+
+    root.mkdir()
+    path = root / "surface.json"
+    base = json.loads(Path(source).read_bytes())
+    children = base["root"]["children"]
+    children.extend(
+        [
+            {"kind": "row", "key": "footer", "children": []},
+            {"kind": "column", "key": "journal", "children": []},
+        ]
+    )
+    path.write_text(json.dumps(base))
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.get_by_role("button", name="Move journal earlier").press("Enter")
+            page.locator("#transfer summary").click()
+            page.select_option("#component", "estimate")
+            page.select_option("#destination", "journal")
+            page.locator("#move").press("Enter")
+            page.wait_for_selector("#save:enabled")
+            page.locator("#save").press("Enter")
+            page.locator("output").filter(has_text="Saved").wait_for()
+        finally:
+            process.terminate()
+    children.pop()
+    path.write_text(json.dumps(base))
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.locator("output").filter(has_text="Review removal").wait_for()
+            page.get_by_role("button", name="Reset order", exact=True).press("Enter")
+            page.get_by_role("button", name="Move footer earlier").press("Enter")
+            page.locator("#transfer summary").click()
+            page.locator("#repair").press("Enter")
+            page.wait_for_selector("#save:enabled")
+            page.locator("#save").press("Enter")
+            page.locator("output").filter(has_text="Saved").wait_for()
+            assert [x.get("key") for x in load(path)["root"]["children"]] == [
+                None,
+                "record",
+                "footer",
+                "estimate",
+            ]
+        finally:
+            process.terminate()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         root = Path(tmp) / "project"
@@ -285,6 +335,7 @@ if __name__ == "__main__":
                 process.terminate()
         for reset in (False, True):
             repair_groups(page, Path(tmp) / f"repair-{reset}", sys.argv[1], reset)
+        repair_fresh_order(page, Path(tmp) / "fresh", sys.argv[1])
         browser.close()
         assert (root / "app.py").read_bytes() == code
         print(

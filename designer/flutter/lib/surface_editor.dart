@@ -254,7 +254,13 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                         draft['placements']?.remove(key);
                       }
                       for (final key in repair['orders']) {
-                        draft['orders']?.remove(key);
+                        // Retain a fresh order made after resetting the stale one.
+                        if (listEquals(
+                          draft['orders']?[key] as List?,
+                          result['style']['orders']?[key] as List?,
+                        )) {
+                          draft['orders']?.remove(key);
+                        }
                       }
                     });
                     send('surface_review');

@@ -266,11 +266,19 @@
         reset = q("#resetGroups");
       const parents = new Map(Object.entries(choices?.parents || {}));
       const title = (name) => (name === "@root" ? "Root" : name);
+      // An author can reset and reorder a group before reviewing repair.
+      const savedOrders = new Map(Object.entries(style.orders || {}));
       q("#repair").hidden = !repair;
       q("#repair").onclick = () => {
         const next = structuredClone(draft());
         for (const key of repair.placements) delete next.placements?.[key];
-        for (const key of repair.orders) delete next.orders?.[key];
+        for (const key of repair.orders) {
+          if (
+            JSON.stringify(next.orders?.[key]) ===
+            JSON.stringify(savedOrders.get(key))
+          )
+            delete next.orders?.[key];
+        }
         send({ style: next });
       };
       reset.hidden = !style.groups && !style.placements;
