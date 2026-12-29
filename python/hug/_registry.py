@@ -40,6 +40,8 @@ class _StreamOptions(TypedDict, total=False):
 
 
 class _Operation(_StreamOptions, total=False):
+    args: Mapping[str, Any]
+    raise_on_invalid: bool
     requires: Callable | tuple[Callable, ...]
     output: Callable
     versions: int | str | range | tuple[int, ...]
@@ -87,6 +89,8 @@ class Registration:
     examples: str | None = None
     deprecated: bool = False
     version: int | None = None
+    args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    raise_on_invalid: bool = False
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -212,6 +216,8 @@ def _register(
     requires=None,
     versions=None,
     command_version=None,
+    args=None,
+    raise_on_invalid=False,
     examples=None,
     deprecated=False,
 ):
@@ -308,6 +314,18 @@ def _register(
 
     from ._local import hooks, raw
 
+    if type(raise_on_invalid) is not bool:
+        raise TypeError("Use a boolean for raise_on_invalid.")
+    if args is not None and (
+        not isinstance(args, Mapping)
+        or not 1 <= len(args) <= 513
+        or any(
+            type(key) is not str or not key.isidentifier() or key.startswith("_")
+            for key in args
+        )
+    ):
+        raise ValueError("Use args= with public parameter names or 'return'.")
+    annotations = MappingProxyType(dict(args) if args is not None else {})
     checks = hooks(requires)
     if not all(callable(check) for check in checks):
         raise TypeError("Use callable requirements.")
@@ -385,6 +403,8 @@ def _register(
             ),
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
+            args=annotations,
+            raise_on_invalid=raise_on_invalid,
             command_version=command_version,
             examples=examples,
             deprecated=deprecated,
