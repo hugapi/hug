@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
-from hug_tasks import Queue, cron, every, task
+from hug_tasks import Queue, cron, depends, every, task
 from hug_tasks.schedule import inspect_timer, replace_timer, tick
 
 START = datetime(2026, 1, 1, 0, 59, tzinfo=UTC)
@@ -58,6 +58,81 @@ class Recurrence(unittest.TestCase):
         tick(worker, DUE.replace(hour=6))
         worker.drain()
         self.assertEqual([job["state"] for job in worker.list()], ["done"])
+
+    def test_old_claimants_leave_new_graph_for_current_workers(self):
+        calls = []
+
+        def graph(seconds):
+            @task()
+            def prepare():
+                calls.append(("prepare", seconds))
+
+            @every(seconds)
+            @depends(prepare)
+            @task()
+            def publish():
+                calls.append(("publish", seconds))
+
+            return publish, prepare
+
+        original, old_parent = graph(60)
+        revised, _ = graph(120)
+        stale = self.worker(original)
+        partial = self.worker(old_parent)
+        tick(stale, START)
+        current = self.worker(revised)
+        replace_timer(current, inspect_timer(current, "publish"), revised, after=START)
+        tick(current, DUE)
+        jobs = current.list()
+        self.assertEqual([job["name"] for job in jobs], ["prepare", "publish"])
+        self.assertFalse(partial.run_one({jobs[0]["id"]}))
+        stale.drain()
+        self.assertEqual(calls, [])
+        self.assertEqual(current.list(), jobs)
+        self.assertTrue(current.run_one())
+        self.assertFalse(stale.run_one({jobs[1]["id"]}))
+        current.drain()
+        self.assertEqual(calls, [("prepare", 120), ("publish", 120)])
+        self.assertEqual([job["attempt"] for job in current.list()], [1, 1])
+
+    def test_old_update_rolls_back_graph_and_timer(self):
+        worker = self.worker(scheduled(every(60)))
+        tick(worker, START)
+        before = inspect_timer(worker, "publish")
+        with (
+            self.assertRaisesRegex(sqlite3.IntegrityError, "Upgrade"),
+            worker.transaction() as db,
+        ):
+            db.execute(
+                "insert into jobs(id,name,state) values('stale','publish','queued')"
+            )
+            db.execute(
+                "update timers set due=? where name=?", (DUE.timestamp(), "publish")
+            )
+        self.assertEqual(inspect_timer(worker, "publish"), before)
+        self.assertFalse(worker.list())
+        # Even re-arming to the same time invalidates the previous review.
+        fn = worker.functions["publish"]
+        replace_timer(worker, before, fn, after=START)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            replace_timer(worker, before, fn, after=START)
+
+    def test_changed_rule_stops_whole_poll(self):
+        @every(60)
+        @task()
+        def first():
+            pass
+
+        for seconds in (60, 120):
+            worker = self.worker(first)
+            worker.register(scheduled(every(seconds)))
+            if seconds == 60:
+                tick(worker, START)
+            else:
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    tick(worker, DUE)
+        self.assertEqual(inspect_timer(worker, "first").due, DUE.timestamp())
+        self.assertFalse(worker.list())
 
     def test_legacy_upgrade_requires_review(self):
         with sqlite3.connect(self.path) as db:

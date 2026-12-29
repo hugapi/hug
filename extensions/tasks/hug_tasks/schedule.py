@@ -111,12 +111,13 @@ class Timer:
     name: str
     due: float
     rule: str | None
+    revision: int
     _queue: Queue = field(repr=False)
 
 
 def _timer(queue, db, name):
     row = db.execute(
-        "select name,due,rule from timers where name=?", (name,)
+        "select name,due,rule,revision from timers where name=?", (name,)
     ).fetchone()
     return Timer(*row, _queue=queue) if row else None
 
@@ -157,7 +158,9 @@ def replace_timer(queue: Queue, expected: Timer, fn, *, after: datetime) -> Time
     ):
         raise ValueError("Supply the scheduled task matching the reviewed timer")
     following = fn.__hug_next__(after).timestamp()
-    replacement = Timer(expected.name, following, fn.__hug_recurrence__, queue)
+    replacement = Timer(
+        expected.name, following, fn.__hug_recurrence__, expected.revision + 1, queue
+    )
     with queue.transaction() as db:
         if _timer(queue, db, expected.name) != expected:
             raise ValueError("Timer changed. Review it again before replacing it")
@@ -166,7 +169,7 @@ def replace_timer(queue: Queue, expected: Timer, fn, *, after: datetime) -> Time
                 "Resolve active or uncertain work before replacing a timer"
             )
         db.execute(
-            "update timers set due=?, rule=? where name=?",
+            "update timers set due=?, rule=?, revision=revision+1 where name=?",
             (following, replacement.rule, expected.name),
         )
     return replacement
@@ -184,28 +187,45 @@ def tick(queue, now):
     """Coalesce missed ticks and skip active work. Never install a timer."""
     if now.utcoffset() is None:
         raise ValueError("Supply a timezone-aware instant")
-    for name, fn in tuple(queue.functions.items()):
-        if not hasattr(fn, "__hug_next__"):
-            continue
-        rule = fn.__hug_recurrence__
-        current = inspect_timer(queue, name)
-        if current:
-            _check_rule(current, rule)
-            if current.due > now.timestamp():
-                continue
-        following = fn.__hug_next__(now).timestamp()
-        with queue.transaction() as db:
+    scheduled = {
+        name: fn
+        for name, fn in tuple(queue.functions.items())
+        if hasattr(fn, "__hug_next__")
+    }
+    if not scheduled:
+        return
+    instant = now.timestamp()
+    pending = []
+    # Check all registrations before submitting any part of this poll.
+    with queue.transaction(read=True) as db:
+        for name, fn in scheduled.items():
+            current = _timer(queue, db, name)
+            if current:
+                _check_rule(current, fn.__hug_recurrence__)
+                if current.due > instant:
+                    continue
+            pending.append(name)
+    if not pending:
+        return
+    # Calendar calculations can be slow. Do them outside the write lock.
+    targets = {name: scheduled[name].__hug_next__(now).timestamp() for name in pending}
+    with queue.transaction() as db:
+        for name, fn in scheduled.items():
+            rule = fn.__hug_recurrence__
             saved = _timer(queue, db, name)
+            if saved:
+                _check_rule(saved, rule)
+            if name not in targets:
+                continue
+            following = targets[name]
             if not saved:
                 db.execute(
                     "insert into timers(name,due,rule) values(?,?,?)",
                     (name, following, rule),
                 )
                 continue
-            # Another operator may have replaced the timer since our read.
-            _check_rule(saved, rule)
             due = saved.due
-            if now.timestamp() < due:
+            if instant < due:
                 continue
             key = f"tick/{name}/{due}"
             # Older workers could commit the graph before advancing the timer.
@@ -218,8 +238,8 @@ def tick(queue, now):
                     (name, key, name),
                 ).fetchone()
             ):
-                queue._submit(fn, {}, {}, key, transaction=db)
+                queue._submit(fn, {}, {}, key, transaction=db, recurrence=rule)
             db.execute(
-                "update timers set due=? where name=?",
+                "update timers set due=?, revision=revision+1 where name=?",
                 (following, name),
             )

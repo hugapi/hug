@@ -80,8 +80,10 @@ stored recurrence rules. Opening a queue preserves legacy due times and
 marks their rules unknown. A new timer records its interval in microseconds
 or the five cron fields and zone. Use one recurrence per task.
 
-A worker refuses to poll a missing or changed rule on an existing timer.
-This prevents a new schedule from firing at the old hour. Even a textual
+A missing or changed rule on any registered timer stops the entire
+foreground worker before it drains jobs. The poll cannot leave a partially
+enqueued batch. Older pollers that try to advance the time alone roll back
+their transaction. This prevents a new schedule from firing at the old hour. Even a textual
 change to a cron field can require review. From trusted Python in the
 project, inspect the stored timer using the task name, including any
 explicit alias. This example assumes a scheduled function named `publish`.
@@ -115,7 +117,11 @@ replace_timer(queue, snapshot, publish, after=datetime.now(UTC))
 This local operator action never runs the task. It refuses a different
 queue handle, a changed snapshot, or a graph with active or uncertain work.
 Review again if the timer moved. Restart the pollers with the chosen
-declaration. See [the recovery tests](tests/test_recurrence.py).
+declaration. Each new scheduled job, including its prerequisites, requires
+a registered root with the same rule at claim time. A mismatched worker
+leaves it queued for another worker. Manual submissions are unaffected.
+The rule identifies a recurrence, not a version of application code.
+See [the recovery tests](tests/test_recurrence.py).
 
 ## Account isolation
 

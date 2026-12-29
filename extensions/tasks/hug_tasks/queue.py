@@ -231,14 +231,23 @@ class Queue:
             )
             db.execute("CREATE INDEX IF NOT EXISTS events_job ON events(job)")
             db.execute(
-                "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL,rule TEXT)"
+                """CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,
+                   due REAL, rule TEXT, revision INTEGER NOT NULL DEFAULT 0)"""
             )
             # Legacy timers recorded an instant but no recurrence or zone.
             # Keep the old due time for review. Never infer a rule from it.
-            if not any(
-                col["name"] == "rule" for col in db.execute("pragma table_info(timers)")
-            ):
+            columns = {col["name"] for col in db.execute("pragma table_info(timers)")}
+            if "rule" not in columns:
                 db.execute("alter table timers add column rule TEXT")
+            if "revision" not in columns:
+                db.execute(
+                    "alter table timers add column revision INTEGER NOT NULL DEFAULT 0"
+                )
+            # An earlier poller updates due alone after inserting its graph.
+            # Roll back the whole transaction, including those pending jobs.
+            db.execute("""create trigger if not exists require_timer_revision
+                before update on timers when new.revision != old.revision + 1
+                begin select raise(rollback, 'Upgrade the task scheduler before polling'); end""")
 
         db = self._connect()
         try:
@@ -348,6 +357,7 @@ class Queue:
         *,
         project=None,
         transaction=None,
+        recurrence=None,
     ):
         order = {}
 
@@ -408,6 +418,10 @@ class Queue:
             ids = {}
             for node, prerequisites in order.items():
                 policy = node.__hug_task__
+                bound = vars(policy).copy()
+                if recurrence is not None:
+                    bound["schedule"] = [fn.__hug_task__.name, recurrence]
+                policy_json = encode(bound)
                 parents = [ids[p] for p in prerequisites]
                 args, kwargs = inputs.get(node, ((), {}))
                 a, k = [pack(x) for x in args], {k: pack(v) for k, v in kwargs.items()}
@@ -436,8 +450,9 @@ class Queue:
                     "select * from jobs where dedup=?", (key,)
                 ).fetchone()
                 if existing:
-                    if existing["request"] != request or existing["policy"] != encode(
-                        vars(policy)
+                    if (
+                        existing["request"] != request
+                        or existing["policy"] != policy_json
                     ):
                         raise ValueError(
                             "Idempotency key already bound to another request"
@@ -447,7 +462,7 @@ class Queue:
                 ids[node] = uuid4().hex
                 db.execute(
                     "insert into jobs(id,name,request,dedup,state,policy) values(?,?,?,?,'queued',?)",
-                    (ids[node], policy.name, request, key, encode(vars(policy))),
+                    (ids[node], policy.name, request, key, policy_json),
                 )
                 self.event(db, ids[node], "queued")
             if active:
@@ -718,7 +733,16 @@ class Queue:
                 fn = self.functions.get(row["name"])
                 if fn is None:
                     continue
-                if encode(vars(fn.__hug_task__)) != row["policy"]:
+                policy = json.loads(row["policy"])
+                binding = policy.pop("schedule", None)
+                if binding is not None:
+                    # A stale worker can reach claim() without polling a timer.
+                    # Leave the entire graph for workers with the right root.
+                    root, rule = binding
+                    registered = self.functions.get(root)
+                    if getattr(registered, "__hug_recurrence__", None) != rule:
+                        continue
+                if encode(vars(fn.__hug_task__)) != encode(policy):
                     db.execute(
                         "update jobs set state='incompatible' where id=?", (row["id"],)
                     )
