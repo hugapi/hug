@@ -20,6 +20,19 @@ ADDITIONAL = {
     "sqlalchemy_create": "sqlalchemy_example/demo/app",
 }
 CASES = {
+    "docker_compose_with_mongodb/app": [
+        ("/", {}),
+        ("/new", {"body": {"name": "fixture", "description": "sample"}}),
+        ("/", {}),
+    ],
+    "secure_auth_with_db_example": [
+        ("/api/get_api_key", {}),
+        ("/api/job", {"job_id": "7"}),
+        ("/api/job", {}),
+        ("/api/job/7/", {}),
+    ],
+    "force_https": [("/my_endpoint", {})],
+    "matplotlib/plot": [("/plot", {})],
     "smtp_envelope_example": [("/hello", {})],
     "use_socket": [("/get_time", {})],
     "docker_nginx/api/__main__": [("/", {}), ("/add", {"num": "2"}), ("/add", {})],
@@ -305,6 +318,28 @@ def probe(key, old):
         0, str(path.parent.parent if source.endswith("demo/app") else path.parent)
     )
     effects = []
+    if key == "secure_auth_with_db_example":
+        # Per-interpreter database under the disposable archive.
+        directory = Path("oracle-db" if old else "candidate-db")
+        directory.mkdir()
+        os.chdir(directory)
+    if key == "matplotlib/plot":
+        os.environ.update(MPLBACKEND="Agg", MPLCONFIGDIR=str(path.parent / "mpl"))
+    if key == "docker_compose_with_mongodb/app":
+
+        class Collection:
+            def find(self):
+                return [row.copy() for row in effects]
+
+            def insert_one(self, row):
+                row["_id"] = len(effects) + 1
+                effects.append(row.copy())
+
+        def mongo(host, port):
+            assert (host, port) == ("db", 27017)
+            return {"our-database": {"our-items": Collection()}}
+
+        sys.modules["pymongo"] = SimpleNamespace(MongoClient=mongo)
     if key == "smtp_envelope_example":
 
         class Outbox:
@@ -526,10 +561,6 @@ def gaps(report):
             "unmatched": sorted(set(names) - peer),
         }
     pending = {
-        "docker_compose_with_mongodb/app": "Needs a disposable MongoDB substitute, pretty_json and status_code migration.",
-        "matplotlib/plot": "Needs a pinned headless Matplotlib renderer and a bounded file-like PNG adapter.",
-        "force_https": "Needs the Falcon HTTPS extension. Test trusted proxy policy separately.",
-        "secure_auth_with_db_example": "Needs an isolated TinyDB fixture and explicit credential handling.",
         "docker_nginx/setup": "Distribution metadata. Do not execute setup during inspection.",
         "import_example/example_resource": "Loaded by the import_example server probe.",
     }

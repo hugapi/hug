@@ -14,6 +14,13 @@ def _pixels(value):
     import sys
     from io import BytesIO
 
+    if type(value) is BytesIO:
+        data = BytesIO.read(value, 16 * 1024 * 1024 + 1)
+        if len(data) > 16 * 1024 * 1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError(
+                "Provide an encoded PNG up to 16 MiB at the stream cursor."
+            )
+        return data
     module = sys.modules.get("PIL.Image")
     if module is None or type(value) is not vars(module).get("Image"):
         return None
@@ -50,6 +57,14 @@ def text(value):
 
 def json(value):
     return Response(value, media_type="application/json")
+
+
+def pretty_json(value):
+    """Request four-space indentation after HTTP projection and validation."""
+    return Response(value, media_type="application/json; charset=utf-8")
+
+
+pretty_json.content_type = "application/json; charset=utf-8"
 
 
 class Negotiation:

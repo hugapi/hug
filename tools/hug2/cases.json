@@ -543,6 +543,185 @@
     ],
     "match": true
   },
+  "docker_compose_with_mongodb/app": {
+    "oracle": {
+      "error": "AttributeError: module 'hug' has no attribute 'falcon'"
+    },
+    "candidate": [
+      [
+        200,
+        [],
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        201,
+        "1",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        [
+          {
+            "name": "fixture",
+            "description": "sample"
+          }
+        ],
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        {
+          "name": "fixture",
+          "description": "sample",
+          "_id": 1
+        }
+      ]
+    ],
+    "match": false
+  },
+  "secure_auth_with_db_example": {
+    "oracle": [
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ],
+      [
+        400,
+        {
+          "errors": {
+            "job_id": "job_id is required."
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
+        }
+      ]
+    ],
+    "match": false
+  },
+  "force_https": {
+    "oracle": {
+      "error": "AttributeError: 'Request' object has no attribute 'protocol'"
+    },
+    "candidate": {
+      "error": "TypeError: Enforce HTTPS at the trusted proxy or ASGI boundary. Falcon RequireHTTPS trusts forwarded headers."
+    },
+    "match": false
+  },
+  "matplotlib/plot": {
+    "oracle": [
+      [
+        200,
+        {
+          "bytes": 19563,
+          "sha256": "3def9483212980a2e461e249cf15f9053e246cdd8f70fbc7476efa2de91e1d2d"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "bytes": 19563,
+          "sha256": "3def9483212980a2e461e249cf15f9053e246cdd8f70fbc7476efa2de91e1d2d"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "match": true
+  },
   "smtp_envelope_example": {
     "oracle": [
       [

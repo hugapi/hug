@@ -47,6 +47,7 @@ class _Operation(_StreamOptions, total=False):
     deprecated: bool
     timeout_ms: int | None
     status: int
+    status_code: int | str
     responses: Mapping[int, Any]
     response_headers: Mapping[str, str]
     media_type: str | None
@@ -75,6 +76,7 @@ class Registration:
     callbacks: tuple[Callable, ...] = ()
     tags: tuple[str, ...] = ()
     operation_id: str | None = None
+    path_aliases: tuple[str, ...] = ()
     status: int = 200
     media_type: str | None = None
     response_headers: Mapping[str, str] = field(default_factory=dict)
@@ -257,6 +259,24 @@ def _register(
     ):
         raise ValueError("Bind providers to private parameters such as _actor.")
     selection = _selection(include)
+    paths = None
+    if kind in _HTTP and type(name) is tuple:
+        paths = name
+        if (
+            not paths
+            or len(paths) > 64
+            or any(
+                type(path) is not str
+                or not path.startswith("/")
+                or any(c.isspace() for c in path)
+                for path in paths
+            )
+            or len(set(paths)) != len(paths)
+        ):
+            raise ValueError("Use one to 64 distinct route paths starting with '/'.")
+        if len(paths) > 1 and operation_id:
+            raise ValueError("Omit operation_id for multiple paths.")
+        name = paths[0]
     if (
         kind in (*_HTTP, "page", "ui", "stream")
         and not (kind in _HTTP and name is None)
@@ -372,9 +392,15 @@ def _register(
         namespace = caller.f_globals
         entries = (
             [entry]
-            if versions is None
-            else [replace(entry, name=f"/v{v}{label}", version=v) for v in versions]
+            if paths is None
+            else [replace(entry, name=path, path_aliases=paths) for path in paths]
         )
+        if versions is not None:
+            entries = [
+                replace(item, name=f"/v{v}{item.name}", version=v)
+                for v in versions
+                for item in entries
+            ]
         if group is None:
             _extend(namespace, entries)
         else:
@@ -416,7 +442,7 @@ def cli(
 
 def route(
     method: str,
-    path: str,
+    path: str | tuple[str, ...],
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -432,11 +458,30 @@ def _operation(group, method, path, include, options):
     for key in options:
         if key not in _Operation.__annotations__:
             raise TypeError(f"Unknown HTTP operation option {key!r}.")
+    if "status_code" in options:
+        if "status" in options:
+            raise ValueError("Choose status or status_code.")
+        status = options.pop("status_code")
+        if type(status) is str:
+            from http import HTTPStatus
+
+            code, _, reason = status.partition(" ")
+            if (
+                len(code) != 3
+                or not code.isascii()
+                or not code.isdecimal()
+                or HTTPStatus(int(code)).phrase != reason
+            ):
+                raise ValueError(
+                    "Use an integer or a standard HTTP status such as '201 Created'."
+                )
+            status = int(code)
+        options["status"] = status
     return _register(kind, path, include=include, group=group, **options)
 
 
 def get(
-    path: str | None = None,
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -445,7 +490,7 @@ def get(
 
 
 def post(
-    path: str | None = None,
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -454,35 +499,45 @@ def post(
 
 
 def put(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | tuple[str, ...],
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a PUT operation."""
     return route("put", path, include, **options)
 
 
 def patch(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | tuple[str, ...],
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a PATCH operation."""
     return route("patch", path, include, **options)
 
 
 def delete(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | tuple[str, ...],
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a DELETE operation."""
     return route("delete", path, include, **options)
 
 
 def head(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | tuple[str, ...],
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a HEAD operation."""
     return route("head", path, include, **options)
 
 
 def options(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | tuple[str, ...],
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register an OPTIONS operation."""
     return route("options", path, include, **options)
@@ -893,7 +948,7 @@ class Group:
     def route(
         self,
         method: str,
-        path: str,
+        path: str | tuple[str, ...],
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -929,37 +984,58 @@ class Group:
         return main(self, argv)
 
     def get(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("get", path, include, **options)
 
     def post(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("post", path, include, **options)
 
     def put(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("put", path, include, **options)
 
     def patch(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("patch", path, include, **options)
 
     def delete(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("delete", path, include, **options)
 
     def head(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("head", path, include, **options)
 
     def options(
-        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+        self,
+        path: str | tuple[str, ...],
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
         return self.route("options", path, include, **options)
 

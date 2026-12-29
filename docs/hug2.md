@@ -112,6 +112,20 @@ The PNG formatter also accepts an unannotated handler returning a plain
 pixels without copying image metadata. Call `.copy()` on an opened image to
 materialize pixels from a file-specific Pillow subclass. Downloads are capped at 16 MiB.
 
+An exact `io.BytesIO` may instead supply an already encoded PNG at its current
+cursor. Hug checks the signature and 16 MiB limit and preserves all bytes,
+including metadata. Only use this with trusted renderers. For indented JSON
+use `output=hug.output_format.pretty_json`. Projection precedes formatting.
+
+HTTP decorators accept `status_code=201` or `status_code="201 Created"`.
+Choose one of `status=` and `status_code=`. Accessing `hug.falcon` imports
+the optional installed Falcon package. A tuple of up to 64 distinct paths
+registers aliases with the same requirements, versions and provider bindings.
+For example, use `@hug.get(("/jobs", "/jobs/{job}"))` with `job: str`.
+Legacy HTTP also infers text for an unannotated required GET parameter
+that appears as a path segment on an alias. Use explicit types and individual
+decorators for import-free tools that cannot resolve tuple declarations.
+
 ## Choose authority once
 
 ```python
@@ -367,7 +381,7 @@ counts 74 archived example files, 56 Python files and public candidates from
 exports and wildcard imports need runtime review. The report compares
 same-module names from source, lists unmatched declarations and records
 lazy module access separately from behavior. It gives a reason for each
-file without its own probe. The 39 example probes
+file without its own probe. The 43 example probes
 use the archived source unchanged. The remaining Python files include support
 modules and examples without an independent probe.
 
@@ -382,8 +396,12 @@ modules and examples without an independent probe.
 | Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
 | SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes require migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
+| Matplotlib | The Agg backend produces the same PNG length and SHA-256 in both pinned environments. |
+| TinyDB | Each process starts with an empty database. Basic and API key challenges match when fields are present. With a missing job ID, Hug 3 validates first and returns 400. Hug 2 returns 401. No user or key is created. |
+| MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
+| Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-44 of 47 observations match, including four local probes and a converter
+45 of 51 observations match, including four local probes and a converter
 comparison. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 29. Eight tests cover the following gaps.
 
@@ -393,9 +411,7 @@ Hug 2 passes all 37 tests and Hug 3 passes 29. Eight tests cover the following g
 * Three tests expect raw exception text, aggregated converter failures or repeated registrations of one route. Use explicit error messages and unique paths.
 * Two tests expect HTTP `args=` and `raise_on_invalid=`. Use annotations and handle validation responses.
 
-The remaining 17 Python files include 13 package, helper or setup modules.
-MongoDB, Matplotlib, the external HTTPS middleware and the TinyDB auth example
-still need standalone probes. The SMTP probe uses an in-memory outbox and
+The remaining 13 Python files are package, helper or setup modules. The SMTP probe uses an in-memory outbox and
 compares the recipient and message after cleanup. The socket example uses
 a fixed datagram and UTC clock conversion. It checks the destination, payload,
 timeout and send count. Neither fixture contacts a live service.

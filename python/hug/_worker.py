@@ -1384,6 +1384,25 @@ def _handler(
         ):
             # The native binder refuses every undeclared query argument.
             signature = signature.replace(parameters=[])
+        # A path parameter can also be a query field on a fixed GET alias.
+        # Infer text only for the same registered path parameter.
+        if binding.kind == "get" and getattr(binding, "path_aliases", ()):
+            signature = signature.replace(
+                parameters=[
+                    p.replace(annotation=str)
+                    if p.annotation is p.empty
+                    and p.default is p.empty
+                    and p.name not in ("request", "response", "hug_timer")
+                    and p.name not in binding.provide
+                    and not p.name.startswith("_")
+                    and any(
+                        "{" + p.name + "}" in path.split("/")
+                        for path in binding.path_aliases
+                    )
+                    else p
+                    for p in signature.parameters.values()
+                ]
+            )
         response = signature.parameters.get("response")
         if (
             response

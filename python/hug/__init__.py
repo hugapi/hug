@@ -191,6 +191,16 @@ if TYPE_CHECKING:
 else:
 
     def __getattr__(name: str):
+        if name == "falcon":
+            try:
+                import falcon
+            except ModuleNotFoundError as exc:
+                if exc.name != "falcon":
+                    raise
+                raise AttributeError(
+                    "Install Falcon for hug.falcon or use integer status= codes."
+                ) from None
+            return falcon
         if name == "provider":
             from ._providers import provider
 

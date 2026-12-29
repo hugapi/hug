@@ -129,6 +129,67 @@ def include():
                 self.assertNotIn("icc_profile", image.info)
             self.assertEqual(c.get("/wrong").status_code, 500)
 
+    def test_alias_versions_and_policy(self):
+        app = hug.Group()
+        calls = []
+
+        def check(**kwargs):
+            calls.append("check")
+            return "denied"
+
+        @app.get(("/jobs", "/jobs/{job}"), versions=range(1, 3), requires=check)
+        def jobs(job: str):
+            calls.append(job)
+            return job
+
+        with hug.TestClient(app) as c:
+            for version in (1, 2):
+                for path in ("jobs?job=7", "jobs/7"):
+                    self.assertEqual(c.get(f"/v{version}/{path}").status_code, 403)
+        self.assertEqual(calls, ["check"] * 4)
+        for paths in ((), ("/a", "/a"), ("/a", "b"), ("/a", None)):
+            with self.assertRaises(ValueError):
+                hug.get(paths)
+
+    def test_pretty_response_and_status_alias(self):
+        app = hug.Group()
+
+        @app.post(
+            "/item", status_code="201 Created", output=hug.output_format.pretty_json
+        )
+        def item():
+            return {"title": "demo", "_private": "hidden"}
+
+        with hug.TestClient(app) as c:
+            response = c.post("/item", json={})
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.text, '{\n    "title": "demo"\n}')
+        for opts in (
+            {"status_code": "201 OK"},
+            {"status_code": True},
+            {"status_code": 201, "status": 200},
+        ):
+            with self.assertRaises(ValueError):
+                hug.post("/bad", **opts)
+
+    def test_encoded_png_stream(self):
+        from io import BytesIO
+
+        app = hug.Group()
+
+        @app.get("/png", output=hug.output_format.png_image)
+        def image(size: int):
+            stream = BytesIO(
+                b"skip" + (b"\x89PNG\r\n\x1a\n" if size else b"bad") + b"x" * size
+            )
+            stream.seek(4)
+            return stream
+
+        with hug.TestClient(app) as c:
+            self.assertEqual(c.get("/png?size=1").content, b"\x89PNG\r\n\x1a\nx")
+            for size in (0, 16 * 1024 * 1024):
+                self.assertEqual(c.get(f"/png?size={size}").status_code, 500)
+
     def test_compatibility_types(self):
         types = hug.types
         self.assertEqual(types.Multiple[int]()(["1", "2"]), [1, 2])

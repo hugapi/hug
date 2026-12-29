@@ -33,6 +33,10 @@ class API:
     def add_middleware(self, middleware):
         if self.module is None:
             raise ValueError("Build API(__name__) in the declaring module.")
+        if type(middleware).__module__ == "falcon_require_https.middleware":
+            raise TypeError(
+                "Enforce HTTPS at the trusted proxy or ASGI boundary. Falcon RequireHTTPS trusts forwarded headers."
+            )
         _middleware(vars(self.module), middleware)
 
     def cli(self, argv=None):
