@@ -27,6 +27,20 @@ Unmanaged writes are invisible. Only mark repeatable work when interrupted
 attempts are safe to repeat. Timeouts are cooperative. Inspect uncertain
 outcomes outside the queue. Never reissue an ambiguous operation blindly.
 
+`hug.submit` drives local work automatically. Sibling workflows share up
+to four local drivers at each active nesting depth. A workflow can wait
+for a nested submission without occupying its child's driver. Prefer
+passing futures directly as inputs for large graphs. Keep nested calls
+finite. Every additional active level can use more threads.
+`Queue.submit` alone only enqueues. Arrange a worker to drive that queue.
+
+A running task waiting on `future.result()` in the same store records the
+wait with its lease. A wait that would close a cycle raises `ValueError`,
+including one through queued future arguments. A zero timeout just polls.
+Cancellation and task timeouts interrupt pending waits without cancelling
+the child. A failed parent that dispatched work still needs reconciliation.
+Waits on unrelated stores or external systems need application timeouts.
+
 Stack `@hug.every(60)` or `@hug.cron("30 1 * * *", zone="America/New_York")`
 with `@hug.task()` on a zero-argument function. Cron fields support numeric
 lists, stars, ranges and steps on ranges or stars. Sunday is zero. The first fold wins. Gaps are skipped. Delayed polls

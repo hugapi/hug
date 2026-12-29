@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 import hug
 from hug.extensions import (
@@ -153,6 +154,14 @@ class Future:
 
     def result(self, timeout=None):
         end = None if timeout is None else time.monotonic() + timeout
+        active = _active.get()
+        if active and timeout != 0 and self.queue._same_store(active[0]):
+            check_cancelled()
+            with self.queue._waiting(active[1], self.id):
+                return self._result(end)
+        return self._result(end)
+
+    def _result(self, end):
         while True:
             row = self.queue.get(self.id)
             if row["state"] == "done":
@@ -167,6 +176,7 @@ class Future:
                 "incompatible",
             ):
                 raise RuntimeError(row["state"])
+            check_cancelled()
             if end is not None and time.monotonic() >= end:
                 raise TimeoutError()
             time.sleep(0.02)
@@ -221,6 +231,9 @@ class Queue:
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS submissions(
                 parent TEXT, child TEXT, PRIMARY KEY(parent,child))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS waits(
+                token TEXT PRIMARY KEY, job TEXT, owner TEXT, target TEXT)""")
+            db.execute("CREATE INDEX IF NOT EXISTS waits_job ON waits(job)")
             db.execute("""CREATE TABLE IF NOT EXISTS jobs(
             id TEXT PRIMARY KEY, name TEXT, request TEXT, dedup TEXT UNIQUE,
             state TEXT, owner TEXT, expires REAL, attempt INTEGER DEFAULT 0,
@@ -621,6 +634,7 @@ class Queue:
                 self.event(db, row["id"], event, fraction)
 
     def _failure(self, db, row, *, lost=False):
+        db.execute("delete from waits where job=?", (row["id"],))
         policy = json.loads(row["policy"])
         retry = policy["repeatable"] and row["attempt"] <= policy["retries"]
         # Dispatching another job commits durable work, even if this attempt
@@ -681,6 +695,51 @@ class Queue:
                 ]
             )
         )
+
+    @contextmanager
+    def _waiting(self, row, target):
+        # Record actual waits, not every nested submission. A child may use
+        # the parent result if the parent returns without waiting for it.
+        job, owner = row["id"], row["owner"]
+        token = uuid4().hex
+        with self.transaction() as db:
+            now = time.time()
+            if not db.execute(
+                "select 1 from jobs where id=? and state='running' and owner=? and expires>? and cancelled=0",
+                (job, owner, now),
+            ).fetchone():
+                raise CancelledError()
+            # Serialize cycle detection and registration across workers.
+            pending = [target]
+            seen = set()
+            while pending:
+                key = pending.pop()
+                if key == job:
+                    raise ValueError("Cyclic task wait")
+                if key in seen:
+                    continue
+                seen.add(key)
+                node = db.execute(
+                    "select state,request,owner,expires from jobs where id=?", (key,)
+                ).fetchone()
+                if not node:
+                    raise LookupError("Unknown task ID")
+                if node["state"] == "queued":
+                    pending.extend(self._parents(node))
+                elif node["state"] == "running" and node["expires"] > now:
+                    pending.extend(
+                        wait[0]
+                        for wait in db.execute(
+                            "select target from waits where job=? and owner=?",
+                            (key, node["owner"]),
+                        )
+                    )
+            db.execute("insert into waits values(?,?,?,?)", (token, job, owner, target))
+        try:
+            yield
+        finally:
+            with self.transaction() as db:
+                db.execute("delete from waits where token=?", (token,))
 
     def dependencies(self, job):
         """Immediate job IDs only. Never expose inputs through graph inspection."""
@@ -906,7 +965,16 @@ class Queue:
 
 
 _default: dict[Path, Queue] = {}
+# A workflow can hold every local worker while waiting for child results.
+# Share four workers across all siblings at each local submission depth.
 _pool = ThreadPoolExecutor(4)
+_driver = ContextVar[ThreadPoolExecutor | None]("local_driver", default=None)
+# Drivers keep their executor alive while queued or running. Release idle
+# nested pools instead of retaining threads for the deepest workflow seen.
+_children: WeakValueDictionary[ThreadPoolExecutor, ThreadPoolExecutor] = (
+    WeakValueDictionary()
+)
+_pools_lock = threading.Lock()
 
 
 def submit(fn, /, *args, **kwargs):
@@ -919,7 +987,17 @@ def submit(fn, /, *args, **kwargs):
         queue = _default[path]
     future = queue.submit(fn, *args, **kwargs)
 
+    pool = _pool
+    if parent := _driver.get():
+        with _pools_lock:
+            nested = _children.get(parent)
+            if nested is None:
+                nested = _children[parent] = ThreadPoolExecutor(4)
+            pool = nested
+
     def drive():
+        # effect_worker runs this driver in its own copy of the caller context.
+        _driver.set(pool)
         # Local driving also owns the prerequisite futures passed by the caller.
         # A targeted remote claim still only handles its explicitly authorized ID.
         jobs = set(future.jobs)
@@ -933,5 +1011,5 @@ def submit(fn, /, *args, **kwargs):
             if not queue.run_one(jobs):
                 time.sleep(0.05)
 
-    _pool.submit(hug.effect_worker(drive))
+    pool.submit(hug.effect_worker(drive))
     return future

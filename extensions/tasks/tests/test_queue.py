@@ -540,6 +540,116 @@ class Jobs(unittest.TestCase):
         tick(self.q, datetime(2026, 1, 1, 0, 5, tzinfo=UTC))
         self.assertEqual(len(self.q.list()), 2)
 
+    def test_all_local_workflows_can_wait_for_nested_futures(self):
+        from contextlib import chdir
+        from threading import Barrier
+
+        gate = Barrier(4, timeout=6)
+
+        @hug.task()
+        def double(n: int):
+            return n * 2
+
+        @hug.workflow()
+        def partition(n: int):
+            return hug.submit(double, n).result(4)
+
+        @hug.workflow()
+        def batch(n: int):
+            gate.wait()
+            return hug.submit(partition, n).result(6)
+
+        with chdir(self.root):
+            jobs = [hug.submit(batch, n) for n in range(4)]
+            self.assertEqual([job.result(10) for job in jobs], [0, 2, 4, 6])
+            rows = jobs[0].queue.list()
+            self.assertEqual(len(rows), 12)
+            self.assertTrue(all(row["attempt"] == 1 for row in rows))
+
+    def test_waits_reject_self_and_transitive_future_cycles(self):
+        rejected = []
+        children = []
+
+        @hug.task()
+        def forward(value: int):
+            return value
+
+        @hug.workflow()
+        def root():
+            same = self.q.submit(root, idempotency_key="root")
+            first = self.q.submit(forward, original)
+            last = self.q.submit(forward, value=first)
+            children.extend((first, last))
+            for future in (same, last):
+                try:
+                    future.result(0.5)
+                except ValueError as exc:
+                    rejected.append(str(exc))
+            return 21
+
+        original = self.q.submit(root, idempotency_key="root")
+        self.q.drain()
+        self.assertEqual(rejected, ["Cyclic task wait"] * 2)
+        self.assertEqual([child.result(0) for child in children], [21, 21])
+
+    def test_concurrent_wait_cycle_has_one_winner(self):
+        from threading import Barrier
+
+        gate = Barrier(2, timeout=5)
+
+        @hug.task()
+        def peer(index: int):
+            gate.wait()
+            try:
+                return jobs[1 - index].result(3) + 1
+            except ValueError as exc:
+                if str(exc) != "Cyclic task wait":
+                    raise
+                return 0
+
+        jobs = [self.q.submit(peer, index) for index in range(2)]
+        self.q.drain(2)
+        self.assertEqual(sorted(job.result(0) for job in jobs), [0, 1])
+        with self.q.transaction(read=True) as db:
+            self.assertEqual(db.execute("select count(*) from waits").fetchone()[0], 0)
+
+    def test_cancel_workflow_wait_without_cancelling_child(self):
+        from contextlib import chdir
+        from threading import Event
+
+        started, release, stopped = Event(), Event(), Event()
+        children = []
+
+        @hug.task()
+        def child():
+            started.set()
+            if not release.wait(8):
+                raise TimeoutError()
+            return 42
+
+        @hug.workflow()
+        def batch():
+            future = hug.submit(child)
+            children.append(future)
+            try:
+                return future.result(6)
+            finally:
+                stopped.set()
+
+        with chdir(self.root):
+            parent = hug.submit(batch)
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertTrue(parent.cancel())
+                self.assertTrue(stopped.wait(2))
+                with self.assertRaisesRegex(RuntimeError, "uncertain"):
+                    parent.result(2)
+                self.assertEqual(children[0].status(), "running")
+            finally:
+                release.set()
+                if children:
+                    self.assertEqual(children[0].result(3), 42)
+
     def test_local_drive_recovers_abandoned_future(self):
         from contextlib import chdir
 
