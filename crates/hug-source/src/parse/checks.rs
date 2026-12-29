@@ -250,6 +250,23 @@ impl<'a> Checks<'a> {
 
     fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {
         let Some(kind) = member(call) else { return };
+        let offset = usize::from(kind == "route");
+        let kind = if kind == "route" {
+            let Some(method) = super::surfaces::method(call) else {
+                self.report(
+                    "HUG-ROUTE-002",
+                    "unresolved",
+                    range,
+                    None,
+                    "Cannot determine a supported HTTP method.",
+                    "Use a literal method such as PUT or a named decorator.",
+                );
+                return;
+            };
+            method
+        } else {
+            kind
+        };
         let methods: &[&'static str] = match kind {
             "get" | "stream" => &["GET"],
             "post" => &["POST"],
@@ -263,7 +280,7 @@ impl<'a> Checks<'a> {
             _ => return,
         };
         let keyword = call.arguments.find_keyword("include");
-        let positional = call.arguments.find_positional(1);
+        let positional = call.arguments.find_positional(1 + offset);
         if matches!(kind, "ui" | "page") {
             if let Some(include) = keyword.map(|k| &k.value).or(positional) {
                 self.report(
@@ -290,7 +307,7 @@ impl<'a> Checks<'a> {
         let mount = kind == "assets";
         let path = call
             .arguments
-            .find_argument_value(if mount { "prefix" } else { "path" }, 0);
+            .find_argument_value(if mount { "prefix" } else { "path" }, offset);
         let Some(Expr::StringLiteral(path)) = path else {
             self.report(
                 "HUG-ROUTE-002",
@@ -1051,6 +1068,10 @@ fn analyze(
                     .and_then(|name| checks.functions.get(name))
                     .copied();
                 checks.route(route, outer.range(), target);
+            } else if member(outer) == Some("mount") {
+                checks.report("HUG-GROUP-001", "unresolved", outer.range(), None,
+                    "Group contents and final paths require application composition.",
+                    "Review the selected group, then run hug check --runtime on the trusted entry module.");
             } else if member(outer) == Some("assets") {
                 checks.route(outer, outer.range(), None);
             } else if matches!(stmt, Stmt::Expr(_)) {

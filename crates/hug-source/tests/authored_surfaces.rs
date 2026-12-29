@@ -137,3 +137,18 @@ fn ambiguous_or_indirect_calls_do_not_prove_an_authored_surface() {
         assert!(inspect(source).authored_surfaces.is_empty(), "{source}");
     }
 }
+
+#[test]
+fn local_groups_and_method_factories_are_authored_even_without_mount() {
+    let source = "import hug\nitems = hug.Group()\n@items.route('PUT', '/items')\ndef submit(): pass\nitems.delete('/items')(submit)\n";
+    assert_eq!(inspect(source).authored_surfaces, ["put", "delete"]);
+    assert_eq!(
+        inspect("import hug\n@hug.route(method, '/items')\ndef submit(): pass").authored_surfaces,
+        ["route"]
+    );
+    assert!(
+        inspect("import hug\nother = dict()\ndef submit(): pass\nother.get('/items')(submit)")
+            .authored_surfaces
+            .is_empty()
+    );
+}

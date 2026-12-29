@@ -1,22 +1,56 @@
 //! Direct registration spellings for source pickers. No argument values leave the tree.
 use super::{bindings::Names, checks::member};
 use ruff_python_ast::{Expr, Stmt};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Surfaces<'a> = BTreeMap<&'a str, Vec<&'static str>>;
 
-fn kind(expression: &Expr) -> Option<&'static str> {
+pub(super) fn group_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a str> {
+    let Stmt::Assign(a) = stmt else { return None };
+    let [Expr::Name(n)] = a.targets.as_slice() else {
+        return None;
+    };
+    let Expr::Call(call) = a.value.as_ref() else {
+        return None;
+    };
+    (member(call) == Some("Group") && names.unique(n.id.as_str())).then_some(n.id.as_str())
+}
+
+pub(super) fn method(call: &ruff_python_ast::ExprCall) -> Option<&'static str> {
+    let Expr::StringLiteral(value) = call.arguments.find_argument_value("method", 0)? else {
+        return None;
+    };
+    ["get", "post", "put", "patch", "delete", "head", "options"]
+        .into_iter()
+        .find(|kind| kind.eq_ignore_ascii_case(value.value.to_str()))
+}
+
+fn kind(expression: &Expr, groups: &BTreeSet<&str>) -> Option<&'static str> {
     let Expr::Call(factory) = expression else {
         return None;
     };
+    let Expr::Attribute(attr) = factory.func.as_ref() else {
+        return None;
+    };
+    let Expr::Name(owner) = attr.value.as_ref() else {
+        return None;
+    };
+    let label = attr.attr.as_str();
+    if owner.id != "hug" && (!groups.contains(owner.id.as_str()) || matches!(label, "page" | "ui"))
+    {
+        return None;
+    }
+    if label == "route" {
+        return Some(method(factory).unwrap_or("route"));
+    }
     crate::AUTHORED_SURFACES
         .into_iter()
-        .find(|&kind| Some(kind) == member(factory))
+        .find(|&kind| kind == label)
 }
 
 // The decorator factory returns attach(function). Saving its result under
 // another name still registers the original callable. Do not follow aliases.
-fn binding(stmt: &Stmt) -> Option<(&str, &'static str)> {
+fn binding<'a>(stmt: &'a Stmt, groups: &BTreeSet<&str>) -> Option<(&'a str, &'static str)> {
     let value = match stmt {
         Stmt::Expr(e) => &e.value,
         Stmt::Assign(a) if matches!(a.targets.as_slice(), [Expr::Name(_)]) => &a.value,
@@ -31,7 +65,7 @@ fn binding(stmt: &Stmt) -> Option<(&str, &'static str)> {
     let Expr::Name(target) = call.arguments.find_argument_value("function", 0)? else {
         return None;
     };
-    Some((target.id.as_str(), kind(&call.func)?))
+    Some((target.id.as_str(), kind(&call.func, groups)?))
 }
 
 pub(super) fn collect<'a>(body: &'a [Stmt], bindings: &mut Option<Names<'a>>) -> Surfaces<'a> {
@@ -62,13 +96,19 @@ fn registrations<'a>(
         return result;
     };
     let names = bindings.as_ref().expect("checked import bindings");
+    let mut groups = BTreeSet::new();
     for (index, stmt) in body.iter().enumerate() {
+        if index > import {
+            if let Some(name) = group_name(stmt, names) {
+                groups.insert(name);
+            }
+        }
         match stmt {
             Stmt::FunctionDef(f) => {
                 let entry = result.entry(f.name.as_str()).or_default();
                 if index > import {
                     for decorator in &f.decorator_list {
-                        if let Some(surface) = kind(&decorator.expression) {
+                        if let Some(surface) = kind(&decorator.expression, &groups) {
                             if !entry.contains(&surface) {
                                 entry.push(surface);
                             }
@@ -77,7 +117,7 @@ fn registrations<'a>(
                 }
             }
             _ if index > import => {
-                let Some((name, surface)) = binding(stmt) else {
+                let Some((name, surface)) = binding(stmt, &groups) else {
                     continue;
                 };
                 if !names.unique(name) {
