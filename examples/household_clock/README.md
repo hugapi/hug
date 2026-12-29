@@ -93,12 +93,28 @@ python -IB tests/test_household_relationships.py
 python -IB tests/test_tui_application.py
 ```
 
+## Share just the source
+
+Run `hug build app.py` and send only `app.hug`. It leaves the journal
+behind. The recipient needs a matching Hug environment and should
+keep it in place. Inspect the source before installing into a fresh folder.
+
+```sh
+hug install app.hug --inspect
+hug install app.hug --to Clock
+./Clock/launch tui
+```
+
+Quit with **q** and repeat the last command to reopen the journal in
+`Clock/demo.sqlite3`. For a folder that brings its own Python, use the
+separate build below.
+
 ## Send a movable Linux folder
 
-For source alone run `hug build app.py`. The offline folder option needs
-a trusted clean, relocatable python-build-standalone install tree with pip
-and trusted compatible wheels on the sender. Use a fresh output name.
-Include the paired Flutter wheel for ui and flutter-web.
+On the sender, set `RUNTIME` to a trusted, clean, relocatable
+python-build-standalone install tree with pip. Set `CORE` and `FLUTTER`
+to the paths of the trusted matching Hug and Hug Flutter wheels.
+Use a fresh output name.
 
 ```sh
 hug build app.py --standalone --runtime "$RUNTIME" --wheel "$CORE" \
@@ -124,7 +140,8 @@ rights for the interpreter, its bundled libraries and every wheel separately.
 
 Send the fresh folder before first launch to exclude local records.
 Recipients with a compatible Linux x86-64 desktop can run `./launch ui`
-or `./launch tui` and reopen from the same folder. Plain `./launch`
+or `./launch tui` inside Clock and reopen from the same folder. The
+journal lives in `app/demo.sqlite3` inside Clock. Plain `./launch`
 starts the local HTML host where supported. GTK 3, system libraries and
 a display are still required for Flutter desktop. No automatic upgrade or
 data migration is provided. Keep backups with SQLite sidecars. A change

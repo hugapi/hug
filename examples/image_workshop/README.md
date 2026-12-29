@@ -39,9 +39,38 @@ hug test workshop.py:compare --example Negative
 hug build workshop.py:compare --capability 'Create landscape.png on request'
 ```
 
-Share the bundle with a recipient who has Hug and Pillow. Include the
-matching Flutter wheel for visual forms. For an offline folder, include
-Pillow with the wheels in the Household Clock guide (`examples/household_clock/README.md`).
+Send `compare.hug` to someone with matching Hug and Pillow installed.
+For visual forms they also need the paired Flutter wheel. On receipt,
+inspect the source before installing into a new directory. Keep that
+Python environment in place for the launcher.
+
+```sh
+hug install compare.hug --inspect
+hug install compare.hug --to Workshop
+./Workshop/launch run --width 128 --frame Banner --mode RGB
+```
+
+For a **movable Linux folder**, follow the runtime, review and licensing
+steps in the checkout’s `examples/household_clock/README.md`.
+Set `PILLOW` to the path of a Pillow wheel for the bundled Python version
+and platform.
+
+```sh
+hug build workshop.py:compare --standalone --runtime "$RUNTIME" \
+  --wheel "$CORE" --wheel "$FLUTTER" --wheel "$PILLOW" \
+  --capability 'Create landscape.png on request' --output Workshop
+```
+
+Send the whole unused folder. The recipient can run the same launch
+command above for a 128 × 64 RGB preview. Try
+`./Workshop/launch run --frame Portrait --mode 1 --export` for a 96 × 128
+PNG. Look in `Workshop/app` for the movable folder or directly in
+`Workshop` for the source install. Omit `--export` to preview again.
+
+If the first run reports `HUG-IMPORT-001`, check for Pillow in the
+environment used by the launcher. For a movable folder, ask the sender
+to rebuild with the matching Pillow wheel. Installing Pillow into the
+recipient’s system Python won’t change the bundled runtime.
 
 ## Adding a preview to another form
 

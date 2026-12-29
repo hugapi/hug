@@ -145,8 +145,26 @@ hug build explorer.py:report --include sales.csv --include README.md --include e
 hug install market.hug --inspect
 ```
 
-Review the source and ledger before sharing. The recipient needs the
-same Hug environment. For a movable folder, add `--standalone --runtime
-DIR` with a trusted standalone Python install and one `--wheel FILE`
-per wheel, including Flutter for the graphical hosts. Use a new output
-directory for that build.
+Review the source and ledger before sending `market.hug`. The recipient
+needs a matching Hug environment. Keep it in place after installation.
+Inspect the bundle before unpacking into a new directory.
+
+```sh
+hug install market.hug --inspect
+hug install market.hug --to Market
+./Market/launch run --minimum 6 --columns Revenue
+```
+
+For a **movable Linux folder**, follow the runtime, review and licensing
+steps in the checkout’s `examples/household_clock/README.md`.
+Build into a fresh directory and send it whole before first use.
+
+```sh
+hug build explorer.py:report --include sales.csv --include README.md \
+  --include explorer.selection.hug.json --capability 'Create selection.csv on request' \
+  --standalone --runtime "$RUNTIME" --wheel "$CORE" --wheel "$FLUTTER" --output Market
+```
+
+Run the same launch command above for three lines totaling $388. Try
+the late delivery edit in `Market/app/sales.csv` for the movable folder
+or `Market/sales.csv` for the source install. Run again for $458.
