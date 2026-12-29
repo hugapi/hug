@@ -1,11 +1,11 @@
 """A project alias launch must verify the same scoped catalog as the browser."""
 
-import importlib.util
 import json
 import unittest
+from unittest.mock import patch
 
 import test_web_command
-from flutter_client import HAS_FLUTTER
+from flutter_client import HAS_FLUTTER, client, native
 
 SOURCE = """
 from pathlib import Path
@@ -18,22 +18,6 @@ def calculate(distance: int):
 
 delivery = calculate
 __all__ = ["delivery", "calculate", "old"]
-"""
-WATCH = """
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QLineEdit
-
-def _check():
-    app = QApplication.instance()
-    for window in app.topLevelWidgets():
-        if window.isVisible() and window.findChild(QLineEdit, "distance") is not None:
-            Path("title").write_text(window.windowTitle(), encoding="utf-8")
-            app.quit()
-            return
-    QTimer.singleShot(20, _check)
-
-QTimer.singleShot(20, _check)
-QTimer.singleShot(5000, QApplication.instance().quit)
 """
 
 
@@ -68,16 +52,23 @@ class ProjectAlias(unittest.TestCase):
             expected=expected,
         )
 
-    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    @native
     def test_excluded_reexport_does_not_make_local_alias_stale(self):
-        self.source.write_text(SOURCE + WATCH)
         project = self.catalog("--project")
         self.assertNotIn("old", project)
         self.assertIn("old", self.catalog())
         self.assertIs(project["delivery"]["alias_form"], True)
-        self.launch("delivery", project["delivery"]["review"], expected=0)
+        with (
+            client(f"""
+form = send("open")["root"]
+assert [field["name"] for field in form["fields"]] == ["distance"]
+Path({str(self.root / "opened")!r}).touch()
+""") as env,
+            patch.object(self, "env", env),
+        ):
+            self.launch("delivery", project["delivery"]["review"], expected=0)
         self.assertTrue((self.root / "imported").exists())
-        self.assertEqual((self.root / "title").read_text(encoding="utf-8"), "Delivery")
+        self.assertTrue((self.root / "opened").exists())
         self.assertFalse((self.root / "called").exists())
 
     def test_synthetic_or_wrong_selection_refused_before_import(self):

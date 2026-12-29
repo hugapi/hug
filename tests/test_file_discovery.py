@@ -46,7 +46,7 @@ class FileDiscovery(unittest.TestCase):
         page = self.reference("app", "upload_thumbnail")
         self.assertIn("hug web --preview app.py:upload_thumbnail</code>", page)
         self.assertIn("hug ui app.py:upload_thumbnail</code>", page)
-        self.assertIn("hug[native]", page)
+        self.assertIn("hug[app]", page)
         self.assertIn("hug web app.py:upload_thumbnail</code>", page)
         self.assertIn("local copy when you choose a file", page)
         self.assertIn("browser uploads the file and its filename only on submit", page)

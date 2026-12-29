@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import test_web_command
-from flutter_client import HAS_FLUTTER
+from flutter_client import HAS_FLUTTER, client
 from test_runtime import request
 
 PLAIN = '''
@@ -205,7 +205,13 @@ globals()["quote"] = _internal
             '[project]\nlayout="stack"\n', encoding="utf-8"
         )
         self.assertNotEqual(self.catalog()["module_review"], revision)
-        error = self.command("ui", "--project-review", revision, "desk.py")
+        if HAS_FLUTTER:
+            with client("raise AssertionError('unexpected launch')") as env:
+                error = self.command(
+                    "ui", "--project-review", revision, "desk.py", env=env
+                )
+        else:
+            error = self.command("ui", "--project-review", revision, "desk.py")
         self.assertIn("changed" if HAS_FLUTTER else "Flutter client missing", error)
         self.assertFalse((self.root / "imported").exists())
 

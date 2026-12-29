@@ -5,15 +5,15 @@ on each target OS, architecture and Python. It combines the existing
 [installed wheel receipt](README.md), [same-release protocol upgrade](../.github/workflows/protocol-upgrade.yml)
 and [paired previews](../tools/verify_pair.py) using one exact core wheel.
 It does not publish anything. Only run it with trusted inputs. It installs
-native code, starts loopback services and uses the Qt offscreen plugin.
+native code, starts loopback services and exercises Flutter on an isolated Linux display.
 
 ## Inputs
 
 Use CPython 3.11 or later with pip supporting `--python` and `packaging`.
 Supply the platform's core wheel and matching source archive in one directory,
 a lower-protocol wheel of the same package version in a separate directory,
-and compatible local wheels for hug studio, PySide6 Essentials and shiboken6.
-Keep system libraries for Qt available on the host. The command needs no
+and compatible local wheels for Flutter Studio and hug-flutter.
+Use a host with the Flutter Linux runtime libraries. The command needs no
 compiler or package index.
 
 For protocol 27, use the previous protocol 26 core built at
@@ -35,7 +35,7 @@ wheel path below with its actual filename. These arguments work without
 shell wildcard expansion. Choose a new output path for every trial.
 
 ```text
-python -IB tools/check_candidate.py dist --receipt wheel.json --previous old/core.whl --studio editor/studio.whl --qt qt/essentials.whl qt/shiboken.whl --output candidate.json
+python -IB tools/check_candidate.py dist --receipt wheel.json --previous old/core.whl --studio editor/studio.whl --flutter renderer/hug_flutter.whl --output candidate.json
 ```
 
 When build records identify a source revision, add `--core-commit`,
@@ -86,8 +86,8 @@ Omitting this option checks only the local candidate.
    verified removal.
 3. The candidate's native CLI exported its embedded manual from a fresh
    directory. File count and content digest matched the receipt.
-4. The pair checker installed the exact core, editor and two Qt wheels in a
-   separate clean environment. Both web and offscreen desktop previews
+4. The pair checker installed the exact core, editor and Flutter app wheels in a
+   separate clean environment. Both web and isolated desktop previews
    opened without importing or changing the shipping project.
 5. All input artifact hashes were checked again. The driver wrote a new
    JSON report with filenames, hashes, platform, Python and outcomes.

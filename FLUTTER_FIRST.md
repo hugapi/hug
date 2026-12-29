@@ -31,8 +31,7 @@ retained edits across rollback. Existing terminals keep their versions.
 
 Total 57,149,346 bytes compared with 98,417,873 for the earlier Qt set of four
 wheels, excluding the unchanged optional SDK and separate preview assets.
-The active venv has no PySide6. The optional Qt source and older test
-adapters remain during migration. Use `hug web --html` for semantic HTML.
+The Qt renderer and its test harnesses have been retired. Use `hug web --html` for semantic HTML.
 [Earlier wheel timings](research/flutter-pair.md) and
 [cross-host trials](research/flutter-studio2.md) apply to their listed builds.
 

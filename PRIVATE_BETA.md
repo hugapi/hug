@@ -7,7 +7,7 @@ the pinned AWS SDK. Rollback restores eee5a44b and 84c2656f without MCP.
 
 The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
-The installed environment is Qt-free. Source retirement remains open.
+Desktop apps and Studio now use Flutter. The Qt adapters and native dependency extras have been removed.
 
 For [independent execution](MORNING.md), open a fresh beta terminal and
 type `hug-execution`. The separate worker and Lambda ZIP builder work
@@ -18,7 +18,7 @@ See the [offline lessons](docs/offline-trial.md).
 
 For the [overnight workshop](examples/workshop/MORNING.md), type `hug-morning` in a fresh
 shell. The [examples](examples/workshop/README.md) include a blank folder.
-The workshop uses experimental core features. Qt and web studio preview literal Range
+The workshop uses experimental core features. The historical desktop and web studio builds preview literal Range
 and Length fields. Edit the rules in Python.
 
 The [Flutter preview](#flutter-preview) is an optional part of the private launcher.
@@ -189,14 +189,7 @@ python3.12 -IB tools/beta/stage.py --aws-sdk AWS_WHEELS --mcp-sdk MCP_WHEELS --s
 ~/Projects/hug-beta/start status
 ```
 
-The older Qt pair with a separate Flutter preview uses
-
-```bash
-python3.12 -IB tools/beta/stage.py --aws-sdk SDK_WHEELS ~/Projects/hug-beta REPORT WHEELHOUSE QT_WHEELS
-python3.12 -IB tools/beta/install_preview.py ~/Projects/hug-beta STUDIO_BUNDLE --next-sha256 PENDING_SHA --verified-sha256 TESTED_MANIFEST_SHA
-~/Projects/hug-beta/start update
-~/Projects/hug-beta/start status
-```
+Stage only matched Flutter pairs. Older installations retain their own launchers.
 
 Launcher and smoke scripts are installed once. Version pin or launcher changes
 need a separate migration. See tools/beta/rehearse.py for disposable tests.

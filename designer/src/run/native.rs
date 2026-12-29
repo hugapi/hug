@@ -3,7 +3,7 @@
 use super::{pages, Snapshot, STALE};
 use std::{env, path::Path, process::Command};
 
-pub(super) const FAILED: &str = "The native application exited with an error. Check hug[native], the local display and the saved application's imports and components. Review any effects before running it again.";
+pub(super) const FAILED: &str = "The native application exited with an error. Check hug[app], the local display and the saved application's imports and components. Review any effects before running it again.";
 const PAGE: &str = "Run needs one verified component page. Check its route and provider in Python.";
 
 // Ephemeral approval data. Never serialize this into running status or history.
@@ -105,34 +105,26 @@ pub(super) fn local_x11(display: &str) -> bool {
     }
 }
 
-/// Preserve the local display only. Never inherit Qt plugin paths, platform
-/// arguments, Python settings, the parent PATH or the whole environment.
+/// Pass only local display settings to the desktop renderer.
 pub(super) fn display(cmd: &mut Command) -> Result<(), String> {
-    let platform = env::var("QT_QPA_PLATFORM").unwrap_or_default();
-    if platform == "offscreen" {
-        cmd.env("QT_QPA_PLATFORM", "offscreen");
-        return Ok(());
-    }
     #[cfg(target_os = "linux")]
     {
         let wayland = env::var("WAYLAND_DISPLAY").unwrap_or_default();
         let runtime = env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
         let x11 = env::var("DISPLAY").unwrap_or_default();
-        if platform != "xcb"
-            && Path::new(&runtime).is_absolute()
+        if Path::new(&runtime).is_absolute()
             && Path::new(&wayland).file_name() == Some(wayland.as_ref())
         {
-            cmd.env("QT_QPA_PLATFORM", "wayland")
-                .env("WAYLAND_DISPLAY", wayland)
+            cmd.env("WAYLAND_DISPLAY", wayland)
                 .env("XDG_RUNTIME_DIR", runtime);
-        } else if platform != "wayland" && local_x11(&x11) {
-            cmd.env("QT_QPA_PLATFORM", "xcb").env("DISPLAY", x11);
+        } else if local_x11(&x11) {
+            cmd.env("DISPLAY", x11);
             if let Some(auth) = env::var_os("XAUTHORITY").filter(|p| Path::new(p).is_absolute()) {
                 cmd.env("XAUTHORITY", auth);
             }
         } else {
             return Err(
-                "No local Qt display is available. Reopen hug studio in a desktop session.".into(),
+                "No local display is available. Reopen hug studio in a desktop session.".into(),
             );
         }
     }

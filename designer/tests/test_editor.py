@@ -2035,18 +2035,15 @@ def calculate_shipping(weight: int, *, _actor):
         p.keyboard.press("Escape")
         self.assertCountEqual(self.project.iterdir(), [self.source])
 
-    def test_desktop_run_from_web_checks_sign_in_or_reports_missing_qt(self):
-        import time
+    def test_desktop_sign_in_review_stays_inert_without_display(self):
         from unittest.mock import patch
 
-        from test_native_run_runtime import GUARDED, OBSERVE, QT
+        from test_native_run_runtime import GUARDED
 
-        (self.project / "observer.py").write_bytes(OBSERVE)
         self.source.write_bytes(
-            b"import observer\nfrom pathlib import Path\n"
-            + GUARDED.replace(b'"/"', b'"/review"')
+            b"from pathlib import Path\n" + GUARDED.replace(b'"/"', b'"/review"')
         )
-        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+        with patch.dict(os.environ, DISPLAY="", WAYLAND_DISPLAY=""):
             self.start("file.py:home")
         p = self.page
         p.locator("#run").click()
@@ -2056,30 +2053,9 @@ def calculate_shipping(weight: int, *, _actor):
         expect(dialog).to_contain_text("This page requests sign-in")
         self.assertFalse((self.project / "imported").exists())
         dialog.get_by_role("button", name="Trust and run").click()
-        if QT:
-            expect(dialog).to_contain_text("desktop process has started")
-            deadline = time.monotonic() + 10
-            while not (self.project / "ready").exists():
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(0.05)
-            self.assertEqual(
-                (self.project / "sign-in").read_text(), "Sign in to /review"
-            )
-            dialog.get_by_role("button", name="Back to design").click()
-            expect(p.locator("#run")).to_have_text("Running · Stop")
-            p.locator("#run").click()
-            expect(dialog).to_contain_text("Desktop")
-            expect(dialog).to_contain_text("/review")
-            expect(dialog.get_by_role("link")).to_have_count(0)
-            expect(dialog).not_to_contain_text("Address")
-            dialog.get_by_role("button", name="Stop app").click()
-            expect(p.locator("#status")).to_have_text("Stopped")
-        else:
-            expect(dialog.get_by_role("alert")).to_contain_text(
-                "hug[native]", timeout=10000
-            )
-            expect(dialog.get_by_role("link")).to_have_count(0)
-            expect(dialog.get_by_role("button", name="Stop app")).to_have_count(0)
+        expect(dialog.get_by_role("alert")).to_contain_text("display")
+        expect(dialog.get_by_role("link")).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Stop app")).to_have_count(0)
         expect(p.locator("#run")).to_have_text("Run locally")
         self.assertEqual(len(p.context.pages), 1)
         self.assertFalse((self.project / "identity").exists())

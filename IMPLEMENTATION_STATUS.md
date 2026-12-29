@@ -1,5 +1,13 @@
 # Implementation status
 
+**Desktop renderer retirement.** Flutter owns desktop launches. The browser
+editor remains available separately. The old `native` extra, widget modules
+and renderer-specific drivers are removed. Prior Qt results below describe
+historical builds. Use [Flutter installation](packaging/flutter.md) and
+[Studio](designer/flutter/README.md) for current checks. Fixture, policy,
+application binding and image-mount checks remain independent of widgets.
+Project aliases retain their scoped catalog through the Flutter handoff.
+
 **Hug 2 ergonomics · partial, local review.** The [migration matrix](docs/hug2.md)
 tracks archived observations, supported spellings and gaps. The [service
 guide](docs/use.md) exercises an external scalar contract across local,
@@ -226,7 +234,7 @@ revisions. Existing shells keep their previously loaded packages.
 
 The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
-The installed environment is Qt-free. Source retirement remains open.
+Desktop apps and Studio now use Flutter. The Qt adapters and native dependency extras have been removed.
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 

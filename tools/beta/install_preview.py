@@ -39,7 +39,7 @@ def selection(home, pending):
     if pending is not None:
         data = TOOLS["regular"](home / "next.json").read_bytes()
         report = json.loads(data)
-        TOOLS["validate"](report)
+        TOOLS["validate"](report, standalone=True)
         if (
             hashlib.sha256(data).hexdigest() != pending
             or json.dumps(report, indent=2).encode() != data
@@ -56,7 +56,7 @@ def selection(home, pending):
     ):
         raise ValueError("Invalid slot")
     report = read(slot / "pair.json")
-    TOOLS["validate"](report)
+    TOOLS["validate"](report, standalone=True)
     if (
         report["declared_commits"]["core"] != "2ee3b78254dc9fde2637f3b61b3874c1e60f5f5e"
         or report["declared_commits"]["studio"]

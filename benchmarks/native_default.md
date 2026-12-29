@@ -1,3 +1,5 @@
+> Historical measurements. The widget drivers were retired after `7d29a570`. Use that revision to reproduce the old procedure.
+
 # Protocol 26 desktop default on Linux
 
 ## Upgrade and rollback

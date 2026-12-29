@@ -798,7 +798,7 @@ class Interfaces(Project):
         self.assertFalse(self.events.exists())
 
     @unittest.skipUnless(
-        importlib.util.find_spec("PySide6"), "Requires PySide6 offscreen"
+        importlib.util.find_spec("hug_flutter"), "Requires hug-flutter"
     )
     def test_native_selection_needs_no_browser_and_runs_only_once(self):
         self.declare({"example": "International", "adapters": ["browser", "native"]})

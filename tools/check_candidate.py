@@ -111,7 +111,7 @@ def check(options):
     core = dist / receipt["wheel"]["name"]
     previous = options.previous.resolve()
     baseline = wheel["artifact"](previous)
-    extras = [options.studio, *(options.qt or [options.flutter])]
+    extras = [options.studio, options.flutter]
     hashes = {path.name: wheel["artifact"](path)["sha256"] for path in [core, *extras]}
 
     subprocess.run(
@@ -126,10 +126,7 @@ def check(options):
         check=True,
     )
     verify_manual(core, receipt["manual"])
-    if options.flutter:
-        pair = verify_pair(core, options.studio, [], flutter=options.flutter)
-    else:
-        pair = verify_pair(core, options.studio, options.qt)
+    pair = verify_pair(core, options.studio, flutter=options.flutter)
     if (
         pair["protocol"] != receipt["protocol"]
         or pair["wheels"] != hashes
@@ -186,10 +183,8 @@ def main(argv=None):
         help="Older protocol wheel of the same release",
     )
     parser.add_argument("--studio", type=Path, required=True)
-    clients = parser.add_mutually_exclusive_group(required=True)
-    clients.add_argument("--qt", type=Path, nargs=2, metavar=("ESSENTIALS", "SHIBOKEN"))
-    clients.add_argument(
-        "--flutter", type=Path, help="Prebuilt Linux application wheel"
+    parser.add_argument(
+        "--flutter", type=Path, required=True, help="Prebuilt Linux application wheel"
     )
     parser.add_argument(
         "--output", type=Path, required=True, help="New candidate report JSON"

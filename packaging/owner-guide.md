@@ -29,18 +29,9 @@ hug --protocol
 
 Expect `{{protocol}}`. You can use the browser commands
 below immediately. The default desktop windows need a graphical session
-and Qt.
-
-The kit contains no Qt wheels. To add desktop support offline, put
-trusted Linux wheels for PySide6 Essentials and matching Shiboken6 in
-`qt-wheels/` beside `wheelhouse/`. Choose versions compatible
-with your Python and operating system. Run the
-following in the activated environment.
-
-```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --find-links=qt-wheels 'hug[native,studio]==3.0.0a2'
-python -m pip check
-```
+and matching Flutter app and Studio bundles. This two-wheel kit provides
+the browser editor. Use a separate verified Flutter installation for the
+desktop exercises.
 
 ## Quote a shipment and edit its label
 

@@ -93,8 +93,6 @@ class Installer(unittest.TestCase):
             f"Version: {version}",
             f"Requires-Python: {project['requires-python']}",
             *(f"Requires-Dist: {dep}" for dep in project["dependencies"]),
-            "Provides-Extra: native",
-            'Requires-Dist: PySide6-Essentials<7,>=6.8; extra == "native"',
         ]
         # PE32+ fixture header only. This test never installs or runs it.
         pe = bytearray(154)
@@ -117,6 +115,10 @@ class Installer(unittest.TestCase):
             # its own explicit allowlist, independent of this test wheel.
             for module in sorted((DESIGNER / "hug_studio").glob("*.py")):
                 members[f"hug_studio/{module.name}"] = module.read_bytes()
+            for asset in ("icon.png", "logo.png"):
+                members[f"hug_studio/{asset}"] = (
+                    DESIGNER / "hug_studio" / asset
+                ).read_bytes()
             record = f"{info}/RECORD"
             rows = [f"{record},,\n"]
             with zipfile.ZipFile(path, "w") as wheel:

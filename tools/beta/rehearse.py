@@ -7,11 +7,6 @@ be shared when its exact archive is pinned by both receipts.
 python3.12 -IB tools/beta/rehearse.py --flutter CURRENT CANDIDATE \
     --studio-wheels STUDIO --aws-sdk SDK --check-samples
 
-Legacy preview rehearsal:
-
-python3.12 -IB tools/beta/rehearse.py target/trial-6258079f \
-    target/paired28-{reviewed,selection}/extracted/wheelhouse \
-    target/paired25/with-qt/qt-wheels
 """
 
 import argparse
@@ -171,9 +166,8 @@ def rehearse(
     reports,
     reviewed,
     selection,
-    qt=None,
     *,
-    sdk=None,
+    sdk,
     check_samples=False,
     chromium=None,
 ):
@@ -183,7 +177,6 @@ def rehearse(
     project = home / "projects/shipping/file.py"
     env = {"HOME": str(folder), "PATH": os.defpath, "LANG": "C.UTF-8"}
 
-    use_flutter = sdk is not None
     env["TMPDIR"] = str(folder)
 
     def run(*args, refusal=None):
@@ -207,12 +200,8 @@ def rehearse(
         return result.stdout
 
     def stage(name, wheels, *flags):
-        if use_flutter:
-            report = reports[name]
-            extras = ["--aws-sdk", sdk]
-        else:
-            report = reports / f"{name}.json"
-            extras = [qt]
+        report = reports[name]
+        extras = ["--aws-sdk", sdk]
         run(sys.executable, "-IB", STAGE, *flags, home, report, wheels, *extras)
         ids = json.loads(report.read_bytes())["declared_commits"]
         return ids["core"], ids["studio"]
@@ -234,14 +223,13 @@ def rehearse(
         if actual != str(slot):
             raise RuntimeError("New Python process did not use the active slot.")
         check_shell(start, env, version, slot)
-        if use_flutter:
-            check_editor(home, env, slot, editor)
-            if not report.get("aws_sdk"):
-                raise RuntimeError("The staged slot lost its pinned SDK.")
+        check_editor(home, env, slot, editor)
+        if not report.get("aws_sdk"):
+            raise RuntimeError("The staged slot lost its pinned SDK.")
         return slot
 
     first = stage("candidate", reviewed, "--init")
-    editor = sentinel(home) if use_flutter else {}
+    editor = sentinel(home)
     run(start, "update")
     original = installed(first)
     run(start, "rollback", refusal="No previous working pair")
@@ -339,21 +327,19 @@ def rehearse(
         ):
             raise RuntimeError("A failed install changed the live pair.")
         unchanged()
-        if use_flutter:
-            run(start, "rollback")
-            if installed(second) != candidate:
-                raise RuntimeError("Failed update lost the candidate rollback slot.")
-            unchanged()
+        run(start, "rollback")
+        if installed(second) != candidate:
+            raise RuntimeError("Failed update lost the candidate rollback slot.")
+        unchanged()
         for child in live.values():
             child.stdin.close()
             if child.wait(timeout=10):
                 raise RuntimeError("A pinned process exited unsuccessfully.")
-    pairs = [first, second, first] + ([second] if use_flutter else [])
+    pairs = [first, second, first, second]
     sequence = " -> ".join(f"{core[:8]}/{studio[:8]}" for core, studio in pairs)
-    if use_flutter:
-        print(
-            "Verified Flutter, pinned SDK, stand-in QuickPython shell and recovery after refusal."
-        )
+    print(
+        "Verified Flutter, pinned SDK, stand-in QuickPython shell and recovery after refusal."
+    )
     print(
         f"Passed {sequence}, no-op and protocol refusal with "
         "interactive shipping completion, two live processes and an edited project."
@@ -364,7 +350,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Rehearse a private beta switch without touching the active home."
     )
-    parser.add_argument("legacy", nargs="*", type=Path, metavar="PATH")
     parser.add_argument(
         "--flutter", nargs=2, type=Path, metavar=("CURRENT", "CANDIDATE")
     )
@@ -380,40 +365,28 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.chromium and not args.check_samples:
         parser.error("--chromium requires --check-samples")
-    if args.flutter:
-        if args.legacy or not args.aws_sdk or not args.studio_wheels:
-            parser.error(
-                "Use --flutter CURRENT CANDIDATE with --studio-wheels and --aws-sdk."
-            )
-    elif (
-        len(args.legacy) != 4
-        or args.studio_wheels
-        or args.previous_studio_wheels
-        or args.aws_sdk
-        or args.check_samples
-    ):
-        parser.error("Expected REPORTS REVIEWED SELECTION QT or --flutter.")
+    if not args.flutter or not args.aws_sdk or not args.studio_wheels:
+        parser.error(
+            "Use --flutter CURRENT CANDIDATE with --studio-wheels and --aws-sdk."
+        )
     target = STAGE.parents[2] / "target"
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target, prefix="beta-rehearsal-") as scratch:
         root = Path(scratch).resolve()
-        if args.flutter:
-            first, second = args.flutter
-            reviewed, selection = root / "current", root / "candidate"
-            reports = {
-                "candidate": flutter_trial(
-                    first, args.previous_studio_wheels or args.studio_wheels, reviewed
-                ),
-                "selection": flutter_trial(second, args.studio_wheels, selection),
-            }
-            rehearse(
-                root,
-                reports,
-                reviewed,
-                selection,
-                sdk=args.aws_sdk.resolve(),
-                check_samples=args.check_samples,
-                chromium=args.chromium.resolve(strict=True) if args.chromium else None,
-            )
-        else:
-            rehearse(root, *(arg.resolve() for arg in args.legacy))
+        first, second = args.flutter
+        reviewed, selection = root / "current", root / "candidate"
+        reports = {
+            "candidate": flutter_trial(
+                first, args.previous_studio_wheels or args.studio_wheels, reviewed
+            ),
+            "selection": flutter_trial(second, args.studio_wheels, selection),
+        }
+        rehearse(
+            root,
+            reports,
+            reviewed,
+            selection,
+            sdk=args.aws_sdk.resolve(),
+            check_samples=args.check_samples,
+            chromium=args.chromium.resolve(strict=True) if args.chromium else None,
+        )

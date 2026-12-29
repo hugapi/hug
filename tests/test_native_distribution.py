@@ -39,13 +39,19 @@ class NativeDistribution(unittest.TestCase):
         self.assertIn("hug/__init__.py differs from the wheel", result.stderr)
 
     def test_every_python_dependency_requires_its_own_extra(self):
+        for retired in (
+            "_desktop",
+            "_adaptive_desktop",
+            "_project_desktop",
+            "_library_desktop",
+        ):
+            self.assertIsNone(importlib.util.find_spec(f"hug.{retired}"))
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         expected = {
             "app": "hug-flutter==0.1.0a1",
             "aws": "boto3[crt]<2,>=1.41",
             "mcp": "mcp<2,>=1.30",
-            "native": "PySide6-Essentials<7,>=6.8",
             "studio": "hug-studio==0.1.0a1",
             "scripts": "packaging>=24.2",
             "templates": "Jinja2>=3.1.6",
@@ -83,9 +89,7 @@ def quote(weight: float):
         result = subprocess.run(
             [HUG, *args],
             cwd=self.root,
-            env=dict(
-                os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
-            ),
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

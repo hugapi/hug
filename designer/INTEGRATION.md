@@ -1,5 +1,7 @@
 # hug studio and hug
 
+Desktop editing requires the [Flutter Studio bundle](flutter/README.md). The base editor wheel supports explicit browser editing. Earlier Qt checkpoints are historical.
+
 [hug 3 schedule](../ROADMAP.md) · [Pinned proposals](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all) · [Evidence](IMPLEMENTATION_STATUS.md)
 
 ## hug 3 artwork in studio

@@ -680,24 +680,6 @@ def main():
     return _application(filename, name, action, args, profile, proxy, source, drafts)
 
 
-def _desktop_help(name, args):
-    # Before import we cannot assume the module has a root page or that
-    # a protected destination accepts a browser's credentials.
-    if "--sign-in" in args:
-        return (
-            "Run --sign-in in a desktop session with a working display. "
-            "The browser does not provide this sign-in prompt."
-        )
-    if name.startswith("/"):
-        return f"For the same page in a browser, use hug web --page {name} FILE.py."
-    if name:
-        return "For a browser form, use hug web FILE.py:FUNCTION."
-    return (
-        'For a root @hug.page("/"), use hug web FILE.py. '
-        "For a single function, use hug web FUNCTION."
-    )
-
-
 def _application(
     filename,
     name,
@@ -712,15 +694,28 @@ def _application(
 ):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
+    if action in (
+        "desktop",
+        "implicit-desktop",
+        "library-desktop",
+        "adaptive-desktop",
+        "project-browser",
+        "library-browser",
+    ):
+        print(
+            "This desktop worker has retired. Use hug ui with the matching hug-flutter wheel.",
+            file=sys.stderr,
+        )
+        return 2
     raw_text = os.environ.pop("HUG_INTERNAL_SELECTED_TEXT", "")
     text_review = None
-    if raw_text and action in ("ui", "desktop") and name:
+    if raw_text and action == "ui" and name:
         import json
 
         text_review = json.loads(raw_text)
-    implicit = action in ("implicit-web", "implicit-desktop")
+    implicit = action == "implicit-web"
     if implicit:
-        action = "ui" if action == "implicit-web" else "desktop"
+        action = "ui"
     marker = None
     if action in ("ui", "adaptive-web", "web-pages") and args[-2:] == [
         "--no-open",
@@ -733,16 +728,8 @@ def _application(
     pages_only = action == "web-pages"
     if pages_only:
         action = "dev"
-    project_browser = action == "project-browser"
-    browsing = action == "library-browser"
-    library = action in ("library-web", "library-desktop")
-    adaptive = action in ("adaptive-web", "adaptive-desktop")
-    desktop = (
-        project_browser
-        or browsing
-        or action in ("desktop", "library-desktop", "adaptive-desktop")
-    )
-    activate = None
+    library = action == "library-web"
+    adaptive = action == "adaptive-web"
     if library:
         import json
 
@@ -751,35 +738,6 @@ def _application(
             # Keep launch framing separate from ordinary module output.
             args.append(os.environ.pop("HUG_INTERNAL_LIBRARY_READY"))
         action = "ui"
-    if desktop:
-        try:
-            from . import _desktop
-        except (ImportError, OSError):
-            print(
-                f"Install hug[native] in this environment. {_desktop_help(name, args)}",
-                file=sys.stderr,
-            )
-            return 2
-        if (
-            sys.platform.startswith("linux")
-            and _desktop.QApplication.instance() is None
-            and not any(
-                os.getenv(key)
-                for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
-            )
-        ):
-            print(f"No desktop display. {_desktop_help(name, args)}", file=sys.stderr)
-            return 2
-        try:
-            # Keep this application alive for the full launch, including
-            # imports. A stale display variable alone cannot start Qt.
-            _app = _desktop.initialize(_desktop_help(name, args))
-        except KeyboardInterrupt:
-            return 130
-        except ValueError as error:
-            print(error, file=sys.stderr)
-            return 2
-        action = "ui"
     if profile:
         from time import perf_counter_ns
     signatures = {}
@@ -787,25 +745,9 @@ def _application(
         if profile:
             before_import = perf_counter_ns()
         file_plan = None
-        if project_browser:
-            from . import _project_desktop
-
-            return _project_desktop.launch(
-                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename)
-            )
-        if browsing:
-            from . import _library_desktop
-
-            return _library_desktop.launch(
-                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename), name, args[0]
-            )
         if library:
             from ._library import resolve
 
-            if desktop and os.environ.pop("HUG_INTERNAL_NATIVE_OPEN", None) == "1":
-                from ._library_desktop import reserve_launch
-
-                activate = reserve_launch()
             root = Path(filename)
             if selection["kind"] == "project":
                 _use_live_source(root)
@@ -850,72 +792,10 @@ def _application(
             if adaptive:
                 from . import _adaptive
 
-                return _adaptive.launch(
-                    Path(filename), target, args, name, desktop, marker
-                )
+                return _adaptive.launch(Path(filename), target, args, name, marker)
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
-        if desktop and (not name or name.startswith("/")):
-            from ._registry import bindings
-
-            entries = bindings(target)
-            start = name or "/"
-            roots = [
-                item for item in entries if item.kind == "page" and item.name == start
-            ]
-            if len(roots) != 1 or roots[0].template:
-                raise ValueError(
-                    f"Native mode requires one fixed component page at {start!r}. "
-                    "Choose a registered fixed route with hug ui --page /PATH FILE.py "
-                    "or a single function with hug ui FILE.py:FUNCTION."
-                )
-            root = roots[0]
-            signature = shape(root.function)
-            sign_in = args == ["--sign-in"]
-            if sign_in:
-                from ._pages import _accepts_actor
-
-                if (
-                    set(root.provide) != {"_actor"}
-                    or set(signature.parameters) != {"_actor"}
-                    or not _accepts_actor(signature, "page")
-                ):
-                    raise ValueError(
-                        "Sign-in requires a page with an explicit _actor provider."
-                    )
-            elif root.provide or signature.parameters:
-                raise ValueError(
-                    "Use a public parameterless page or --sign-in for a page with an _actor provider."
-                )
-
-            # Lifespan hooks may initialize resources, not change the site
-            # and registrations selected for this window.
-            prepare_site(target)
-            site = vars(target).get("__hug_site__")
-            images = _native.desktop_images(
-                vars(target).get("__hug_assets__", []),
-                [item.name for item in entries if item.http],
-            )
-
-            def show_page(await_result):
-                with resources(registered(target), await_result):
-                    if sign_in:
-                        return _desktop.launch_protected(
-                            root, entries, site, await_result, images=images
-                        )
-                    return _desktop.launch_site(
-                        entries, site, await_result, images=images, start=start
-                    )
-
-            try:
-                return _async_worker(show_page)
-            except PermissionError:
-                print(
-                    "Access required. Use hug dev with an authorized page.",
-                    file=sys.stderr,
-                )
-                return 2
         if project is not None and action == "dev":
             pass
         elif pages_only:
@@ -1099,9 +979,8 @@ def _application(
             label = name if source else function.__name__
             print(f"{label}: {exc}", file=sys.stderr)
             if action == "ui":
-                command = "ui" if desktop else "web"
                 print(
-                    f"Try hug {command} --help for a typed wrapper example.",
+                    "Try hug web --help for a typed wrapper example.",
                     file=sys.stderr,
                 )
             return 2
@@ -1142,10 +1021,6 @@ def _application(
                     import json
 
                     cases = json.loads(drafts)
-                if desktop:
-                    return _desktop.launch(
-                        plan, settings, examples=cases, activate=activate
-                    )
                 if cases:
                     settings = json.dumps(dict(json.loads(settings), examples=cases))
             except ValueError as exc:

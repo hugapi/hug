@@ -1,16 +1,18 @@
-"""Run Playwright in a separate interpreter when Qt uses another Python."""
+"""Exercise the browser converter with the original offline fixtures."""
 
 import json
 import os
 import sys
 from base64 import b64decode
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from native_converter_runtime import BAD_PNG, BAD_ROWS, FILE, OVERSIZED, ROWS
+BAD_ROWS = '001;"Oak'
+ROWS = '001;"Oak, Inc.";  paid \n002;"Birds\nand Bees";   =1+2'
+FILE = "Orchard-private-canary.png"
+BAD_PNG = b"private-image-bytes"
+OVERSIZED = b"x" * 24001
 
 
 def exercise(page, kind, icon):

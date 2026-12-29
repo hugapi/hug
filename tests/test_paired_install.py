@@ -16,16 +16,14 @@ PAIR = runpy.run_path(str(ROOT / "tools/verify_pair.py"))
 class PairedInstall(unittest.TestCase):
     def test_only_accept_local_wheel_inputs(self):
         with self.assertRaisesRegex(RuntimeError, "local hug wheel"):
-            PAIR["verify"](Path("source.tar.gz"), Path("studio.whl"), [])
+            PAIR["verify"](Path("source.tar.gz"), Path("studio.whl"))
 
-    def test_successful_process_exit_does_not_prove_native_readiness(self):
+    def test_successful_process_exit_does_not_prove_web_readiness(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         project = root / "app"
         project.mkdir()
-        with self.assertRaisesRegex(RuntimeError, "did not show"):
-            PAIR["launch"](
-                [sys.executable, "-I", "-c", "pass"], project, os.environ, native=True
-            )
+        with self.assertRaisesRegex(RuntimeError, "did not start"):
+            PAIR["launch"]([sys.executable, "-I", "-c", "pass"], project, os.environ)
 
     def test_require_an_inert_preview_for_the_selected_function(self):
         preview = PAIR["web_preview"]

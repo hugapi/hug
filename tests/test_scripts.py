@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from flutter_client import HAS_FLUTTER
+from flutter_client import HAS_FLUTTER, client
 
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 
@@ -30,7 +30,7 @@ class ScriptCli(unittest.TestCase):
             "def quote(): return 42\n"
         )
 
-    def cli(self, *args, status=0):
+    def cli(self, *args, status=0, env=None):
         p = subprocess.run(
             [HUG, *args],
             cwd=self.root,
@@ -38,7 +38,7 @@ class ScriptCli(unittest.TestCase):
             text=True,
             timeout=10,
             check=False,
-            env=dict(os.environ, HUG_PYTHON=sys.executable),
+            env=env or dict(os.environ, HUG_PYTHON=sys.executable),
         )
         self.assertEqual(p.returncode, status, p)
         return p
@@ -52,12 +52,18 @@ class ScriptCli(unittest.TestCase):
         self.assertIn("pillow", self.cli("docs", "quote").stdout)
         self.cli("check", "quote.py")
         for action in ("test", "run", "serve", "ui"):
-            result = self.cli(action, "quote", status=2)
+            if action == "ui" and HAS_FLUTTER:
+                with client("raise AssertionError('unexpected launch')") as env:
+                    result = self.cli(action, "quote", status=2, env=env)
+            else:
+                result = self.cli(action, "quote", status=2)
             if action == "ui" and not HAS_FLUTTER:
                 self.assertIn("Flutter client missing", result.stderr)
                 continue
             self.assertIn("quote.py:1", result.stderr)
-            self.assertIn(sys.executable, result.stderr)
+            self.assertIn(
+                env["HUG_PYTHON"] if action == "ui" else sys.executable, result.stderr
+            )
         self.assertEqual(list(self.root.iterdir()), [self.file])
         self.assertEqual(self.file.read_bytes(), before)
 

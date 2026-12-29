@@ -792,6 +792,34 @@ fn dispatch() -> Result<u8, String> {
                     true
                 };
                 if library {
+                    if project_alias {
+                        if !trust_library
+                            || !types.is_empty()
+                            || builtin
+                            || project_review.is_some()
+                        {
+                            return Err("Use the reviewed project alias without overrides.".into());
+                        }
+                        let base = library_root
+                            .as_deref()
+                            .ok_or("Choose a project root for review.")?;
+                        let selected = library::project_alias(&root, base, &target)?;
+                        let id = review.as_deref().ok_or("Review a project alias first.")?;
+                        selected.verify(id)?;
+                        // Preserve the scoped catalog for the renderer's second check.
+                        let mut options = vec![
+                            target,
+                            "--trust-library".into(),
+                            "--library-root".into(),
+                            base.to_str().ok_or("Choose a UTF-8 project root.")?.into(),
+                            "--library-review".into(),
+                            format!("project:{id}"),
+                        ];
+                        if no_open {
+                            options.push("--no-open".into());
+                        }
+                        return flutter::launch(action == "web", options.into_iter());
+                    }
                     let selection = library::select(&root, &target, library_root.as_deref());
                     // Route only unqualified browsing requests. A reviewed origin,
                     // an explicit root or a local project always retains its host.

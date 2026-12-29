@@ -328,7 +328,6 @@ def main():
         smoke["isolate"](scratch, stack, width=1366, height=850)
         os.environ.update(
             PATH=f"{args.hug.parent}:/usr/bin:/bin",
-            QT_QPA_PLATFORM="wayland",
             TERM="xterm-256color",
         )
         Path("project").mkdir()

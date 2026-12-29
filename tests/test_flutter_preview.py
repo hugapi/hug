@@ -13,7 +13,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from test_beta_launcher import BETA, receipt
+from test_beta_launcher import BETA
+from test_beta_launcher import receipt as packaged_receipt
+
+
+def receipt(folder, revision):
+    # Historical stand-alone preview installations predate the renderer wheel.
+    report = packaged_receipt(folder, revision)
+    wheels = report["previews"]["wheels"]
+    del wheels[next(name for name in wheels if name.startswith("hug_flutter-"))]
+    return report
+
 
 ECHO = "import json, sys\nprint(json.dumps([__file__.split('/')[-1], *sys.argv[1:]]))\n"
 
@@ -149,9 +159,7 @@ class Preview(unittest.TestCase):
         for name, sha in report["previews"]["wheels"].items():
             folder = self.home / "packages" / sha
             folder.mkdir()
-            shutil.copy(
-                wheels / ("apps" if name.startswith("hug") else "qt") / name, folder
-            )
+            shutil.copy(wheels / "apps" / name, folder)
         data = json.dumps(report, indent=2).encode()
         (self.home / "next.json").write_bytes(data)
         pin = hashlib.sha256(data).hexdigest()

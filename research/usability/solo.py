@@ -57,7 +57,7 @@ In Windows Command Prompt, replace the first three lines with
 Continue at `cd project`.
 
 For the default desktop form, use the native install step in
-`quickstart.md`. It needs two separately supplied Qt wheels and a display.
+`quickstart.md`. It needs a matching Flutter bundle and a display.
 With the included wheel alone, use `hug web` for each form or page.
 Try the clock example in a separate folder so `project` stays blank.
 

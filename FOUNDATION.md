@@ -13,7 +13,7 @@ uses core eee5a44b, renderer eb76f079 and studio 84c2656f.
 Core d5181998 and studio 59d9bef1 remain available for rollback.
 The previous [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
-The installed environment is Qt-free. Source retirement remains open.
+Desktop apps and Studio now use Flutter. The Qt adapters and native dependency extras have been removed.
 
 Use **hug3** as the canonical base in an isolated task worktree. Run `git log -1 --oneline` for the checkout and
 `~/Projects/hug-beta/start status` for the installed pair. The foundation
@@ -35,7 +35,7 @@ Search [status](IMPLEMENTATION_STATUS.md) by feature for past evidence.
 | Add a scalar rule | `hug-core/src/bounds.rs` compares values. `hug-source` recognizes literal declarations. `python/hug/_invariants.py` binds trusted live annotations through the native extension. Test both paths. |
 | Run trusted code | `hug-cli` selects the target and host. `python/hug/_worker.py` owns Python execution. Keep separate workers and optional AWS dependencies isolated. See [execution](MORNING.md). |
 | Change a page | `python/hug/_components.py` describes controls and events. `store.py` handles explicit persistence. Keep updates conditional on the observed revision. `Page.map` projects loaded rows without duplicating continuation logic. |
-| Change presentation | `hug-render` supplies semantic HTML, `python/hug/_desktop*.py` supplies Qt. The default Flutter clients use `flutter/runtime.py` with separate native and local web transports. |
+| Change presentation | `hug-render` supplies semantic HTML. The default Flutter clients use `flutter/runtime.py` with separate native and local web transports. |
 | Edit visually | `designer/` has a separate Cargo workspace and wheel. Keep previews inert and saves reviewable. Test reopen and stale edits in both hosts. |
 
 Never infer permissions from visibility. Keep hints distinct from validation.
@@ -57,8 +57,8 @@ python -m pip install --force-reinstall target/foundation-dist/hug-*.whl
 (cd tests && python -m unittest test_foundation test_invariants)
 ```
 
-For native tests install matching PySide6 Essentials and set
-`QT_QPA_PLATFORM=offscreen` on headless Linux. Build studio against
+For desktop tests install the matching hug-flutter wheel and use an isolated display.
+The Flutter pipe tests use a disposable peer without a running display. Build studio against
 the same source using [its own checks](designer/tools/README.md).
 Run formatting, lint and the affected renderer tests per [contributing](CONTRIBUTING.md).
 

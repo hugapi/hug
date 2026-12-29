@@ -39,7 +39,7 @@ This two-wheel exercise uses the web editor. In a separate installation
 with desktop support, `hug design TARGET` opens the native editor and
 `hug design --web TARGET` opens the browser editor. Either can run a
 trusted function or page on the desktop or the web. Desktop windows
-require Qt. This archive does not include Qt.
+require the matching Flutter bundles. This archive omits them.
 
 ## Try it from scratch
 
@@ -68,7 +68,7 @@ and save. Check the TOML, then stop the editor. To see the label without
 importing the function, try `hug web --preview calculate_shipping`. Stop
 the preview with Ctrl+C. On this trusted copy run `hug web calculate_shipping`
 and enter 10. The default rate gives 12.5. The international rate gives 45.
-Stop the server with Ctrl+C. With Qt installed, `hug ui calculate_shipping`
+Stop the server with Ctrl+C. With hug-flutter installed, `hug ui calculate_shipping`
 runs the same function in a desktop window.
 
 ```sh

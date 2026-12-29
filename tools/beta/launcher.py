@@ -199,15 +199,13 @@ def new_project(kind):
     print(folder)
 
 
-def validate(report):
+def validate(report, *, standalone=False):
     pair = report["previews"]
     core = report["candidate"]
     wheels = pair["wheels"]
     expected = {"hug", "hug_studio"}
-    if packaged_flutter(report):
+    if not standalone:
         expected.add("hug_flutter")
-    else:
-        expected.update(("pyside6_essentials", "shiboken6"))
     if (
         report["platform"] != "linux-x86_64"
         or report["protocol_upgrade_and_rollback"] != "passed"
@@ -280,7 +278,6 @@ def test(slot, tag, wheels=None):
             "HOME": scratch,
             "PATH": os.defpath,
             "LANG": "C.UTF-8",
-            "QT_QPA_PLATFORM": "offscreen",
             "HUG_PYTHON": str(slot / "bin/python"),
             "VIRTUAL_ENV": str(slot),
             "TMPDIR": scratch,
@@ -345,13 +342,20 @@ def switch(action):
                 raise ValueError("No previous working pair is available.")
             slot = HOME / "versions" / previous
             report = read(slot / "pair.json")
-            validate(report)
+            validate(
+                report,
+                standalone=bool(preview_for(slot)) and not packaged_flutter(report),
+            )
             check_preview(slot)
             test(slot, report["candidate"]["protocol"])
         else:
             report = read(HOME / "next.json")
             wheels = []
-            for name, sha in validate(report).items():
+            standalone = (
+                not packaged_flutter(report)
+                and preview_selection(digest(HOME / "next.json")).name != "flutter.json"
+            )
+            for name, sha in validate(report, standalone=standalone).items():
                 path = HOME / "packages" / sha / name
                 if path.parent.is_symlink() or digest(path) != sha:
                     raise ValueError(

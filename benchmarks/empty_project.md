@@ -1,3 +1,5 @@
+> Historical measurements. The widget drivers were retired after `7d29a570`. Use that revision to reproduce the old procedure.
+
 # From an empty directory to a shipping quote
 
 **Installing the wheels took most of the time on both paths.** Across

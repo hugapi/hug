@@ -264,6 +264,8 @@ def example(name, case, plan, contract):
 
 def run(argv):
     action, *arguments = argv
+    if action == "ui":
+        raise SystemExit("Use hug ui with the matching hug-flutter wheel.")
     parser = argparse.ArgumentParser(
         prog=f"hug {action}", allow_abbrev=False, add_help=action != "run"
     )
@@ -313,10 +315,6 @@ def run(argv):
         return 0
     if action == "test":
         return example(args.name, args.example, plan, reply["contract"])
-    if action == "ui":
-        from . import _desktop
-
-        return _desktop.launch(plan, settings)
     if action == "web":
         return _native.execute(
             "ui", plan, ["--no-open"] if args.no_open else [], False, settings, []

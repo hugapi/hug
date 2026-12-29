@@ -1,3 +1,5 @@
+> Historical measurements. The widget drivers were retired after `7d29a570`. Use that revision to reproduce the old procedure.
+
 # Fresh native shipping windows on Linux
 
 A fresh `hug ui --native calculate_shipping` process reached enabled

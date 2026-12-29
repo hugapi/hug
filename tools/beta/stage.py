@@ -30,7 +30,6 @@ def main():
     )
     for name in ("home", "report", "wheelhouse"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("qt", type=Path, nargs="?")
     args = parser.parse_args()
     os.umask(0o077)
     launcher = runpy.run_path(str(HERE / "launcher.py"))
@@ -45,13 +44,11 @@ def main():
         parser.error("Supply the pinned SDK wheelhouse with --mcp-sdk.")
     sources = {}
     for name, sha in launcher["validate"](report).items():
-        directory = args.wheelhouse if name.startswith("hug") else args.qt
+        directory = args.wheelhouse
         if name in launcher["AWS_SDK"]:
             directory = args.aws_sdk
         elif name in launcher["MCP_SDK"]:
             directory = args.mcp_sdk
-        if directory is None:
-            parser.error("The previous preview requires a Qt wheelhouse.")
         source = directory / name
         # Maintainer wheelhouses may link to a local artifact cache.
         if launcher["digest"](source.resolve(strict=True)) != sha:
