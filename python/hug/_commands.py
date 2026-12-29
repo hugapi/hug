@@ -581,7 +581,12 @@ def _run(group, args, overrides, simulated, sig=None):
 
 def main(group, argv=None) -> int:
     """Return a console entry point's exit status."""
-    return _run(group, sys.argv[1:] if argv is None else argv, {}, False)[0]
+    args = sys.argv[1:] if argv is None else argv
+    if sys.stderr is None:
+        # print(file=None) would mix diagnostics into a data pipeline.
+        with open(os.devnull, "w", encoding="utf-8") as sink, redirect_stderr(sink):
+            return _run(group, args, {}, False)[0]
+    return _run(group, args, {}, False)[0]
 
 
 @dataclass(frozen=True, slots=True)

@@ -127,6 +127,20 @@ A [background callback](http-responses.md) is best effort. It can start
 before socket delivery. Use durable storage when losing the task would
 lose a business transaction.
 
+## Choose portable fields
+
+Use a string for a UUID and parse it in the application. For a price, choose
+integer minor units or validate decimal text with an explicit scale. Direct
+UUID and Decimal annotations are unsupported as command or HTTP parameters.
+An optional Pydantic input model can parse these fields. Convert them to
+supported public fields before returning a result. A model serializer alone
+does not extend Hug's output projection.
+
+The conversion benchmark reads a file from the command line. The
+[bounded file picker](file-input.md) belongs to standalone forms. An API
+route cannot accept a multipart upload or an arbitrary bytes parameter.
+A file response sends a file in the other direction.
+
 ## Plan for overload
 
 One worker admits 16 callbacks and allows eight more to wait up to

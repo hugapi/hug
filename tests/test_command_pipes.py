@@ -67,6 +67,29 @@ class CommandPipes(unittest.TestCase):
         self.assertEqual(result.stderr, b"")
 
     @unittest.skipUnless(os.name == "posix", "POSIX file descriptors")
+    def test_absent_stderr_keeps_diagnostics_out_of_stdout(self):
+        for arg, code in (("bad", 2), ("rows", 1)):
+            with self.subTest(arg=arg):
+                # No count file, so the rows handler raises after writing its log.
+                result = subprocess.run(
+                    [
+                        "/bin/sh",
+                        "-c",
+                        'exec "$@" 2>&-',
+                        "sh",
+                        sys.executable,
+                        "inventory",
+                        arg,
+                    ],
+                    check=False,
+                    cwd=self.root,
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(result.stdout, b"")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file descriptors")
     def test_absent_stdout_does_not_turn_a_write_into_failure(self):
         (self.root / "count").write_text("1")
         calls = self.root / "calls"
@@ -83,6 +106,7 @@ class CommandPipes(unittest.TestCase):
                         "inventory",
                         arg,
                     ],
+                    check=False,
                     cwd=self.root,
                     capture_output=True,
                     timeout=15,
