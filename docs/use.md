@@ -173,6 +173,15 @@ as `Required[str]` with `Required` imported from `typing`. These contracts
 check which fields may be omitted. They do not pin the server's default value.
 Supply a value explicitly when its exact value matters.
 
+Check the published `required` list for each object. For a required nested
+record whose fields all have defaults, send `{}` for that record even if
+the Python constructor has a factory for it. A list with
+`field(default_factory=list)` can be omitted when its schema permits it.
+Input timestamps use local wall time. An integer default on a float input
+must fit a signed 64-bit integer and be exactly representable as a float.
+Python keeps that integer on omission. Use a float literal such as `2.0`
+when the same field is projected as a strict float result.
+
 Use public fields,
 exact dictionaries and named JSON body arguments. Results can also be
 records or lists of records. Closed schemas must agree on required keys,

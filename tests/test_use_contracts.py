@@ -562,6 +562,136 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
         self.assertEqual(formats["x.price"], "decimal")
         self.assertEqual(formats["x.item"], "uuid")
 
+    def defaults_contract(self):
+        imports = """from datetime import date, datetime, time
+from decimal import Decimal
+from uuid import UUID
+"""
+        (self.root / "estimates.py").write_text(
+            imports
+            + """from dataclasses import dataclass, field
+__all__ = ["estimate"]
+
+@dataclass
+class Line:
+    weight: float = 2
+
+@dataclass
+class Draft:
+    lines: list[Line] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)
+    at: datetime = datetime(2026, 1, 2)
+    day: date = date(2026, 1, 2)
+    start: time = time(9, 30)
+    cost: Decimal = Decimal("1.20")
+    item: UUID = UUID(int=1)
+
+def estimate(draft: Draft) -> str:
+    assert type(draft.cost) is Decimal and type(draft.item) is UUID
+    return f"{draft.at.isoformat()} {draft.day} {draft.start} {draft.cost} {draft.item.int} {sum(line.weight for line in draft.lines):g} {len(draft.labels)}"
+"""
+        )
+        stub = self.root / "estimates.pyi"
+        stub.write_text(
+            imports
+            + """from typing import TypedDict
+
+class Line(TypedDict, total=False):
+    weight: float
+
+class Draft(TypedDict, total=False):
+    lines: list[Line]
+    labels: list[str]
+    at: datetime
+    day: date
+    start: time
+    cost: Decimal
+    item: UUID
+
+def estimate(draft: Draft) -> str: ...
+"""
+        )
+        return stub
+
+    def check_defaults(self, client, schema=None):
+        from datetime import datetime
+        from decimal import Decimal
+        from uuid import UUID
+
+        expected = "2026-01-02T00:00:00 2026-01-02 09:30:00 1.20 1 0 0"
+        self.assertEqual(client.estimate({}), expected)
+        self.assertEqual(
+            client.estimate(
+                {
+                    "lines": [{}, {"weight": 3.5}],
+                    "at": datetime(2026, 2, 1),
+                    "cost": Decimal("0.50"),
+                    "item": UUID(int=4),
+                    "labels": ["tea"],
+                }
+            ),
+            "2026-02-01T00:00:00 2026-01-02 09:30:00 0.50 4 5.5 1",
+        )
+        if schema:
+            submit = client.operation(schema, "post_estimate")
+            self.assertEqual(submit(draft={}).data, expected)
+
+    def test_record_defaults(self):
+        stub = self.defaults_contract()
+        import estimates
+
+        routes = hug.Group()
+        routes.post("/estimate")(estimates.estimate)
+        client = Local(routes, interface=stub)
+        self.check_defaults(client, hug.openapi(routes))
+        for field, invalid in [
+            ("at", "2026-01-02T00:00:00Z"),
+            ("cost", "NaN"),
+            ("cost", "bad"),
+            ("lines", [{}]),
+            ("weight", True),
+            ("weight", 2**53 + 1),
+        ]:
+            doc = hug.openapi(routes)
+            props = doc["paths"]["/estimate"]["post"]["requestBody"]["content"][
+                "application/json"
+            ]["schema"]["properties"]["draft"]["properties"]
+            if field == "weight":
+                props = props["lines"]["items"]["properties"]
+            props[field]["default"] = invalid
+            with (
+                self.subTest(field=field),
+                patch.object(client, "_describe", return_value=doc),
+                patch.object(client, "_submit") as send,
+            ):
+                with self.assertRaises(ValueError):
+                    client.estimate({})
+                send.assert_not_called()
+
+    def test_native_defaults(self):
+        from decimal import Decimal
+        from uuid import UUID
+
+        routes = hug.Group()
+
+        default_item = UUID(int=3)
+
+        @routes.post("/price")
+        def price(amount: Decimal = Decimal("1.20"), item: UUID = default_item) -> str:
+            return f"{amount.quantize(Decimal('0.1'))} {item.int}"
+
+        self.assertEqual(Local(routes, interface=routes).price(), "1.2 3")
+        self.assertEqual(Local(routes).post("/price").data, "1.2 3")
+        for invalid in ("1.20", Decimal("NaN"), Decimal("Infinity")):
+            app = hug.Group()
+
+            @app.post("/bad")
+            def bad(amount: Decimal = invalid) -> str:
+                return str(amount)
+
+            with self.assertRaisesRegex(ValueError, "Decimal default"):
+                hug.openapi(app)
+
     def order_contract(self):
         (self.root / "orders.py").write_text("""from dataclasses import dataclass
 __all__ = ["order"]
@@ -692,6 +822,8 @@ def order(items: list[Input]) -> list[Output]: ...
     def test_record_mcp(self):
         self.stub.write_text((self.root / "receipts.pyi").read_text())
         self.check_quote(self.select("mcp", 'script="receipts.py"'))
+        self.stub.write_text(self.defaults_contract().read_text())
+        self.check_defaults(self.select("mcp", 'script="estimates.py"'))
         self.stub.write_text(self.order_contract().read_text())
         self.check_order(self.select("mcp", 'script="orders.py"'))
         self.stub.write_text(self.slots().read_text())
@@ -757,10 +889,14 @@ def order(items: list[Input]) -> list[Output]: ...
             slot_stub = self.slots()
             import slots
 
+            defaults_stub = self.defaults_contract()
+            import estimates
+
             order_stub = self.order_contract()
             import orders
 
             combined = hug.Group()
+            combined.post("/estimate")(estimates.estimate)
             combined.post("/order")(orders.order)
             combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)
@@ -791,6 +927,7 @@ def order(items: list[Input]) -> list[Output]: ...
                 schema = hug.openapi(combined)
                 read = versioned.operation(schema, "get_shop_v2_stock_item")
                 self.assertEqual(read(item=9).data, 18)
+                self.check_defaults(use.HTTP(url, interface=defaults_stub), schema)
                 self.check_order(use.HTTP(url, interface=order_stub))
                 self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))

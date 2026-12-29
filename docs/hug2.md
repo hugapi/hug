@@ -178,6 +178,12 @@ with `TypedDict` in a client stub. Local, HTTP and MCP check the projected
 shape and restore nested UUID and Decimal values. Use `NotRequired[T]` for
 keys that may be omitted, or `Required[T]` inside a `total=False` record.
 Nullable fields and legacy model reconstruction still need explicit adapters.
+For public parameters and dataclass inputs annotated with `Decimal` or
+`UUID`, declare native Python defaults such as `Decimal("1.20")` or
+`UUID(int=1)`. Hug publishes text in the schema and leaves omitted values
+to Python. A quoted string in the Python signature or a nonfinite Decimal
+now fails during field planning. Earlier builds recommended text, which
+could leave the handler with a string and cause a result projection error.
 
 Install Uvicorn in the same environment. From the directory containing demo.py run
 

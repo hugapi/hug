@@ -103,6 +103,34 @@ def _shape(kind, depth=0, budget=None):
     raise TypeError("Unsupported client record field.")
 
 
+def _input_default(kind, value, name):
+    """Validate the wire representation of an omitted field, never run a factory."""
+    if _rows(kind) or kind in _LISTS:
+        if type(value) is not list or value:
+            raise ValueError(f"{name}: expected an empty list default")
+        return
+    if is_typeddict(kind):
+        raise ValueError(f"{name}: nested records require an explicit object")
+    if kind is float and type(value) is int:
+        _check(int, value, name)
+        if float(value) != value:
+            raise ValueError(f"{name}: expected an exactly representable default")
+        return
+    if kind in _CALENDAR or kind in _FORMATS:
+        from .types import convert
+
+        if type(value) is not str:
+            raise ValueError(f"{name}: expected a textual default")
+        try:
+            converted = convert(kind, value)
+        except (ValueError, ArithmeticError):
+            raise ValueError(f"{name}: invalid default") from None
+        if kind in _CALENDAR and local_iso(converted, name) != value:
+            raise ValueError(f"{name}: expected a local ISO default")
+        return
+    _check(kind, value, name)
+
+
 def described_record(spec, *, result=False):
     """Read closed Hug records without evaluating annotations or resolving references."""
     from ._snapshot import _SCALARS
@@ -154,11 +182,7 @@ def described_record(spec, *, result=False):
                         child = child.copy()
                         default = child.pop("default")
                         field = read(child, depth + 1)
-                        if _record(field):
-                            raise ValueError(
-                                "Use explicit record defaults on the server."
-                            )
-                        _value(field, default, name, result=True)
+                        _input_default(field, default, name)
                     else:
                         field = read(child, depth + 1)
                     fields[name] = NotRequired[field]

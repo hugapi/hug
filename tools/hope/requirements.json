@@ -4360,7 +4360,9 @@
       "tests/test_use_contracts.py::Inventory.test_calendar",
       "tests/test_use_contracts.py::Inventory.test_mounted_version_contract",
       "tests/test_use_contracts.py::Inventory.test_scalar_lists",
+      "tests/test_use_contracts.py::Inventory.test_native_defaults",
       "tests/test_use_contracts.py::Inventory.test_optional_records",
+      "tests/test_use_contracts.py::Inventory.test_record_defaults",
       "tests/test_use_contracts.py::Inventory.test_record_contract",
       "tests/test_use_contracts.py::Inventory.test_record_scalars",
       "tests/test_use_contracts.py::Inventory.test_record_stub_restrictions"

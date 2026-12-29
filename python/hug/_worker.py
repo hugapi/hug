@@ -360,6 +360,9 @@ def _fields(
             and wire_codec(annotation)
             and not (cli and annotation is Path)
         ):
+            from decimal import Decimal
+            from uuid import UUID
+
             from .types import schema_for, uses_context
 
             variable = (
@@ -392,6 +395,17 @@ def _fields(
             if param.default is None:
                 nullable = True
                 param = param.replace(default=empty)
+            if annotation in (Decimal, UUID) and param.default is not empty:
+                # Only the schema needs text. Omission must leave a native
+                # Python value for the handler or dataclass constructor.
+                if type(param.default) is annotation:
+                    if annotation is Decimal and not param.default.is_finite():
+                        raise ValueError(f"{name}: expected a finite Decimal default")
+                    param = param.replace(default=str(param.default))
+                elif name not in overrides:
+                    raise ValueError(
+                        f"{name}: expected a {annotation.__name__} default"
+                    )
             if annotation is number and type(param.default) is int:
                 param = param.replace(default=str(param.default))
             if param.default is not empty and type(param.default) is not str:
