@@ -69,7 +69,7 @@ It does not expose the local queue as a network service.
 `python -I extensions/tasks/examples/kill_write.py` kills a disposable
 worker after a local write and verifies reconciliation without replay.
 `python -I extensions/tasks/examples/refresh.py` requires more than 2 GiB
-free under TMPDIR. It kills a process running two partitions, restarts
+free under TMPDIR and a POSIX host. It kills two worker processes, restarts
 from committed blocks and validates four partitions before publishing
 one local manifest. Both examples clean up their temporary projects.
 
