@@ -124,7 +124,7 @@ class NativeRun(Project):
         )
         self.assertGreater(result.returncode, 0)
         self.assertIn("hug design --web", result.stderr)
-        self.assertRegex(result.stderr, "display|Flutter studio bundle")
+        self.assertRegex(result.stderr, "desktop session|Flutter studio bundle")
         self.assertFalse(result.stdout)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 

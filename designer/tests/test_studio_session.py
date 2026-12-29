@@ -1,5 +1,6 @@
 """Native transport, local history and real saves through the installed editor."""
 
+import importlib.util
 import io
 import socket
 import subprocess
@@ -299,13 +300,20 @@ class Installed(Project):
         )
 
     def test_interrupt_stops_the_trusted_application(self):
+        self.check_interrupt("web")
+
+    @unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
+    def test_interrupt_stops_the_flutter_application(self):
+        self.check_interrupt("flutter_web")
+
+    def check_interrupt(self, surface):
         self.assertEqual(self.source.read_bytes(), self.original)
         with self.connect() as session:
             choice = {
                 "target": 0,
                 "revision": session.request("open", target=0)["revision"],
             }
-            review = session.request("runreview", surface="flutter_web", **choice)
+            review = session.request("runreview", surface=surface, **choice)
             running = session.request(
                 "run", trust=True, approval=review["approval"], **choice
             )

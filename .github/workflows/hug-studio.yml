@@ -8,7 +8,11 @@ on:
     paths:
       - .github/workflows/hug-studio.yml
       - designer/**
-      - flutter/lib/**
+      - flutter/**
+      - tools/build_flutter.sh
+      - tools/build_flutter_wheel.py
+      - tests/test_native_fixtures.py
+      - tests/test_desktop_launch.py
       - crates/hug-author/**
       - crates/hug-cli/src/designer.rs
       - crates/hug-render/**
@@ -31,7 +35,7 @@ jobs:
       group: hug-studio-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ !startsWith(matrix.os, 'macos-') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -137,3 +141,33 @@ jobs:
           python -IB designer/benchmarks/pages.py --nodes 20 --samples 1 > "$RUNNER_TEMP/board-smoke.json"
           python -IB designer/benchmarks/startup.py --files 3 --samples 2
           python -IB designer/benchmarks/session.py --files 3 --fields 2 --edits 2 --reloads 1 --every 2
+
+      - name: Check out Flutter 3.50.1 for Linux client tests
+        if: runner.os == 'Linux'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: flutter/flutter
+          ref: ae9b586f34a8443573f82ef57c3bf914a908cbf7
+          path: .flutter-sdk
+          persist-credentials: false
+          fetch-tags: true
+      - name: Build and exercise the Linux desktop runner and installed Flutter bridge
+        if: runner.os == 'Linux'
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: "true"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          export PATH="$PWD/.flutter-sdk/bin:$PATH"
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb xauth
+          flutter --no-version-check precache --linux --web
+          (cd flutter && flutter --no-version-check pub get --enforce-lockfile)
+          tools/build_flutter.sh
+          python -IB tools/build_flutter_wheel.py --out "$RUNNER_TEMP/renderer"
+          python -m pip install --no-index --no-deps "$RUNNER_TEMP"/renderer/*.whl
+          python -m pip check
+          python -IB -c 'import hug_flutter.runtime'
+          python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
+          python -IB -m unittest discover -s tests -p test_desktop_launch.py -v
+          python -IB designer/tests/test_studio_session.py -v
+          xvfb-run -a python -IB flutter/smoke.py --linux flutter/build/linux/x64/release/bundle/hug_flutter
