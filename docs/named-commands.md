@@ -1,6 +1,6 @@
 # Install a named command
 
-Use [the inventory example](../examples/inventory/) in an environment with
+Use the inventory example in an environment with
 the matching Hug wheel installed. Run these commands at the repository root.
 
 ```sh

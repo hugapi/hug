@@ -66,6 +66,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/linked-journal.md",
     "docs/mcp.md",
     "docs/movement.md",
+    "docs/named-commands.md",
     "docs/nullable.md",
     "docs/objects.md",
     "docs/offline-trial.md",
