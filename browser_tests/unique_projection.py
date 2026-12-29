@@ -144,6 +144,13 @@ def exercise(root, output):
             button.click()
             assert not posts
             page.get_by_label("Taxable").select_option("false")
+            button.click()
+            expect(page.get_by_label("Note mode")).to_be_focused()
+            assert not posts
+            page.get_by_label("Note mode").select_option("value")
+            expect(
+                page.get_by_label("Extra mode").locator("option:checked")
+            ).to_have_text("Default: 5")
             count = page.get_by_label("Count")
             memo = page.get_by_label("Project")
             price = page.get_by_label("Price")

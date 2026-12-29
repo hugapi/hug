@@ -14,6 +14,82 @@ class _LocalTransport extends HttpOverrides {}
 
 void main() {
   testWidgets(
+    'nullable false and zero survive denial and hidden invalid drafts',
+    (tester) async {
+      final submitted = <Node>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PreviewForm(
+                {
+                  'fields': [
+                    {
+                      'label': 'Copies',
+                      'name': 'count',
+                      'type': 'int',
+                      'control': 'number',
+                      'required': false,
+                      'nullable': true,
+                      'numericHint': 4,
+                      'bounds': {
+                        'limits': {'ge': 0},
+                        'requirement': 'at least 0',
+                      },
+                    },
+                    {
+                      'label': 'Proof',
+                      'name': 'flag',
+                      'type': 'bool',
+                      'control': 'select',
+                      'required': false,
+                      'nullable': true,
+                    },
+                  ],
+                  'button': 'Print',
+                },
+                endpoint: Uri.parse('https://example.test/api/print'),
+                submit: (_, values) async {
+                  submitted.add(values);
+                  return 'Access denied.';
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> pick(String key, String value) async {
+        await tap(find.byKey(ValueKey(key)));
+        await tap(find.text(value).last);
+      }
+
+      expect(find.text('Default: 4'), findsOneWidget);
+      await pick('mode:count', 'Enter value');
+      await tester.enterText(find.byType(TextFormField), '-1');
+      await pick('mode:flag', 'Enter value');
+      await pick('flag', 'No');
+      await tap(find.text('Print'));
+      expect(submitted, isEmpty);
+      expect(find.textContaining('Outside limits.'), findsOneWidget);
+      await pick('mode:count', 'Send None');
+      await tap(find.text('Print'));
+      expect(submitted.single, {'count': null, 'flag': false});
+      expect(find.text('Access denied.'), findsOneWidget);
+      await pick('mode:count', 'Enter value');
+      expect(find.text('-1'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '0');
+      await tap(find.text('Print'));
+      expect(submitted.last, {'count': 0, 'flag': false});
+      expect(find.text('0'), findsOneWidget);
+    },
+  );
+  testWidgets(
     'nullable fields distinguish empty, omitted, literal and null values',
     (tester) async {
       final submitted = <Node>[];
@@ -64,6 +140,10 @@ void main() {
         await tap(find.text(value).last);
       }
 
+      await tap(find.text('Send'));
+      expect(submitted, isEmpty);
+      expect(find.text('Required'), findsOneWidget);
+      await pick('mode:note', 'Enter value');
       await tap(find.text('Send'));
       expect(submitted.single, {'note': ''});
       await tester.enterText(find.byType(TextFormField), 'draft');

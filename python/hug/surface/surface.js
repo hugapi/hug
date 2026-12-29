@@ -557,8 +557,15 @@ function fields(spec, parent, submit) {
     let mode;
     if (f.nullable) {
       mode = el("select", el("label", form, f.label + " mode"));
-      if (!f.required)
-        el("option", mode, "Use Python default").value = "default";
+      mode.required = f.required;
+      if (f.required) el("option", mode, "Choose how to send").value = "";
+      else {
+        const caption =
+          f.numericHint === undefined
+            ? "Use Python default"
+            : "Default: " + f.numericHint;
+        el("option", mode, caption).value = "default";
+      }
       el("option", mode, "Enter value").value = "value";
       el("option", mode, "Send None").value = "none";
     }

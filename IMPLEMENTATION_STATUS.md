@@ -1,6 +1,10 @@
 # Implementation status
 
 **Bespoke applications · partial, experimental.** The [acceptance matrix](docs/unique-apps.md) separates the eight local trials, independent review findings, simulated phones and unverified platforms. The two HOPE-9999 proposals are drafts.
+The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
+omission, an explicit None and typed values for public scalar inputs and
+choices. Projection stays import-free. The form needs an explicit route
+before submission.
 
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and

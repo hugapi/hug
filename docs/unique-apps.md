@@ -9,7 +9,7 @@ activate a beta, publish a package or sign with personal keys.
 | --- | --- | --- |
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. AOSP upgrades 5 through 9, cold boots, search, delete, Undo and continued typing passed. |
-| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields. Existing interfaces still have their own representations. |
+| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields, including nullable values. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
@@ -836,15 +836,14 @@ manual CI matrix now also builds Pulse. Hosted execution remains untested.
 
 ### Public choice fields
 
-A non-nullable string Literal or supported string-valued enum projects
+A string Literal or supported string-valued enum projects
 to a select field with type `choice`. A component can declare the same
 binding with a list of distinct nonblank text values in `choices`. No
 default value is added to the document. Leaving an optional select
 unchanged omits that argument. A required select starts without a value.
 The wire value is a string, including an option such as "true". Studio
 can edit labels and hints. A text area override cannot remove the choices.
-Unsupported nullable selects and options with control characters require
-an explicit interface. The action remains responsible for checking inputs.
+Options with control characters require an explicit interface. The action remains responsible for checking inputs.
 
 ```python
 from typing import Literal
@@ -973,6 +972,45 @@ alias selection, including stale and unscoped review rejection.
 QT_QPA_PLATFORM=offscreen python -I -m unittest discover -s tests -p test_project_alias.py
 ```
 
+### Nullable inputs
+
+A proof request can use the shop's normal quantity, leave the quantity
+undecided or specify a number. Keep those choices in the Python signature.
+
+```python
+from typing import Annotated, Literal
+import hug
+
+def proof(
+    note: str | None,
+    copies: Annotated[int, hug.Range(ge=1)] | None = 3,
+    finish: Literal["none", "gloss"] | None = "gloss",
+):
+    return dict(note=note, copies=copies, finish=finish)
+```
+
+Run `hug inspect app.py:proof --surface` on this source. The first field
+has both `required: true` and `nullable: true`. The first flag requires a
+key in the submitted object. The second permits JSON null. An explicitly
+composed form uses the same two booleans. Omitting `nullable` preserves
+older controls. Studio can relabel the fields and change text to multiline
+without changing the signature or either flag.
+
+| Choice | Request | Result for the example |
+| --- | --- | --- |
+| Send None for Note, leave the other defaults | `{"note":null}` | Three glossy copies, no note |
+| Enter value for Note and leave it empty, send None for Copies | `{"note":"","copies":null}` | Empty text, quantity undecided |
+| Enter values for all three | `{"note":"Draft","copies":2,"finish":"none"}` | Two copies with the literal finish "none" |
+
+Without a default the user must first choose a mode. Selecting a default
+omits the key. A public integer default can appear as a numeric hint.
+Sending None bypasses the inactive editor's local limits. Switching back
+restores its draft. Enter value applies the field's rules to the typed
+value, including an empty string. Python checks requests independently.
+A journal entry always needs a label and integer cents. Its fields cannot
+be nullable. This trial covers public scalar and text-choice controls.
+Dates, lists, dependencies and private inputs remain outside this projection.
+
 ### Public scalar limits
 
 A form projected from source now carries numeric ranges and text lengths.
@@ -998,7 +1036,7 @@ the scalar, numeric limits and checked requirement text. Only the matching
 field type is allowed. Integer endpoints must be exact in JavaScript
 (absolute value below 2⁵³). Currency controls check integer cents after
 conversion. Length counts Unicode code points, including spaces and
-combining marks. Empty optional controls still omit the argument so
+combining marks. Empty non-nullable optional controls still omit the argument so
 Python supplies its default. A client can skip these controls entirely,
 so declare the rules on the Python handler as well.
 

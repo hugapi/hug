@@ -183,6 +183,35 @@ class FormProjection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save(model, self.root / "bad.json")
 
+    def test_journal_cannot_queue_null_transactions(self):
+        form = inferred(
+            json.loads(self.inspect("options", "--json", "--presentation").stdout)
+        )
+        form.update(kind="register", items=[], action="/api/record")
+        form["fields"] = [
+            {
+                "name": "label",
+                "label": "Item",
+                "type": "str",
+                "required": True,
+                "control": "text",
+            },
+            {
+                "name": "cents",
+                "label": "Amount",
+                "type": "int",
+                "required": True,
+                "control": "number",
+                "nullable": True,
+            },
+        ]
+        model = json.loads(self.inspect("notes", "--surface").stdout)
+        model["root"]["children"][1] = form
+        with self.assertRaisesRegex(ValueError, "Register entries"):
+            save(model, self.root / "invalid.json")
+        form["fields"][1]["nullable"] = False
+        save(model, self.root / "valid.json")
+
     def test_denials_without_source_values(self):
         for name, flags in (
             ("hidden", []),

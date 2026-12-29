@@ -468,7 +468,7 @@ class _FormState extends State<PreviewForm> {
     if (field['nullable'] != true) return editor(field);
     final String name = field['name'];
     final optional = field['required'] == false;
-    final mode = modes[name] ?? (optional ? 'default' : 'value');
+    final mode = modes[name] ?? (optional ? 'default' : '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -477,12 +477,27 @@ class _FormState extends State<PreviewForm> {
           key: ValueKey('mode:$name'),
           initialValue: mode,
           isExpanded: true,
+          validator: (selected) => selected == '' ? 'Required' : null,
+          autovalidateMode: AutovalidateMode.onUserInteractionIfError,
           decoration: InputDecoration(labelText: "${field['label']} mode"),
           items: [
             if (optional)
-              const DropdownMenuItem(
+              DropdownMenuItem(
                 value: 'default',
-                child: Text('Use Python default'),
+                child: Text(
+                  field['numericHint'] == null
+                      ? 'Use Python default'
+                      : 'Default: ${field["numericHint"]}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )
+            else
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Choose how to send',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             const DropdownMenuItem(value: 'value', child: Text('Enter value')),
             const DropdownMenuItem(value: 'none', child: Text('Send None')),
