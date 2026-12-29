@@ -124,6 +124,7 @@ class TestClient:
             bridge = stack.enter_context(AsyncBridge())
             bridge.in_process = True
             bridge.legacy_http = self.legacy_http
+            bridge.documents = set()
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
@@ -131,6 +132,7 @@ class TestClient:
                 e for e in bindings(self.app) if e.version is not None
             )
             routes = _routes(self.app, bridge)
+            self._documents = frozenset(bridge.documents)
             router = _native.fixture_routes(routes)
             stack.enter_context(resources(registered(self.app), bridge))
             self._router = router
@@ -185,7 +187,12 @@ class TestClient:
             if self._versioned:
                 path = version_path(path, pairs, self.default_version, self._versioned)
             content, pairs = decode(
-                content or b"", pairs, self.app, method.lower(), path.partition("?")[0]
+                content or b"",
+                pairs,
+                self.app,
+                method.lower(),
+                path.partition("?")[0],
+                documents=self._documents,
             )
         except ValueError:
             return TestResponse(400, Message(), b"")

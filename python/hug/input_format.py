@@ -62,13 +62,73 @@ def upload(value, *, context=None):
 upload.__hug_codec__ = True
 
 
-def decode(content, pairs, app, method, path):
+def _legacy_body(value, *, context=None):
+    """Unwrap a JSON document or decode the existing multipart representation."""
+    import json
+
+    if value.startswith("json:"):
+        return json.loads(value[5:])
+    return upload(value)
+
+
+_legacy_body.__hug_codec__ = True
+
+
+def _document(content):
+    import json
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate JSON key.")
+        return result
+
+    if len(content) > 65536:
+        raise ValueError("Body exceeds 64 KiB.")
+    # Bound the decoder stack before parsing, including on Python builds
+    # where the JSON accelerator accepts very deeply nested containers.
+    depth = 0
+    quoted = escaped = False
+    for char in content:
+        if escaped:
+            escaped = False
+        elif quoted and char == 92:
+            escaped = True
+        elif char == 34:
+            quoted = not quoted
+        elif not quoted and char in b"{[":
+            depth += 1
+            if depth > 64:
+                raise ValueError("JSON nesting exceeds 64 levels.")
+        elif not quoted and char in b"}]":
+            depth -= 1
+    try:
+        document = json.loads(content.decode(), object_pairs_hook=unique)
+        value = json.dumps(document, allow_nan=False, ensure_ascii=False)
+        encoded = json.dumps({"body": "json:" + value}, ensure_ascii=False).encode()
+    except RecursionError:
+        raise ValueError("JSON nesting exceeds decoder limits.") from None
+    if len(encoded) > 65536:
+        raise ValueError("Decoded body exceeds 64 KiB.")
+    return encoded
+
+
+def decode(content, pairs, app, method, path, *, documents=()):
     import base64
     import json
 
     media = [v for k, v in pairs if k.lower() == "content-type"]
     if len(media) > 1:
         raise ValueError("Duplicate content type.")
+    if (
+        media
+        and method == "post"
+        and path in documents
+        and media[0].partition(";")[0].strip().lower() == "application/json"
+    ):
+        return _document(content), [
+            (k, v) for k, v in pairs if k.lower() != "content-length"
+        ]
     decoder = (
         vars(app).get("__hug_inputs__", {}).get(media[0].strip().lower())
         if media

@@ -121,6 +121,22 @@ This also applies to application errors matching that shape. Duplicate or
 unaddressed errors stay in list form. Use an explicit offset for new APIs.
 Keep `hug.type(error_text=...)` messages suitable for public display.
 
+Use `with hug.test.Client(app) as client:` to reuse a single router and
+lifespan across calls. Outside the block each request opens and closes its own
+lifespan. A response has `status` such as `"200 OK"`, numeric `status_code`,
+`headers_dict` and `data`. This adapter accepts relative paths, query_string
+and GET field dictionaries. For other hosts or schemes use ASGI.
+
+In legacy HTTP mode a required untyped `request` receives the current
+request. Use `request: hug.directives.request` for explicit injection.
+A fixed POST route with a single untyped `body` receives the entire JSON
+document or multipart fields. The document and its encoded envelope each
+have a 64 KiB limit. Duplicate keys and nesting beyond 64 levels are refused.
+Prefer typed public fields for schema generation. An untyped `hug_timer`
+receives elapsed seconds through `float(hug_timer)` in managed Python calls
+and legacy HTTP. Its default sets rounding precision. New code can annotate
+a timer explicitly with `hug.directives.Timer`.
+
 ## Reference and migration matrix
 
 | Area | Available | Remaining differences |
@@ -212,7 +228,7 @@ The case baseline in `tools/hug2/cases.json` records exact observed outcomes.
 full report intentionally returns 1 while differences remain. The inventory
 counts 74 archived example files, 56 Python files and public candidates from
 29 framework modules. Decorators and imports are syntax evidence. Dynamic
-exports and wildcard imports need runtime review. The 16 example probes
+exports and wildcard imports need runtime review. The 23 example probes
 use the archived source unchanged. The remaining Python files include support
 modules and examples without an independent probe.
 
@@ -220,13 +236,14 @@ modules and examples without an independent probe.
 | --- | --- |
 | Local binding, options, CLI object, PNG, static file, movie bytes | These probes match, including local lifecycle and mapped validation errors. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
 | Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. |
+| Hello world, Unicode, JSON POST, birthday tests and three quick-start files | Match. The quick-start fixtures freeze the timer and check local calls plus available HTTP routes. The archived tests import Falcon status strings. |
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | The archived module also declares untyped login inputs. The native planner refuses them. Use explicit typed fields and credential verifiers. Denial is 403 without a Basic challenge. |
 | Per-route wildcard CORS | Use exact origins with CORSMiddleware. |
 | SQLAlchemy | The untyped data parameter blocks the archived app. Move transaction lifetime to a request provider and project public fields. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 
-Seventeen of twenty observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+Twenty-four of twenty-seven observations match, including four local probes. The unchanged source delta is zero. Each legacy HTTP probe keeps its request
 and uses the compatibility test helper. The selected dependency pins are
 fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
 They are optional to the installed Hug 3 framework. The managed tutorial

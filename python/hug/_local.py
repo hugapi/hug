@@ -144,6 +144,10 @@ def _invocation(
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
                 hint = p.annotation
+                if name == "hug_timer" and hint is p.empty and directives:
+                    from .directives import Timer
+
+                    hint = Timer
                 if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                     continue
                 if getattr(hint, "directive", False):

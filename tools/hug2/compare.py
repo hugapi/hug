@@ -16,6 +16,13 @@ from unittest.mock import patch
 BASE = "c588961850408aa1956296125e0132acd9fd84d7"
 HERE = Path(__file__).resolve()
 CASES = {
+    "quick_start/first_step_1": [],
+    "quick_start/first_step_2": [("/happy_birthday", {"name": "HUG", "age": "1"})],
+    "quick_start/first_step_3": [("/happy_birthday", {"name": "HUG", "age": "1"})],
+    "post_body_example": [("/post_here", {"body": {"one": "two"}})],
+    "test_happy_birthday": [],
+    "hello_world": [("/hello", {})],
+    "unicode_output": [("/unicode_response", {})],
     "happy_birthday": [
         ("/happy_birthday", {"name": "HUG", "age": "1"}),
         ("/happy_birthday", {"name": "HUG", "age": "x"}),
@@ -196,6 +203,10 @@ def probe(key, old):
     module = importlib.import_module(
         "demo.app" if key.endswith("demo/app") else path.stem
     )
+    if key == "test_happy_birthday":
+        module.tests_happy_birthday()
+        module.tests_season_greetings()
+        return ["tests_happy_birthday", "tests_season_greetings"]
     if key == "authentication":
         # Take the public demonstration pair from the pinned example itself.
         verify = next(
@@ -212,6 +223,9 @@ def probe(key, old):
     if key == "cli_object":
         return hug.test.cli(module.GIT.push)
     results = []
+    if key.startswith("quick_start/"):
+        hug.directives.python_timer = lambda: 0.0
+        results.append(module.happy_birthday("HUG", "1"))
     with patch.object(
         requests,
         "get",

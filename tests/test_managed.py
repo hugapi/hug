@@ -247,6 +247,51 @@ class Managed(unittest.TestCase):
             ]["application/json"]["schema"]
             self.assertEqual(schema["properties"]["values"]["items"]["type"], "integer")
 
+    def test_legacy_client(self):
+        app = hug.Group()
+        events = []
+
+        @app.lifespan
+        def lifespan():
+            events.append("start")
+            yield
+            events.append("stop")
+
+        @app.get("/hello")
+        def hello(request, name: str):
+            return [request.path, name]
+
+        @app.post("/echo")
+        def echo(body):
+            events.append("body")
+            return body
+
+        with hug.test.Client(app) as client:
+            r = client.get("hello", query_string="name=HUG")
+            self.assertEqual(
+                (r.status, r.status_code, r.data), ("200 OK", 200, ["/hello", "HUG"])
+            )
+            self.assertEqual(
+                client.get("hello", name="HUG", request="fake").status_code, 400
+            )
+            value = {"bytes": {"bytes": "plain"}, "items": [1, None]}
+            self.assertEqual(client.post("echo", body=value).data, value)
+            for raw in [
+                b'{"x":1,"x":2}',
+                b"[NaN]",
+                b"[" * 2000 + b"]" * 2000,
+                b" " * 65537,
+            ]:
+                self.assertEqual(
+                    client.post(
+                        "echo", body=raw, headers={"Content-Type": "application/json"}
+                    ).status_code,
+                    400,
+                )
+            with self.assertRaisesRegex(ValueError, "hosts"):
+                client.get("hello", host="example.org")
+        self.assertEqual(events, ["start", "body", "stop"])
+
     def test_legacy_http(self):
         from datetime import datetime
 

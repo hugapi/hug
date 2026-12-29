@@ -163,6 +163,177 @@
     ],
     "match": true
   },
+  "quick_start/first_step_1": {
+    "oracle": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      }
+    ],
+    "candidate": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      }
+    ],
+    "match": true
+  },
+  "quick_start/first_step_2": {
+    "oracle": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      },
+      [
+        200,
+        {
+          "message": "Happy 1 Birthday HUG!",
+          "took": 0.0
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      },
+      [
+        200,
+        {
+          "message": "Happy 1 Birthday HUG!",
+          "took": 0.0
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "quick_start/first_step_3": {
+    "oracle": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      },
+      [
+        200,
+        {
+          "message": "Happy 1 Birthday HUG!",
+          "took": 0.0
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      {
+        "message": "Happy 1 Birthday HUG!",
+        "took": 0.0
+      },
+      [
+        200,
+        {
+          "message": "Happy 1 Birthday HUG!",
+          "took": 0.0
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "post_body_example": {
+    "oracle": [
+      [
+        200,
+        {
+          "one": "two"
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "one": "two"
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "test_happy_birthday": {
+    "oracle": [
+      "tests_happy_birthday",
+      "tests_season_greetings"
+    ],
+    "candidate": [
+      "tests_happy_birthday",
+      "tests_season_greetings"
+    ],
+    "match": true
+  },
+  "hello_world": {
+    "oracle": [
+      [
+        200,
+        "Hello Worlds for Bacon?!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Hello Worlds for Bacon?!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "unicode_output": {
+    "oracle": [
+      [
+        200,
+        {
+          "data": [
+            "\u03a4\u03b7 \u03b3\u03bb\u03ce\u03c3\u03c3\u03b1 \u03bc\u03bf\u03c5 \u03ad\u03b4\u03c9\u03c3\u03b1\u03bd \u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ae"
+          ]
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "data": [
+            "\u03a4\u03b7 \u03b3\u03bb\u03ce\u03c3\u03c3\u03b1 \u03bc\u03bf\u03c5 \u03ad\u03b4\u03c9\u03c3\u03b1\u03bd \u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ae"
+          ]
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
   "happy_birthday": {
     "oracle": [
       [

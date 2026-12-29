@@ -1341,6 +1341,24 @@ def _handler(
     from ._providers import plan as provider_plan
 
     function = raw(function)
+    if binding and binding.http and getattr(await_result, "legacy_http", False):
+        from .directives import Timer, request
+
+        signature = signature.replace(
+            parameters=[
+                p.replace(annotation=Timer)
+                if p.name == "hug_timer"
+                and p.annotation is p.empty
+                and p.name not in binding.provide
+                else p.replace(annotation=request)
+                if p.name == "request"
+                and p.annotation is p.empty
+                and p.default is p.empty
+                and p.name not in binding.provide
+                else p
+                for p in signature.parameters.values()
+            ]
+        )
     injections = [
         p
         for p in signature.parameters.values()
@@ -1475,7 +1493,15 @@ def _adapter(
         and "body" in signature.parameters
         and signature.parameters["body"].annotation is inspect.Parameter.empty
     ):
-        from .input_format import upload
+        from .input_format import _legacy_body, upload
+
+        if getattr(await_result, "legacy_http", False):
+            if "{" in binding.name or len(signature.parameters) != 1:
+                raise ValueError(
+                    "Use a single untyped body on a fixed POST path or annotate hug.input_format.upload."
+                )
+            await_result.documents.add(binding.name)
+            upload = _legacy_body
 
         signature = signature.replace(
             parameters=[

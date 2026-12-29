@@ -1,18 +1,67 @@
 """Legacy HTTP test spelling, backed by the real in-process router."""
 
+from contextlib import nullcontext
 from functools import partial
+from http import HTTPStatus
 from types import SimpleNamespace
 
 from ._client import TestClient
 
 
-def call(method, api_or_module, url, body=None, headers=None, params=None, **kwargs):
+class Client:
+    """Reuse a router and application lifespan inside a with block."""
+
+    def __init__(self, api_or_module):
+        self.app = TestClient(api_or_module, legacy_http=True)
+        self._active = False
+
+    def __enter__(self):
+        self.app.__enter__()
+        self._active = True
+        return self
+
+    def __exit__(self, *exc):
+        self._active = False
+        return self.app.__exit__(*exc)
+
+    def __getattr__(self, name):
+        if name in ("get", "post", "put", "delete", "patch", "head", "options"):
+            return partial(call, name.upper(), self)
+        raise AttributeError(name)
+
+
+def call(
+    method,
+    api_or_module,
+    url,
+    body=None,
+    headers=None,
+    params=None,
+    query_string="",
+    scheme="http",
+    host=None,
+    **kwargs,
+):
+    if scheme != "http" or host not in (None, "127.0.0.1:0"):
+        raise ValueError("Use hug.asgi.Application to test other hosts or schemes.")
+    if not url.startswith("/"):
+        url = "/" + url
+    if query_string:
+        url += ("&" if "?" in url else "?") + query_string.removeprefix("?")
+    values = {**(params or {}), **kwargs}
     options = {}
-    if body is not None:
+    if method.upper() == "GET" and isinstance(body, dict):
+        if values.keys() & body.keys():
+            raise ValueError("Duplicate GET input.")
+        values.update(body)
+    elif body is not None:
         options["content" if isinstance(body, (bytes, str)) else "json"] = body
-    with TestClient(api_or_module, legacy_http=True) as client:
+    target = (
+        api_or_module if isinstance(api_or_module, Client) else Client(api_or_module)
+    )
+    with nullcontext(target.app) if target._active else target.app as client:
         response = client.request(
-            method, url, headers=headers, params={**(params or {}), **kwargs}, **options
+            method, url, headers=headers, params=values, **options
         )
     media = response.headers.get("content-type", "")
     data = response.content
@@ -20,10 +69,14 @@ def call(method, api_or_module, url, body=None, headers=None, params=None, **kwa
         data = response.json()
     elif media.startswith("text/"):
         data = response.text
+    code = response.status_code
+    phrase = HTTPStatus(code).phrase if code in HTTPStatus._value2member_map_ else ""
     return SimpleNamespace(
-        status=response.status_code,
+        status=f"{code} {phrase}".strip(),
+        status_code=code,
         data=data,
-        headers_dict=dict(response.headers.items()),
+        headers_dict={k.lower(): v for k, v in response.headers.items()},
+        headers=list(response.headers.items()),
         content_type=media,
     )
 
@@ -33,6 +86,8 @@ post = partial(call, "POST")
 put = partial(call, "PUT")
 patch = partial(call, "PATCH")
 delete = partial(call, "DELETE")
+head = partial(call, "HEAD")
+options = partial(call, "OPTIONS")
 
 
 def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
