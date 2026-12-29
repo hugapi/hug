@@ -425,7 +425,7 @@ class Forms:
         return result
 
 
-def native(forms):
+def native(forms, *, publication=False):
     application = HERE / "linux" / "hug_studio_flutter"
     if not application.is_file():
         raise StudioError("This preview bundle has no native Flutter build.")
@@ -436,7 +436,10 @@ def native(forms):
     # The client owns no listener. Only this private child can send framed
     # messages, and the installed editor rechecks every write.
     with subprocess.Popen(
-        [application], cwd=HERE, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        [application, "publication"] if publication else [application],
+        cwd=HERE,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
     ) as child:
         try:
             for line in child.stdout:

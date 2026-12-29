@@ -3883,7 +3883,7 @@
     "category": "normative",
     "description": "Walk static hosting, reload and reviewed edits in a browser.",
     "source": [
-      "designer/hug_studio/website.py",
+      "designer/hug_studio/publication.py",
       "website/app.py"
     ],
     "suite": "browser",

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
+import 'publication.dart';
 import 'reset_button.dart';
 import 'pages.dart';
 import 'explorer.dart';
@@ -20,15 +21,18 @@ const ink = Color(0xff153b60);
 const muted = Color(0xff46627a);
 const line = Color(0xffd0dfed);
 
-void main() {
+void main([List<String> args = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
   final semantics = SemanticsBinding.instance.ensureSemantics();
   AppLifecycleListener(onDetach: semantics.dispose);
-  runApp(Studio(request: bridge.request));
+  runApp(
+    Studio(request: bridge.request, publication: args.contains('publication')),
+  );
 }
 
 class Studio extends StatelessWidget {
-  const Studio({super.key, required this.request});
+  const Studio({super.key, required this.request, this.publication = false});
+  final bool publication;
   final Request request;
 
   @override
@@ -50,7 +54,9 @@ class Studio extends StatelessWidget {
       ),
     ),
     builder: (_, child) => LaunchStatus(child: child!),
-    home: Editor(request: request),
+    home: publication
+        ? Publication(request: request)
+        : Editor(request: request),
   );
 }
 

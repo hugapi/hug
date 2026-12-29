@@ -19,6 +19,42 @@ from pathlib import Path
 from hug._site_plan import entry, local, matches, plan
 
 
+def project_revision(path, source):
+    """Invalidate confirmation when a local module or site input changes."""
+    revision = hashlib.sha256(source)
+
+    def fail(error):
+        raise error
+
+    for folder, dirs, files in os.walk(path.parent, onerror=fail):
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if not d.startswith(".")
+            and d not in {"__pycache__", "node_modules"}
+            and Path(folder, d) != path.parent / "dist"
+        )
+        for name in sorted(files):
+            item = Path(folder, name)
+            if item == path or item.suffix.lower() not in {
+                ".py",
+                ".toml",
+                ".html",
+                ".jinja",
+                ".jinja2",
+                ".md",
+                ".css",
+                ".js",
+            }:
+                continue
+            if item.is_symlink() or not item.is_file():
+                raise ValueError(f"Choose a regular project file for {name}")
+            revision.update(os.fsencode(item.relative_to(path.parent)) + b"\0")
+            with item.open("rb") as handle:
+                revision.update(hashlib.file_digest(handle, "sha256").digest())
+    return revision
+
+
 def model(path):
     if path.is_symlink():
         raise ValueError("Reopen a real file")
@@ -26,7 +62,7 @@ def model(path):
     encoding = tokenize.detect_encoding(io.BytesIO(source).readline)[0]
     rows = plan(path)
     originals = {path: source}
-    revision = hashlib.sha256(source)
+    revision = project_revision(path, source)
     decoded = source.decode(encoding)
     codec = "utf8" if encoding == "utf-8-sig" else encoding
     literals = {}
@@ -111,6 +147,8 @@ def action(file, data):
     if state["revision"] != data["revision"]:
         raise ValueError("Source changed. Reopen before saving or exporting.")
     if op == "export":
+        if data.get("changes") or data.get("path") or data.get("heading"):
+            raise ValueError("Save changes or reopen before exporting.")
         if data.get("trusted") is not True or data["mode"] not in ("static", "hybrid"):
             raise ValueError("Confirm trust in the saved project first.")
         result = subprocess.run(
@@ -132,6 +170,8 @@ def action(file, data):
         if result.returncode:
             raise ValueError(result.stderr[-1500:])
         return {**state, "message": result.stdout[-500:]}
+    if op == "save" and data.get("heading") and not data.get("path"):
+        raise ValueError("Enter the URL for the new page.")
     if op != "save":
         raise ValueError("Unknown edit")
     edits = data["changes"]
@@ -180,7 +220,7 @@ def action(file, data):
         ).encode("ascii", errors="backslashreplace")
     if target == file:
         ast.parse(candidate)
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".hug-save-") as tmp:
         new = Path(tmp) / target.name
         new.write_bytes(candidate)
         new.chmod(target.stat().st_mode & 0o777)
@@ -287,8 +327,37 @@ def main():
     parser = argparse.ArgumentParser(prog="hug design")
     parser.add_argument("action")
     parser.add_argument("--site", action="store_true")
+    surface = parser.add_mutually_exclusive_group()
+    surface.add_argument("--native", action="store_true")
+    surface.add_argument("--web", action="store_true")
     parser.add_argument("target")
     args = parser.parse_args()
+    if args.native:
+        try:
+            from .launch import native
+            from .session import StudioError
+        except ImportError:
+            parser.error("Install the Flutter Studio wheel for --native or use --web.")
+        file = entry(args.target)
+
+        class Project:
+            def request(self, **data):
+                try:
+                    return action(file, data)
+                except (
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                    OSError,
+                    SyntaxError,
+                    subprocess.TimeoutExpired,
+                ) as exc:
+                    raise StudioError(str(exc)) from exc
+
+        try:
+            sys.exit(native(Project(), publication=True))
+        except StudioError as exc:
+            parser.error(str(exc))
     with HTTPServer(("127.0.0.1", 0), Studio) as server:
         server.file = entry(args.target)
         server.host = f"127.0.0.1:{server.server_port}"

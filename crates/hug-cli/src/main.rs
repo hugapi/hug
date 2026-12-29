@@ -301,7 +301,7 @@ fn dispatch() -> Result<u8, String> {
         || action == "design" && words.iter().any(|s| s == "--site")
     {
         let module = if action == "design" {
-            "hug_studio.website"
+            "hug_studio.publication"
         } else {
             "hug._website"
         };
