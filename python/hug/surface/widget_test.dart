@@ -533,7 +533,7 @@ void main() {
     await tester.ensureVisible(find.byTooltip('Undo'));
     await tester.tap(find.byTooltip('Undo'));
     await waitStatus(tester, 'Saved on this device');
-    expect(CollectionStore(file).open('notebook', seed).single['body'], 'Plu');
+    expect(CollectionStore(file).open('notebook', seed).single['body'], 'Pl');
   });
   testWidgets('notebook shortcuts, resizing and reversible deletion', (
     tester,
@@ -597,5 +597,76 @@ void main() {
       CollectionStore(file).open('notebook', seed).single['body'],
       'Pear tree',
     );
+  });
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    for (final index in [1, 2]) {
+      testWidgets(
+        'field $index undo stays within the selected note on $platform',
+        (tester) async {
+          final file = notes()
+            ..writeAsStringSync(
+              '[{"title":"A","body":"Alpha"},{"title":"B","body":"Beta"}]',
+            );
+          await tester.pumpWidget(pocket(file));
+          final input = find.byType(TextField).at(index);
+          await tester.enterText(input, 'Private edit');
+          await tester.pump(const Duration(seconds: 1));
+          await waitStatus(tester, 'Saved on this device');
+          await tester.tap(find.text('B'));
+          await tester.pumpAndSettle();
+          await tester.tap(input);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pumpAndSettle();
+          await waitStatus(tester, 'Saved on this device');
+          expect(CollectionStore(file).open('notebook', seed).last, {
+            'title': 'B',
+            'body': 'Beta',
+          });
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+  }
+  testWidgets('reading shortcuts and deletion survive a burst of typing', (
+    tester,
+  ) async {
+    final file = notes()
+      ..writeAsStringSync(
+        '[{"title":"A","body":"Alpha"},{"title":"B","body":"Beta"}]',
+      );
+    await tester.pumpWidget(pocket(file));
+    final body = find.byType(TextField).last;
+    await tester.tap(body);
+    await tester.tap(find.text('Read'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byType(TextField).first)
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('Delete note'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    for (var i = 1; i <= 65; i++) {
+      await tester.enterText(body, 'Beta${'x' * i}');
+      await tester.pump();
+    }
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+    }
+    await waitStatus(tester, 'Saved on this device');
+    expect(CollectionStore(file).open('notebook', seed).first['body'], 'Alpha');
+    expect(tester.widget<TextField>(body).controller!.text, 'Alpha');
   });
 }

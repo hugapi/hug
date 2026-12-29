@@ -26,7 +26,7 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
@@ -589,10 +589,29 @@ host with Bubblewrap, system AT-SPI and Spectacle.
 ### Native notebook controls
 
 At 760 logical pixels of available width, the note strip becomes a list
-with excerpts alongside the editor. Use Ctrl (Command on macOS) with F
+with excerpts alongside the editor. Use Ctrl (Command on macOS and iOS) with F
 for search or N for a new note while working in the notebook. Enter in
 search selects the first result. Select body text and use Ctrl/Command+B
 or I to toggle bold or italic. Read renders simple, non-nested spans.
 Confirm deletion in the dialog. Undo and Redo in the toolbar include
-note creation and deletion and restore the affected note. This history
-lasts until close. Only the current collection is persisted.
+note creation and deletion and restore the affected note. The toolbar keeps
+up to 60 changes until close. It groups consecutive single-character
+length changes within 800 ms in one field. Keyboard text undo stays
+local to the open field. Only the current collection is persisted.
+
+An independent review of 28484f54 through 36aa8fa1 confirmed the earlier
+resize, dependency, HTTP 204 and Studio warning fixes within the tested
+scope. It found that field undo could copy text between notes. Regression
+tests reproduced the overwrite for title and body on both Linux and
+Android widget targets. The repair resets Flutter field history on note
+or snapshot changes and keeps it through resize. Tests also cover search
+from Read mode and undoing deletion after 65 typed characters. A busy
+file lock gets three bounded retries. A crash can leave a plaintext
+snapshot in a private `.hug-write-*` staging directory. Protect the entire
+app data directory as sensitive. Local storage is not encrypted by Hug.
+
+A separate Linux trial upgraded build 5 to 7 and rolled back. AOSP
+upgraded 6 to 7, filtered by body text, appended “today” and reopened
+the new edit after guest power-off. Delete and Undo restored the note.
+Those builds predate the field undo repair. For another build, pass its
+number via `--current-build` to the Linux harness.

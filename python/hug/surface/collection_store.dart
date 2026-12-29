@@ -100,7 +100,17 @@ class CollectionStore {
     _regularOrAbsent(lockFile);
     final handle = await lockFile.open(mode: FileMode.append);
     try {
-      await handle.lock(FileLock.exclusive);
+      // Brief contention should lead to a fresh baseline check. Never
+      // wait indefinitely for a different process to release its lock.
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await handle.lock(FileLock.exclusive);
+          break;
+        } on FileSystemException {
+          if (attempt == 3) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 25 << attempt));
+        }
+      }
       // An interrupted write must never truncate the last confirmed file.
       final scratch = await file.parent.createTemp('.hug-write-');
       try {

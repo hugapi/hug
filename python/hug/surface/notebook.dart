@@ -32,7 +32,13 @@ class _NotebookState extends State<Notebook> {
       search = TextEditingController();
   final titleFocus = FocusNode(),
       bodyFocus = FocusNode(),
-      searchFocus = FocusNode();
+      searchFocus = FocusNode(),
+      modeFocus = FocusNode();
+  int generation = 0;
+  bool get commandKey => switch (Theme.of(context).platform) {
+    TargetPlatform.macOS || TargetPlatform.iOS => true,
+    _ => false,
+  };
   bool reading = false;
   static final markup = RegExp(r'\*\*([^*]+)\*\*|_([^_]+)_');
 
@@ -43,6 +49,9 @@ class _NotebookState extends State<Notebook> {
   }
 
   void load() {
+    // Start fresh EditableText undo stacks on note and history changes.
+    // Keep the same fields across ordinary edits, saves and resize.
+    generation++;
     final note = widget.items[widget.index];
     title.text = note['title'];
     body.text = note['body'];
@@ -61,7 +70,7 @@ class _NotebookState extends State<Notebook> {
     for (final controller in [title, body, search]) {
       controller.dispose();
     }
-    for (final node in [titleFocus, bodyFocus, searchFocus]) {
+    for (final node in [titleFocus, bodyFocus, searchFocus, modeFocus]) {
       node.dispose();
     }
     super.dispose();
@@ -72,7 +81,9 @@ class _NotebookState extends State<Notebook> {
     reading = false;
     search.clear();
     widget.onAdd();
-    titleFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) titleFocus.requestFocus();
+    });
   }
 
   Future<void> remove() async {
@@ -322,12 +333,21 @@ class _NotebookState extends State<Notebook> {
                 onPressed: remove,
               ),
               TextButton(
-                onPressed: () => setState(() => reading = !reading),
+                focusNode: modeFocus,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(56, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () {
+                  modeFocus.requestFocus();
+                  setState(() => reading = !reading);
+                },
                 child: Text(reading ? 'Write' : 'Read'),
               ),
             ],
           ),
           TextField(
+            key: ValueKey(('title', generation)),
             controller: title,
             focusNode: titleFocus,
             readOnly: reading,
@@ -351,22 +371,21 @@ class _NotebookState extends State<Notebook> {
           else
             CallbackShortcuts(
               bindings: {
-                for (final meta in [false, true]) ...{
-                  SingleActivator(
-                    LogicalKeyboardKey.keyB,
-                    control: !meta,
-                    meta: meta,
-                  ): () =>
-                      format('**'),
-                  SingleActivator(
-                    LogicalKeyboardKey.keyI,
-                    control: !meta,
-                    meta: meta,
-                  ): () =>
-                      format('_'),
-                },
+                SingleActivator(
+                  LogicalKeyboardKey.keyB,
+                  control: !commandKey,
+                  meta: commandKey,
+                ): () =>
+                    format('**'),
+                SingleActivator(
+                  LogicalKeyboardKey.keyI,
+                  control: !commandKey,
+                  meta: commandKey,
+                ): () =>
+                    format('_'),
               },
               child: TextField(
+                key: ValueKey(('body', generation)),
                 controller: body,
                 focusNode: bodyFocus,
                 onChanged: edit,
@@ -395,12 +414,16 @@ class _NotebookState extends State<Notebook> {
     final colors = Theme.of(context).colorScheme;
     return CallbackShortcuts(
       bindings: {
-        for (final meta in [false, true]) ...{
-          SingleActivator(LogicalKeyboardKey.keyF, control: !meta, meta: meta):
-              searchFocus.requestFocus,
-          SingleActivator(LogicalKeyboardKey.keyN, control: !meta, meta: meta):
-              add,
-        },
+        SingleActivator(
+          LogicalKeyboardKey.keyF,
+          control: !commandKey,
+          meta: commandKey,
+        ): searchFocus.requestFocus,
+        SingleActivator(
+          LogicalKeyboardKey.keyN,
+          control: !commandKey,
+          meta: commandKey,
+        ): add,
       },
       child: LayoutBuilder(
         builder: (context, size) {

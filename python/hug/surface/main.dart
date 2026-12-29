@@ -454,6 +454,8 @@ class _CollectionState extends State<Collection> {
   late List items;
   late String saved;
   final past = <(String, int, int)>[], future = <(String, int, int)>[];
+  final typing = Stopwatch();
+  String? lastField;
   int current = 0;
   String message = 'Stored on this device';
   int? raised;
@@ -490,10 +492,16 @@ class _CollectionState extends State<Collection> {
     current = items.isEmpty ? 0 : current.clamp(0, items.length - 1);
   }
 
-  void save({bool history = true, int? previous}) {
+  void save({bool history = true, int? previous, String? field}) {
     final next = jsonEncode(items);
     if (next == saved && !message.startsWith('Could not save')) return;
-    if (history) {
+    final continuing =
+        field != null && field == lastField && typing.elapsedMilliseconds < 800;
+    lastField = field;
+    typing
+      ..reset()
+      ..start();
+    if (history && !continuing) {
       past.add((saved, previous ?? current, current));
       if (past.length > 60) past.removeAt(0);
       future.clear();
@@ -515,9 +523,9 @@ class _CollectionState extends State<Collection> {
         conflict = true;
         status = 'Changed in another window. Edits here are unsaved.';
       } on FileSystemException {
-        status = 'Could not save. Check storage.';
+        status = 'Could not save. Check storage or retry if busy.';
       } on FormatException {
-        status = 'Could not save. Check storage.';
+        status = 'Could not save. Check storage or retry if busy.';
       }
       if (mounted && (conflict || ticket == revision)) {
         setState(() => message = status);
@@ -677,10 +685,17 @@ class _CollectionState extends State<Collection> {
     index: current,
     undo: past.isEmpty ? null : () => move(past, future),
     redo: future.isEmpty ? null : () => move(future, past),
-    onSelect: (i) => setState(() => current = i),
+    onSelect: (i) => setState(() {
+      lastField = null;
+      current = i;
+    }),
     onEdit: (title, body) {
+      final item = items[current];
+      final field = item['title'] != title ? 'title' : 'body';
+      final value = field == 'title' ? title : body;
+      final delta = value.length - (item[field] as String).length;
       items[current] = {'title': title, 'body': body};
-      save();
+      save(field: delta.abs() == 1 ? field : null);
     },
     onAdd: () {
       final previous = current;
