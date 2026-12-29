@@ -248,12 +248,9 @@ def _method(value, name):
         def shape(entry):
             return [(p["name"], p["kind"]) for p in entry["parameters"]]
 
-        key = f"{owner}.{name}"
-        for item in _stdlib.describe(module)["symbols"]:
-            if item["name"] == key and item["kind"] == "method":
-                if node is None or shape(item) == shape(symbol):
-                    symbol = dict(item, name=name, kind="function")
-                break
+        item = _stdlib.method(module, f"{owner}.{name}")
+        if item and (node is None or shape(item) == shape(symbol)):
+            symbol = dict(item, name=name, kind="function")
     if not symbol["doc"] and (
         type(member) is types.MethodDescriptorType
         or type(member) is types.ClassMethodDescriptorType

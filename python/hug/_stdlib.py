@@ -366,6 +366,16 @@ def describe(module: str, *, use_stubs: bool = True) -> dict:
     return _describe(module, use_stubs, follow=True)
 
 
+def method(module, key):
+    """Resolve a single method with the same evidence as the full catalog."""
+    selected = key if module == "builtins" else None
+    item = _describe(module, use_stubs=True, follow=True, method=selected)
+    return next(
+        (s for s in item["symbols"] if s["name"] == key and s["kind"] == "method"),
+        None,
+    )
+
+
 def _shape(entry):
     """Compare override calling conventions without evaluating annotations."""
     return entry["kind"], [
@@ -769,9 +779,14 @@ def _bound_codec(module, symbols):
         )
 
 
-def _merge(item, symbols, tree, provenance, exports):
+def _merge(item, symbols, tree, provenance, exports, *, owner=None):
+    # Keep the complete tree for aliases and inherited methods. For the bundled
+    # builtins stub we only need the declaring class, never its constructor.
+    if owner:
+        exports = {owner}
     found, _ = _declarations(tree.body, provenance, exports=exports)
-    _constructors(item, tree, found, provenance)
+    if not owner:
+        _constructors(item, tree, found, provenance)
     if provenance in {"source", "typeshed"}:
         _inherited_methods(tree, found, provenance, symbols)
     for name, symbol in found.items():
@@ -927,7 +942,7 @@ def _finish(item, symbols, exports):
     return item
 
 
-def _describe(module, use_stubs, follow):
+def _describe(module, use_stubs, follow, *, method=None):
     if module not in _catalog():
         raise ValueError(f"Unknown standard library module: {module}")
     item = dict(_catalog()[module], doc="", symbols=[], diagnostics=[])
@@ -976,7 +991,11 @@ def _describe(module, use_stubs, follow):
             )
             if provenance == "typeshed" and module in _MULTIBYTE:
                 _bound_codec(module, symbols)
-            _merge(item, symbols, tree, provenance, exports)
+            # Overrides and re-exports still take the full catalog path.
+            if provenance != "typeshed" or exports is not None or links:
+                method = None
+            owner = method.partition(".")[0] if method else None
+            _merge(item, symbols, tree, provenance, exports, owner=owner)
             if provenance == "typeshed" and module in _COLLECTION_BASES:
                 _collection_methods(module, tree, symbols)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
@@ -993,5 +1012,7 @@ def _describe(module, use_stubs, follow):
                     symbol.update(doc=doc, doc_source="CPython 3.12")
             symbol["doc"] = (hint + "\n\n" + symbol["doc"]).strip()
     _finish(item, symbols, exports)
+    if method:
+        item["symbols"] = [symbols[method]] if method in symbols else []
     _type_evidence.enrich(item, scopes)
     return item
