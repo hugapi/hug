@@ -83,7 +83,15 @@ def isolate(scratch, stack, *, width=1024, height=768):
 
 
 def close_window(pid):
-    # Ask only the private compositor to close the tested client's window.
+    _window_action(pid, "closeWindow()")
+
+
+def maximize_window(pid):
+    _window_action(pid, "setMaximize(true,true)")
+
+
+def _window_action(pid, action):
+    # Only target the test process on the private compositor.
     def call(path, method, *args):
         return subprocess.check_output(
             [
@@ -102,9 +110,9 @@ def close_window(pid):
             timeout=5,
         )
 
-    script = Path.cwd() / "close.js"
+    script = Path.cwd() / "window.js"
     script.write_text(
-        f"for (const w of workspace.windowList()) if (w.pid === {pid}) w.closeWindow();",
+        f"for (const w of workspace.windowList()) if (w.pid === {pid}) w.{action};",
         encoding="utf-8",
     )
     (number,) = ast.literal_eval(

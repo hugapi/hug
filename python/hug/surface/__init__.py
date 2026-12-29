@@ -430,14 +430,12 @@ def style_digest(data):
     return hashlib.sha256(data).hexdigest() if data is not None else None
 
 
-def style_layers(path, *, ordered_only=False):
+def style_layers(path):
     """Read each complete style with its exact predecessor as fallback."""
     source = Path(path)
     layers = []
     previous = None
     for index, suffix in enumerate((".style.json", ".style.2.json", ".style.3.json")):
-        if ordered_only and index == 2:
-            break
         file = source.with_suffix(suffix)
         try:
             if not stat.S_ISREG(file.lstat().st_mode):
@@ -471,7 +469,11 @@ def style_layers(path, *, ordered_only=False):
 
 def style_snapshot(path):
     """Read the two styles used by earlier ordering clients."""
-    legacy, ordered = style_layers(path, ordered_only=True)
+    legacy, ordered, grouped = style_layers(path)
+    if grouped is not None:
+        raise ValueError(
+            "Install a Studio version that supports group changes before editing this project"
+        )
     return ordered or legacy, legacy
 
 

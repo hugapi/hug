@@ -123,6 +123,9 @@
           <label>New group key<input id="newGroup" /></label>
         </div>
         <button id="move" type="button">Review move</button>
+        <button id="repair" hidden type="button">
+          Review removal of stale moves
+        </button>
         <button id="resetGroups" type="button">Reset groups and order</button>
       </details>
       <div id="fields"></div>
@@ -159,6 +162,8 @@
       try {
         await exchange(command);
       } catch {
+        ticket = null;
+        form.oninput();
         q("output").textContent =
           "Connection lost. Check files before reopening Studio.";
       } finally {
@@ -168,7 +173,12 @@
           document.getElementById(active.id)?.focus();
         else if (active?.dataset.key)
           q("#layouts select[data-key='" + active.dataset.key + "']")?.focus();
-        else if (active?.isConnected && !active.disabled) active.focus();
+        else if (
+          active?.isConnected &&
+          !active.disabled &&
+          active.getClientRects().length
+        )
+          active.focus();
         else if (active) (save.disabled ? review : save).focus();
       }
     }
@@ -247,7 +257,7 @@
         draw();
       }
     }
-    function placementEditor(choices) {
+    function placementEditor(choices, repair) {
       const host = q("#transfer"),
         component = q("#component"),
         destination = q("#destination"),
@@ -256,6 +266,13 @@
         reset = q("#resetGroups");
       const parents = new Map(Object.entries(choices?.parents || {}));
       const title = (name) => (name === "@root" ? "Root" : name);
+      q("#repair").hidden = !repair;
+      q("#repair").onclick = () => {
+        const next = structuredClone(draft());
+        for (const key of repair.placements) delete next.placements[key];
+        for (const key of repair.orders) delete next.orders[key];
+        send({ style: next });
+      };
       reset.hidden = !style.groups && !style.placements;
       host.hidden = !choices || (!parents.size && reset.hidden);
       if (host.hidden) return;
@@ -327,7 +344,8 @@
           .filter(Boolean)
           .join(" · ");
       if (result.error) {
-        discard.disabled = false;
+        ticket = null;
+        form.oninput();
         return;
       }
       style = result.style;
@@ -359,7 +377,7 @@
         layouts.append(label);
       }
       orderEditors(result);
-      placementEditor(result.placementChoices);
+      placementEditor(result.placementChoices, result.repair);
       const fieldList = q("#fields");
       fieldList.replaceChildren();
       for (const id of new Set([

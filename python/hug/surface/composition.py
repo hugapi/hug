@@ -51,22 +51,21 @@ def _resolve(groups, owners, parents, placements):
     # Follow actual parent links, including anonymous ancestors. Check the
     # entire proposed graph before detaching even one node.
     depths = {}
-    for key in placements:
-        path = set()
-        item = nodes[key]
-        while id(item) in parents and id(item) not in depths:
-            if id(item) in path:
-                raise ValueError(f"Cannot move {key} into itself or a descendant.")
-            path.add(id(item))
-            item = parents[id(item)]
-        depth = depths.get(id(item), 0)
-        item = nodes[key]
-        # Keep the resulting document readable by the recursive renderers.
+    for child in parents:
+        path = {}
+        item = child
+        while item in parents and item not in depths:
+            if item in path:
+                raise ValueError("Cannot move a group into itself or a descendant.")
+            path[item] = None
+            item = id(parents[item])
+        depth = depths.get(item, 0)
+        # Include the descendants of each moved layout.
         if depth + len(path) > 100:
             raise ValueError("Keep group changes within 100 levels")
-        for remaining in range(len(path), 0, -1):
-            depths[id(item)] = depth + remaining
-            item = parents[id(item)]
+        for item in reversed(path):
+            depth += 1
+            depths[item] = depth
     return nodes
 
 
@@ -134,6 +133,10 @@ def place(model, style, key, destination, *, create=None):
     """
     from . import apply_style, child_orders, validate
 
+    if create is not None and not _valid(destination):
+        raise ValueError(
+            "Use letters A-Z, digits, underscores or hyphens for a new group key"
+        )
     if not _valid(key) or not (destination == "@root" or _valid(destination)):
         raise ValueError("Choose a component and destination")
     validate(model)

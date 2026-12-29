@@ -80,6 +80,61 @@ def arrange(page, root):
     ] == [None, "estimate", "record"]
 
 
+def regroup(page, root):
+    """Review one cross-parent change, reopen it and regenerate Python."""
+    original = {
+        path: path.read_bytes()
+        for path in [root / "app.py", root / "design.py", *root.glob("surface*.json")]
+    }
+    layer = root / "surface.style.3.json"
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            page.locator("#transfer summary").click()
+            requests = []
+            page.on("request", lambda r: requests.append(r.method))
+            page.select_option("#component", "record")
+            page.select_option("#destination", "@column")
+            page.locator("#newGroup").press_sequentially("journal")
+            assert "POST" not in requests
+            page.locator("#newGroup").press("Enter")
+            page.locator("pre").filter(has_text='"placements"').wait_for()
+            assert requests.count("POST") == 1 and not layer.exists()
+            assert page.locator("#save").evaluate("e=>e===document.activeElement")
+            page.select_option("#component", "estimate")
+            page.select_option("#destination", "@column")
+            page.fill("#newGroup", "journal")
+            page.locator("#move").press("Enter")
+            page.locator("output").filter(has_text="new group key").wait_for()
+            assert page.locator("#save").is_disabled()
+            page.locator("#review").press("Enter")
+            page.wait_for_selector("#save:enabled")
+            group = page.locator("#preview > div").filter(has_text="column · journal")
+            assert "register · record" in group.inner_text()
+            page.screenshot(path="group-review.png", full_page=True)
+            page.locator("#save").press("Enter")
+            page.locator("output").filter(has_text="Saved").wait_for()
+        finally:
+            process.terminate()
+    saved = layer.read_bytes()
+    assert json.loads(saved)["placements"] == {"record": ["@root", "journal"]}
+    with launch(root) as process:
+        try:
+            page.goto(process.stdout.readline().strip())
+            for operation, expected in [("undo", None), ("redo", saved)]:
+                page.locator("#" + operation).press("Enter")
+                page.wait_for_selector("#save:enabled")
+                page.locator("#save").press("Enter")
+                page.locator("output").filter(has_text="Saved").wait_for()
+                assert (layer.read_bytes() if layer.exists() else None) == expected
+        finally:
+            process.terminate()
+    subprocess.run([sys.executable, "-I", "design.py"], cwd=root, check=True)
+    assert all(path.read_bytes() == data for path, data in original.items())
+    group = load(root / "surface.json")["root"]["children"][-1]
+    assert group["key"] == "journal" and group["children"][0]["key"] == "record"
+
+
 def run(source):
     root = Path("ledger")
     root.mkdir()
@@ -126,6 +181,7 @@ def run(source):
         page = pw.chromium.launch().new_page()
         page.set_default_timeout(6000)
         arrange(page, root)
+        regroup(page, root)
     plugin_and_client(ordered=True)
     assert function in app.read_text()
     print("Same record implementation passed all stages")

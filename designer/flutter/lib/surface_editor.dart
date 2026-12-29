@@ -63,6 +63,9 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
 
   String? selected, destination;
   String groupName = '';
+  bool groupsExpanded = false;
+  FocusNode groupFocus(String id) =>
+      fields.putIfAbsent('group:$id', () => FocusNode(debugLabel: 'group:$id'));
 
   Future<void> send(String op, {List<String>? move}) async {
     if (busy) return;
@@ -71,7 +74,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     if ((op == 'surface_undo' || op == 'surface_redo') &&
         (dirty || result['ticket'] != null))
       return;
-    final focused = fields.values.where((node) => node.hasFocus).firstOrNull;
+    var focused = fields.values.where((node) => node.hasFocus).firstOrNull;
     setState(() => busy = true);
     try {
       final next = await widget.request({
@@ -82,6 +85,11 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       });
       if (!mounted) return;
       if (op == 'surface_reset') resetCount++;
+      if (op == 'surface_move' ||
+          focused?.debugLabel == 'group:reset' ||
+          focused?.debugLabel == 'group:repair') {
+        focused = fields['group:component'];
+      }
       result = next;
       selected = null;
       destination = null;
@@ -105,9 +113,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
     } finally {
       if (mounted) {
         setState(() => busy = false);
-        if (focused != null) {
+        final restore = focused;
+        if (restore != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && focused.context != null) focused.requestFocus();
+            if (mounted && restore.context != null) restore.requestFocus();
           });
         }
       }
@@ -165,12 +174,15 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         draft.containsKey('placements') || draft.containsKey('groups');
     String title(String name) => name == '@root' ? 'Root' : name;
     return ExpansionTile(
+      initiallyExpanded: groupsExpanded,
+      onExpansionChanged: (value) => groupsExpanded = value,
       title: const Text('Move between groups'),
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(bottom: 12),
       children: [
         DropdownButtonFormField<String>(
-          key: ValueKey(('component', selected)),
+          key: const ValueKey('group:component'),
+          focusNode: groupFocus('component'),
           initialValue: selected,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Component to move'),
@@ -184,13 +196,15 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
           onChanged: busy
               ? null
               : (key) => setState(() {
+                  groupFocus('component').requestFocus();
                   selected = key;
                   destination = null;
                   groupName = '';
                 }),
         ),
         DropdownButtonFormField<String>(
-          key: ValueKey(('destination', selected, destination)),
+          key: ValueKey(('destination', selected)),
+          focusNode: groupFocus('destination'),
           initialValue: destination,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Destination group'),
@@ -204,6 +218,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
           onChanged: busy || selected == null
               ? null
               : (key) => setState(() {
+                  groupFocus('destination').requestFocus();
                   destination = key;
                   groupName = '';
                 }),
@@ -215,6 +230,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
             onChanged: (value) => setState(() => groupName = value),
           ),
         FilledButton(
+          focusNode: groupFocus('review'),
           onPressed: busy || !movable
               ? null
               : () => send(
@@ -227,8 +243,27 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                 ),
           child: const Text('Review move'),
         ),
+        if (result['repair'] case final Data repair)
+          TextButton(
+            focusNode: groupFocus('repair'),
+            onPressed: busy
+                ? null
+                : () {
+                    edit(() {
+                      for (final key in repair['placements']) {
+                        draft['placements']?.remove(key);
+                      }
+                      for (final key in repair['orders']) {
+                        draft['orders']?.remove(key);
+                      }
+                    });
+                    send('surface_review');
+                  },
+            child: const Text('Review removal of stale moves'),
+          ),
         if (canReset)
           TextButton(
+            focusNode: groupFocus('reset'),
             onPressed: busy
                 ? null
                 : () {

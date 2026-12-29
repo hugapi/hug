@@ -56,6 +56,36 @@ def _transition(layers, data):
     return index, layers[index], after
 
 
+def _repair(model, settings):
+    """Offer a minimal repair only when the remaining graph validates."""
+    placements = settings.get("placements", {})
+    choices = surface.placement_choices(model)
+    owners = choices["parents"]
+    added = settings.get("groups", {})
+    destinations = set(choices["groups"]) | set(added)
+    stale = [
+        key
+        for key, (origin, target) in placements.items()
+        if owners.get(key, "@root" if key in added else None) != origin
+        or target not in destinations
+    ]
+    if not stale:
+        return None
+    remaining = dict(placements)
+    for key in stale:
+        del remaining[key]
+    try:
+        groups = surface.child_orders(model, placements=remaining, groups=added)
+    except ValueError:
+        return None
+    orders = [
+        name
+        for name, keys in settings.get("orders", {}).items()
+        if set(keys) != set(groups.get(name, ()))
+    ]
+    return {"placements": stale, "orders": orders}
+
+
 class Session:
     def __init__(self, root):
         self.source = root / "surface.json"
@@ -228,11 +258,17 @@ class Session:
             )
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = [self.history.warning] if self.history.warning else []
+        repair = None
         if stale_placements:
-            warnings.append(
-                "Group changes ignored. Reset groups and order before saving. "
-                + stale_placements[0]
+            repair = _repair(json.loads(source), settings)
+            action = (
+                "Review removal of stale moves for "
+                + ", ".join(repair["placements"])
+                + ". "
+                if repair
+                else "Reset groups and order before saving. "
             )
+            warnings.append("Group changes ignored. " + action + stale_placements[0])
         if stale_orders:
             warnings.append(
                 "Changed child groups use source order. Reset order before saving: "
@@ -269,6 +305,7 @@ class Session:
             ticket = secrets.token_hex(16)
             self.accepted = (ticket, next_bytes, step)
         return {
+            "repair": repair,
             "placementChoices": surface.placement_choices(model)
             if hasattr(surface, "place")
             else None,

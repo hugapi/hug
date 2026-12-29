@@ -62,6 +62,7 @@ void main() {
               'result': {'surface': doc},
             };
           calls.add(request);
+          doc['style']['groups'] = {'journal': 'row'};
           return {
             'ok': true,
             'result': {...doc, 'ticket': 'edit', 'diff': '+placements'},
@@ -81,8 +82,10 @@ void main() {
     await choose("Move between groups");
     await choose("Component to move");
     await choose("entry · Root");
+    expect(FocusManager.instance.primaryFocus?.debugLabel, "group:component");
     await choose("Destination group");
     await choose("New row");
+    expect(FocusManager.instance.primaryFocus?.debugLabel, "group:destination");
     final input = find.widgetWithText(TextFormField, "New group key");
     await tester.ensureVisible(input);
     await tester.enterText(input, "journal");
@@ -92,6 +95,7 @@ void main() {
     expect(calls.single['op'], 'surface_move');
     expect(calls.single['move'], ['entry', 'journal', 'row']);
     expect(find.text('+placements'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'group:component');
   });
   testWidgets('Keyboard movement updates the proposed order and keeps focus', (
     tester,

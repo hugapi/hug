@@ -79,6 +79,26 @@ class SurfaceTests(unittest.TestCase):
         self.assertTrue(ignored)
         self.assertEqual(json.dumps(model), original)
 
+    def test_group_depth_includes_moved_children(self):
+        from hug.surface import VERSION, place
+
+        def chain(name):
+            branch = node("row", key=name)
+            for _ in range(54):
+                branch = node("column", branch)
+            return branch
+
+        model = document(
+            "demo",
+            "Depth",
+            node("row", node("column", chain("leaf"), key="source"), chain("target")),
+        )
+        style = {"version": VERSION, "tokens": {}}
+        with self.assertRaisesRegex(ValueError, "100 levels"):
+            place(model, style, "source", "target")
+        with self.assertRaisesRegex(ValueError, "hyphens"):
+            place(model, style, "source", "bad name", create="row")
+
     def test_identity_slots_and_version(self):
         def layout(body):
             return hug.column(hug.heading("Title"), body)

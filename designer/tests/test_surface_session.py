@@ -38,6 +38,29 @@ class SurfaceSession(unittest.TestCase):
         return self.call("surface_save", ticket=proposal["ticket"])
 
     @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
+    def test_repair_retains_independent_move(self):
+        path = self.session.source
+        model = load(path)
+        children = model["root"]["children"]
+        children.extend(node("text", key=k, value=k) for k in ("a", "b"))
+        save(model, path)
+        editor = Session(path.parent)
+        style = editor.review()["style"]
+        for key in ("b", "a"):
+            style = editor.review(style, move=[key, "stats"])["style"]
+        editor.save(editor.review(style)["ticket"])
+        children.pop()
+        save(model, path)
+        editor = Session(path.parent)
+        view = editor.review()
+        self.assertEqual(view["repair"], {"placements": ["b"], "orders": ["stats"]})
+        for category, keys in view["repair"].items():
+            for key in keys:
+                del view["style"][category][key]
+        editor.save(editor.review(view["style"])["ticket"])
+        self.assertEqual(load(path)["root"]["children"][0]["children"], [children[1]])
+
+    @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
     def test_group_history_preserves_both_fallbacks(self):
         path = self.session.source
         model = load(path)
@@ -61,6 +84,8 @@ class SurfaceSession(unittest.TestCase):
         editor.save(draft["ticket"])
         saved = grouped.read_bytes()
         self.assertEqual(json.loads(saved)["layer"], 3)
+        with self.assertRaisesRegex(ValueError, "Studio version"):
+            surface.style_snapshot(path)
         self.assertEqual(
             load(path)["root"]["children"][-1]["children"][0]["value"], "Keep"
         )
@@ -85,6 +110,7 @@ class SurfaceSession(unittest.TestCase):
             self.assertEqual(load(path)["root"], model["root"])
         reopened = Session(path.parent)
         view = reopened.review()
+        self.assertEqual(view["repair"], {"placements": ["notes"], "orders": []})
         with self.assertRaisesRegex(ValueError, "Reset placements"):
             reopened.review(view["style"])
 

@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "flutter"))
-from native_smoke import controls, isolate, running, wait
+from native_smoke import controls, isolate, maximize_window, running, wait
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
     document = json.dumps(model).encode()
     screenshot = args.screenshot.absolute() if args.screenshot else None
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
-        isolate(Path(d), stack, width=1320, height=930)
+        isolate(Path(d), stack, width=1320, height=1250)
         os.environ.update(
             TMPDIR=d,
             HUG_PYTHON=str(launcher.with_name("python")),
@@ -67,6 +67,12 @@ def main():
             wait(lambda: visible("Check the diff"), "Missing review")
 
         with running(launcher, "design", "surface.json"):
+            maximize_window(
+                wait(
+                    lambda: ui.find("button", "Save"), "Wait for Studio"
+                ).get_process_id()
+            )
+            time.sleep(0.35)
             tap("proof_footer\nInherit (row)")
             wait(lambda: visible("Popup menu"), "Missing layout menu")
             tap("Column")
@@ -107,6 +113,12 @@ def main():
         before = sidecar.read_bytes()
         assert source.read_bytes() == document
         with running(launcher, "design", "--native", "surface.json"):
+            maximize_window(
+                wait(
+                    lambda: ui.find("button", "Save"), "Wait for Studio"
+                ).get_process_id()
+            )
+            time.sleep(0.35)
             wait(lambda: ui.value("paper") == "#234567", "Reopen lost value")
             tap("Review undo")
             wait(lambda: visible("Check the diff"), "Missing reopened undo")
@@ -116,6 +128,12 @@ def main():
             wait(lambda: visible("Saved"), "Missing undo confirmation")
         wait(lambda: not list(ui.nodes()), "Close undo editor")
         with running(launcher, "design", "surface.json"):
+            maximize_window(
+                wait(
+                    lambda: ui.find("button", "Save"), "Wait for Studio"
+                ).get_process_id()
+            )
+            time.sleep(0.35)
             tap("Review redo")
             wait(lambda: visible("Check the diff"), "Missing reopened redo")
             assert not sidecar.exists()
@@ -128,6 +146,51 @@ def main():
             wait(sidecar.exists, "Redo on reopen failed")
             wait(lambda: visible("Saved"), "Missing redo confirmation")
             assert sidecar.read_bytes() == before
+            ui.tap("panel", "Move between groups")
+            time.sleep(0.5)
+            tap("Component to move")
+            tap("record · Root")
+            tap("Destination group")
+            wait(
+                lambda: visible("Popup menu") and visible("New column"),
+                "Missing destination menu",
+            )
+            tap("proof_footer")
+            wait(
+                lambda: visible("Destination group\nproof_footer"),
+                "Missing destination",
+            )
+            tap("Review move")
+            wait(lambda: visible("Check the diff"), "Missing placement review")
+            overlay = Path("surface.style.3.json")
+            assert not overlay.exists()
+            if screenshot:
+                subprocess.run(
+                    [
+                        "spectacle",
+                        "-b",
+                        "-n",
+                        "-f",
+                        "-o",
+                        screenshot.with_name("placement.png"),
+                    ],
+                    check=True,
+                    timeout=10,
+                )
+            tap("Save")
+            wait(overlay.exists, "Missing placement layer")
+            assert json.loads(overlay.read_bytes())["placements"] == {
+                "record": ["@root", "proof_footer"]
+            }
+            wait(lambda: visible("Saved"), "Missing group save")
+            tap("Review undo")
+            wait(lambda: visible("Check the diff"), "Missing group undo")
+            tap("Save")
+            wait(lambda: not overlay.exists(), "Group undo failed")
+            wait(lambda: visible("Saved"), "Missing group undo confirmation")
+            assert sidecar.read_bytes() == before
+            ui.tap("panel", "Move between groups")
+            wait(lambda: not visible("Component to move"), "Collapse groups")
             set_paper("invalid")
             tap("Review changes")
             wait(lambda: visible("six-digit"), "Missing token error")
