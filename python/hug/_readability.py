@@ -6,50 +6,11 @@ import os
 import re
 import tokenize
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
-RULES = {
-    "HFR001": (
-        "A conditional expression can hide a write.",
-        "Separate the guard and the effect.",
-    ),
-    "HFR002": (
-        "A policy decision is compressed into a result.",
-        "Name the policy and show the denial path.",
-    ),
-    "HFR003": (
-        "Another function repeats this rejecting guard.",
-        "Check whether one domain rule should own both checks.",
-    ),
-    "HFR004": (
-        "Returning a whole record or sensitive key may disclose private data.",
-        "Project only fields the caller may read.",
-    ),
-    "HFR005": (
-        "A generic verb obscures the operation.",
-        "Name the domain action and units.",
-    ),
-    "HFR006": (
-        "A mutable default shares state across calls.",
-        "Use None and allocate per call unless sharing is intentional.",
-    ),
-    "HFR007": (
-        "Three nested decisions obscure the successful path.",
-        "Consider a guard clause.",
-    ),
-    "HFR008": (
-        "This function only forwards its arguments.",
-        "Inline it or explain the adapter boundary.",
-    ),
-    "HFR009": (
-        "Nested calls or a long or cyclic provider chain can hide dependencies.",
-        "Name intermediate values where policy or failure changes.",
-    ),
-    "HFR010": (
-        "Source could not be parsed.",
-        "Repair the syntax or check the Python version.",
-    ),
-}
+from .authoring import explain
+
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 EFFECTS = {
     "write",
@@ -130,6 +91,30 @@ def suppressed(source):
     return result
 
 
+def duplicate_outputs(node):
+    """Check adjacent statements only. Printing to a named stream may be intentional."""
+    for _, block in ast.iter_fields(node):
+        if not isinstance(block, list):
+            continue
+        for statement, result in pairwise(block):
+            if not (
+                isinstance(statement, ast.Expr)
+                and isinstance(result, ast.Return)
+                and isinstance(result.value, (ast.Name, ast.Constant))
+            ):
+                continue
+            call = statement.value
+            if (
+                isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id == "print"
+                and not call.keywords
+                and len(call.args) == 1
+                and ast.dump(call.args[0]) == ast.dump(result.value)
+            ):
+                yield statement
+
+
 def analyze(path, source):
     rows = []
     ignore = {}
@@ -138,15 +123,18 @@ def analyze(path, source):
         line = node.lineno or 1
         if ignore.get(line) == code:
             return
-        why, fix = RULES[code]
+        if isinstance(node, SyntaxError):
+            offset = max(0, (node.offset or 1) - 1)
+            column = len((node.text or "")[:offset].encode("utf8")) + 1
+        else:
+            column = node.col_offset + 1
         rows.append(
             {
                 "id": code,
                 "path": str(path),
                 "line": line,
-                "column": getattr(node, "col_offset", 0) + 1,
-                "why": why,
-                "fix": fix,
+                "column": column,
+                **explain(code),
                 "confidence": "high" if code in {"HFR006", "HFR010"} else "possible",
             }
         )
@@ -203,6 +191,9 @@ def analyze(path, source):
                     == [a.id for a in call.args]
                 ):
                     ask("HFR008", node)
+        if func and not func.name.startswith("_"):
+            for statement in duplicate_outputs(node):
+                ask("HFR011", statement)
         if (
             isinstance(node, ast.If)
             and func
@@ -286,12 +277,10 @@ def raise_error(error):
 def options(config):
     strict = config.get("strict", False)
     ignore = config.get("ignore", [])
-    if (
-        type(strict) != bool
-        or not isinstance(ignore, list)
-        or any(not isinstance(i, str) or i not in RULES for i in ignore)
-    ):
+    if type(strict) != bool or not isinstance(ignore, list):
         raise ValueError("Use a boolean strict and a list of known ignore IDs")
+    for code in ignore:
+        explain(code)
     return strict, ignore
 
 

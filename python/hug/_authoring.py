@@ -6,10 +6,11 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 import sys
-import tempfile
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 GUIDE = Path(__file__).with_name("SKILL.md").read_text(encoding="utf8")
@@ -30,16 +31,61 @@ SAMPLE = '''def travel_minutes(distance_km: float, speed_kmh: float) -> float:
 '''
 
 
+@contextmanager
+def parent_directory(path, *, create=False):
+    """Keep the selected directory pinned through reads and replacements on POSIX."""
+    if os.name != "posix":
+        for part in (*reversed(path.parents), path):
+            if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+                raise ValueError(f"Refusing link at {part}")
+        if create:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        yield None
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor or ".", flags)
+    try:
+        parts = path.parent.parts[1:] if path.anchor else path.parent.parts
+        for part in parts:
+            if create:
+                try:
+                    os.mkdir(part, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read_target(path, parent):
+    filename = path.name if parent is not None else path
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    with open(
+        filename, "rb", opener=lambda name, _: os.open(name, flags, dir_fd=parent)
+    ) as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Expected a regular file without hard links at {path}")
+        data = file.read(2**20 + 1)
+        if len(data) > 2**20:
+            raise ValueError(f"Expected at most 1 MiB at {path}")
+        return data.decode("utf8")
+
+
 def read_local(path):
-    for part in (*path.parents, path):
-        if part.is_symlink():
-            raise ValueError(f"Refusing link at {part}")
-    if not path.exists():
+    try:
+        with parent_directory(path) as parent:
+            return read_target(path, parent)
+    except FileNotFoundError:
         return None
-    info = path.stat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 2**20:
-        raise ValueError(f"Expected a regular unlinked file up to 1 MiB at {path}")
-    return path.read_bytes().decode("utf8")
 
 
 def settings(root):
@@ -85,26 +131,35 @@ def plan(path, old, skill):
 
 
 def replace(path, old, new):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if read_local(path) != old:
-        raise ValueError(f"{path}: changed during planning")
-    name = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            name = Path(temp.name)
-            temp.write(new.encode())
-            temp.flush()
-            os.fsync(temp.fileno())
-        if old is None:
-            os.link(name, path)
-        else:
-            name.chmod(stat.S_IMODE(path.stat().st_mode))
-            if read_local(path) != old:
-                raise ValueError(f"{path}: concurrent edit")
-            os.replace(name, path)
-    finally:
-        if name is not None:
-            name.unlink(missing_ok=True)
+    with parent_directory(path, create=True) as parent:
+        target = path.name if parent is not None else path
+        temp = path.with_name(f".hug-{secrets.token_hex(12)}.tmp")
+        name = temp.name if parent is not None else temp
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        fd = os.open(name, flags, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                if old is not None:
+                    mode = os.stat(target, dir_fd=parent, follow_symlinks=False).st_mode
+                    if parent is not None:
+                        os.fchmod(fd, stat.S_IMODE(mode))
+                    else:
+                        os.chmod(name, stat.S_IMODE(mode))
+                file.write(new.encode())
+                file.flush()
+                os.fsync(file.fileno())
+            if old is None:
+                # A competing creator wins. Never overwrite their new file.
+                os.link(name, target, src_dir_fd=parent, dst_dir_fd=parent)
+            else:
+                if read_target(path, parent) != old:
+                    raise ValueError(f"{path}: concurrent edit")
+                os.replace(name, target, src_dir_fd=parent, dst_dir_fd=parent)
+        finally:
+            try:
+                os.unlink(name, dir_fd=parent)
+            except FileNotFoundError:
+                pass
 
 
 def manage(args):
@@ -115,10 +170,11 @@ def manage(args):
     if root != Path(".") and (
         len(root.parts) != 1
         or root.name.startswith(".")
-        or root.exists()
         or root.is_symlink()
+        or (root.exists() and not root.is_dir())
     ):
-        raise ValueError("Choose a new child directory or omit it for this project")
+        raise ValueError("Choose a child directory or omit it for this project")
+    new_project = not root.exists()
     config = settings(root).get("agents", {})
     if not isinstance(config, dict):
         raise ValueError("Expected [tool.hug.authoring.agents]")  # noqa: TRY004 - TOML value
@@ -130,7 +186,7 @@ def manage(args):
     ):
         raise ValueError("Select agents, claude or skill")
     changes = []
-    if root != Path("."):
+    if new_project:
         changes.append((root / "file.py", None, SAMPLE))
     stale = False
     for target in dict.fromkeys(targets):
@@ -161,7 +217,7 @@ def manage(args):
     if args.operation == "init" and stale:
         raise ValueError("Use hug agents update for stale guidance")
     if not (args.diff or args.dry_run):
-        if root != Path("."):
+        if new_project:
             root.mkdir()
         for path, old, new in changes:
             replace(path, old, new)

@@ -1,12 +1,14 @@
 """Development-only MCP. Requests index immutable startup reports, never paths."""
 
-import ast
 import asyncio
 import inspect
+import json
 from pathlib import Path
 
+from . import _native
 from ._authoring import read_local, settings
-from ._readability import FUNCTION, RULES, analyze, options
+from ._readability import analyze, options
+from .authoring import explain
 
 
 def snapshot(filename, ignore):
@@ -21,28 +23,9 @@ def snapshot(filename, ignore):
     source = read_local(path)
     if source is None:
         raise ValueError("Missing allowed file")
-    rows = [r for r in analyze(path, source) if r["id"] not in ignore]
-    functions = []
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return functions, rows, False
-    for node in tree.body:
-        if isinstance(node, FUNCTION) and not node.name.startswith("_"):
-            args = node.args
-            functions.append(
-                {
-                    "name": node.name,
-                    "line": node.lineno,
-                    "parameters": [
-                        a.arg for a in args.posonlyargs + args.args + args.kwonlyargs
-                    ],
-                    "defaults": len(args.defaults)
-                    + sum(v is not None for v in args.kw_defaults),
-                    "asynchronous": isinstance(node, ast.AsyncFunctionDef),
-                }
-            )
-    return functions, rows, True
+    report = json.loads(_native.development_report(path, source))
+    report["findings"] = [r for r in analyze(path, source) if r["id"] not in ignore]
+    return report
 
 
 def serve(allowed, guide):
@@ -78,42 +61,46 @@ def serve(allowed, guide):
 
     def hug_inspect(file: str) -> dict:
         """List untrusted top-level public names and parameter summaries without defaults."""
-        return {"untrusted": True, "functions": lookup(file)[0]}
+        functions = lookup(file)["functions"]
+        if functions is None:
+            raise ValueError("Cannot resolve public names. Check the selected source.")
+        return {"untrusted": True, "functions": functions}
 
     def hug_explain(rule: str) -> dict:
         """Explain a readability rule by stable ID."""
-        if rule not in RULES:
-            raise ValueError("Unknown rule")
-        why, fix = RULES[rule]
-        return {"why": why, "fix": fix}
+        return explain(rule)
 
     def hug_review(file: str) -> dict:
         """Review possible policy and disclosure issues without calling providers."""
         return {
             "questions": [
                 r
-                for r in lookup(file)[1]
+                for r in lookup(file)["findings"]
                 if r["id"] in {"HFR001", "HFR002", "HFR003", "HFR004"}
             ],
             "unknown": ["runtime authority", "actual output", "committed effects"],
         }
 
     def hug_check(file: str) -> dict:
-        """Check syntax only on the selected startup snapshot."""
-        functions, _, valid = lookup(file)
-        return {"parsed": valid, "public_functions": len(functions)}
+        """Check the selected buffer with Hug. Omit diagnostic text that may quote private data."""
+        report = lookup(file)
+        return {
+            "parsed": report["parsed"],
+            "diagnostics": report["diagnostics"],
+            "public_functions": None
+            if report["functions"] is None
+            else len(report["functions"]),
+        }
 
     def hug_readability(file: str) -> dict:
         """Read the same questions as hug check FILE --readability --json."""
-        return {"files": 1, "findings": lookup(file)[1]}
+        return {"files": 1, "findings": lookup(file)["findings"]}
 
     def hug_diff(before: str, after: str) -> dict:
         """Compare untrusted public name and parameter summaries on two allowed files."""
 
         def signatures(path):
-            functions, _, valid = lookup(path)
-            if not valid:
-                raise ValueError("Fix syntax before comparing")
+            functions = hug_inspect(path)["functions"]
             return [{k: v for k, v in row.items() if k != "line"} for row in functions]
 
         old, new = signatures(before), signatures(after)

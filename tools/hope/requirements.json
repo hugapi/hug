@@ -6022,6 +6022,8 @@
       "python/hug/SKILL.md",
       "python/hug/_authoring.py",
       "python/hug/_readability.py",
+      "python/hug/authoring.py",
+      "crates/hug-python/src/lib.rs",
       "python/hug/_development.py",
       "crates/hug-cli/src/main.rs",
       "docs/authoring.md"

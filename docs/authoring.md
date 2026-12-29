@@ -18,7 +18,8 @@ hug check . --readability
 hug agents check
 ```
 
-A new child directory gets a travel-time function and AGENTS.md. In
+A new child directory gets a travel-time function and AGENTS.md. Repeating
+the command in an existing child leaves application files alone. In
 an existing project, run `hug init --agents` or `hug agents init` at
 its root to add guidance only. Review the plan with `--dry-run` or a
 unified `--diff`. Both are read-only. To choose just Claude and a skill,
@@ -75,6 +76,20 @@ and __pycache__. Invalid configuration and I/O failures stop the scan.
 | HFR008 | Does the forwarding function buy a real boundary? |
 | HFR009 | Can the reader trace nested calls or local injection dependencies? |
 | HFR010 | Can this interpreter parse the source? |
+| HFR011 | Will a command print the same result twice? |
+
+For example, HFR011 points to a print immediately followed by returning
+the same value. Hug prints a command's return value. In a trusted local
+file, try the command before and after removing the print.
+
+```python
+def label(item: str) -> str:
+    print(item)
+    return item
+```
+
+`hug run label apple` prints two lines. Keep just `return item` to get
+one line. An explicit write to a separate stream has different semantics.
 
 A finding is advisory, including syntax in this pass. Set strict to
 true explicitly to fail on remaining findings. Use a same-line comment
@@ -101,14 +116,20 @@ The server does not control what a client forwards.
 * hug_conventions and hug_examples take no arguments.
 * hug_explain accepts a rule ID in rule.
 * hug_inspect, hug_check, hug_review and hug_readability take file.
-  They summarize public parameters, parse syntax, surface policy
+  They summarize exported parameters, check Hug declarations, surface policy
   questions and reproduce the CLI readability report respectively.
-* hug_diff accepts before and after. It compares name and parameter
-  summaries only. Compare full saved inspections with `hug diff` for
+  Inspection honors static exports and omits private inputs. Check returns
+  the diagnostic IDs, severity and spans from `hug check --stdin FILE.py --json`.
+  It omits explanations that can quote project text and never reads siblings.
+* hug_diff accepts before and after. It compares exported names, input bindings,
+  required flags, inferred controls and authored surfaces. Compare full
+  saved inspections with `hug diff` for
   annotation, default and contract changes.
 
-The optional hug-review extension previews only rule IDs and a fixed
-request. Only an offline fake ships. In the source checkout see
+The optional hug-review extension previews the destination, distinct rule
+IDs, bundled explanations and a fixed request. Only IDs come from the report.
+The default is a deterministic fake. To use a trusted offline model, select
+its Unix socket explicitly and confirm the exact preview. See
 `extensions/review/README.md` for setup and opt-out, `ai/BENCHMARK.md`
 for the evaluation protocol and `tests/test_authoring.py` for installed
 checks. The Human-First AI-Assisted Development proposal remains a draft.
