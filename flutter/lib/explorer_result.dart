@@ -2,7 +2,11 @@ part of 'explorer.dart';
 
 // Paths describe the bounded presentation, never live Python attributes.
 extension _ResultBrowser on _LibraryExplorerState {
-  Widget _result(ExplorerData reply) {
+  Widget _result(
+    ExplorerData reply, {
+    required bool iteratorPreview,
+    required bool canOpenInputs,
+  }) {
     if ((reply['error'] ?? '') != '') return _notice(reply['error'], true);
     final value = reply['result'];
     final bytes = reply['bytes'];
@@ -25,6 +29,17 @@ extension _ResultBrowser on _LibraryExplorerState {
               style: TextStyle(color: colors.error),
             ),
           ),
+        if (iteratorPreview) ...[
+          const Text(
+            'This iterator preview cannot continue. Run calls the selected code again.',
+          ),
+          if (canOpenInputs) ...[
+            const Text(
+              'To page through a new iterator, open the current inputs in Objects. Review and approve a fresh call there.',
+            ),
+            _openInputs(),
+          ],
+        ],
         if (value is List || value is Map)
           _inspect('Inspect result', value, r'$', partial)
         else if (bytes is ExplorerData)

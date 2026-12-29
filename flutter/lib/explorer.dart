@@ -602,6 +602,15 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     if (search.context case final field?) Scrollable.ensureVisible(field);
   }
 
+  Widget _openInputs() => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      onPressed: busy ? null : _workspace,
+      icon: const Icon(Icons.layers_outlined),
+      label: const Text('Open inputs in Objects'),
+    ),
+  );
+
   void _workspace() {
     final target = symbol == null
         ? ''
@@ -1503,6 +1512,14 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     final reason = current['reason'] as String? ?? '';
     final alternatives = (current['overloads'] as List? ?? []).cast<String>();
     final variants = (current['variants'] as List? ?? []).cast<ExplorerData>();
+    final canOpenInputs =
+        inventory['workspace'] == true &&
+        current['kind'] != 'constant' &&
+        !current['name'].contains('.');
+    final iteratorPreview =
+        output?['truncated'] == true &&
+        output?['iterator_preview'] == true &&
+        (output?['error'] ?? '') == '';
     final fields = _parameters;
     // Keep the first input and a simple second positional option (e.g.
     // textwrap.fill width) visible alongside every required argument.
@@ -1614,7 +1631,11 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                   FocusTraversalGroup(
                     child: Focus(
                       focusNode: resultFocus,
-                      child: _result(output!),
+                      child: _result(
+                        output!,
+                        iteratorPreview: iteratorPreview,
+                        canOpenInputs: canOpenInputs,
+                      ),
                     ),
                   ),
                 ],
@@ -1654,17 +1675,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       label: const Text('Adapt as Python'),
                     ),
                   ),
-                if (inventory['workspace'] == true &&
-                    current['kind'] != 'constant' &&
-                    !current['name'].contains('.'))
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: busy ? null : _workspace,
-                      icon: const Icon(Icons.layers_outlined),
-                      label: const Text('Open inputs in Objects'),
-                    ),
-                  ),
+                if (canOpenInputs && !iteratorPreview) _openInputs(),
                 if (alternatives.length > 1)
                   ExpansionTile(
                     key: ValueKey(('overloads', name, current['name'])),
