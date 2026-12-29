@@ -20,6 +20,26 @@ import hug
 
 
 class Managed(unittest.TestCase):
+    def test_old_command_spelling(self):
+        api = hug.API("shop")
+
+        @hug.object(name="shop", api=api)
+        class Shop:
+            @hug.object.cli
+            def price(self, n: int = 2):
+                return n * 4
+
+        self.assertEqual(hug.test.cli(Shop.price, n=3), 12)
+        self.assertEqual(hug.test.cli("price", api=api), 8)
+
+        @api.group.cli(requires=lambda: False)
+        def denied():
+            self.fail()
+
+        self.assertIsInstance(hug.test.cli("denied", api=api), PermissionError)
+        with self.assertRaises(PermissionError):
+            hug.call(denied)
+
     def test_binding(self):
         def add(a: int, b: int):
             """Add two values."""

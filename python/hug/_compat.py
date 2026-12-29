@@ -52,6 +52,8 @@ class Object:
                 if spec := getattr(method, "__hug_method__", None):
                     kind, label = spec
                     getattr(api.group, kind)(label)(getattr(instance, key))
+                    if kind == "cli":
+                        method.__hug_object_group__ = api.group
                     if kind == "get" and api.module is not None:
                         _extend(vars(api.module), list(bindings(api.group)[-1:]))
             return cls

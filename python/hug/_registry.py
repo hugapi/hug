@@ -388,9 +388,17 @@ def cli(
     output: _Output = None,
     *,
     provide: Mapping[str, Callable] | None = None,
+    requires: Callable | tuple[Callable, ...] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
-    return _register("cli", name, defaults=defaults, output=output, provide=provide)
+    return _register(
+        "cli",
+        name,
+        defaults=defaults,
+        output=output,
+        provide=provide,
+        requires=requires,
+    )
 
 
 def route(
@@ -887,10 +895,12 @@ class Group:
         aliases=(),
         callback=None,
         provide=None,
+        requires=None,
     ):
         return _register(
             "cli",
             name,
+            requires=requires,
             group=self,
             provide=provide,
             defaults=defaults,

@@ -209,7 +209,7 @@ modules and examples without an independent probe.
 
 | Observation | Result and migration |
 | --- | --- |
-| Local binding, options, CLI object, PNG, static file, movie bytes | Six exact observations. CLI uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
+| Local binding, options, CLI object, PNG, static file, movie bytes | Six exact observations. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
 | Write once, versions, upload, CORS middleware, 404, sink, multiple files | Same selected body and status. The JSON Content-Type omits the legacy charset. Write once makes two fixture calls. |
 | Happy birthday | The native error list replaces a per-field error map. Adapt clients reading errors. |
 | Authentication | The archived module also declares untyped login inputs. The native planner refuses them. Use explicit typed fields and credential verifiers. Denial is 403 without a Basic challenge. |

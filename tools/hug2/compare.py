@@ -155,11 +155,7 @@ def probe(key, old):
             "Basic " + base64.b64encode(sample.encode()).decode()
         )
     if key == "cli_object":
-        return (
-            hug.test.cli(module.GIT.push)
-            if old
-            else hug.CliRunner(module.API.group).invoke(["push"]).stdout.strip()
-        )
+        return hug.test.cli(module.GIT.push)
     results = []
     with patch.object(
         requests,
@@ -273,11 +269,7 @@ def gaps(report):
         case = report["cases"][key]
         entry["status"] = "exact observation" if case["match"] else "difference"
         entry["source_line_delta"] = 0
-        entry["client_change"] = (
-            "CliRunner on the object group"
-            if key == "cli_object"
-            else "unchanged request"
-        )
+        entry["client_change"] = "unchanged request"
         entry["added_interfaces"] = []
     costs = {}
     root = HERE.parents[2]
