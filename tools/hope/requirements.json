@@ -5633,7 +5633,7 @@
     "section": "Test an expectation independently",
     "area": "Flutter",
     "category": "normative",
-    "description": "Keep the authored JSON text intact in function review, including integers outside double precision.",
+    "description": "Keep the authored JSON text intact in function review, including integers outside double precision. After saving an assertion, offer the test command instead of the example command.",
     "source": [
       "flutter/lib/workflow_function.dart",
       "flutter/lib/object_workspace.dart"
@@ -5667,7 +5667,7 @@
     "section": "A useful default for every state",
     "area": "Flutter",
     "category": "normative",
-    "description": "Search nested preview values by keyboard without rerunning a call. Distinguish a partial matrix, hidden entries and empty results.",
+    "description": "Search nested values without rerunning a call. Keep keyboard focus after a miss and distinguish list indices from string keys, partial matrices, hidden entries and empty results.",
     "source": [
       "flutter/lib/explorer_result.dart"
     ],
@@ -5676,7 +5676,9 @@
       "flutter/test/explorer_result_test.dart::keyboard search opens the exact nested value without another call",
       "flutter/test/explorer_result_test.dart::partial matrix search reports misses and only offers preview copy",
       "flutter/test/explorer_result_test.dart::hidden entries do not imply an empty mapping",
-      "flutter/test/explorer_result_test.dart::an empty list has no selection instructions"
+      "flutter/test/explorer_result_test.dart::an empty list has no selection instructions",
+      "flutter/test/explorer_result_test.dart::Enter on a miss keeps the search input ready for typing",
+      "flutter/test/explorer_result_test.dart::equal values keep distinct index and string key paths"
     ],
     "gap": "Widget checks only. Retain real window and browser interactions separately."
   },
@@ -9413,7 +9415,7 @@
     "section": "Record data dependencies",
     "area": "Composition",
     "category": "draft",
-    "description": "Require explicit selection of the steps before a failed update for function preview and save. Explain the omitted steps, replay the earlier state and reject a stale revision.",
+    "description": "Require explicit selection of earlier steps before preview and save after a failed update or a replay stop. Explain omissions, replay the selected steps and reject stale revisions. Preserve the full script across a guarded function save.",
     "source": [
       "python/hug/_objects.py",
       "python/hug/_workspace.py",
@@ -9422,9 +9424,10 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_workflow_function.py::FunctionExport.test_only_the_reviewed_prefix_can_become_a_function"
+      "tests/test_workflow_function.py::FunctionExport.test_only_the_reviewed_prefix_can_become_a_function",
+      "tests/test_workflow_function.py::FunctionExport.test_offer_only_pre_stop_calls_and_preserve_full_script"
     ],
-    "gap": "Live worker with a partially applied dictionary update. No recovery of a function after process loss."
+    "gap": "Live worker with a partially applied dictionary update or a stop before getattr. No recovery of a function after process loss."
   },
   {
     "id": "python-operation-export-flutter-prefix",
@@ -9432,14 +9435,15 @@
     "section": "Record data dependencies",
     "area": "Flutter",
     "category": "draft",
-    "description": "Allow cancellation before requesting earlier steps. Carry the confirmed choice through function preview and save without another call.",
+    "description": "Distinguish a guarded operation from a failed call. Allow cancellation before requesting earlier steps and carry confirmation through function preview and save without another call.",
     "source": [
       "flutter/lib/object_workspace.dart",
       "flutter/lib/workflow_function.dart"
     ],
     "suite": "flutter",
     "tests": [
-      "flutter/test/object_workspace_test.dart::save before failure needs confirmation and carries the choice through review"
+      "flutter/test/object_workspace_test.dart::save before failure needs confirmation and carries the choice through review",
+      "flutter/test/object_workspace_test.dart::A replay stop offers only the earlier operations"
     ],
     "gap": "Widget request sequence with simulated replies. No file is written."
   },
@@ -9468,16 +9472,18 @@
     "section": "Record data dependencies",
     "area": "Flutter",
     "category": "draft",
-    "description": "Keep the required-input choice through preview, editing and save. Omit the example expectation from the save request.",
+    "description": "Clear the default error when switching to required inputs without another request. Keep the choice through review and save, omit the example expectation and copy Studio and example commands without running them.",
     "source": [
       "flutter/lib/object_workspace.dart",
-      "flutter/lib/workflow_function.dart"
+      "flutter/lib/workflow_function.dart",
+      "flutter/lib/explorer.dart"
     ],
     "suite": "flutter",
     "tests": [
-      "flutter/test/object_workspace_test.dart::Omit named defaults from both review and save"
+      "flutter/test/object_workspace_test.dart::Omit named defaults from both review and save",
+      "flutter/test/object_workspace_test.dart::Changing default policy clears the last refusal without a request"
     ],
-    "gap": "Widget request fields only. Source contents are checked separately."
+    "gap": "Simulated refusal, requests and clipboard. Source contents and real document submissions are checked separately."
   },
   {
     "id": "python-operation-export-long-text",
@@ -10271,5 +10277,119 @@
       "crates/hug-render/tests/forms.rs::preview_uses_saved_settings_without_an_endpoint_or_enabled_actions"
     ],
     "gap": "Generated HTML with supplied sample values only. No reviewed case selection, side-by-side comparison or simulated loading, denial, failure or offline states."
+  },
+  {
+    "id": "304-inspection-lists",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep project and file inspection consistent with the selected function for adjacent types, examples and diagnostics. Leave unrelated fields untyped and ignore mismatched or duplicate declarations without importing.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/parse/adjacent.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_inspection_lists_use_checked_stubs_without_importing"
+    ],
+    "gap": "One module with two functions. No timing or parse count assertion."
+  },
+  {
+    "id": "327-numeric-replay",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Replay selected decorator and companion assertions with checked adjacent float, integer and boolean inputs. Preserve zero, false and omitted integer defaults under float widening. Reject stale or incompatible evidence before import, recheck missing live defaults before calling and fail a changed expectation.",
+    "source": [
+      "crates/hug-cli/src/test_example.rs",
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_test_example.py",
+      "python/hug/_fixtures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_selected_example.py::SelectOneExample.test_adjacent_float_replays_decorator_id_and_named_companion",
+      "tests/test_selected_example.py::SelectOneExample.test_required_adjacent_numbers_and_flags_replay_exact_inputs",
+      "tests/test_selected_example.py::SelectOneExample.test_optional_float_rechecks_widening_and_live_defaults",
+      "tests/test_selected_example.py::SelectOneExample.test_invalid_required_adjacent_inputs_never_import",
+      "tests/test_selected_example.py::SelectOneExample.test_invalid_adjacent_float_replay_never_imports",
+      "tests/test_selected_example.py::SelectOneExample.test_adjacent_float_companion_requires_review_before_import"
+    ],
+    "gap": "Selected CLI assertions only. Required plain text and nullable stub inputs remain refused in these cases."
+  },
+  {
+    "id": "317-preview-keys",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Mark the entire local preview incomplete and explain key type loss even when converting a single non-string key to text. Preserve string labels, keep the first colliding value and omit private and oversized keys.",
+    "source": [
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_result_keys.py::ResultKeyTests.test_non_string_key_marks_the_whole_preview_incomplete",
+      "tests/test_explorer_result_keys.py::ResultKeyTests.test_string_labels_alone_remain_complete",
+      "tests/test_explorer_result_keys.py::ResultKeyTests.test_first_label_wins_and_hidden_or_oversized_keys_stay_out",
+      "tests/test_explorer_result_keys.py::ResultKeyTests.test_run_reports_loss_even_without_a_collision"
+    ],
+    "gap": "Private Run response and direct projections only. Public key rejection and client reuse controls require separate checks."
+  },
+  {
+    "id": "328-url-properties",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Describe inherited hostname and port types on text and byte URL results without permitting a property read. Exclude credentials and disregard shadowed or incompatible mixin evidence.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_inherited.py::URLResultProperties.test_concrete_properties_stay_browse_only",
+      "tests/test_stdlib_inherited.py::URLResultProperties.test_require_unshadowed_bundled_chain"
+    ],
+    "gap": "Bundled urllib.parse declarations and synthetic mixin variants only."
+  },
+  {
+    "id": "328-fallback-type",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Adaptation",
+    "category": "normative",
+    "description": "Explain the JSON type required for a replacement default using the scalar fallback or control. Reject incompatible defaults and preserve an explicit text color alongside a saved integer fallback.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt_defaults.py::AdaptDefaultTests.test_default_type_comes_from_scalar_fallback_then_control",
+      "flutter/test_explorer_adapt_defaults.py::AdaptDefaultTests.test_image_fallback_and_explicit_text_survive_save"
+    ],
+    "gap": "Requires Pillow. Checks the adapter diagnostic and saved wrapper. Guidance shown before preview needs a widget check."
+  },
+  {
+    "id": "311-json-correction",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Give a local JSON decoding hint for blank or malformed submitted text while retaining the uncertain outcome. Accept a corrected submission without replay. Keep unrelated failures and shared sessions generic.",
+    "source": [
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_form_json.py::FormJson.test_json_hint_preserves_uncertain_outcome_and_never_replays",
+      "flutter/test_form_json.py::FormJson.test_only_submitted_json_and_only_this_attempt"
+    ],
+    "gap": "Local form session with short fixture inputs. No rendered error placement or saved long-document journey."
   }
 ]
