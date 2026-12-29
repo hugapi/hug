@@ -69,3 +69,55 @@ for name in dispatch orbit; do
     "$OUT/$name-1" "$OUT/$name-2" "$OUT/$name-proof"
 done
 ```
+
+## Bundle Ledger and Pulse with local Python on Linux
+
+Use fresh copies of the examples, the same WHEEL, ROOT, RUNTIME and OUT
+as above, and a cached Flutter Linux toolchain. The selected module must
+be self-contained apart from its installed dependencies. Include any
+additional trusted wheels with repeated `--wheel` flags. The loopback
+servers in these examples run only when launched as scripts.
+
+```sh
+for n in 1 2; do
+  (cd ledger && hug build . --platform linux --service app.py:routes \
+    --trusted-action /api/record --runtime "$RUNTIME" --wheel "$WHEEL" \
+    --build-number "$n" --output "$OUT/ledger-$n")
+  (cd pulse && hug build . --platform linux --service app.py:routes \
+    --trusted-feed /api/sample --runtime "$RUNTIME" --wheel "$WHEEL" \
+    --build-number "$n" --output "$OUT/pulse-$n")
+done
+```
+
+Check the service group, GET and POST lists, wheel digests and artifact
+in build.json. For a trusted local install, run
+`"$OUT/ledger-1/install.sh" "$OUT/Ledger"` and launch
+`"$OUT/Ledger/current/ledger"`. Pulse follows the same pattern. Neither
+requires a separate server. Use the signed updater for distribution.
+
+A feed grant allows the app to invoke the selected GET automatically.
+A form grant allows a user submission to invoke the selected POST.
+Both run trusted Python as the current user. Review module startup,
+lifespan hooks and their dependencies. The pipe limits what the generated
+client can request. The service code itself can read files and use the
+network. It receives no user credentials from the form. Keep authorization
+and effects in Python. Never place secrets in the package.
+
+The Flutter client uses one request at a time. Retry a busy entry manually.
+For an unknown outcome, check durable records before deciding whether to
+submit again. A failed module initialization requires an application
+restart. The service runs in `$XDG_DATA_HOME/hug/services/APP_ID/1` or
+`~/.local/share/hug/services/APP_ID/1`. Ledger keeps its journal separately
+in client storage. Pulse keeps its sample window in memory.
+
+The native rehearsal needs the Fedora setup above plus virtual KWin,
+AT-SPI, Spectacle and the system Python bindings used by native_smoke.
+Run with a private home-backed TMPDIR. The tool uses a disposable signing
+key, interrupts only its own installed copies and captures the results.
+
+```sh
+for name in ledger pulse; do
+  /usr/bin/python3 -I "$ROOT/tools/check_service_linux.py" "$name" \
+    "$OUT/$name-1" "$OUT/$name-2" "$OUT/$name-proof"
+done
+```

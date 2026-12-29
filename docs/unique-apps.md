@@ -56,7 +56,7 @@ build. From a copied example with the development wheel installed, use
 Use a disposable home and Android debug key. The build host needs a cached
 Flutter SDK, pub packages and native build tools. Launch the path in
 build.json. The offline examples need no endpoint. For connected forms see the explicit
-network grant below. The Flutter runner does not embed a Python service.
+network grant below. Linux can also [bundle a Python group](#private-linux-service) with explicit local grants.
 
 On an isolated AOSP 35 x86-64 emulator, a swipe moved the yellow card from
 x=40 to x=207 and it reopened at x=207 after force-stop. Pocket reopened
@@ -889,8 +889,7 @@ python -IB flutter/test_project_picker.py
 The combined checks do not establish a production release. The public
 scalar projection still covers a subset of the existing application
 contracts. Richer projects continue to use their existing interfaces.
-Native builds require supported node kinds and separate services for
-connected actions. Linux supports on-demand local discovery. No background updates run. The platform table
+Native builds require supported node kinds. Connected actions use a separate service unless bundled on Linux. Linux supports on-demand local discovery. No background updates run. The platform table
 distinguishes local results from hosted and physical-device checks.
 
 ### Pulse monitoring
@@ -1484,3 +1483,30 @@ tests. The Canvas release runner from 4e01e949 passed analysis and 46
 Flutter tests. The later changes affect the terminal bootstrap and test
 harness. The Linux workflow includes the bootstrap tests. The full private
 display and terminal trials ran locally. Hosted CI remains unverified.
+
+### Private Linux service
+
+The [build and rehearsal commands](../examples/unique/README.md#bundle-ledger-and-pulse-with-local-python-on-linux)
+reuse the same Ledger and Pulse functions as the browser examples.
+The Linux x86-64 builder accepts one trusted Python file and group via
+`--service FILE.py:GROUP`. It checks syntax and exact grant coverage
+without importing the app. Service and network routing are mutually
+exclusive. The generated endpoints use the private `hug-local` scheme.
+An ordinary Flutter build omits the interpreter and worker.
+
+The first permitted request starts the bundled interpreter in isolated
+mode. The worker checks the selected method and path before importing the
+module, then checks actual group bindings and calls the in-process Hug
+router. A private pipe carries JSON with a 256 KiB frame limit. Successful
+GET and POST responses are limited to 16 KiB and 64 KiB respectively.
+The client receives status codes without application error bodies.
+Authentication failures remain denials. This transport supplies no
+credentials, streaming, external HTTP listener or background scheduler.
+Grants limit client calls. They do not sandbox trusted app code.
+
+Run installed-wheel tests with
+`python -I -m unittest discover -s tests -p test_surface_service.py`.
+They cover grant mismatch, denial before import, failed startup,
+one lifecycle, diagnostics, authorization, missing routes and oversized
+responses. The generated widget suite also starts a feed read and tries
+to submit an entry while the local worker is busy.
