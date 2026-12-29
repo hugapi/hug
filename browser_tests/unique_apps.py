@@ -61,6 +61,16 @@ def exercise(browser, base, profile, output, name, phone):
         assert end > moved["x"]
     else:
         note = page.get_by_role("textbox", name="Note", exact=True)
+        note.fill("alpha beta gamma")
+        note.evaluate("e => e.setSelectionRange(5,5)")
+        note.press("x")
+        note.press("ControlOrMeta+z")
+        assert note.evaluate("e => e.selectionStart") == 5
+        note.press("ControlOrMeta+Shift+z")
+        assert note.evaluate("e => e.selectionStart") == 6
+        note.press("ControlOrMeta+z")
+        note.press("y")
+        assert note.input_value() == "alphay beta gamma"
         note.fill("Collect seed from the meadow.")
         note.select_text()
         page.get_by_text("Bold", exact=True).click()
@@ -93,6 +103,21 @@ def exercise(browser, base, profile, output, name, phone):
         note.press("End")
         note.press_sequentially("x" * 65)
         note.press("ControlOrMeta+z")
+        assert note.input_value() == "**Collect seed from the meadow.**"
+        ime = context.new_cdp_session(page)
+        for _ in range(8):
+            for size in range(1, 9):
+                ime.send(
+                    "Input.imeSetComposition",
+                    {
+                        "text": "x" * size,
+                        "selectionStart": size,
+                        "selectionEnd": size,
+                    },
+                )
+            ime.send("Input.insertText", {"text": "x" * 8})
+        for _ in range(8):
+            click("Undo")
         assert note.input_value() == "**Collect seed from the meadow.**"
         click("Undo")
         assert title.input_value() == "Reading list"

@@ -78,27 +78,29 @@ class _StoryReaderState extends State<StoryReader> {
                       spacing: 22,
                       children: [
                         for (final (i, story) in widget.entries.indexed)
-                          Semantics(
-                            selected: current == i,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: current == i
-                                    ? scheme.primary
-                                    : scheme.onSurface,
-                                minimumSize: const Size(48, 48),
-                                shape: const RoundedRectangleBorder(),
-                              ),
-                              onPressed: () => select(i),
-                              child: Text(
-                                '${(i + 1).toString().padLeft(2, '0')}   ${story["title"]}',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: current == i
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  decoration: current == i
-                                      ? TextDecoration.underline
-                                      : TextDecoration.none,
+                          MergeSemantics(
+                            child: Semantics(
+                              selected: current == i,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: current == i
+                                      ? scheme.primary
+                                      : scheme.onSurface,
+                                  minimumSize: const Size(48, 48),
+                                  shape: const RoundedRectangleBorder(),
+                                ),
+                                onPressed: () => select(i),
+                                child: Text(
+                                  '${(i + 1).toString().padLeft(2, '0')}   ${story["title"]}',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: current == i
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                    decoration: current == i
+                                        ? TextDecoration.underline
+                                        : TextDecoration.none,
+                                  ),
                                 ),
                               ),
                             ),
@@ -107,6 +109,7 @@ class _StoryReaderState extends State<StoryReader> {
                     ),
                   ),
                   Semantics(
+                    container: true,
                     header: true,
                     liveRegion: true,
                     child: Text(

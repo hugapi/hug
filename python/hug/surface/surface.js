@@ -139,10 +139,12 @@ function store(spec, tools, render) {
       rows: before,
       selection: entry.reverse,
       reverse: entry.selection,
+      range: entry.after,
+      after: entry.range,
     });
     lastGroup = null;
     refresh();
-    render(items, entry.selection);
+    render(items, entry.selection, entry.range);
   }
   const undo = button(tools, "Undo", () => move(past, future)),
     redo = button(tools, "Redo", () => move(future, past));
@@ -166,20 +168,24 @@ function store(spec, tools, render) {
     },
     undo,
     redo,
-    change(fn, { selection, reverse = selection, group } = {}) {
+    change(
+      fn,
+      { selection, reverse = selection, group, range, after, composing } = {},
+    ) {
       const next = structuredClone(items),
         before = items;
       fn(next);
       if (!save(next)) return false;
       const now = performance.now();
-      if (group && group === lastGroup && now - lastTime < 800) {
+      if (group && group === lastGroup && (composing || now - lastTime < 800)) {
+        past.at(-1).after = after;
         const original = past.at(-1).rows[selection];
         if (JSON.stringify(original) === JSON.stringify(next[selection])) {
           past.pop();
           group = null;
         }
       } else {
-        past.push({ rows: before, selection, reverse });
+        past.push({ rows: before, selection, reverse, range, after });
       }
       lastGroup = group;
       lastTime = now;
@@ -325,10 +331,21 @@ function notebook(spec, parent) {
   body.setAttribute("aria-label", "Note");
   const count = el("small", page);
   let index = 0;
-  const data = store(spec, tools, (_, selected) => {
+  const selection = (field) => ({
+    field,
+    start: field.selectionStart,
+    end: field.selectionEnd,
+    direction: field.selectionDirection,
+  });
+  const data = store(spec, tools, (_, selected, range) => {
     index = selected;
     search.value = "";
     draw();
+    if (range) {
+      if (document.activeElement === title || document.activeElement === body)
+        range.field.focus();
+      range.field.setSelectionRange(range.start, range.end, range.direction);
+    }
   });
   let reading = false,
     unsaved = false;
@@ -395,16 +412,35 @@ function notebook(spec, parent) {
     results();
     rich();
   }
+  let before, composition;
+  for (const control of [title, body]) {
+    control.onbeforeinput = () => {
+      before = selection(control);
+    };
+    control.addEventListener("compositionstart", () => {
+      composition = Symbol();
+    });
+    control.addEventListener("compositionend", () => {
+      composition = null;
+    });
+  }
   function edit(event) {
-    const field = event?.target === body ? "body" : "title";
+    const control = event?.target ?? body;
+    const field = control === body ? "body" : "title";
     const old = data.items[index][field];
-    const simple =
-      event &&
-      !event.isComposing &&
-      Math.abs(event.target.value.length - old.length) === 1;
+    const range = before;
+    before = null;
+    if (old === control.value && !unsaved) return;
+    const simple = event && Math.abs(control.value.length - old.length) === 1;
     unsaved = !data.change(
       (rows) => (rows[index] = { title: title.value, body: body.value }),
-      { selection: index, group: simple ? index + field : null },
+      {
+        selection: index,
+        group: composition ?? (simple ? index + field : null),
+        composing: !!composition,
+        range,
+        after: selection(control),
+      },
     );
     results();
     rich();
@@ -416,6 +452,7 @@ function notebook(spec, parent) {
     const format = button(tools, label, () => {
       const a = body.selectionStart,
         b = body.selectionEnd;
+      before = selection(body);
       const text = body.value.slice(a, b);
       const unwrap =
         body.value.slice(0, a).endsWith(mark) &&

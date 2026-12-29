@@ -785,6 +785,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Night'), findsOneWidget);
     expect(find.bySemanticsLabel('Green disc'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.text('02   Night')),
+      isSemantics(label: '02   Night', isButton: true, isSelected: true),
+    );
+    expect(
+      tester.getSemantics(find.text('Night')),
+      isSemantics(label: 'Night', isHeader: true, isLiveRegion: true),
+    );
     tester.view.physicalSize = const Size(350, 690);
     await tester.pumpAndSettle();
     expect(find.text('Night'), findsOneWidget);
