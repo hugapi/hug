@@ -221,6 +221,13 @@ before retrying. Execution sockets and AWS still require scalar operations.
   select matching named config. An execution socket without a supplied
   interface describes the requested operation on first attribute access.
 * A registered module or group supplies its explicit GET or POST signatures.
+  Local and HTTP clients also accept [PATCH signatures](first-class.md)
+  with named JSON fields. Leave a `hug.UNSET` parameter out of a call
+  or pass the sentinel to omit its key. Pass `None` only if the annotation
+  permits null. An empty array, zero and false are explicit values.
+  A described PATCH operation also uses `hug.UNSET` for optional fields
+  without JSON defaults. Raw `client.patch` calls take JSON values directly,
+  so leave unchanged keys out of those requests.
   A plain module with an explicit `__all__` or an external function
   stub maps each operation to POST /name. Stub parsing uses the AST and
   literal defaults. Arbitrary imports, executable statements, decorators,

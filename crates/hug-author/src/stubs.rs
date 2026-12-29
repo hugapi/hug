@@ -175,6 +175,7 @@ pub fn generate_with_choices(
         let input = hug_core::Field {
             name: field.name.clone(),
             kind,
+            omit_if_missing: false,
             keyword_only: true,
             nullable: field.nullable,
             default: field.default.clone(),

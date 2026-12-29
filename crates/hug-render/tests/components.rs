@@ -12,6 +12,7 @@ fn board(kind: Kind) -> Plan {
             .map(|(name, kind)| Field {
                 name: name.into(),
                 kind,
+                omit_if_missing: false,
                 keyword_only: false,
                 nullable: name == "note",
                 default: (name == "note").then_some(Value::Null),

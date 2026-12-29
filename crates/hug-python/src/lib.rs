@@ -358,6 +358,7 @@ fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResu
                             fields,
                         })),
                         keyword_only,
+                        omit_if_missing: false,
                         nullable,
                         default,
                     });
@@ -427,6 +428,9 @@ fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResu
                     name,
                     kind,
                     keyword_only,
+                    // Non-nullable PATCH fields can be absent without having
+                    // a JSON default. Keep the key out of Python kwargs.
+                    omit_if_missing: !required && default.is_none(),
                     nullable,
                     default,
                 };

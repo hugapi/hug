@@ -22,7 +22,7 @@ from typing import (
 )
 from uuid import UUID
 
-from ._registry import _HTTP, bindings
+from ._registry import _HTTP, UNSET, bindings
 from ._signatures import _hide_default
 from .types import local_iso
 
@@ -384,10 +384,20 @@ class Operation:
     def bind(self, args, kwargs):
         bound = self.sig.bind(*args, **kwargs)
         bound.apply_defaults()
-        for key, value in bound.arguments.items():
-            kind = self.sig.parameters[key].annotation
-            bound.arguments[key] = _wire(kind, value, key, query=self.method == "get")
-        return bound.arguments
+        return {
+            key: _wire(
+                self.sig.parameters[key].annotation,
+                value,
+                key,
+                query=self.method == "get",
+            )
+            for key, value in bound.arguments.items()
+            if not (
+                self.method == "patch"
+                and value is UNSET
+                and self.sig.parameters[key].default is UNSET
+            )
+        }
 
     def verify(self, schema, result):
         properties = schema.get("properties", {})
@@ -398,8 +408,13 @@ class Operation:
         required = set(schema.get("required", ()))
         for key, p in self.sig.parameters.items():
             spec = properties[key]
+            # An omitted PATCH key is never a wire value, even for a
+            # nullable field. A change to a JSON default is contract drift.
+            unset = self.method == "patch" and p.default is UNSET
             default = (
-                P.empty if p.default is P.empty else _wire(p.annotation, p.default, key)
+                P.empty
+                if p.default is P.empty or unset
+                else _wire(p.annotation, p.default, key)
             )
             try:
                 matches = _matches(p.annotation, spec, query=self.method == "get")
@@ -408,7 +423,9 @@ class Operation:
             if (
                 not matches
                 or (key in required) != (p.default is P.empty)
-                or p.default is not P.empty
+                or unset
+                and "default" in spec
+                or default is not P.empty
                 and (
                     "default" not in spec
                     or type(spec["default"]) is not type(default)
@@ -722,7 +739,7 @@ def _module(module, version):
             entry.inputs
             or entry.defaults
             or entry.output
-            or entry.kind not in ("get", "post")
+            or entry.kind not in ("get", "post", "patch")
         ):
             raise ValueError("Use a separate contract for custom HTTP bindings.")
         sig = signature(fn, entry)
@@ -774,7 +791,7 @@ def from_execution(client, contract):
     return _method(client, op)
 
 
-def install(client, interface, version=None):
+def install(client, interface, version=None, *, http=False):
     if interface is None:
         return
     operations = (
@@ -784,6 +801,8 @@ def install(client, interface, version=None):
     )
     selected = {}
     for op in operations:
+        if op.method == "patch" and not http:
+            raise ValueError("PATCH contracts require a Local or HTTP destination.")
         if (
             not op.name.isidentifier()
             or op.name.startswith("_")
@@ -809,16 +828,20 @@ def install(client, interface, version=None):
                 or k in ("url", "method", "headers", "url_params", "self")
                 or (
                     inner is not None
-                    and (op.method != "post" or "{" + k + "}" in op.path)
+                    and (op.method not in ("post", "patch") or "{" + k + "}" in op.path)
                 )
                 or (
                     kind not in _JSON
                     and kind not in _ARRAYS
-                    and not (op.method == "post" and _record(kind))
+                    and not (op.method in ("post", "patch") and _record(kind))
                 )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
             ):
                 raise TypeError(f"{op.name}: unsupported parameter {k}")
+            if op.method == "patch" and p.default is UNSET:
+                if "{" + k + "}" in op.path:
+                    raise TypeError(f"{op.name}: a path input cannot use hug.UNSET")
+                continue
             if p.default is not P.empty and not (
                 inner is not None and p.default is None
             ):

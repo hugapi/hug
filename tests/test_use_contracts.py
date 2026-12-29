@@ -129,6 +129,94 @@ class Inventory(unittest.TestCase):
         self.assertEqual(request("/update", "put")(n=2).data, 2)
         self.assertEqual(request("/remove/{n}", "delete")(n=1).data, 1)
 
+    def patch_contract(self, calls):
+        app = hug.Group()
+
+        @app.patch("/stock/{item}", versions=2)
+        def change(
+            item: int,
+            count: int = hug.UNSET,
+            flags: tuple[bool, ...] = hug.UNSET,
+            label: str | None = hug.UNSET,
+        ) -> int:
+            calls.append((item, count, flags, label))
+            return len(calls)
+
+        return app
+
+    def check_patch(self, client, doc, calls):
+        operation = doc["paths"]["/v2/stock/{item}"]["patch"]
+        request = client.operation(doc, operation["operationId"])
+        for method in (request, client.change):
+            sig = inspect.signature(method)
+            self.assertIs(sig.parameters["count"].default, hug.UNSET)
+            self.assertIn("hug.UNSET", str(sig))
+            with self.assertRaises(TypeError):
+                method(item=1, count=None)
+            with self.assertRaises(TypeError):
+                method(item=hug.UNSET)
+        self.assertEqual(calls, [])
+        self.assertEqual(client.change(1), 1)
+        self.assertEqual(client.change(2, hug.UNSET, (False,), None), 2)
+        self.assertEqual(request(item=3, count=0, flags=[], label=hug.UNSET).data, 3)
+        self.assertEqual(request(item=4, label=None).data, 4)
+        self.assertEqual(
+            calls,
+            [
+                (1, hug.UNSET, hug.UNSET, hug.UNSET),
+                (2, hug.UNSET, (False,), None),
+                (3, 0, (), hug.UNSET),
+                (4, hug.UNSET, hug.UNSET, None),
+            ],
+        )
+
+    def test_patch_contract(self):
+        calls = []
+        app = self.patch_contract(calls)
+        client = Local(app, version=2)
+        doc = hug.openapi(app)
+        self.check_patch(client, doc, calls)
+        body = doc["paths"]["/v2/stock/{item}"]["patch"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        with (
+            patch.object(client, "_describe", return_value=doc),
+            patch.object(client, "_submit") as submit,
+        ):
+            body["properties"]["count"]["default"] = 0
+            with self.assertRaisesRegex(ValueError, "incompatible field"):
+                client.change(1)
+            del body["properties"]["count"]["default"]
+            body["required"].append("count")
+            with self.assertRaisesRegex(ValueError, "incompatible field"):
+                client.change(1)
+            submit.assert_not_called()
+
+    def test_patch_policy_before_change(self):
+        app = hug.Group()
+        seen = []
+
+        @app.patch(
+            "/change",
+            requires=hug.auth.bearer(
+                lambda token: "editor" if token == "fixture" else None
+            ),
+        )
+        def change(user: hug.directives.user, count: int = hug.UNSET) -> bool:
+            seen.append(user)
+            return count is not hug.UNSET
+
+        with self.assertRaises(use.ServiceError) as denied:
+            Local(app).change()
+        self.assertEqual(denied.exception.response.status_code, 403)
+        self.assertEqual(seen, [])
+        client = Local(app, headers={"Authorization": "Bearer fixture"})
+        self.assertFalse(client.change())
+        self.assertTrue(client.change(0))
+        self.assertEqual(seen, ["editor", "editor"])
+        with self.assertRaisesRegex(ValueError, "PATCH contracts"):
+            use.Socket(self.root / "missing.sock", interface=app)
+
     def test_mounted_version_contract(self):
         child = hug.Group(prefix="/team")
         root = hug.Group(prefix="/api")
@@ -1237,6 +1325,9 @@ def order(items: list[Input]) -> list[Output]: ...
                 return version * item
 
             combined.include(mounted)
+            patch_calls = []
+            changes = self.patch_contract(patch_calls)
+            combined.include(changes)
             app = Application(combined, host=endpoint)
             server = uvicorn.Server(
                 uvicorn.Config(app, lifespan="on", ws="none", log_level="error")
@@ -1256,6 +1347,9 @@ def order(items: list[Input]) -> list[Output]: ...
                 versioned = use.HTTP(url, interface=mounted, version=2)
                 self.assertEqual(versioned.stock(6), 12)
                 schema = hug.openapi(combined)
+                self.check_patch(
+                    use.HTTP(url, interface=changes, version=2), schema, patch_calls
+                )
                 read = versioned.operation(schema, "get_shop_v2_stock_item")
                 self.assertEqual(read(item=9).data, 18)
                 self.check_defaults(use.HTTP(url, interface=defaults_stub), schema)

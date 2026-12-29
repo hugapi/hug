@@ -31,6 +31,9 @@ match the frozen oracle. Wildcard version lists require migration.
 Homogeneous scalar tuples now share bounded array validation with lists.
 Explicit Local, HTTP and named MCP client contracts reconstruct tuples.
 Flutter and terminal editors submit repeated text for native item conversion.
+PATCH body fields can preserve a Python omission sentinel independently
+of nullability. The shared binder, OpenAPI, Local and HTTP clients keep
+omission distinct from null, false, zero and empty arrays.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

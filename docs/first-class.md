@@ -108,6 +108,25 @@ def label(sku: int, label: str | None = hug.UNSET) -> str:
     return "clear" if label is None else label
 ```
 
+When clearing a field would be invalid, omit `None` from its type.
+For instance, an item can have zero units in stock but must have a count.
+
+```python
+@app.patch("/stock/{sku}")
+def stock(sku: int, count: int = hug.UNSET) -> str:
+    return "keep" if count is hug.UNSET else f"set {count}"
+
+client = hug.use.Local(app)
+assert client.stock(42) == "keep"
+assert client.stock(42, count=0) == "set 0"
+assert client.patch("/stock/42", count=None).status_code == 400
+```
+
+Send a JSON object, even when omitting every optional field. In this
+example `{}` leaves the count unchanged. The OpenAPI schema lists count
+as an optional integer with no JSON default. Use `hug.UNSET` only for a
+named PATCH body input. Path, query, header and cookie fields cannot use it.
+
 For typed alternatives, annotate the successful return together with the
 other response envelope, for example `Item | hug.Response[Problem]` with
 `responses={404: Problem}`. The status selects a declared body contract.

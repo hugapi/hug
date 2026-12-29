@@ -233,6 +233,44 @@ def sink():
             )
         self.assertEqual(seen, ["bad", "ok", "ok", 3])
 
+    async def test_patch_omission_keeps_provider_and_validation(self):
+        events = []
+        routes = hug.Group()
+
+        def actor(request):
+            events.append("check")
+            if request.authorization != "Bearer fixture":
+                raise PermissionError
+            return 7
+
+        @routes.patch("/items/{sku}", versions=2, provide={"_actor": actor})
+        async def update(sku: int, count: int = hug.UNSET, *, _actor) -> str:
+            events.append((_actor, sku, count))
+            return "keep" if count is hug.UNSET else str(count)
+
+        server = Application(routes, host="testserver")
+        await self.start(server)
+        for auth, body, status in [
+            (False, b"{}", 403),
+            (True, b'{"count":null}', 400),
+            (True, b"{}", 200),
+            (True, b'{"count":0}', 200),
+        ]:
+            headers = (HOST, (b"content-type", b"application/json"))
+            if auth:
+                headers += ((b"authorization", b"Bearer fixture"),)
+            response = await http(
+                server,
+                {"type": "http.request", "body": body},
+                method="PATCH",
+                path="/v2/items/9",
+                headers=headers,
+            )
+            self.assertEqual(response[0]["status"], status, response)
+        self.assertEqual(
+            events, ["check", "check", (7, 9, hug.UNSET), "check", (7, 9, 0)]
+        )
+
     async def test_http_args_use_route_signature(self):
         routes = hug.Group()
         calls = []

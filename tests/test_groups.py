@@ -211,3 +211,70 @@ hug.mount(root)
         schema = op["requestBody"]["content"]["application/json"]["schema"]
         self.assertNotIn("label", schema.get("required", []))
         self.assertNotIn("default", schema["properties"]["label"])
+
+    def test_patch_non_nullable_omission(self):
+        app = hug.Group()
+        calls = []
+
+        @app.patch("/stock/{sku}")
+        def change(
+            sku: int,
+            revision: int,
+            count: int = hug.UNSET,
+            tags: tuple[str, ...] = hug.UNSET,
+            *,
+            active: bool = hug.UNSET,
+        ) -> int:
+            calls.append((sku, revision, count, tags, active))
+            return len(calls)
+
+        with hug.TestClient(app) as client:
+            for data in (
+                {},
+                {"count": None},
+                {"active": None},
+                {"tags": None},
+                {"tags": [2]},
+                {"tags": ["a"] * 129},
+                {"count": False},
+                {"unknown": True},
+            ):
+                body = {"revision": 5, **data} if data else {}
+                result = client.patch("/stock/2", json=body)
+                self.assertEqual(result.status_code, 400, body)
+            self.assertEqual(calls, [])
+            self.assertEqual(client.patch("/stock/2", json={"revision": 5}).json(), 1)
+            self.assertEqual(
+                client.patch(
+                    "/stock/2",
+                    json={"revision": 5, "count": 0, "tags": [], "active": False},
+                ).json(),
+                2,
+            )
+        self.assertEqual(
+            calls, [(2, 5, hug.UNSET, hug.UNSET, hug.UNSET), (2, 5, 0, (), False)]
+        )
+        op = hug.openapi(app)["paths"]["/stock/{sku}"]["patch"]
+        schema = op["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(schema["required"], ["revision"])
+        for name, kind in (
+            ("count", "integer"),
+            ("tags", "array"),
+            ("active", "boolean"),
+        ):
+            self.assertEqual(schema["properties"][name]["type"], kind)
+            self.assertNotIn("default", schema["properties"][name])
+
+    def test_unset_stays_on_patch_body(self):
+        def update(count: int = hug.UNSET):
+            self.fail("planning must not execute handlers")
+
+        for method, path, options in [
+            ("post", "/item", {}),
+            ("patch", "/item/{count}", {}),
+            ("patch", "/item", {"inputs": {"count": ("header", "X-Count")}}),
+        ]:
+            app = hug.Group()
+            getattr(app, method)(path, **options)(update)
+            with self.assertRaisesRegex(ValueError, "hug.UNSET"):
+                hug.openapi(app)

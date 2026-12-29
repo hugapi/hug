@@ -11273,14 +11273,24 @@
     "section": "Proposed contract",
     "area": "APIs and commands",
     "category": "normative",
-    "description": "An omitted PATCH input keeps its Python sentinel. Null clears the field.",
+    "description": "An omitted PATCH body field keeps its Python sentinel. Only nullable fields accept an explicit null.",
     "source": [
+      "crates/hug-core/src/lib.rs",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-python/src/api.rs",
       "python/hug/_worker.py",
-      "python/hug/_openapi.py"
+      "python/hug/_openapi.py",
+      "python/hug/_contracts.py",
+      "python/hug/use.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_groups.py::GroupResources.test_patch_unset"
+      "tests/test_groups.py::GroupResources.test_patch_unset",
+      "tests/test_groups.py::GroupResources.test_patch_non_nullable_omission",
+      "tests/test_groups.py::GroupResources.test_unset_stays_on_patch_body",
+      "tests/test_asgi.py::Bridge.test_patch_omission_keeps_provider_and_validation",
+      "tests/test_use_contracts.py::Inventory.test_patch_contract",
+      "tests/test_use_contracts.py::Inventory.test_patch_policy_before_change"
     ],
     "gap": ""
   },

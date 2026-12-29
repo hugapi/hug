@@ -126,6 +126,7 @@ class Service:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
         from ._contracts import _LISTS, _matches, _wire, described_input, http_fields
+        from ._registry import UNSET
         from ._signatures import _hide_default
 
         if self.version is not None:
@@ -195,14 +196,17 @@ class Service:
                     annotation=input_type(spec),
                     default=inspect.Parameter.empty
                     if key in schema["required"]
-                    else spec.get("default"),
+                    else spec.get("default", UNSET if method == "patch" else None),
                 )
             )
         sig = inspect.Signature(parameters, return_annotation=Response)
 
         def invoke(**kwargs):
             sig.bind(**kwargs)
-            for key, value in kwargs.items():
+            for key, value in list(kwargs.items()):
+                if value is UNSET and sig.parameters[key].default is UNSET:
+                    del kwargs[key]
+                    continue
                 kwargs[key] = _wire(
                     sig.parameters[key].annotation, value, key, query=query
                 )
@@ -227,7 +231,7 @@ class Local(Service):
         self._lock = RLock()
         self.client = TestClient(api)
         self._discover = interface is None
-        install(self, interface, self.version)
+        install(self, interface, self.version, http=True)
 
     def __getattr__(self, name):
         from ._registry import bindings
@@ -243,7 +247,7 @@ class Local(Service):
             raise AttributeError(name)
         with self._lock:
             if name not in vars(self):
-                install(self, self.client.app, self.version)
+                install(self, self.client.app, self.version, http=True)
         if name not in vars(self):
             raise AttributeError(name)
         return vars(self)[name]
@@ -300,7 +304,7 @@ class HTTP(Service):
             raise ValueError("Select a timeout up to 300 seconds.")
         self.timeout = timeout
         self.description = description
-        install(self, interface, self.version)
+        install(self, interface, self.version, http=True)
 
     def _describe(self):
         if isinstance(self.description, dict):

@@ -8,6 +8,7 @@ fn plan(kind: Kind) -> Plan {
         fields: vec![Field {
             name: "picture".into(),
             kind,
+            omit_if_missing: false,
             keyword_only: false,
             nullable: false,
             default: None,

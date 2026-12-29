@@ -114,7 +114,7 @@ impl Plan {
         for name in parameters(pattern)? {
             if !self.fields.iter().any(|f| {
                 f.name == name
-                    && f.default.is_none()
+                    && f.required()
                     && !f.nullable
                     && !matches!(&f.kind, Kind::Choices(items) if items.iter().any(|v| !valid_segment(v)))
                     && matches!(
