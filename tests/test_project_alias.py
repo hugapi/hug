@@ -95,7 +95,10 @@ class ProjectAlias(unittest.TestCase):
                 # can reject some invalid selections even earlier.
                 error = self.launch(name, review).lower()
                 if not HAS_FLUTTER and "flutter client missing" in error:
-                    self.assertIn("install hug[app]", error)
+                    self.assertIn(
+                        "pip install --no-index --find-links=wheelhouse", error
+                    )
+                    self.assertIn('"hug[app]==3.0.0a2"', error)
                 else:
                     self.assertIn("review", error)
                 self.assertFalse((self.root / "imported").exists())

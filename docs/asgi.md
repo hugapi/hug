@@ -61,7 +61,8 @@ Pass a group or an imported trusted module with explicit API registrations.
 A module runs its own `@hug.lifespan` hooks. A group only starts providers
 required by its routes. CLI registrations stay private. Pages, UI and
 stream registrations fail startup. Select a smaller group to leave them out.
-No foreign routes, automatic discovery, OpenAPI endpoint or foreign
+Group documentation settings apply to the mounted HTTP routes. No
+foreign routes, automatic discovery or foreign
 dependency injection are added. Other ASGI applications must manage their
 own lifespans, policies, schemas and errors. Run this bridge at the root
 with an empty `root_path`. Prefix mounts are unsupported.

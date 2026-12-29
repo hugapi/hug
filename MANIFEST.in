@@ -6,6 +6,9 @@ include tools/check_notices.py tools/check_reproducibility.py packaging/notices/
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include tools/check_upgrade.py tools/verify_pair.py
 include tools/check_first_minutes.py flutter/native_smoke.py
+include tests/check_inventory_cli.py examples/inventory/pyproject.toml
+include tools/check_openapi_clients.py browser_tests/test_application_docs.py
+recursive-include benchmarks/first_class *.py *.md *.txt
 include tests/flutter_client.py tests/object_catalog.py tests/check_data_explorer.py tests/owned_image.py
 include examples/data_explorer/sales.csv
 recursive-include tests/shipping_journey *.py
