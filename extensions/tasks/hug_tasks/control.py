@@ -6,6 +6,26 @@ from datetime import UTC, datetime
 from .queue import Future
 
 
+def dashboard_command(command):
+    words = command.split()
+    if not words or words == ["list"]:
+        return "list", None
+    if len(words) != 2 or words[0] not in {
+        "inspect",
+        "logs",
+        "result",
+        "dependencies",
+        "schedule",
+        "cancel",
+        "retry",
+        "resume",
+    }:
+        raise ValueError(
+            "Use list or inspect, logs, result, dependencies, schedule, cancel, retry or resume followed by a job ID"
+        )
+    return tuple(words)
+
+
 class Controls:
     def __init__(self, queue, *, authorize, project_result=None):
         self.queue = queue
@@ -74,23 +94,9 @@ class Controls:
 
     def dashboard(self, actor, command: str = "list") -> str:
         """Render one authorized command for an ordinary text or form adapter."""
-        words = command.split()
-        if not words or words == ["list"]:
+        action, job = dashboard_command(command)
+        if action == "list":
             return self._rows(self.list(actor)) or "No visible jobs"
-        if len(words) != 2 or words[0] not in {
-            "inspect",
-            "logs",
-            "result",
-            "dependencies",
-            "schedule",
-            "cancel",
-            "retry",
-            "resume",
-        }:
-            raise ValueError(
-                "Use list or inspect, logs, result, dependencies, schedule, cancel, retry or resume followed by a job ID"
-            )
-        action, job = words
         value = self.request(actor, "events" if action == "logs" else action, job)
         if action == "inspect":
             return self._rows([value])

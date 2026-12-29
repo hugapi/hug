@@ -23,6 +23,19 @@ class Shell(unittest.TestCase):
             timeout=10,
         )
 
+    def test_invalid_table(self):
+        self.config.write_text("[tool]\nhug = 3")
+        proc = subprocess.run(
+            ["hug", "extensions", "completion", "bash"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("table", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
     def test_shells(self):
         for shell in ("bash", "zsh", "fish", "powershell"):
             script = self.script(shell)
@@ -62,6 +75,13 @@ printf '%s\\n' "${COMPREPLY[@]}"
                 timeout=10,
             ).splitlines()
 
+        (self.root / "app.py").write_text(
+            'from typing import Literal\ndef price(speed: Literal["easy","fast"]="easy"): return speed\nraise AssertionError()'
+        )
+        self.assertIn("easy", suggest("run", "price", "--speed=e"))
+        self.assertIn("--native", suggest("ui", "app.py:price", "--"))
+        self.assertFalse(any(suggest("run", "price", "--on", "--")))
+        self.assertFalse(any(suggest("deploy", "price", "--aws", "--profile", "--")))
         self.assertIn("tasks", suggest("ta"))
         self.assertIn("run", suggest("ru"))
         self.assertIn("retry", suggest("tasks", "re"))

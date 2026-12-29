@@ -2,8 +2,10 @@
 
 import json
 import os
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
@@ -53,6 +55,25 @@ class Events(unittest.TestCase):
         with self.assertRaises(PermissionError):
             next(view.follow("owner", "missing"))
 
+    def test_idle_revocation(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def count():
+            return 1
+
+        job = queue.submit(count)
+        allowed = True
+        view = Controls(queue, authorize=lambda *args: allowed)
+        stream = view.follow("owner", job.id, offset=1, interval=0.01)
+        heartbeat = next(stream)
+        self.assertEqual((heartbeat["kind"], heartbeat["offset"]), ("heartbeat", 1))
+        allowed = False
+        with self.assertRaises(PermissionError):
+            next(stream)
+        self.assertEqual(len(job.progress()), 1)
+
     def test_live_cli(self):
         from concurrent.futures import ThreadPoolExecutor
 
@@ -86,6 +107,28 @@ class Events(unittest.TestCase):
             finally:
                 if reader.poll() is None:
                     reader.kill()
+        if os.name == "posix":
+            pending = queue.submit(count)
+            with subprocess.Popen(
+                [*cmd[:3], pending.id, "--follow"],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as listener:
+                try:
+                    with ThreadPoolExecutor(1) as pool:
+                        line = pool.submit(listener.stdout.readline)
+                        try:
+                            self.assertIn(b"queued", line.result(timeout=8))
+                        finally:
+                            listener.send_signal(signal.SIGINT)
+                    _, err = listener.communicate(timeout=8)
+                    self.assertNotIn(b"Traceback", err)
+                    self.assertIn(listener.returncode, (130, -signal.SIGINT))
+                    self.assertEqual(pending.status(), "queued")
+                finally:
+                    if listener.poll() is None:
+                        listener.kill()
         resumed = subprocess.check_output([*cmd, "--after", "1"], cwd=root, timeout=8)
         self.assertEqual(resumed, text)
         self.assertEqual(
@@ -104,6 +147,7 @@ class Events(unittest.TestCase):
 
         future = queue.submit(count)
         queue.drain()
+        idle = queue.submit(count)
         (root / "feed.py").write_text(
             """from collections.abc import Iterator
 from dataclasses import dataclass
@@ -125,10 +169,15 @@ class Event:
 @hug.stream("/feed",format="sse",provide={"_actor":identify})
 def feed(job:str,offset:int=0,*,_actor)->Iterator[Event]:
     queue=Queue(Path(__file__).with_name("jobs"))
-    controls=Controls(queue,authorize=lambda actor,action,key:actor=="owner" and key==JOB)
-    for event in controls.follow(_actor,job,offset=offset):
+    controls=Controls(queue,authorize=lambda actor,action,key:actor=="owner" and key in JOB)
+    for event in controls.follow(_actor,job,offset=offset,interval=.03):
         yield Event(event["kind"],event["offset"],event["fraction"])
-""".replace("JOB", repr(future.id))
+
+
+@hug.get("/ping")
+def ping()->str:
+    return "ok"
+""".replace("JOB", repr((future.id, idle.id)))
         )
         with subprocess.Popen(
             ["hug", "serve", "feed.py"],
@@ -142,6 +191,29 @@ def feed(job:str,offset:int=0,*,_actor)->Iterator[Event]:
                     child.stdout.readline().strip().removeprefix("http://").rstrip("/")
                 )
                 self.assertTrue(origin.startswith("127.0.0.1:"), origin)
+                # More abandoned readers than the server has stream permits.
+                for _ in range(40):
+                    conn = HTTPConnection(origin, timeout=3)
+                    try:
+                        conn.request(
+                            "GET",
+                            "/feed?job=" + idle.id + "&offset=1",
+                            headers={"Authorization": "synthetic"},
+                        )
+                        with conn.getresponse() as response:
+                            self.assertEqual(response.status, 200)
+                            self.assertIn(b"heartbeat", response.readline())
+                    finally:
+                        conn.close()
+                    time.sleep(0.03)
+                conn = HTTPConnection(origin, timeout=3)
+                try:
+                    conn.request("GET", "/ping")
+                    with conn.getresponse() as response:
+                        self.assertEqual(response.status, 200)
+                finally:
+                    conn.close()
+                self.assertEqual(idle.status(), "queued")
                 for headers, success in (
                     ({}, False),
                     ({"Authorization": "synthetic"}, True),

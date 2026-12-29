@@ -299,7 +299,7 @@ fn dispatch() -> Result<u8, String> {
     }
     if matches!(
         action.as_str(),
-        "adapt" | "build" | "install" | "mcp" | "review" | "example"
+        "adapt" | "build" | "install" | "mcp" | "review" | "example" | "extensions"
     ) && args
         .peek()
         .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))

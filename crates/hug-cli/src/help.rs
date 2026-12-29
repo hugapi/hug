@@ -20,6 +20,11 @@ Inspect the complete bundle before sharing. No application code runs.",
 For standalone archives, review --inspect before adding --accept-wheels with --to.
 Print a source bundle or unpack it in a new directory without launching it.
 Review the complete source and dependencies before running the launcher.",
+        "extensions" => "Usage: hug extensions [list | check | stubs | inspect DIST [--source FILE] | docs DIST | new PACKAGE]
+       hug extensions completion bash|zsh|fish|powershell
+List installed hooks by default. Check wheel metadata and source bindings without loading hooks.
+Enable commands in [tool.hug.extensions].enabled in pyproject.toml.
+Generate a new completion script after changing installed wheels or project settings.",
         "example" => "Usage: hug example TARGET [--tui | --ui]
 Use --ui for native Flutter, --tui for keyboard editing, or enter examples at the prompts.
 Review scalar examples or named interface cases with structured results.

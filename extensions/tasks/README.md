@@ -278,7 +278,11 @@ For a network endpoint, bind a trusted identity and expose
 `controls.follow(actor, job, offset=3)` through an ordinary Hug stream as
 in [the SSE test](tests/test_events.py). Access is checked before reading
 each batch and before releasing each event. No database transaction stays
-open while a reader processes events. A disconnected observer does not
+open while a reader processes events. While idle, the authorized stream
+emits a heartbeat with the last offset on each poll. This lets an HTTP
+client reconnect at the current offset and lets the server notice closed
+connections. Ignore heartbeats when counting events. They are never stored
+or sent to local future and CLI followers. A disconnected observer does not
 cancel work. The named service dashboard returns snapshots on demand.
 
 ## Completion

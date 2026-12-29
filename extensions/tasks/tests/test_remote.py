@@ -23,8 +23,19 @@ from hug_tasks.schedule import tick
 
 root = Path(__file__).parent
 
+@hug.effect(kind="write")
+def publish(rows: int) -> int: ...
+
+def save(rows):
+    with (root / "published").open("x") as output:
+        output.write("verified")
+    if (root / "lost").exists():
+        raise TimeoutError()
+    return rows
+
 @hug.every(3600)
 @hug.task()
+@hug.effects(publish)
 def refresh(hold: bool = False) -> dict:
     hug.progress(.25, "private source")
     if hold:
@@ -33,8 +44,8 @@ def refresh(hold: bool = False) -> dict:
             hug.extensions.check_cancelled()
             time.sleep(.05)
         raise TimeoutError()
-    with (root / "published").open("x") as output:
-        output.write("verified")
+    with hug.handle({publish: save}):
+        publish(42)
     hug.progress(1, "private output")
     return {"rows": 42, "secret": "private receipt"}
 
@@ -155,6 +166,54 @@ class NamedService(unittest.TestCase):
         self.call("tasks", "cancel", self.due, actor="", error="nonempty ASCII")
         self.assertEqual(self.queue.get(self.due)["state"], "queued")
         self.assertEqual(self.queue.get(self.due)["attempt"], 0)
+
+    def test_interactive_correction(self):
+        from unittest.mock import call, patch
+
+        from hug_tasks import cli
+
+        answers = [
+            "cancle 1",
+            "cancel 1",
+            "cancel " + self.due,
+            "inspect " + self.due,
+            "q",
+        ]
+        with (
+            patch("builtins.input", side_effect=answers),
+            patch("sys.stdin.isatty", return_value=True),
+            patch.object(
+                cli, "_remote", side_effect=["visible", ValueError("denied"), "queued"]
+            ) as remote,
+        ):
+            cli.tasks(["--service", "jobs", "--ui"])
+        options = remote.call_args.args[0]
+        self.assertEqual(
+            remote.call_args_list,
+            [
+                call(options, "dashboard", command)
+                for command in ("list", "cancel " + self.due, "inspect " + self.due)
+            ],
+        )
+
+    def test_failed_write_cannot_be_claimed_again(self):
+        (self.server / "lost").touch()
+        self.assertEqual(self.call("worker", "--job", self.due), "true")
+        self.assertIn("uncertain", self.call("tasks", "inspect", self.due))
+        self.assertEqual(self.call("worker", "--job", self.due), "false")
+        self.assertEqual(self.queue.get(self.due)["attempt"], 1)
+        self.assertEqual((self.server / "published").read_text(), "verified")
+
+    def test_concurrent_claim(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(
+                pool.map(lambda _: self.call("worker", "--job", self.due), range(2))
+            )
+        self.assertEqual(sorted(replies), ["false", "true"])
+        self.assertEqual(self.queue.get(self.due)["attempt"], 1)
+        self.assertEqual((self.server / "published").read_text(), "verified")
 
     def test_lost_response(self):
         read = "synthetic-reader"

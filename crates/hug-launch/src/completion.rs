@@ -1,5 +1,153 @@
 //! Shell adapters send tokens via stdin, never as process arguments. Scripts
 //! embed an inert, public snapshot so pressing Tab never imports the project.
+pub const BASH: &str = r#"_hug_complete() {
+    local word current="${COMP_WORDS[COMP_CWORD]-}" context=()
+    COMPREPLY=()
+    if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
+    # Never forward destination values, even with custom word breaks or
+    # options preceding the operation. Only the selector changes suggestions.
+    local destination= i
+    case ${COMP_WORDS[1]-} in
+        run|ui|web|test|inspect|serve|deploy|status|rollback|undeploy)
+            for (( i=2; i<=COMP_CWORD; i++ )); do
+                case ${COMP_WORDS[i]%%=*} in
+                    --on|--aws)
+                        if (( i < COMP_CWORD )); then
+                            destination=${COMP_WORDS[i]%%=*}
+                            if [[ ${COMP_WORDS[i]} == --on ]] && (( i+1 == COMP_CWORD )); then return 0; fi
+                        elif [[ $current == *=* ]]; then return 0; fi ;;
+                    --account|--profile|--region|--function|--role|--module|--wheel|--build|--approve|--socket)
+                        if (( i < COMP_CWORD )); then
+                            [[ $destination ]] || return 0
+                            [[ ${COMP_WORDS[i]} == *=* ]] || (( i+1 < COMP_CWORD )) || return 0
+                        elif [[ $current == *=* ]]; then return 0; fi ;;
+                esac
+            done ;;
+    esac
+    if [[ $destination ]]; then
+        [[ $current == --* && $current != *=* && ${COMP_WORDS[COMP_CWORD-1]} != = ]] || return 0
+        context+=("$destination")
+    elif (( COMP_CWORD > 2 )); then
+        case ${COMP_WORDS[1]} in
+            ui|web|tui|design)
+                # Only flags and the target kind are needed. Keep page paths local.
+                for (( i=2; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --page)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            [[ ${COMP_WORDS[i+1]} == /* ]] || return 0
+                            context+=(--page /)
+                            i=$((i+1)) ;;
+                        --package)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            context+=(--package pkg)
+                            i=$((i+1)) ;;
+                        .) context+=(.) ;;
+                        --project-browser|--web|--native|--preview|--explicit|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
+                        -*) return 0 ;;
+                        *.py)
+                            # Bash splits file.py:function at the colon by default.
+                            if (( i+2 < COMP_CWORD )) && [[ ${COMP_WORDS[i+1]} == : ]]; then
+                                context+=(file.py:target)
+                                i=$((i+2))
+                            else
+                                context+=(file.py)
+                            fi ;;
+                        *:*|*.*|*/*|_*) context+=(file.py:target) ;;
+                        *) context+=(target) ;;
+                    esac
+                done ;;
+            adapt|example)
+                context+=(target)
+                for (( i=3; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --field|--json-input|--output|--bytes|--result|--overload)
+                            context+=("${COMP_WORDS[i]}")
+                            if (( i+1 < COMP_CWORD )); then context+=(value); i=$((i+1)); fi ;;
+                        --preview|--guide|--design|--construct|--required-only|--tui|--ui) context+=("${COMP_WORDS[i]}") ;;
+                        *) return 0 ;;
+                    esac
+                done ;;
+            library)
+                context+=("${COMP_WORDS[2]}")
+                local i=3
+                if [[ ${COMP_WORDS[2]} == --search ]]; then
+                    (( COMP_CWORD > 3 )) || return 0
+                    context+=(query)
+                    i=4
+                fi
+                for (( ; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --root)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            context+=(--root directory)
+                            i=$((i+1)) ;;
+                        --project|--json|--only|--forms|--source-only|--inspect|--trust-library|--builtin|--trust-interpreter)
+                            context+=("${COMP_WORDS[i]}") ;;
+                        *) return 0 ;;
+                    esac
+                done ;;
+            run)
+                context+=("${COMP_WORDS[2]}")
+                if [[ -d ${COMP_WORDS[2]} ]]; then
+                    for (( i=3; i<COMP_CWORD; i++ )); do
+                        [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_-]+$ ]] || return 0
+                        context+=("${COMP_WORDS[i]}")
+                    done
+                fi ;;
+            test)
+                context+=("${COMP_WORDS[2]}")
+                if [[ ${COMP_WORDS[3]-} == --interfaces ]] && (( COMP_CWORD > 3 )); then
+                    context+=(--interfaces)
+                    if (( COMP_CWORD > 4 )); then
+                        case ${COMP_WORDS[4]} in
+                            --plan) context+=(--plan) ;;
+                            --examples)
+                                context+=(--examples)
+                                if (( COMP_CWORD > 5 )); then context+=(selection); fi
+                                if (( COMP_CWORD > 6 )); then return 0; fi ;;
+                            --case)
+                                context+=(--case)
+                                if (( COMP_CWORD > 5 )); then context+=(1); fi
+                                if (( COMP_CWORD > 6 )) && [[ ${COMP_WORDS[6]} == --adapter ]]; then context+=(--adapter); fi ;;
+                            *) return 0 ;;
+                        esac
+                    fi
+                fi ;;
+            *) context+=("${COMP_WORDS[2]}") ;;
+        esac
+    fi
+    local request="$current" previous strip=
+    if (( COMP_CWORD > 2 )) && [[ ${COMP_WORDS[1]} == run && ! $destination ]]; then
+        # Bash normally splits --speed=e at '='. A custom COMP_WORDBREAKS
+        # can leave it intact. Only send the option name, never its value.
+        previous=${COMP_WORDS[COMP_CWORD-1]}
+        if [[ $current == --*=* ]]; then
+            request=${current%%=*}=
+            # macOS Bash 3.2 can keep the assignment in COMP_WORDS
+            # while Readline replaces only the part after '='.
+            if [[ $COMP_WORDBREAKS == *"="* ]]; then
+                strip=$request
+                current=${current#*=}
+            fi
+        elif [[ $previous == = && ${COMP_WORDS[COMP_CWORD-2]} == --* && ${COMP_WORDS[COMP_CWORD-2]} != *=* ]]; then
+            strip=${COMP_WORDS[COMP_CWORD-2]}=
+        elif [[ $previous == --* && $previous != *=* && $current != -* ]]; then
+            strip=$previous=
+            if [[ $current == = ]]; then current=; fi
+        elif [[ $current != -* ]]; then
+            return 0
+        fi
+        if [[ $strip ]]; then request=$strip; fi
+    fi
+    while IFS= read -r word; do
+        word=${word#"$strip"}
+        if [[ $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+    done < <(command hug completion -- "${context[@]}" "$request" 2>/dev/null)
+}
+complete -F _hug_complete hug
+"#;
+
 pub fn script(shell: &str, program: &str, manifest: &str) -> Option<String> {
     render(shell, program, manifest, "")
 }
@@ -18,13 +166,28 @@ fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<Stri
     {
         return None;
     }
+    // Preserve the core Bash adapter's word breaks and destination filtering.
+    let (base, fallback) = if shell == "bash" && !mode.is_empty() {
+        (
+            BASH,
+            r#"    local key="\"${COMP_WORDS[1]-}\":{"
+    if (( COMP_CWORD > 1 )) && [[ ${COMP_WORDS[1]} != extensions && $catalog != *"$key"* ]]; then
+        _hug_complete
+        return
+    fi
+"#,
+        )
+    } else {
+        ("", "")
+    };
     let template = match shell {
         "bash" => {
-            r#"_hug_@id@() {
-    local word
+            r#"@base@_hug_@id@() {
+    local catalog='@data@'
+@fallback@    local word
     COMPREPLY=()
     while IFS= read -r word; do COMPREPLY+=("$word"); done < <(
-        printf '%s\n' '@data@' "${COMP_WORDS[@]:1:COMP_CWORD-1}" "${COMP_WORDS[COMP_CWORD]-}" | command hug completion --stdin@mode@ 2>/dev/null
+        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:COMP_CWORD-1}" "${COMP_WORDS[COMP_CWORD]-}" | command hug completion --stdin@mode@ 2>/dev/null
     )
 }
 complete -F _hug_@id@ @prog@"#
@@ -61,6 +224,8 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
     };
     Some(
         template
+            .replace("@base@", base)
+            .replace("@fallback@", fallback)
             .replace("@id@", &program.replace(['-', '.'], "_"))
             .replace("@prog@", program)
             .replace("@mode@", mode)

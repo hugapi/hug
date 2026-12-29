@@ -10,6 +10,7 @@ from pathlib import Path
 
 from hug.extensions import implicit_functions, load_application, project_plan
 
+from .control import dashboard_command
 from .queue import Future, Queue
 from .queue import task as declare
 from .schedule import tick
@@ -246,12 +247,20 @@ def tasks(args):
         elif options.id is not None:
             parser.error("List does not take a task ID")
         while True:
-            text = _remote(options, "dashboard", command)
-            if type(text) is not str:
-                raise ValueError(
-                    "Unexpected dashboard response. Inspect the job before retrying."
-                )
-            print("".join(c if c.isprintable() or c == "\n" else "�" for c in text))
+            try:
+                action, job = dashboard_command(command)
+                if action != "list":
+                    command = action + " " + _remote_job(job)
+                text = _remote(options, "dashboard", command)
+                if type(text) is not str:
+                    raise ValueError(
+                        "Unexpected dashboard response. Inspect the job before retrying."
+                    )
+                print("".join(c if c.isprintable() or c == "\n" else "�" for c in text))
+            except ValueError as exc:
+                if not options.ui or not sys.stdin.isatty():
+                    raise
+                print(exc, file=sys.stderr)
             if not options.ui or not sys.stdin.isatty():
                 return
             try:
@@ -280,8 +289,11 @@ def tasks(args):
     elif options.action == "logs":
         future = Future(queue, job)
         if options.follow:
-            for event in future.follow(offset=options.after or 0):
-                print(json.dumps(event), flush=True)
+            try:
+                for event in future.follow(offset=options.after or 0):
+                    print(json.dumps(event), flush=True)
+            except KeyboardInterrupt:
+                raise SystemExit(130) from None
         else:
             print(json.dumps(future.progress()))
     elif options.action == "dependencies":

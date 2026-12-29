@@ -769,7 +769,12 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
 }
 
 #[pyfunction(signature = (shell, program, manifest, *, extensions=false))]
-fn completion_script(shell: &str, program: &str, manifest: &str, extensions: bool) -> Option<String> {
+fn completion_script(
+    shell: &str,
+    program: &str,
+    manifest: &str,
+    extensions: bool,
+) -> Option<String> {
     if extensions {
         hug_launch::completion::extension_script(shell, manifest)
     } else {

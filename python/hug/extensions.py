@@ -116,14 +116,11 @@ def _normalize(name):
 
 def _settings():
     path = Path("pyproject.toml")
-    config = (
-        tomllib.loads(path.read_text("utf8"))
-        .get("tool", {})
-        .get("hug", {})
-        .get("extensions", {})
-        if path.is_file()
-        else {}
-    )
+    config = tomllib.loads(path.read_text("utf8")) if path.is_file() else {}
+    for key in ("tool", "hug", "extensions"):
+        config = config.get(key, {})
+        if not isinstance(config, dict):
+            raise ValueError("Expected [tool.hug.extensions] to be a table")  # noqa: TRY004 - invalid TOML value in a user file
 
     def names(key):
         items = config.get(key, [])

@@ -408,6 +408,16 @@ class Queue:
                 continue
             if row["state"] not in ("queued", "running"):
                 return
+            if not batch and check is not None:
+                # Network observers need a first record at the live edge and
+                # regular writes for the transport to notice disconnection.
+                check()
+                yield {
+                    "stamp": time.time(),
+                    "kind": "heartbeat",
+                    "fraction": None,
+                    "offset": offset,
+                }
             time.sleep(interval)
 
     def cancel(self, job):
