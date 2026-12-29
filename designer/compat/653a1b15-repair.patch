@@ -104,7 +104,7 @@ index 2697dd5..a7b833a 100644
                  raise StudioError("This registration has no editable standalone form.")
              if result.get("warnings") or any(
 diff --git a/designer/flutter/lib/main.dart b/designer/flutter/lib/main.dart
-index df2972c..a498765 100644
+index df2972c..a3dbc58 100644
 --- a/designer/flutter/lib/main.dart
 +++ b/designer/flutter/lib/main.dart
 @@ -76,8 +76,17 @@ class _EditorState extends State<Editor> {
@@ -216,7 +216,7 @@ index df2972c..a498765 100644
 +                children: [
 +                  for (final name in issue['candidates'] as List)
 +                    ChoiceChip(
-+                      label: Text('$old → $name'),
++                      label: Text('$old to $name'),
 +                      selected: choices[old] == name,
 +                      onSelected:
 +                          busy ||
@@ -324,10 +324,10 @@ index df2972c..a498765 100644
                            Expanded(
                              child: Padding(
 diff --git a/designer/flutter/test/editor_test.dart b/designer/flutter/test/editor_test.dart
-index b01ada2..ea14d82 100644
+index b01ada2..973d2cf 100644
 --- a/designer/flutter/test/editor_test.dart
 +++ b/designer/flutter/test/editor_test.dart
-@@ -522,4 +522,100 @@ void main() {
+@@ -522,4 +522,103 @@ void main() {
      expect(_input('Parcel mass (required)'), findsOneWidget);
      expect(session.operations, ['project', 'open', 'review', 'save']);
    });
@@ -386,11 +386,14 @@ index b01ada2..ea14d82 100644
 +
 +      await tap(find.bySemanticsLabel('Refresh from disk'));
 +      expect(find.byType(HugForm), findsNothing);
-+      final mapping = find.text('mass → weight');
++      final mapping = find.text('mass to weight');
 +      final review = find.widgetWithText(FilledButton, 'Review changes');
 +      expect(tester.widget<FilledButton>(review).onPressed, isNull);
-+      expect(find.text('mass → express'), findsNothing);
-+      expect(find.text('mass → volume'), extra ? findsOneWidget : findsNothing);
++      expect(find.text('mass to express'), findsNothing);
++      expect(
++        find.text('mass to volume'),
++        extra ? findsOneWidget : findsNothing,
++      );
 +      final order = find.text(extra ? 'Use Python order' : 'Keep saved order');
 +      await tap(order);
 +      expect(tester.widget<FilledButton>(review).onPressed, isNull);
