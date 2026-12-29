@@ -69,6 +69,42 @@ def exercise(browser, base, profile, output, name, phone):
         search.fill("meadow")
         assert page.locator("nav button").count() == 1
         search.clear()
+        note.press("ControlOrMeta+b")
+        assert note.input_value() == "Collect seed from the meadow."
+        note.press("ControlOrMeta+b")
+        assert note.input_value() == "**Collect seed from the meadow.**"
+        assert page.locator(".notebook small").inner_text() == "5 words"
+        title = page.get_by_label("Title", exact=True)
+        search.fill("coastal")
+        search.press("Enter")
+        assert title.input_value() == "Reading list"
+        assert note.evaluate("e=>e===document.activeElement")
+
+        def click(label):
+            page.get_by_role("button", name=label, exact=True).click()
+
+        click("Delete note")
+        assert page.evaluate("document.activeElement.textContent") == "Cancel"
+        page.keyboard.press("Escape")
+        assert title.input_value() == "Reading list"
+        click("Delete note")
+        click("Delete")
+        assert title.input_value() == "The winter garden"
+        note.press("End")
+        note.press_sequentially("x" * 65)
+        note.press("ControlOrMeta+z")
+        assert note.input_value() == "**Collect seed from the meadow.**"
+        click("Undo")
+        assert title.input_value() == "Reading list"
+        click("Redo")
+        assert title.input_value() == "The winter garden"
+        click("Undo")
+        click("+ New note")
+        assert title.input_value() == ""
+        click("Undo")
+        assert title.input_value() == "Reading list"
+        click("The winter garden")
+        assert note.input_value() == "**Collect seed from the meadow.**"
     page.get_by_text("Saved on this device", exact=True).wait_for()
     assert not requests, requests
     context.close()
@@ -92,6 +128,8 @@ def exercise(browser, base, profile, output, name, phone):
         page.get_by_role("textbox", name="Note", exact=True).fill("First tab wins")
         other.get_by_text("Changed in another tab.", exact=False).wait_for()
         stale.fill("Stale edit")
+        assert other.locator("nav button").last.is_disabled()
+        assert stale.input_value() == "Stale edit"
         other.reload()
         assert stale.input_value() == "First tab wins"
         other.close()
@@ -100,6 +138,15 @@ def exercise(browser, base, profile, output, name, phone):
     label = name + ("-phone" if phone else "-desktop")
     page.screenshot(path=output / (label + ".png"), full_page=True)
     print(label, "offline restart passed", page.evaluate("performance.now()"), "ms")
+    if name == "pocket":
+        key = "hug.surface/1/pocket/notes"
+        newer = '[{"title":"Other","body":"Version","attachments":[]}]'
+        for damaged in ("null", "[]", newer):
+            page.evaluate("([k,v]) => localStorage.setItem(k,v)", [key, damaged])
+            page.reload()
+            page.get_by_text("Cannot read device storage.", exact=False).wait_for()
+            page.get_by_label("Note", exact=True).fill("Do not overwrite")
+            assert page.evaluate("k => localStorage.getItem(k)", key) == damaged
     context.close()
 
 

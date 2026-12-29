@@ -69,9 +69,21 @@ function store(spec, tools, render) {
     try {
       revision = localStorage.getItem(key);
       const saved = JSON.parse(revision);
-      if (saved !== null) {
+      if (revision !== null) {
         const rows = Array.isArray(saved) ? saved : saved.items;
         if (!Array.isArray(rows)) throw Error();
+        if (
+          spec.kind === "notebook" &&
+          (!rows.length ||
+            rows.some(
+              (n) =>
+                !n ||
+                typeof n.title !== "string" ||
+                typeof n.body !== "string" ||
+                Object.keys(n).length !== 2,
+            ))
+        )
+          throw Error();
         items = rows;
       }
     } catch {
@@ -117,14 +129,20 @@ function store(spec, tools, render) {
       });
     return true;
   }
+  let lastGroup, lastTime;
   function move(from, to) {
-    const before = items;
-    if (from.length && save(from.at(-1))) {
-      from.pop();
-      to.push(before);
-      refresh();
-      render(items);
-    }
+    const before = items,
+      entry = from.at(-1);
+    if (!entry || !save(entry.rows)) return;
+    from.pop();
+    to.push({
+      rows: before,
+      selection: entry.reverse,
+      reverse: entry.selection,
+    });
+    lastGroup = null;
+    refresh();
+    render(items, entry.selection);
   }
   const undo = button(tools, "Undo", () => move(past, future)),
     redo = button(tools, "Redo", () => move(future, past));
@@ -146,12 +164,25 @@ function store(spec, tools, render) {
     get items() {
       return items;
     },
-    change(fn) {
+    undo,
+    redo,
+    change(fn, { selection, reverse = selection, group } = {}) {
       const next = structuredClone(items),
         before = items;
       fn(next);
       if (!save(next)) return false;
-      past.push(before);
+      const now = performance.now();
+      if (group && group === lastGroup && now - lastTime < 800) {
+        const original = past.at(-1).rows[selection];
+        if (JSON.stringify(original) === JSON.stringify(next[selection])) {
+          past.pop();
+          group = null;
+        }
+      } else {
+        past.push({ rows: before, selection, reverse });
+      }
+      lastGroup = group;
+      lastTime = now;
       if (past.length > 60) past.shift();
       future.length = 0;
       refresh();
@@ -292,11 +323,18 @@ function notebook(spec, parent) {
     preview = el("div", page, null, "preview");
   title.setAttribute("aria-label", "Title");
   body.setAttribute("aria-label", "Note");
+  const count = el("small", page);
   let index = 0;
-  const data = store(spec, tools, draw);
-  let reading = false;
+  const data = store(spec, tools, (_, selected) => {
+    index = selected;
+    search.value = "";
+    draw();
+  });
+  let reading = false,
+    unsaved = false;
   function view(read) {
     reading = read;
+    title.readOnly = read;
     body.hidden = read;
     preview.hidden = !read;
     toggle.textContent = read ? "Write" : "Read";
@@ -306,7 +344,12 @@ function notebook(spec, parent) {
   preview.hidden = true;
   const add = button(side, "+ New note", () => {
     view(false);
-    if (data.change((rows) => rows.unshift({ title: "", body: "" }))) {
+    if (
+      data.change((rows) => rows.unshift({ title: "", body: "" }), {
+        selection: index,
+        reverse: 0,
+      })
+    ) {
       index = 0;
       search.value = "";
       draw();
@@ -329,10 +372,13 @@ function notebook(spec, parent) {
         if (!reading) body.focus();
       });
       b.setAttribute("aria-current", String(i === index));
+      b.disabled = unsaved;
     });
     if (!list.children.length) el("p", list, "No matches");
   }
   function rich() {
+    const words = body.value.match(/\S+/g)?.length ?? 0;
+    count.textContent = words + (words === 1 ? " word" : " words");
     preview.replaceChildren();
     for (const s of body.value.split(/(\*\*[^*]+\*\*|_[^_]+_)/g)) {
       if (s.startsWith("**") && s.endsWith("**") && s.length > 4)
@@ -349,9 +395,16 @@ function notebook(spec, parent) {
     results();
     rich();
   }
-  function edit() {
-    data.change(
+  function edit(event) {
+    const field = event?.target === body ? "body" : "title";
+    const old = data.items[index][field];
+    const simple =
+      event &&
+      !event.isComposing &&
+      Math.abs(event.target.value.length - old.length) === 1;
+    unsaved = !data.change(
       (rows) => (rows[index] = { title: title.value, body: body.value }),
+      { selection: index, group: simple ? index + field : null },
     );
     results();
     rich();
@@ -363,20 +416,67 @@ function notebook(spec, parent) {
     const format = button(tools, label, () => {
       const a = body.selectionStart,
         b = body.selectionEnd;
-      body.setRangeText(mark + body.value.slice(a, b) + mark, a, b, "end");
+      const text = body.value.slice(a, b);
+      const unwrap =
+        body.value.slice(0, a).endsWith(mark) &&
+        body.value.slice(b).startsWith(mark);
+      const offset = unwrap ? -mark.length : mark.length;
+      if (unwrap) body.setRangeText(text, a - mark.length, b + mark.length);
+      else body.setRangeText(mark + text + mark, a, b);
       body.focus();
+      body.setSelectionRange(a + offset, b + offset);
       edit();
     });
     format.className = "format";
     format.title = label + " (Ctrl / ⌘ + " + label[0] + ")";
   }
   body.onkeydown = (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
     const index = ["b", "i"].indexOf(e.key.toLowerCase());
     if (index >= 0) {
       e.preventDefault();
       tools.querySelectorAll(".format")[index].click();
     }
+  };
+  const dialog = el("dialog", wrap);
+  dialog.setAttribute("aria-label", "Delete note");
+  const question = el("p", dialog);
+  button(dialog, "Cancel", () => dialog.close()).autofocus = true;
+  button(dialog, "Delete", () => {
+    dialog.close();
+    const reverse = Math.max(0, Math.min(index, data.items.length - 2));
+    if (
+      !data.change(
+        (rows) => {
+          rows.splice(index, 1);
+          if (!rows.length) rows.push({ title: "", body: "" });
+        },
+        { selection: index, reverse },
+      )
+    )
+      return;
+    index = reverse;
+    search.value = "";
+    view(false);
+    draw();
+    title.focus();
+  });
+  button(tools, "Delete note", () => {
+    question.textContent = "Delete “" + (title.value || "Untitled") + "”?";
+    dialog.showModal();
+  });
+  for (const field of [title, body]) {
+    field.addEventListener("keydown", (e) => {
+      if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      e.preventDefault();
+      (e.shiftKey || key === "y" ? data.redo : data.undo).click();
+    });
+  }
+  search.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing)
+      list.querySelector("button")?.click();
   };
   search.oninput = results;
   title.oninput = body.oninput = edit;

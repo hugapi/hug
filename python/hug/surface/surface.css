@@ -528,3 +528,29 @@ form.entry-form {
 .entry-form button {
   justify-self: start;
 }
+.notebook dialog {
+  background-color: var(--paper, #fff);
+  color: var(--ink, #202328);
+  width: min(26rem, 90vw);
+  border: 1px solid;
+  border-radius: 14px;
+  padding: 1.5rem;
+}
+.notebook dialog::backdrop {
+  background: #16131285;
+}
+.notebook dialog p {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-bottom: 1.5rem;
+}
+.notebook dialog button + button {
+  margin-inline-start: 1rem;
+}
+@media (prefers-color-scheme: dark) {
+  .notebook dialog {
+    background-color: var(--darkPaper, var(--paper, #fff));
+    color: var(--darkInk, var(--ink, #202328));
+  }
+}
