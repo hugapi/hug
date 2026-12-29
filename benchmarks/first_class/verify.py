@@ -7,7 +7,44 @@ import math
 from pathlib import Path
 
 from cases import CASES, check
-from report import ROOT, STACKS, render, summary
+from load import LEVELS, MODES
+from migration import PROBES
+from report import MEASURES, ROOT, STACKS, load_summary, render, summary
+
+
+def verify_load(result):
+    modes = MODES if "fast" in result["install"] else tuple(STACKS)
+    check(list(result["load"]) == list(map(str, LEVELS)), "missing load levels")
+    check(result["load_seconds"] >= 2 and result["load_rounds"] >= 6, "short load test")
+    for level, rounds in result["load"].items():
+        check(len(rounds) == result["load_rounds"], "missing load round")
+        for i, measurements in enumerate(rounds):
+            offset = i % len(modes)
+            check(tuple(measurements) == modes[offset:] + modes[:offset], "load order")
+            for batch in measurements.values():
+                elapsed = batch["elapsed_ns"]
+                check(elapsed >= result["load_seconds"] * 10**9, "short window")
+                sockets = batch["latency_ms"]
+                check(len(sockets) == int(level), "wrong concurrency")
+                successes = 0
+                for statuses in sockets:
+                    check(
+                        set(statuses) == {"200", "503"} and any(statuses.values()),
+                        "idle socket",
+                    )
+                    check(level == "64" or not statuses["503"], "unexpected rejection")
+                    for samples in statuses.values():
+                        check(
+                            all(0 < x <= elapsed / 1e6 for x in samples),
+                            "bad load latency",
+                        )
+                    successes += len(statuses["200"])
+                check(
+                    successes
+                    and batch["requests_per_second"] == successes * 1e9 / elapsed,
+                    "wrong success rate",
+                )
+    check(result["load_summary"] == load_summary(result), "wrong load summary")
 
 
 def verify(directory, revision, wheel):
@@ -30,14 +67,29 @@ def verify(directory, revision, wheel):
     for stack in STACKS:
         check(result["docs"][stack]["required_query"] == "name", "schema")
         check(result["change"][stack]["lines_replaced"] == 1, "change")
-        for probe in ("client", "runner"):
+        edit = result["resource_change"][stack]
+        check(
+            edit["checks"].endswith("passed") and "author" in edit["diff"],
+            "resource edit",
+        )
+        for sign, key in (("+", "added"), ("-", "removed")):
+            count = sum(line.startswith(sign) for line in edit["diff"].splitlines()[2:])
+            check(count == edit[key] > 0, "incorrect edit count")
+        for probe in ("client", "runner", "installed_cli"):
             check(result[probe][stack].endswith("passed"), probe)
+    check(list(result["migration"]) == list(PROBES), "missing migration probes")
+    for row in result["migration"].values():
+        check(row["reference"] == "pass" and row["native"], "migration baseline")
+    verify_load(result)
     pairs = result["samples"]
     check(len(pairs) == result["launches"] >= 100, "need 100 launch pairs")
     check(result["requests"] >= 100, "need 100 requests per server")
     for i, pair in enumerate(pairs):
         check(list(pair) == list(STACKS)[:: 1 if i % 2 == 0 else -1], "pair order")
         for sample in pair.values():
+            for key in MEASURES:
+                if key != "latency_ms":
+                    check(math.isfinite(sample[key]) and sample[key] > 0, key)
             check(len(sample["latency_ms"]) == result["requests"], "short batch")
             check(
                 all(math.isfinite(x) and x > 0 for x in sample["latency_ms"]),
@@ -55,4 +107,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     verify(args.output, args.revision, args.wheel)
-    print("Verified ten paired applications, follow-ups, samples, wheel and reports.")
+    print(
+        "Verified ten paired applications, follow-ups, installed commands, load samples, wheel and reports."
+    )

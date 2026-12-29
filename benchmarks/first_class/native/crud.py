@@ -1,10 +1,10 @@
 import hug
 
-app = hug.Group()
+app = hug.Group(prefix="/shelves/{shelf}/items")
 items = {}
 
 
-@app.post("/shelves/{shelf}/items", status=201)
+@app.post("/", status=201)
 def create(shelf: int, item: int, title: str):
     if (shelf, item) in items:
         return hug.Response(status=409)
@@ -13,14 +13,14 @@ def create(shelf: int, item: int, title: str):
     return hug.Response(title, status=201, headers={"Location": location})
 
 
-@app.get("/shelves/{shelf}/items/{item}")
+@app.get("/{item}")
 def read(shelf: int, item: int):
     if (shelf, item) not in items:
         return hug.Response(status=404)
     return items[shelf, item]
 
 
-@app.put("/shelves/{shelf}/items/{item}")
+@app.put("/{item}")
 def replace(shelf: int, item: int, title: str):
     if (shelf, item) not in items:
         return hug.Response(status=404)
@@ -28,7 +28,7 @@ def replace(shelf: int, item: int, title: str):
     return title
 
 
-@app.delete("/shelves/{shelf}/items/{item}", status=204)
+@app.delete("/{item}", status=204)
 def delete(shelf: int, item: int):
     if items.pop((shelf, item), None) is None:
         return hug.Response(status=404)

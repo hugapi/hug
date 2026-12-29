@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 STACKS = {"native": "Hug", "reference": "FastAPI + Typer"}
 MEASURES = {
     "help_ms": "Shipping help · ms",
+    "installed_ms": "Installed inventory users list -r reader · ms",
     "quote_ms": "Shipping result · ms",
     "ready_ms": "HTTP address announced · ms",
     "first_ms": "First greeting from launch · ms",
@@ -37,6 +38,64 @@ def summary(samples):
                     else None,
                 }
     return metrics
+
+
+SERVERS = {
+    "native": "Hug dev · watcher",
+    "reference": "Uvicorn · asyncio + h11 · no reload",
+    "fast": "Uvicorn · uvloop + httptools · no reload",
+}
+
+
+def load_summary(result):
+    summary = {}
+    for level, rounds in result["load"].items():
+        summary[level] = {}
+        for mode in result["install"]:
+            batches = [r[mode] for r in rounds if mode in r]
+            if not batches:
+                continue
+            connections = [s for batch in batches for s in batch["latency_ms"]]
+            latencies = sorted(ms for s in connections for ms in s["200"])
+            n = len(latencies)
+            rejected = sum(len(s["503"]) for s in connections)
+            summary[level][mode] = {
+                "rounds": len(batches),
+                "successes": n,
+                "rejected": rejected,
+                "median_requests_per_second": median(
+                    b["requests_per_second"] for b in batches
+                ),
+                "median_ms": median(latencies) if n else None,
+                "p95_ms": latencies[math.ceil(n * 0.95) - 1] if n >= 100 else None,
+            }
+    return summary
+
+
+def load_table(result):
+    rows = []
+    for level, modes in result["load_summary"].items():
+        for mode, stats in modes.items():
+            good, busy = stats["successes"], stats["rejected"]
+            latency = " / ".join(
+                f"{stats[key]:.3f}" if stats[key] is not None else "—"
+                for key in ("median_ms", "p95_ms")
+            )
+            rows.append(f"""<tr><th>{SERVERS[mode]}</th><td>{level}</td><td>{stats["rounds"]}</td>
+                <td>{good:,}</td><td class="{"failed" if busy else ""}">{busy:,} ({busy / (good + busy):.2%})</td>
+                <td>{stats["median_requests_per_second"]:,.0f}</td><td>{latency}</td></tr>""")
+    fast = (
+        ""
+        if "fast" in result["install"]
+        else "<p>Optional Uvicorn uvloop + httptools run omitted. Use --fast to include it.</p>"
+    )
+    return f"""<p>One worker. Each round uses a fresh server and {result["load_seconds"]} seconds of closed-loop traffic
+    after priming each socket. One asyncio client process checks status, media type and exact JSON.
+    Only HTTP 200 greetings contribute to the median rate and pooled latency. HTTP 503 responses count
+    as rejections, with no retries. Compare rejection rates alongside latency.</p>
+    <div class="scroll"><table><thead><tr><th>Server</th><th>Connections</th><th>Rounds</th><th>200</th>
+    <th>503</th><th>200/s</th><th>Median / p95 ms</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+    {fast}<p>Server order rotates each round. Client overhead and scheduling on this shared host can limit rates.</p>"""
 
 
 def timing_table(result):
@@ -86,10 +145,30 @@ def footprint(result, stack):
     extras = installed["testing_only"]
     size = sum(p["bytes"] for name, p in packages.items() if name not in extras)
     tests = sum(packages[name]["bytes"] for name in extras)
-    return f"""<div><h3>{STACKS[stack]}</h3>
+    label = "FastAPI + Typer with fast Uvicorn" if stack == "fast" else STACKS[stack]
+    return f"""<div><h3>{label}</h3>
     <p>{len(packages) - len(extras)} runtime packages · {size / 2**20:.2f} MiB<br>
     {len(extras)} additional test packages · {tests / 2**20:.2f} MiB</p>
     {detail("Versions and bytes", json.dumps(installed, indent=2, sort_keys=True))}</div>"""
+
+
+def migration_table(result):
+    rows = []
+    for label, probes in result["migration"].items():
+        cells = []
+        for stack in STACKS:
+            outcome = probes[stack]
+            if outcome == "pass":
+                cells.append('<td class="pass">pass</td>')
+            else:
+                cells.append(
+                    f'<td class="failed">{detail("Failed · diagnostic", outcome)}</td>'
+                )
+        rows.append(f"<tr><th>{escape(label)}</th>{''.join(cells)}</tr>")
+    return f"""<p>Separate porting checks, outside the ten frozen cases. A failure identifies a difference
+    in this exact example. Other configuration or adapters may support it.</p>
+    <div class="scroll"><table><thead><tr><th>Probe</th><th>Hug</th><th>FastAPI + Typer</th></tr></thead>
+    <tbody>{"".join(rows)}</tbody></table></div>"""
 
 
 def render(result):
@@ -110,13 +189,30 @@ def render(result):
         if failures
         else "Both stacks passed the frozen outcomes and follow-up checks."
     )
+    gaps = sum(row["native"] != "pass" for row in result["migration"].values())
+    overload = result["load_summary"]["64"].get("native")
+    warning = ""
+    if overload and overload["rejected"]:
+        busy = overload["rejected"]
+        fraction = busy / (busy + overload["successes"])
+        warning = f'<p class="failed">At 64 connections Hug rejected {fraction:.2%} of requests with HTTP 503. Latency below covers successful requests only.</p>'
     probes = []
     for stack, label in STACKS.items():
         values = {
-            key: result[key][stack] for key in ("docs", "client", "runner", "change")
+            key: result[key][stack]
+            for key in ("docs", "client", "runner", "installed_cli", "change")
         }
+        edit = result["resource_change"][stack]
+        changes = detail(
+            "Resource change diff", edit.get("diff", edit.get("error", ""))
+        )
+        if "checks" in edit:
+            changes = (
+                f"<p>{escape(edit['checks'])} · +{edit['added']} / −{edit['removed']} lines</p>"
+                + changes
+            )
         probes.append(
-            f"<div><h3>{label}</h3><pre>{escape(json.dumps(values, indent=2, ensure_ascii=False))}</pre></div>"
+            f"<div><h3>{label}</h3><pre>{escape(json.dumps(values, indent=2, ensure_ascii=False))}</pre>{changes}</div>"
         )
     host = result["host"]
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
@@ -135,12 +231,21 @@ def render(result):
     </style><main><header>HUG 3 / COMPARISON · {escape(result["utc"][:10])}</header>
     <h1>Ten applications on two Python stacks</h1>
     <p class="{"failed" if failures else "pass"}">{verdict}</p>
+    {warning}
+    <p><a href="#migration">{gaps} of {len(result["migration"])} separate Hug migration probes failed</a> ·
+    <a href="#query">Search the ten applications</a> · <a href="#reproduce">Reproduce</a></p>
     <p>Wheel source {escape(result["revision"][:12])} · Python {escape(result["install"]["native"]["python"])} · {escape(host["cpu"])} · {escape(host["os"])} {escape(host["arch"])}</p>
-    <section><h2>Launch and loopback measurements</h2>{timing_table(result)}</section>
+    <label for="sections">Search measurements, migration probes, versions and changes</label>
+    <input id="sections" type="search" placeholder="Try 503, lifespan, author or Uvicorn">
+    <output aria-live="polite" id="matches"></output>
+    <section><h2>Warm greetings under load</h2>{load_table(result)}</section>
+    <section><h2>Launch and sequential loopback measurements</h2>{timing_table(result)}</section>
     <section><h2>Installed footprint</h2><p>Files attributed to distributions across the full suite, excluding bytecode and Python itself. Both include idna.</p>
-    <div class="pair">{"".join(footprint(result, s) for s in STACKS)}</div></section>
-    <section><h2>Documentation, testing and one change</h2>
+    <div class="pair">{"".join(footprint(result, s) for s in result["install"])}</div></section>
+    <section id="migration"><h2>Migration differences</h2>{migration_table(result)}</section>
+    <section><h2>Documentation, testing and two changes</h2>
     <p>Required query in the greeting schema, in-process CRUD and CLI checks, and raising the double limit from 10 to 12.
+    A second change requires author on nested create and replace, then returns both title and author.
     The edit count measures source changes. No developer time was estimated.</p><div class="pair">{"".join(probes)}</div>
     <h3>Interpretation</h3><p>The double example shows the difference in sharing validation.
     Hug attaches one bound to the callable. FastAPI and Typer share a constant with separate parameter declarations.
@@ -148,7 +253,7 @@ def render(result):
     <h2>Frozen cases</h2><label for="query">Filter by outcome, diagnostic or source</label>
     <input id="query" type="search" placeholder="Try SQLite, failed or -r"><output aria-live="polite" id="count"></output>
     {"".join(cards)}
-    <section><h2>Reproduce and inspect</h2>
+    <section id="reproduce"><h2>Reproduce and inspect</h2>
     {detail("Instructions and sources", (ROOT / "README.md").read_text())}
     {detail("Raw JSON", json.dumps(result, ensure_ascii=False))}</section></main>
     <script>
@@ -162,12 +267,29 @@ def render(result):
       document.querySelector('#count').textContent=visible+' of '+cards.length+' cases';
     }}
     query.addEventListener('input',filter); filter();
+    </script>
+    <script>
+    const sections=document.querySelectorAll('section:not(#reproduce)'), search=document.querySelector('#sections');
+    function filterSections() {{
+      const term=search.value.trim().toLowerCase();
+      let matches=0;
+      for (const section of sections) {{
+        section.hidden=!section.textContent.toLowerCase().includes(term);
+        if (!section.hidden) matches++;
+      }}
+      document.querySelector('#matches').textContent=matches+' of '+sections.length+' sections';
+    }}
+    search.addEventListener('input',filterSections); filterSections();
+    document.querySelector('a[href="#migration"]').addEventListener('click',()=>{{
+      search.value=''; filterSections();
+    }});
     </script></html>"""
 
 
 def write(result, directory):
     result["summary"] = summary(result["samples"])
+    result["load_summary"] = load_summary(result)
     (directory / "report.json").write_text(
-        json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+        json.dumps(result, ensure_ascii=False) + "\n"
     )
     (directory / "index.html").write_text(render(result))

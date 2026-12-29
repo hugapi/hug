@@ -84,6 +84,7 @@ class App:
         self.env = {
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "HOME": str(cwd),
+            "TMPDIR": str(venv.parent),
             "HUG_PYTHON": str(self.bin / "python"),
             "NO_COLOR": "1",
             "LANG": "C.UTF-8",
@@ -109,8 +110,18 @@ class App:
         check(result.returncode == 0, result.stderr)
         return result.stdout
 
-    def cli(self, *args, expected=None, text=None, error=None, help_terms=None):
-        if not self.native or self.name == "users":
+    def cli(
+        self,
+        *args,
+        expected=None,
+        text=None,
+        error=None,
+        help_terms=None,
+        installed=False,
+    ):
+        if installed:
+            command = [self.bin / "inventory"]
+        elif not self.native or self.name == "users":
             command = [self.bin / "python", "app.py"]
         elif self.name == "double":
             command = [self.bin / "hug", "run", "app.py", "double"]
@@ -138,7 +149,7 @@ class App:
                 check(json.loads(out) == expected, out)
 
     @contextmanager
-    def serve(self):
+    def serve(self, *, fast=False):
         if self.native:
             command = [self.bin / "hug", "dev", "app.py"]
         else:
@@ -154,9 +165,9 @@ class App:
                 "--workers",
                 "1",
                 "--loop",
-                "asyncio",
+                "uvloop" if fast else "asyncio",
                 "--http",
-                "h11",
+                "httptools" if fast else "h11",
                 "--no-access-log",
             ]
         with subprocess.Popen(

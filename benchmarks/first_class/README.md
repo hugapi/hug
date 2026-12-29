@@ -20,7 +20,11 @@ uv run --no-project --python 3.12 --with psutil==7.2.2 \
 printf '%s\n' "$dest/report/index.html" "$dest/report/report.json"
 ```
 
-For a smoke run append `--launches 2 --requests 50` to the runner. With
+For a smoke run append `--launches 2 --requests 50 --load-rounds 1 --load-seconds 1`.
+Append `--fast` to include the [pinned uvloop and httptools](requirements-fast.txt)
+in a third isolated installation for the load test. A requested fast run fails
+setup if unavailable. Without the flag the report identifies this omission.
+The two example console scripts use setuptools 84.2.1 at build time. With
 an existing wheel, supply its actual source revision. The revision is an
 operator assertion. The report separately hashes the wheel and suite inputs.
 Use `UV_OFFLINE=1` with an already populated uv cache. A clean installation
@@ -41,7 +45,11 @@ in the reports. Setup failures stop before measurements.
   or assuming one transport chunk per record.
 - CLI cases launch the installed Hug binary with `run app.py:shipping`,
   `run app.py:convert`, `run app.py:domain` or `run app.py double`. The
-  nested Group and all Typer cases run as `python app.py`. Both receive the
+  nested Group and all Typer cases run as `python app.py`. A separate check
+  installs each users module via a real `[project.scripts]` entry point named
+  `inventory` in its own venv. It runs help, an unknown option and a filtered
+  list from outside the build tree. The application package and build tools
+  are outside the framework footprint. Both stacks receive the
   same arguments, including `--` before negative numbers. Rejection needs a
   positive exit code, empty stdout, a relevant stderr diagnostic and no traceback.
 - In-process TestClient and CliRunner results are separate probes. Neither
@@ -52,6 +60,17 @@ in the reports. Setup failures stop before measurements.
   Recheck both valid endpoints and invalid neighbors through both adapters,
   with direct Python as a valid-input control. The edit count reflects these
   implementations only. Direct invocation does not promise adapter validation.
+- The second change adds a required author field to nested CRUD. It checks
+  missing author on create and replace, nonmutation after rejection, successful
+  correction, Location, both returned fields, parent scope and deletion.
+  Inspect the exact unified diffs alongside physical lines added and removed.
+- Separate migration probes compare literal and parameter routes, lifespan
+  setup and cleanup via TestClient, default bare dataclass binding, preflight,
+  attached short options and Path argument help. These small examples test
+  direct ports. The preflight uses FastAPI CORSMiddleware against native Hug
+  defaults. A default binding failure does not rule out explicit configuration.
+  Reference failures invalidate the baseline. Hug differences are reported
+  individually outside the frozen verdict and are not required for a receipt.
 - Code size counts UTF-8 bytes and nonblank physical lines, including imports
   and launch glue. The declaration count includes route and command decorators
   only. It excludes framework construction, inclusion, metadata and entry
@@ -69,7 +88,9 @@ distinguishes process startup from cold filesystem and capacity tests.
 Use a warm filesystem after functional checks, without clearing caches or
 pinning CPUs. Each pair alternates which stack goes first. Time with an
 external monotonic clock from process launch through validated help and exit,
-or through the checked result and exit for a weight of 3. Measure a fresh
+or through the checked result and exit for a weight of 3. Separately time
+the installed `inventory users list -r reader` process through checked JSON
+and exit. Measure a fresh
 HTTP server from launch to address announcement, then from the same launch
 through the first checked greeting. Both greeting handlers are async.
 
@@ -80,8 +101,34 @@ for that percentile. Read summed RSS of the server process and descendants
 after each batch. Shared pages can count twice. This is neither peak memory
 nor a load test. Server launch modes, watcher, framework defaults, shared-host
 noise and the client all affect results. Measurements run only if the two
-timed cases pass on both sides. Any timed mismatch invalidates the run.
+CLI cases and greeting pass on both sides. Any timed mismatch invalidates the run.
 No developer time, framework ranking or performance guarantee follows.
+
+## Concurrent warm load
+
+Separately start a fresh one-worker server per mode, round and concurrency.
+The same asyncio client opens 1, 16 or 64 persistent HTTP/1.1 sockets, primes
+each with a checked greeting, then continuously issues one request at a time
+per socket for two seconds, draining the last responses. Six rounds rotate
+mode order. The Uvicorn modes use the same command as above, switching only
+to `--loop uvloop --http httptools` for the optional run. Hug dev watches
+files and neither Uvicorn mode reloads. Client and servers share the host.
+
+Each latency spans sending through full body and status checks. HTTP 200
+requires JSON media type and the exact greeting bytes. Count HTTP 503 as a
+rejection, with no retry or credit toward throughput. This matters at 64
+connections because Hug bounds callback admission. A 503 below 64, a batch
+without successes, any other status, malformed greeting, timeout or dropped
+connection fails the run. Report pooled successes, rejection fraction, median
+successful greetings per second across rounds (including drain time), and
+pooled successful latency median and nearest-rank p95. Raw latency samples
+are grouped by round, socket and status. Compare latency together with
+rejections. A server dropping work can return the remaining results sooner.
+The client, scheduling and closed-loop pacing all affect these rates.
+
+The offline HTML filters measurement sections and frozen cases separately.
+Search includes collapsed source, diagnostics and diffs. The reproduction
+section retains the raw data regardless of the current filters.
 
 ## Official examples checked against the installed releases
 

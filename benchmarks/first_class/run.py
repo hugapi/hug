@@ -18,12 +18,16 @@ from time import perf_counter_ns
 import psutil
 from adapters import ROOT, fixture
 from cases import CASES, check, double
+from changes import add_author
+from load import LEVELS, MODES, measure_load
+from migration import PROBES
 from report import write
 
 STACKS = ("native", "reference")
 PROBE_ERRORS = (
     AssertionError,
     OSError,
+    EOFError,
     RuntimeError,
     ValueError,
     KeyError,
@@ -55,6 +59,10 @@ def install(stack, directory, wheel):
         tests = ROOT / "requirements-test.txt"
         pins.update(line.split("==") for line in tests.read_text().splitlines())
         packages = ["-r", str(ROOT / "requirements.txt"), "-r", str(tests)]
+    if stack == "fast":
+        fast = ROOT / "requirements-fast.txt"
+        pins.update(line.split("==") for line in fast.read_text().splitlines())
+        packages.extend(["-r", str(fast)])
     python = directory / "bin/python"
     subprocess.run(["uv", "venv", "--python", sys.executable, directory], check=True)
     subprocess.run(
@@ -81,6 +89,45 @@ def install(stack, directory, wheel):
         else [line.split("==")[0] for line in tests.read_text().splitlines()]
     )
     return inventory
+
+
+def install_command(stack, venv):
+    # Build a real console script. Keep application packaging out of runtime bytes.
+    with fixture(stack, "users", venv) as app:
+        (app.cwd / "inventory_users.py").write_text(app.source)
+        target = "app.main" if app.native else "app"
+        (app.cwd / "pyproject.toml").write_text(f"""
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inventory-users"
+version = "1.0"
+
+[project.scripts]
+inventory = "inventory_users:{target}"
+
+[tool.setuptools]
+py-modules = ["inventory_users"]
+""")
+        subprocess.run(
+            [
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                app.bin / "python",
+                "--no-deps",
+                app.cwd,
+            ],
+            check=True,
+        )
+    with fixture(stack, "users", venv) as app:
+        app.cli("users", "list", "--help", help_terms=["--role", "-r"], installed=True)
+        app.cli("users", "list", "--unknown", error="unknown", installed=True)
+        app.cli("users", "list", "-r", "reader", expected=["moon"], installed=True)
+    return f"inventory_users:{target} · help, unknown option and filtered JSON passed"
 
 
 def size(source):
@@ -220,6 +267,10 @@ def measure(stack, venv, requests):
         start = perf_counter_ns()
         app.cli("3", expected=3.75)
         quote_ms = elapsed(start)
+    with fixture(stack, "users", venv) as app:
+        start = perf_counter_ns()
+        app.cli("users", "list", "-r", "reader", expected=["moon"], installed=True)
+        installed_ms = elapsed(start)
     with fixture(stack, "hello", venv) as app:
         start = perf_counter_ns()
         with app.serve() as api:
@@ -241,6 +292,7 @@ def measure(stack, venv, requests):
             rss = sum(p.memory_info().rss for p in processes)
     return {
         "help_ms": help_ms,
+        "installed_ms": installed_ms,
         "quote_ms": quote_ms,
         "ready_ms": ready_ms,
         "first_ms": first_ms,
@@ -289,6 +341,12 @@ def compare(args, directory):
         "client": {},
         "runner": {},
         "change": {},
+        "migration": {label: {} for label in PROBES},
+        "resource_change": {},
+        "installed_cli": {},
+        "load_seconds": args.load_seconds,
+        "load_rounds": args.load_rounds,
+        "load": {str(n): [] for n in LEVELS},
         "samples": [],
         "failures": [],
     }
@@ -311,6 +369,7 @@ def compare(args, directory):
             ("client", "crud", client),
             ("runner", "users", runner),
             ("change", "double", follow_up),
+            ("resource_change", "crud", add_author),
         ):
             with fixture(stack, name, venv) as app:
                 try:
@@ -319,11 +378,32 @@ def compare(args, directory):
                     result[key][stack] = {"error": diagnostic(exc, app)}
                     result["failures"].append(f"{stack} {key}")
 
+        for label, probe in PROBES.items():
+            with fixture(stack, "users", venv) as app:
+                try:
+                    probe(app)
+                    result["migration"][label][stack] = "pass"
+                except PROBE_ERRORS as exc:
+                    result["migration"][label][stack] = diagnostic(exc, app)
+                    if stack == "reference":
+                        result["failures"].append(f"reference migration: {label}")
+        try:
+            result["installed_cli"][stack] = install_command(stack, venv)
+        except PROBE_ERRORS as exc:
+            result["installed_cli"][stack] = str(exc).replace(
+                str(directory), "<scratch>"
+            )[:800]
+            result["failures"].append(f"{stack} installed_cli")
+
+    if args.fast:
+        venvs["fast"] = directory / "fast"
+        result["install"]["fast"] = install("fast", venvs["fast"], args.wheel.resolve())
+
     if all(
         result["cases"][name][stack]["outcome"] == "pass"
-        for name in ("hello", "shipping")
+        for name in ("hello", "shipping", "users")
         for stack in STACKS
-    ):
+    ) and all(v.endswith("passed") for v in result["installed_cli"].values()):
         for i in range(args.launches):
             if i % 10 == 0:
                 print(f"Launch pair {i + 1}/{args.launches}", flush=True)
@@ -339,6 +419,33 @@ def compare(args, directory):
                 )
                 break
             result["samples"].append(pair)
+        modes = MODES if args.fast else STACKS
+        for i in range(args.load_rounds):
+            for n in LEVELS:
+                print(
+                    f"Load round {i + 1}/{args.load_rounds} · {n} connections",
+                    flush=True,
+                )
+                samples = {}
+                offset = i % len(modes)
+                for mode in modes[offset:] + modes[:offset]:
+                    try:
+                        sample = measure_load(mode, venvs[mode], n, args.load_seconds)
+                        samples[mode] = sample
+                        check(
+                            sample["requests_per_second"] > 0, "no successful greetings"
+                        )
+                        if n < 64:
+                            check(
+                                not any(s["503"] for s in sample["latency_ms"]),
+                                "unexpected 503",
+                            )
+                    except PROBE_ERRORS as exc:
+                        detail = str(exc).replace(str(directory), "<scratch>")[:800]
+                        result["failures"].append(
+                            f"{mode} load {n} round {i + 1}: {type(exc).__name__}: {detail}"
+                        )
+                result["load"][str(n)].append(samples)
     return result
 
 
@@ -351,10 +458,15 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--launches", type=int, default=100)
     parser.add_argument("--requests", type=int, default=100)
+    parser.add_argument("--load-seconds", type=int, default=2)
+    parser.add_argument("--load-rounds", type=int, default=6)
+    parser.add_argument(
+        "--fast", action="store_true", help="also run uvloop + httptools"
+    )
     args = parser.parse_args()
     if (
         not re.fullmatch("[0-9a-f]{8,40}", args.revision)
-        or min(args.requests, args.launches) < 1
+        or min(args.requests, args.launches, args.load_seconds, args.load_rounds) < 1
     ):
         parser.error("require a Git SHA and positive sample sizes")
     if not args.wheel.is_file() or args.wheel.suffix != ".whl":
