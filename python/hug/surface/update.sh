@@ -53,6 +53,11 @@ if [ -e "$cache" ]; then
     else
       cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
     fi
+  elif [ -f "$cache/switch-identity" ]; then
+    # The first switching protocol moved the regular identity aside.
+    # Recover even if the old active bundle was subsequently removed.
+    cmp -s "$cache/switch-identity" "$stage/identity" || fail "Incompatible application or data version"
+    switching=yes
   else
     cmp -s "$root/current/.surface" "$stage/identity" ||
       fail "Cannot identify legacy cache. Use a fresh private prefix."
@@ -64,7 +69,7 @@ if [ -L "$root/current" ]; then
   number "$current" || fail "Invalid installed build link"
   # A missing active directory does not prevent restoring a signed cached
   # copy. An existing conflicting marker always blocks switching.
-  if [ -e "$root/current/.surface" ] || [ ! -f "$cache/identity" ]; then
+  if [ -e "$root/current/.surface" ] || { [ "$switching" = no ] && [ ! -f "$cache/identity" ]; }; then
     cmp -s "$stage/identity" "$root/current/.surface" ||
       fail "Incompatible application or data version"
   fi
@@ -177,6 +182,7 @@ elif [ "$switching" = yes ] || [ ! -f "$cache/identity" ]; then
   sync "$stage/identity" "$cache"
   mv -T -- "$stage/identity" "$cache/identity"
   sync "$cache"
+  rm -f -- "$cache/switch-identity"
   switching=no
 fi
 remember() {

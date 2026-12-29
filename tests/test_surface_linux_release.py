@@ -410,6 +410,29 @@ class UpdateTests(LinuxBundle):
         self.update("switch", 11)
         self.active(11)
 
+    def test_recover_missing_bundle_with_earlier_switch_marker(self):
+        for number in (9, 10, 11):
+            self.publish(number)
+            self.update()
+        self.update("switch", 10)
+        cache = self.prefix / ".updates"
+        # The earlier two-rename protocol moved identity aside before
+        # replacing the hold, then stopped before changing current.
+        (cache / "identity").rename(cache / "switch-identity")
+        (cache / "hold").write_bytes(b"9\n")
+        shutil.rmtree(self.prefix / "10")
+        marker = cache / "switch-identity"
+        original = marker.read_bytes()
+        marker.write_bytes(b"org.other.demo\n1\n")
+        self.update("switch", 10, error="Incompatible application")
+        marker.write_bytes(original)
+        self.assertIn("held=yes", self.update("check"))
+        self.update("switch", 10)
+        self.active(10)
+        self.assertFalse(marker.exists())
+        self.assertEqual((cache / "identity").read_bytes(), original)
+        self.update(error="held")
+
     def interrupt_activation(self, action, target, active=9):
         import selectors
         import signal
