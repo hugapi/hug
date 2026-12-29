@@ -248,16 +248,23 @@ def start():
     yield
 """,
         )
-        for stem in ("b", "z"):
-            reader = self.write(
-                f"pkg/{stem}.py", "from sub import db\ndef read():return str(db.conn)"
-            )
-            with self.subTest(stem=stem), server(self.root, "pkg/", api=True) as host:
-                status, data = api_request(host, f"/{stem}/read", b"{}")
-                self.assertEqual((status, json.loads(data)), (200, "open"))
-                self.assertEqual((self.root / "imports").read_text(), "x")
-            reader.unlink()
-            (self.root / "imports").unlink()
+        for statement, name in (
+            ("from sub import db", "db"),
+            ("import sub.db", "sub.db"),
+        ):
+            for stem in ("b", "z"):
+                reader = self.write(
+                    f"pkg/{stem}.py", f"{statement}\ndef read():return str({name}.conn)"
+                )
+                with (
+                    self.subTest(stem=stem, statement=statement),
+                    server(self.root, "pkg/", api=True) as host,
+                ):
+                    status, data = api_request(host, f"/{stem}/read", b"{}")
+                    self.assertEqual((status, json.loads(data)), (200, "open"))
+                    self.assertEqual((self.root / "imports").read_text(), "x")
+                reader.unlink()
+                (self.root / "imports").unlink()
 
     def test_conflicts_before_import(self):
         self.write("billing/__init__.py", "def invoices(kind,n):pass")

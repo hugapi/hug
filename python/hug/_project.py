@@ -35,6 +35,36 @@ def module_statements(tree):
             yield from module_statements(node)
 
 
+def alias_module(source, destination, count, path):
+    """Publish the same package chain under both local import spellings."""
+    # Import normally links a child on its parent. A sys.modules cache hit
+    # skips that step, so preserve it for each package as well as the leaf.
+    names = source.split(".")
+    aliases = destination.split(".")
+    parent = None
+    if len(aliases) > count:
+        parent = importlib.import_module(".".join(aliases[:-count]))
+    for remaining in reversed(range(count)):
+        original = ".".join(names[: len(names) - remaining])
+        alias = ".".join(aliases[: len(aliases) - remaining])
+        module = sys.modules[original]
+        existing = sys.modules.setdefault(alias, module)
+        if existing is not module:
+            if (
+                existing
+                and Path(vars(existing).get("__file__") or "").resolve() == path
+            ):
+                raise ValueError(
+                    f"{path.name} was imported twice. Use consistent package-relative imports."
+                )
+            # A previously imported package owns this name. Never graft
+            # project children onto it or replace its attributes.
+            return
+        if parent is not None:
+            vars(parent).setdefault(aliases[-remaining - 1], module)
+        parent = module
+
+
 class Project:
     def __init__(self, options, surfaces):
         if options.root.is_symlink():
@@ -315,14 +345,15 @@ class Project:
         key = ".".join(parts)
         # The plan already removed src and package initializers. Keep the
         # entire remaining path so sibling packages never share a leaf alias.
-        short = ".".join(self.inventory["modules"][file])
+        namespace = self.inventory["modules"][file]
+        short = ".".join(namespace)
         if (
             short
             and short != key
             and (prior := sys.modules.get(short))
             and Path(vars(prior).get("__file__") or "").resolve() == path
         ):
-            sys.modules.setdefault(key, prior)
+            alias_module(short, key, len(namespace), path)
         try:
             module = importlib.import_module(key)
         except ModuleNotFoundError as exc:
@@ -334,15 +365,7 @@ class Project:
         if Path(vars(module).get("__file__") or "").resolve() != path:
             raise ValueError(f"Expected {file}. Check for a shadowing module.")
         if short and short != key:
-            prior = sys.modules.setdefault(short, module)
-            if (
-                prior is not module
-                and prior
-                and Path(vars(prior).get("__file__") or "").resolve() == path
-            ):
-                raise ValueError(
-                    f"{file} was imported twice. Use consistent package-relative imports."
-                )
+            alias_module(key, short, len(namespace), path)
         return module
 
     def bind(self, surface):
