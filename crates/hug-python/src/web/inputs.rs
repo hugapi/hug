@@ -8,7 +8,10 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-pub(crate) struct Locations(BTreeMap<String, Location>);
+pub(crate) struct Locations {
+    fields: BTreeMap<String, Location>,
+    pub(super) body: Option<String>,
+}
 
 enum Location {
     Header(header::HeaderName),
@@ -32,6 +35,20 @@ impl App {
         let captures = hug_core::route::parameters(path).map_err(PlanError::new_err)?;
         let mut seen = BTreeSet::new();
         for (name, (source, wire)) in declared {
+            if source == "body" {
+                if !matches!(kind, "post" | "put" | "patch")
+                    || !wire.is_empty()
+                    || captures.contains(&name.as_str())
+                    || !self.operands.contains_key(&name)
+                    || self.http_inputs.body.is_some()
+                {
+                    return Err(PlanError::new_err(format!(
+                        "{name}: choose one model outside the path for the whole JSON body."
+                    )));
+                }
+                self.http_inputs.body = Some(name);
+                continue;
+            }
             if !matches!(
                 kind,
                 "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream" | "sse"
@@ -86,7 +103,20 @@ impl App {
                     "{name}: duplicate HTTP input source."
                 )));
             }
-            self.http_inputs.0.insert(name, location);
+            self.http_inputs.fields.insert(name, location);
+        }
+        if let Some(body) = &self.http_inputs.body {
+            for field in &self.plan.fields {
+                if field.name != *body
+                    && !captures.contains(&field.name.as_str())
+                    && !self.http_inputs.fields.contains_key(&field.name)
+                {
+                    return Err(PlanError::new_err(format!(
+                        "{}: {body} consumes the whole JSON body. Choose a path, query, header or cookie input.",
+                        field.name
+                    )));
+                }
+            }
         }
         Ok(())
     }
@@ -94,7 +124,18 @@ impl App {
 
 impl Locations {
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.fields.is_empty() && self.body.is_none()
+    }
+
+    /// Keep one canonical argument map for source checks and binding.
+    pub(super) fn parse_body(&self, bytes: &[u8]) -> serde_json::Result<Inputs> {
+        match &self.body {
+            Some(name) => Ok(Inputs::from([(
+                name.clone(),
+                hug_core::unique_json(bytes)?,
+            )])),
+            None => crate::api::parse(bytes),
+        }
     }
 
     /// Remove explicitly mapped query values before checking for undeclared
@@ -106,7 +147,7 @@ impl Locations {
         body: Option<&Inputs>,
         captures: &mut Inputs,
     ) -> Result<(), FieldError> {
-        for (name, location) in &self.0 {
+        for (name, location) in &self.fields {
             let error = |code, message: &str| FieldError {
                 field: name.clone(),
                 code,
@@ -176,5 +217,39 @@ impl Locations {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn whole_body_keeps_one_argument_and_checks_nested_keys() {
+        let locations = Locations {
+            body: Some("order".into()),
+            ..Default::default()
+        };
+        for bytes in [br#"{"id":1}"#.as_slice(), br#"[{"id":1}]"#, b"null"] {
+            let input = locations.parse_body(bytes).unwrap();
+            assert_eq!(
+                json!(input),
+                json!({"order":hug_core::unique_json(bytes).unwrap()})
+            );
+        }
+        for bytes in [
+            br#"[{"id":1,"id":2}]"#.as_slice(),
+            br#"{"line.id":1}"#,
+            b"{}{}",
+        ] {
+            assert!(locations.parse_body(bytes).is_err());
+        }
+        let named = Locations::default();
+        assert_eq!(
+            json!(named.parse_body(br#"{"id":1}"#).unwrap()),
+            json!({"id":1})
+        );
+        assert!(named.parse_body(b"[]").is_err());
     }
 }

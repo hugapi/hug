@@ -61,7 +61,10 @@ function sample(s) {
     if (type === "number" || type === "integer") return s.minimum ?? 1;
     return ({date:"2026-01-01",email:"user@example.org"})[s.format] || "example";
 }
-const example = item => Object.values(item.examples || {})[0]?.value ?? sample(item.schema);
+function example(item) {
+    const first = Object.values(item.examples || {})[0];
+    return first ? first.value : sample(item.schema);
+}
 const quote = text => "'" + text.replaceAll("'", "'\\''") + "'";
 function reference(panel, op) {
     const auth = Object.keys(op.security?.[0] || {});
@@ -81,7 +84,9 @@ function reference(panel, op) {
         for (const p of op.parameters || []) describe(p.name,p.in,p.schema,p.required);
         if (op.requestBody) {
             const media = op.requestBody.content["application/json"];
-            for (const [name, schema] of Object.entries(media.schema.properties))
+            if (!media.schema.properties || Array.isArray(media.schema.type))
+                describe("Body","JSON",media.schema,op.requestBody.required);
+            for (const [name, schema] of Object.entries(media.schema.properties || {}))
                 describe(name,"JSON",schema,media.schema.required.includes(name));
             add(panel,"h3","Example body");
             add(panel,"pre",pretty(example(media)));

@@ -736,11 +736,16 @@ async fn operation(
     {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
-    let Ok(input) = super::api::parse(&body) else {
+    let Ok(input) = site.app.http_inputs.parse_body(&body) else {
+        let expected = if site.app.http_inputs.body.is_some() {
+            "value"
+        } else {
+            "object"
+        };
         return Ok((
             StatusCode::BAD_REQUEST,
             axum::Json(
-                serde_json::json!({"error":"Expected one JSON object with unique field names. Use nested objects instead of dotted keys."}),
+                serde_json::json!({"error":format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")}),
             ),
         )
             .into_response());

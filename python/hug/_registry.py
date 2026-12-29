@@ -36,7 +36,11 @@ class _Operation(TypedDict, total=False):
     response_headers: Mapping[str, str]
     media_type: str | None
     security: Mapping[str, Mapping[str, Any]]
-    inputs: Mapping[str, tuple[Literal["header", "cookie", "query"], str]]
+    inputs: Mapping[
+        str,
+        tuple[Literal["header", "cookie", "query"], str]
+        | tuple[Literal["body"], Literal[""]],
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,15 +158,21 @@ def _register(
     sources = {}
     for key, source in (inputs or {}).items():
         if (
-            not isinstance(source, tuple)
-            or len(source) != 2
-            or source[0] not in ("header", "cookie", "query")
-            or key.startswith("_")
+            isinstance(key, str)
+            and not key.startswith("_")
+            and isinstance(source, tuple)
+            and len(source) == 2
         ):
-            raise ValueError(
-                "Map public inputs to ('header', name), ('cookie', name) or ('query', name)."
-            )
-        sources[key] = (source[0], _word(source[1]))
+            if source == ("body", ""):
+                sources[key] = ("body", "")
+                continue
+            if source[0] in ("header", "cookie", "query"):
+                sources[key] = (source[0], _word(source[1]))
+                continue
+        raise ValueError(
+            "Map public inputs to ('header', name), ('cookie', name), "
+            "('query', name) or ('body', '')."
+        )
 
     if timeout_ms is not None and (
         type(timeout_ms) is not int or not 1 <= timeout_ms <= 2_147_483_647

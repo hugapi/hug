@@ -90,3 +90,42 @@ hug.mount(app)
         expect(result).to_contain_text("HTTP 200")
         expect(result).to_contain_text("preview limit reached")
         expect(result).not_to_contain_text("end-of-report")
+
+    def test_whole_body_model_list_preserves_explicit_null_example(self):
+        try:
+            import pydantic
+        except ModuleNotFoundError:
+            self.skipTest("needs pydantic>=2.12,<3")
+        if (
+            not pydantic.VERSION.startswith("2.")
+            or int(pydantic.VERSION.split(".")[1]) < 12
+        ):
+            self.skipTest("needs pydantic>=2.12,<3")
+        self.start_dev("""
+import hug
+from pydantic import BaseModel
+
+class Line(BaseModel):
+    units: int
+
+app = hug.Group()
+
+@app.patch("/rows", inputs={"lines": ("body", "")})
+@hug.example(lines=None)
+def rows(lines: list[Line] | None) -> int:
+    return sum(line.units for line in lines or [])
+
+hug.mount(app)
+""")
+        page = self.browser.new_page()
+        errors = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.goto(self.url.rstrip("/") + "/docs")
+        page.locator("#operations > details > summary").press("Enter")
+        body = page.get_by_label("JSON body")
+        expect(body).to_have_value("null")
+        body.fill('[{"units": 27}]')
+        page.get_by_role("button", name="Send request").press("Enter")
+        expect(page.get_by_role("status")).to_contain_text("HTTP 200")
+        expect(page.get_by_role("status")).to_contain_text("27")
+        self.assertEqual(errors, [])

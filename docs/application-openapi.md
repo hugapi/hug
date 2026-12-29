@@ -56,6 +56,10 @@ Problem}` to describe an alternate response record. Use `security={"Staff":
 The provider must still check access. A protected operation's path and
 description remain public in the documentation.
 
+For [Pydantic requests](pydantic.md), the default body wraps each
+argument by name. Use `inputs={"order": ("body", "")}` for a model or
+list at the root of the JSON document. OpenAPI follows this selection.
+
 Operation names default to the method and normalized path. Set an explicit
 `operation_id` to retain client names across path changes or resolve a
 collision. Use `@hug.example` for public scalar inputs. With no authored

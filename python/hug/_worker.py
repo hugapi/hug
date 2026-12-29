@@ -1254,11 +1254,16 @@ def _adapter(
     ):
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
+        location = binding.inputs.get(field[0]) if binding else None
+        if location == ("body", "") and field[1] not in ("model", "models"):
+            raise ValueError(
+                f"{field[0]}: use a Pydantic model or list of models for the whole JSON body"
+            )
         if field[1] in ("model", "models") and (
             not binding
             or binding.kind not in ("post", "put", "patch")
             or "{" + field[0] + "}" in binding.name
-            or field[0] in binding.inputs
+            or location not in (None, ("body", ""))
         ):
             raise ValueError(
                 f"{field[0]}: use a model in a POST, PUT or PATCH JSON body"

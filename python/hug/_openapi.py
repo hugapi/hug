@@ -30,15 +30,22 @@ def _inputs(entry, plan, result):
     body = entry.kind in ("post", "put", "patch")
     op = _native_operation(entry, plan, "post" if body else "get", result)
     locations = entry.inputs
+    whole = next(
+        (name for name, source in locations.items() if source == ("body", "")), None
+    )
     if body and locations:
-        schema = op["requestBody"]["content"][_JSON]["schema"]
+        media = op["requestBody"]["content"][_JSON]
+        schema = media["schema"]
         for param in _native_operation(entry, plan, "get", {})["parameters"]:
             name = param["name"]
-            if name in locations and param["in"] != "path":
+            if name in locations and name != whole and param["in"] != "path":
                 del schema["properties"][name]
                 if name in schema["required"]:
                     schema["required"].remove(name)
                 op.setdefault("parameters", []).append(param)
+        if whole is not None:
+            media["schema"] = schema["properties"][whole]
+            op["responses"]["400"]["description"] = "Invalid JSON body or arguments"
 
     cases = [case for case in examples(entry.function) if case.kind != "raises"]
     for param in op.get("parameters", ()):
@@ -54,16 +61,27 @@ def _inputs(entry, plan, result):
             param["examples"] = samples
     if body and cases:
         media = op["requestBody"]["content"][_JSON]
-        media["examples"] = {
-            f"case{i}": {
-                "value": {
+        samples = {}
+        for i, case in enumerate(cases, 1):
+            if whole is not None:
+                # Examples currently support scalar inputs only. A nullable
+                # model can have an explicit JSON null example.
+                if (
+                    whole not in case.inputs
+                    or case.inputs[whole] is not None
+                    or "null" not in media["schema"]["type"]
+                ):
+                    continue
+                value = None
+            else:
+                value = {
                     k: v
                     for k, v in case.inputs.items()
                     if k in media["schema"]["properties"]
                 }
-            }
-            for i, case in enumerate(cases, 1)
-        }
+            samples[f"case{i}"] = {"value": value}
+        if samples:
+            media["examples"] = samples
     return op
 
 
