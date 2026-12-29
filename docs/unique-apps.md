@@ -438,3 +438,30 @@ on CI. Revision 9a33b142 uses stable focus nodes for named and root layouts
 and an explicit SDK path. All 482 Studio Flutter tests passed, including
 Tab, Enter, Down, Enter and Ctrl+S on each layout. The subsequent icon and
 repeated-widget changes were outside that review.
+
+## Source projection rehearsal
+
+The independent review of 68aa990a through 13cd64a8 reproduced a
+Studio lockout after a parameter changed type, lost rules and units,
+a private-input mismatch and incomplete native naming guidance. The
+follow-up d1a968be handles these cases. That revision has no independent
+approval. Current source evidence includes the private-input flag when
+needed. Regenerate older facts before projecting. Choosing a different
+control cannot replace the Python binding.
+
+The d1a968be wheel passed the offline install check. A Linux preview of
+print_run launched on isolated KWin without touching the import sentinel.
+Flutter analysis and four generated widget tests passed. Both Studio
+hosts edited a field and reviewed a diff. After removing a redundant
+AT-SPI tap on the focused token, the native save, undo, reopen and stale
+write rehearsal passed three consecutive times. The installed Ledger
+journey, independent frontend, CLI, ASGI and MCP plugin trials passed.
+
+The combined run covered 244 Python tests with 15 skips, the Rust
+workspace and Studio suites, Clippy, the HOPE index at 966e223 and
+483 Flutter Studio tests on the unchanged Flutter assets. Chromium
+reported zero axe violations or horizontal overflow in twelve views.
+Canvas desktop and phone viewport offline restarts took 361 and 244 ms.
+Pocket took 740 and 833 ms. These are single observations including
+automation. The Android captures predate these form changes. Connected
+native forms and deployment to Apple and Windows hosts remain open.

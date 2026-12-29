@@ -50,10 +50,16 @@ def main():
 
         def set_paper(value):
             # Wait for Flutter's reveal animation before AT-SPI replaces text.
-            ui.tap("text", "paper")
+            from gi.repository import Atspi
+
+            if not ui.focused("paper"):
+                ui.tap("text", "paper")
             wait(lambda: ui.focused("paper"), "Focus paper token")
             time.sleep(0.5)
-            ui.enter("paper", value)
+            field = ui.find("text", "paper")
+            if not Atspi.EditableText.set_text_contents(field, value):
+                raise AssertionError("Cannot edit paper")
+            wait(lambda: ui.value("paper") == value, "Set paper")
 
         def review(color):
             set_paper(color)
