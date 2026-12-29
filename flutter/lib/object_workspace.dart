@@ -497,7 +497,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         if (result != null) _reveal(previewStart);
       }
     });
-    if (request['op'] == 'source' &&
+    if ((request['op'] == 'source' || request['op'] == 'function_options') &&
         request['prefix'] != true &&
         reply['ok'] == false &&
         reply['recoverable'] == true) {
@@ -523,7 +523,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         ),
       );
       if (mounted && review == true) {
-        await _send({'op': 'source', 'prefix': true});
+        await _send({'op': request['op'], 'prefix': true});
       }
       return;
     }

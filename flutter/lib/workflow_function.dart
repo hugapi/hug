@@ -47,6 +47,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
       'request': {
         'op': preview == null ? 'function_preview' : 'save_function',
         'revision': widget.options['revision'],
+        if (widget.options['prefix'] == true) 'prefix': true,
         'name': name,
         'result': result,
         'projection': format,
@@ -134,6 +135,10 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 14,
           children: [
+            if (widget.options['prefix'] == true)
+              const Text(
+                'Only steps before the first uncertain operation are included.',
+              ),
             if (saved != null) ...[
               const Text(
                 'Created in the launch folder. Review the file before running it. Each call repeats the steps.',
@@ -199,7 +204,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               if (inputs.isNotEmpty) ...[
                 Text('Inputs', style: Theme.of(context).textTheme.titleMedium),
                 const Text(
-                  'Name a value to make it an input. Blank names keep the value in the file. Choose up to 32 of the first 100 short values.',
+                  'Name a value to make it an input. Blank names keep the value in the file. Choose up to 32 of the first 100 values. For long text, select Require named inputs.',
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,

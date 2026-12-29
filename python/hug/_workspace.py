@@ -288,13 +288,13 @@ def _dispatch(session, objects, message):
         from ._workflow_function import draft
 
         try:
-            source = session.source()
-        except IncompleteSource:
-            return _error(
-                "History includes a failed call. Use Export Python to recover earlier steps."
-            )
+            source = session.source(prefix=message.get("prefix", False))
+        except IncompleteSource as exc:
+            return dict(_error(str(exc)), recoverable=exc.recoverable)
         try:
             reply.update(draft(source, message))
+            if op == "function_options" and message.get("prefix") is True:
+                reply["options"]["prefix"] = True
         except ValueError as exc:
             return _error(str(exc))
     elif op == "source":

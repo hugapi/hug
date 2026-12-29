@@ -149,9 +149,11 @@ Python value instead gives Python callers the live image. Inspect the
 returned data before sharing it through a service. A conversion can execute
 code or expose fields, and a format intended for a different type can fail.
 
-The editor offers the first 100 short strings, numbers and booleans, including
+The editor offers the first 100 eligible strings, numbers and booleans, including
 values inside a list or dictionary. Name up to 32 to make them optional
-parameters. Identical values at different positions are separate choices.
+parameters. For long text such as a JSON document, name the input and
+choose **Require named inputs**. The list shows its character count.
+Identical values at different positions are separate choices.
 
 To omit the recorded defaults, choose **Require named inputs**. In the
 terminal, name at least one value and choose **Preview without defaults**
@@ -226,7 +228,11 @@ After a failure that might have changed state, choose **Export Python**
 and review **Export before failure**. This keeps only the earlier steps.
 The script names the omitted operation and counts later steps. You can
 keep exploring the live objects. Reset and repeat the corrected sequence
-if you need the entire program.
+if you need the entire program. **Save as function** offers the same
+choice of earlier steps. It still refuses any sequence that requires a
+replay stop. A failed operation known to leave inputs unchanged, such as
+changing a leap day to an invalid year on a plain date, lets you correct
+the year and keep the successful steps.
 
 If the worker times out or exits unexpectedly, all live references and
 approvals expire. When a completed draft fits in memory, choose **Export

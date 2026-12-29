@@ -29,7 +29,9 @@ void main() {
         'objects': [],
       };
     }
-    if (failed && command['op'] == 'source' && command['prefix'] != true) {
+    if (failed &&
+        {'source', 'function_options'}.contains(command['op']) &&
+        command['prefix'] != true) {
       return {'ok': false, 'error': 'A call failed.', 'recoverable': true};
     }
     Data? result;
@@ -40,6 +42,7 @@ void main() {
           'objects': objects,
           'options': <String, dynamic>{
             'results': ['picture'],
+            if (command['prefix'] == true) 'prefix': true,
             'revision': 'story',
             'projections': ['raw', 'image'],
             'inputs': [
@@ -532,6 +535,28 @@ void main() {
     expect(requests.last['require_inputs'], isTrue);
     expect(requests.last.containsKey('expected_json'), isFalse);
   });
+
+  testWidgets(
+    'save before failure needs confirmation and carries the choice through review',
+    (tester) async {
+      await start(tester);
+      await tap(tester, 'Run once');
+      failed = true;
+      await tap(tester, 'Save as function');
+      await tap(tester, 'Cancel');
+      expect(requests.any((r) => r['prefix'] == true), isFalse);
+      await tap(tester, 'Save as function');
+      await tap(tester, 'Export before failure');
+      expect(requests.last, {'op': 'function_options', 'prefix': true});
+      expect(find.textContaining('Only steps before'), findsOneWidget);
+      await tap(tester, 'Preview function');
+      expect(requests.last['prefix'], isTrue);
+      await tap(tester, 'Save function');
+      expect(requests.last['op'], 'save_function');
+      expect(requests.last['prefix'], isTrue);
+      expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
+    },
+  );
 
   testWidgets('Example expectations retain the authored JSON through review', (
     tester,

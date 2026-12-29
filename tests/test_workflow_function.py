@@ -171,6 +171,50 @@ assert popular("mint", "mint", 1) == [("mint", 2)]
         self.request("call", module="math", name="sqrt", args=[9], approval="once")
         self.request("function_preview", False, **plan)
 
+    def test_only_the_reviewed_prefix_can_become_a_function(self):
+        row = self.request(
+            "call", module="builtins", name="dict", label="row", approval="once"
+        )["result"]["token"]
+        call = {"token": row, "name": "update", "approval": "once"}
+        self.request("invoke", **call, args=[{"before": 1}])
+        self.request("invoke", False, **call, args=[[["changed", 2], ["private"]]])
+        self.request("invoke", **call, args=[{"later": 3}])
+        self.assertTrue(self.request("function_options", False)["recoverable"])
+        options = self.request("function_options", prefix=True)["options"]
+        self.assertTrue(options["prefix"])
+        self.assertEqual(options["results"], ["row", "result_2"])
+        plan = {
+            "name": "earlier",
+            "revision": options["revision"],
+            "result": "row",
+            "projection": "raw",
+        }
+        self.request("function_preview", False, **plan)
+        preview = self.request("function_preview", prefix=True, **plan)
+        self.assertIn(
+            "Omitted step 3 (row.update raised ValueError) and all later steps (1).",
+            preview["source"],
+        )
+        for value in ("changed", "private", "'later'"):
+            self.assertNotIn(value, preview["source"])
+        save = dict(plan, filename="completed.py", digest=preview["digest"])
+        self.request("save_function", False, **save)
+        self.assertFalse(Path("completed.py").exists())
+        self.request("save_function", prefix=True, **save)
+        source = Path("completed.py").read_text()
+        self.assertEqual(source, preview["source"])
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                source + "\nassert earlier() == {'before': 1}",
+            ],
+            check=True,
+        )
+        self.request("invoke", **call, args=[{"more": 4}])
+        self.request("function_preview", False, prefix=True, **plan)
+
     def test_stopped_call_never_wrapped(self):
         token = self.request(
             "call", module="pathlib", name="Path", args=["chosen.txt"], approval="once"

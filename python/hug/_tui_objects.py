@@ -316,14 +316,18 @@ class Objects:
                 return None
         else:
             reply = self.workspace.request(message)
-        if op == "source" and not reply["ok"] and reply.get("recoverable"):
+        if (
+            op in ("source", "function_options")
+            and not reply["ok"]
+            and reply.get("recoverable")
+        ):
             if not s.confirm(
                 "A failed operation may have changed live objects. "
                 "Use only the Python before that failure? The failed call and all later steps will be omitted.",
                 review=(),
             ):
                 return None
-            reply = self.workspace.request({"op": "source", "prefix": True})
+            reply = self.workspace.request({"op": op, "prefix": True})
         if not reply["ok"]:
             if reply.get("expired"):
                 self.discard()
@@ -775,6 +779,8 @@ class Objects:
             "parameters": parameters,
             "field": field,
         }
+        if options.get("prefix"):
+            plan["prefix"] = True
         if require_inputs:
             plan["require_inputs"] = True
         if not (preview := self.request(s, "function_preview", **plan)):
@@ -782,7 +788,9 @@ class Objects:
         if not s.dialog(
             "Review function",
             [
-                "Each run repeats all steps.",
+                "Only steps before the failure will run."
+                if options.get("prefix")
+                else "Each run repeats all steps.",
                 "Named values omitted. Check fixed values for private data."
                 if require_inputs
                 else "The file includes fixed values and input defaults.",
