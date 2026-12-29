@@ -11168,5 +11168,116 @@
       "tests/test_first_class.py::Inventory.test_isolated_override"
     ],
     "gap": ""
+  },
+  {
+    "id": "api-precedence",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "A more specific JSON route owns method checks. Denial never selects the broader handler.",
+    "source": [
+      "crates/hug-core/src/route.rs",
+      "crates/hug-python/src/web.rs",
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_native_http_routes.py::HttpRoutes.test_specific_path_owns_methods_and_guards_in_either_order",
+      "tests/test_application_openapi.py::ApplicationOpenAPI.test_documents_own_fixed_paths_alongside_a_root_capture"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-omission",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "An omitted PATCH input keeps its Python sentinel. Null clears the field.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_openapi.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::GroupResources.test_patch_unset"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-lifespan",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Group resources enter once and exit in both composed and module clients.",
+    "source": [
+      "python/hug/_lifespan.py",
+      "python/hug/_registry.py",
+      "python/hug/_client.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::GroupResources.test_group_module_and_included_lifespans"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-models",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Whole-body and named models share validation and projection.",
+    "source": [
+      "python/hug/_models.py",
+      "python/hug/_worker.py",
+      "crates/hug-python/src/web.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_pydantic_models.py::PydanticModels.test_whole_body_uses_same_model_and_projection_as_named_body",
+      "tests/test_pydantic_models.py::PydanticModels.test_whole_body_nullable_list_and_duplicate_keys"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-commands",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Root and leaf validation precede callbacks. Paths remain typed in mounted dispatch.",
+    "source": [
+      "python/hug/_commands.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_named_commands.py::FileCommands.test_invalid_root_or_leaf_never_runs_callbacks",
+      "tests/test_named_commands.py::FileCommands.test_mounted_path_matches_the_named_entry_point"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-composition",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Mounted resources reload after a sibling edit. Source inspection leaves imports inert.",
+    "source": [
+      "crates/hug-source/src/parse/checks/groups.rs",
+      "python/hug/_registry.py",
+      "python/hug/_checks.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_group_source.py::GroupSource.test_imported_and_local_group_factories_in_inspection",
+      "tests/test_reload.py::InventoryReload.test_mounted_group_sibling_edit_denial_failure_and_recovery",
+      "tests/test_registration_conflicts.py::RegistrationConflicts.test_composed_conflicts_name_both_sources_without_computed_values"
+    ],
+    "gap": ""
   }
 ]
