@@ -31,9 +31,12 @@ def exercise(page, actions):
     before = list(actions)
     type_in(page, field, "9007199254740993")
     click(page, approved)
-    expect(
-        page.get_by_role("group", name=re.compile("cannot preserve integers"))
-    ).to_be_attached()
+    # The persistent warning is static text. Ignore the transient live copy.
+    warning = (
+        "This browser cannot preserve integers beyond ±9007199254740991. "
+        "Use hug tui for this call."
+    )
+    expect(page.locator("body")).to_match_aria_snapshot(f"- text: {warning}")
     if actions != before:
         raise RuntimeError("An unrepresentable browser integer reached the host")
 
