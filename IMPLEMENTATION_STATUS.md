@@ -4,8 +4,8 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `8ff2665100243f424cde6998664f8bfe30f7a228`. Both remain drafts.
-With matching wheels installed, run `python -I tools/check_community.py`
+at HOPE revision `875af78dbdc63457f7dccc1075799a088aaee35b`. Both remain drafts.
+With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
 [partition refresh](extensions/tasks/examples/refresh.py) exercise recovery
@@ -31,8 +31,11 @@ selects a backend, reviewed interface and configuration validator. Run
 require runtime verification. The [tool tests](extensions/tasks/tests/test_plans.py)
 exercise `hug mcp --extension hug-tasks --preview` and SDK calls against
 a named plan without disclosing arguments. The [observer page](extensions/tasks/examples/dashboard/overview.py)
-uses a read-only widget in Flutter and the terminal. Native Studio shows
-declared documentation in its F8 panel. The [SQS tests](extensions/tasks/tests/test_sqs.py)
+uses a read-only widget in Flutter and the terminal. Native and browser Studio show
+declared documentation in [F8 panels](designer/tests/test_extension_panels.py).
+The [installed Studio driver](designer/tests/task_interfaces.py) reviews and
+runs one workflow case through nine adapter selections. Flutter and terminal
+session verdicts are separate from rendered UI checks. The [SQS tests](extensions/tasks/tests/test_sqs.py)
 use a stub and a loopback emulator with an unsigned SDK. Four competing
 pollers share a private SQLite database in the [scheduler test](extensions/tasks/tests/test_queue.py).
 The [named service](extensions/tasks/tests/test_remote.py) checks two
@@ -42,8 +45,11 @@ exercise resumption, revoked access and 40 abandoned HTTP readers.
 [Completion](extensions/tasks/tests/test_task_completion.py) runs Bash
 without Python on Tab. The other three shells have generation checks only.
 Install the matching development core before updating the task wheel.
-Cross-host scheduling, multi-tenant operation and browser Studio panels
-remain open. These changes have local evidence only.
+[MCP notifications](docs/mcp.md#follow-a-tool-call) send increasing
+fractions only to subscribers. The SDK test waits for the observer before
+completing the job. Cross-host scheduling, multi-tenant operation and live
+progress display in every client remain open. These changes have local
+evidence only.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 

@@ -752,5 +752,16 @@ a documentation hook on the same wheel target. The dialog displays literal
 documentation and the associated capabilities as plain text. It does not run
 a renderer supplied by a wheel or load a project. The offscreen
 `qt_desktop.py -k extension_panel` case checks keyboard activation, Escape,
-literal markup, removal on reopen and the untouched source. Flutter Studio
-and the web editor do not yet provide this dialog.
+literal markup, removal on reopen and the untouched source. The [browser tests](tests/test_extension_panels.py)
+cover the same keyboard path, missing and disabled packages, authorization,
+plain text, narrow layout and malformed metadata. A browser session uses
+a launch snapshot. Restart the editor to refresh it. The separate Flutter
+Studio host does not yet provide this dialog.
+
+Run `python -IB designer/tests/task_interfaces.py /path/to/unpacked/examples`
+from Hug with Studio, Tasks, Flutter, MCP and Playwright Chromium installed.
+The driver copies the task example from the source archive and authorizes
+the resume case separately for Python, CLI, HTTP, native, browser, terminal,
+Flutter, Flutter web and MCP. It checks verdicts, consent reset and
+unchanged files. Native and Flutter exercise a session. Flutter web uses
+a loopback session. These adapter checks do not establish widget rendering.
