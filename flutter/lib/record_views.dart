@@ -88,7 +88,9 @@ class _PageSearchState extends State<_PageSearch> {
               suffixIcon: input.text.isEmpty
                   ? null
                   : Tooltip(
-                      message: 'Clear search',
+                      richMessage: const WidgetSpan(
+                        child: ExcludeSemantics(child: Text('Clear search')),
+                      ),
                       excludeFromSemantics: true,
                       child: IconButton(
                         icon: const Icon(

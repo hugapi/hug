@@ -1,5 +1,6 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:hug_flutter/appearance.dart';
@@ -66,6 +67,196 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Changing child order preserves the active draft and snapshot', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'column',
+      'visual_block': true,
+      'variants': {
+        'narrow': {
+          'order': ['history'],
+        },
+      },
+      'children': [_writer, _reader],
+    });
+    final editor = t.state<EditableTextState>(find.byType(EditableText));
+    for (final (index, width) in [390.0, 1040.0, 390.0].indexed) {
+      t.view.physicalSize = Size(width, 960);
+      await t.pumpAndSettle();
+      final field = find.byType(TextField);
+      final reader = find.text('Activities');
+      expect(t.getTopLeft(reader).dy < t.getTopLeft(field).dy, width == 390);
+      if (index == 0) {
+        await t.enterText(field, 'Painting');
+        await t.pumpAndSettle();
+      }
+      expect(t.state(find.byType(EditableText)), same(editor));
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      expect(find.text('Painting'), findsOneWidget);
+      expect(find.text('Drawing'), findsOneWidget);
+      expect((session.reads, session.writes), (1, 0));
+    }
+  });
+
+  testWidgets('Linked order keeps source gaps and follows visual Tab order', (
+    t,
+  ) async {
+    final gaps = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HugVisualBlock(
+            node: const {
+              'kind': 'column',
+              'variants': {
+                'wide': {
+                  'order': ['hidden', 'last'],
+                },
+              },
+              'children': [
+                {'kind': 'tool', 'id': 'copy/first'},
+                {
+                  'kind': 'text',
+                  'id': 'copy/hidden',
+                  'text': 'Hidden',
+                  'variants': {
+                    'wide': {'visible': false},
+                  },
+                },
+                {'kind': 'tool', 'id': 'copy/middle'},
+                {'kind': 'tool', 'id': 'copy/last'},
+              ],
+            },
+            gap: (_, index, _) {
+              gaps.add(index);
+              return const SizedBox.shrink();
+            },
+            render: (item) => TextButton(
+              onPressed: () => fail('Traversal must not invoke an action'),
+              child: Text(item['id']),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Hidden'), findsNothing);
+    expect(gaps, [3, 0, 2, 4]);
+    for (final name in ['copy/last', 'copy/first', 'copy/middle']) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pumpAndSettle();
+      expect(
+        Focus.of(t.element(find.text(name))).hasFocus,
+        isTrue,
+        reason: name,
+      );
+    }
+  });
+
+  testWidgets('An unwrapped row can stack without replacing focused tools', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'row',
+      'visual_block': true,
+      'wrap': false,
+      'variants': {
+        'narrow': {'layout': 'column'},
+      },
+      'children': [_writer, _reader],
+    });
+    final field = find.byType(TextField);
+    final reader = find.text('Activities');
+    final editor = t.state<EditableTextState>(find.byType(EditableText));
+    for (final (index, width) in [390.0, 1040.0, 390.0].indexed) {
+      t.view.physicalSize = Size(width, 960);
+      await t.pumpAndSettle();
+      if (width == 390) {
+        expect(t.getTopLeft(reader).dy, greaterThan(t.getBottomLeft(field).dy));
+        expect(t.getTopLeft(reader).dx, lessThan(t.getTopRight(field).dx));
+      } else {
+        expect(t.getTopLeft(reader).dx, greaterThan(t.getTopRight(field).dx));
+      }
+      if (index == 0) {
+        await t.enterText(field, 'Painting');
+        await t.pumpAndSettle();
+      }
+      expect(t.state(find.byType(EditableText)), same(editor));
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      expect(find.text('Painting'), findsOneWidget);
+      expect((session.reads, session.writes), (1, 0));
+    }
+  });
+
+  testWidgets('A wide grid ignores row wrapping and keeps the heading first', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'row',
+      'visual_block': true,
+      'wrap': false,
+      'variants': {
+        'wide': {'layout': 'grid'},
+      },
+      'children': [
+        {'kind': 'heading', 'text': 'Journal'},
+        _writer,
+        _reader,
+      ],
+    });
+    final heading = find.text('Journal');
+    final form = find.text('Create activity');
+    final reader = find.text('Activities');
+    expect(t.getBottomLeft(heading).dy, lessThan(t.getTopLeft(form).dy));
+    expect(t.getTopLeft(form).dx, lessThan(t.getTopLeft(reader).dx));
+    expect((session.reads, session.writes), (1, 0));
+  });
+
+  testWidgets('Run from a linked column identifies just the chosen placement', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, {
+      'kind': 'column',
+      'children': [
+        for (final name in ['Main', 'Annex'])
+          {
+            'kind': 'column',
+            'id': name,
+            'label': name,
+            'visual_block': true,
+            'initial_path': name == 'Annex',
+            'initial_target': name == 'Annex',
+            'children': [
+              {'kind': 'heading', 'text': 'Shelves', 'id': '$name/start'},
+            ],
+          },
+        _reader,
+      ],
+    });
+    final target = find.bySemanticsLabel('Annex');
+    expect(target, findsOneWidget);
+    expect(
+      t.getSemantics(target).getSemanticsData().flagsCollection.isFocused,
+      Tristate.isTrue,
+    );
+    expect(find.text('Shelves'), findsNWidgets(2));
+    expect(
+      t.getRect(target).contains(t.getCenter(find.text('Shelves').first)),
+      isFalse,
+    );
+    expect(
+      t.getRect(target).contains(t.getCenter(find.text('Shelves').last)),
+      isTrue,
+    );
+    expect(session.reads, 1);
+    expect(session.writes, 0);
+  });
+
   testWidgets(
     'nested contextual heading owns focus independently of its card',
     (t) async {

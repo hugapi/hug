@@ -495,7 +495,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 25));
     expect(views, ['v1']);
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.bySemanticsLabel('Back'));
     await tester.pumpAndSettle();
     expect(views, ['v1', 'v3']);
     expect(find.text('Row 2'), findsOneWidget);

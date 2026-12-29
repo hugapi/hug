@@ -81,7 +81,14 @@ An optional docstring can precede a single return statement. The Rust
 catalog exposes it to the editor and omits it from serialized layouts
 and rendered content.
 The returned tree may contain literal `hug.row`, `hug.column`,
-`hug.heading` and `hug.text` calls. Keys, actions, computed text,
+`hug.heading`, `hug.text`, `hug.link` and `hug.image` calls. A link needs a
+literal label and a fixed local page path. An image needs a literal path
+and an explicit alternative, including `alt=""` for decoration. These
+facts identify the code. They do not verify a mount, load an image,
+grant access or establish that a destination exists. The authoring
+planner checks the page and mount declarations when proposing reuse.
+
+Keys, actions, computed text,
 other helpers and additional statements are outside this projection.
 
 A helper can take no inputs or use [named display arguments](section-arguments.md).

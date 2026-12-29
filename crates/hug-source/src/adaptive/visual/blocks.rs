@@ -5,6 +5,7 @@ use super::{AxisSize, Block};
 use std::collections::BTreeSet;
 
 const CONTAINERS: &[&str] = &["row", "column", "stack", "grid", "card", "group", "tabs"];
+const LAYOUTS: &[&str] = &["row", "column", "grid"];
 const ICONS: &[&str] = &[
     "home", "info", "star", "check", "event", "schedule", "person", "add", "list", "edit",
     "search", "settings", "favorite", "place", "warning", "help", "mail", "phone", "image",
@@ -94,6 +95,25 @@ pub(super) fn check(
                     if size.as_ref().is_some_and(|s| !valid_size(s)) {
                         return Err(invalid(&format!(
                             "For {target} {axis}, use auto, a size from 1 to 4096, or min and/or max bounds with 0 ≤ min ≤ max and 1 ≤ max ≤ 4096."
+                        )));
+                    }
+                }
+                if let Some(layout) = variant.layout.as_deref() {
+                    if !LAYOUTS.contains(&kind) || !LAYOUTS.contains(&layout) {
+                        return Err(invalid(&format!(
+                            "For {target}, change layout only between row, column and grid."
+                        )));
+                    }
+                }
+                if let Some(order) = &variant.order {
+                    let mut remaining: BTreeSet<_> =
+                        b.children.iter().map(|child| &child.id).collect();
+                    if !LAYOUTS.contains(&kind)
+                        || order.is_empty()
+                        || !order.iter().all(|id| remaining.remove(id))
+                    {
+                        return Err(invalid(&format!(
+                            "For {target}, order one or more direct children of a row, column or grid. Use each child ID only once."
                         )));
                     }
                 }
@@ -453,6 +473,151 @@ mod tests {
             assert!(!valid(rules));
         }
     }
+    #[test]
+    fn target_layout_round_trip_preserves_shared_row_and_ordered_children() {
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("file.py"),
+            "def total(n: int): return n",
+        )
+        .unwrap();
+        let base = "[project]\r\nlayout = 'auto' # preserve\r\n";
+        let mut design: Design = serde_json::from_value(json!({"blocks":[{
+            "id":"panel","kind":"row","wrap":false,
+            "children":[
+                {"id":"intro","kind":"text","text":"First"},
+                {"id":"action","kind":"tool","target":"file.py:total"}
+            ],
+            "variants":{"narrow":{"gap":12,"wrap":true},"web+narrow":{"layout":"grid"}}
+        }]}))
+        .unwrap();
+        let original = plan(&symbols, base, "file.py", &design).unwrap();
+        design.blocks[0].variants.get_mut("narrow").unwrap().layout = Some("column".into());
+        let saved = plan(&symbols, &original, "file.py", &design).unwrap();
+        assert_ne!(saved, original);
+        let mut reopened = describe(&symbols, &saved, "file.py").unwrap().design;
+        assert_eq!(reopened, design);
+        reopened.blocks[0]
+            .variants
+            .get_mut("narrow")
+            .unwrap()
+            .layout = None;
+        assert_eq!(
+            plan(&symbols, &saved, "file.py", &reopened).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn target_layout_is_sparse_unambiguous_and_limited_to_flow_containers() {
+        let validate = |kind: &str, variants| {
+            let block: Block = serde_json::from_value(json!({
+                "id":"panel","kind":kind,"variants":variants
+            }))
+            .unwrap();
+            check(&[block], &BTreeSet::new(), "file.py", &BTreeSet::new())
+        };
+        for kind in LAYOUTS {
+            for layout in LAYOUTS {
+                validate(kind, json!({"narrow":{"layout":layout}})).unwrap();
+            }
+        }
+        for invalid in ["stack", "tabs", "group", "card", "spacer", "auto", ""] {
+            assert!(validate(invalid, json!({"web":{"layout":"row"}})).is_err());
+            assert!(validate("row", json!({"web":{"layout":invalid}})).is_err());
+        }
+        for invalid in [json!(null), json!(1), json!(false), json!({})] {
+            assert!(
+                serde_json::from_value::<super::super::Variant>(json!({"layout":invalid})).is_err()
+            );
+        }
+        assert!(validate("column", json!({"native":{"layout":"row","wrap":true}})).is_err());
+        assert!(validate(
+            "grid",
+            json!({"native":{"layout":"row"},"wide":{"layout":"column"}})
+        )
+        .unwrap_err()
+        .contains("tie"));
+    }
+
+    #[test]
+    fn target_order_preserves_partial_lists_and_resets_exactly() {
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("file.py"),
+            "def total(n: int): return n",
+        )
+        .unwrap();
+        let base = "[project]\r\nlayout = 'auto' # preserve\r\n";
+        let mut design: Design = serde_json::from_value(json!({"blocks":[{
+            "id":"panel","kind":"column",
+            "children":[
+                {"id":"intro","kind":"text","text":"First"},
+                {"id":"action","kind":"tool","target":"file.py:total"},
+                {"id":"details","kind":"text","text":"Details"}
+            ],
+            "variants":{"narrow":{"layout":"grid"},"web":{"gap":8}}
+        }]}))
+        .unwrap();
+        let original = plan(&symbols, base, "file.py", &design).unwrap();
+        design.blocks[0].variants.get_mut("web").unwrap().order =
+            Some(vec!["details".into(), "action".into()]);
+        let saved = plan(&symbols, &original, "file.py", &design).unwrap();
+        let mut reopened = describe(&symbols, &saved, "file.py").unwrap().design;
+        assert_eq!(reopened, design);
+        assert_eq!(plan(&symbols, &saved, "file.py", &reopened).unwrap(), saved);
+        reopened.blocks[0].variants.get_mut("web").unwrap().order = None;
+        assert_eq!(
+            plan(&symbols, &saved, "file.py", &reopened).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn target_order_requires_distinct_direct_children_and_unambiguous_selectors() {
+        let validate = |kind: &str, variants| {
+            let block: Block = serde_json::from_value(json!({
+                "id":"panel","kind":kind,"variants":variants,
+                "children":[
+                    {"id":"one","kind":"column","children":[{"id":"nested","kind":"spacer"}]},
+                    {"id":"two","kind":"spacer"}
+                ]
+            }))
+            .unwrap();
+            check(&[block], &BTreeSet::new(), "file.py", &BTreeSet::new())
+        };
+        for kind in LAYOUTS {
+            validate(
+                kind,
+                json!({"web":{"order":["two"]},"web+narrow":{"order":["one","two"]}}),
+            )
+            .unwrap();
+        }
+        for kind in ["stack", "tabs", "group", "card"] {
+            assert!(validate(kind, json!({"web":{"order":["two"]}}))
+                .unwrap_err()
+                .contains("direct children"));
+        }
+        for invalid in [
+            json!([]),
+            json!(["one", "one"]),
+            json!(["missing"]),
+            json!(["nested"]),
+            json!(["panel"]),
+        ] {
+            assert!(validate("column", json!({"web":{"order":invalid}})).is_err());
+        }
+        for invalid in [json!(null), json!("one"), json!([1])] {
+            assert!(
+                serde_json::from_value::<super::super::Variant>(json!({"order":invalid})).is_err()
+            );
+        }
+        assert!(validate(
+            "grid",
+            json!({"web":{"order":["one"]},"wide":{"order":["two"]}})
+        )
+        .unwrap_err()
+        .contains("tie"));
+    }
+
     #[test]
     fn target_sizes_round_trip_as_independent_complete_axes() {
         let symbols = crate::symbols_from_text(

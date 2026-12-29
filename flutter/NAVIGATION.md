@@ -37,7 +37,7 @@ A menu is optional. Flutter uses the validated site accent to seed its
 light and dark palettes, respects high contrast, and treats fonts and
 spacing as preferences. Font appearance depends on the client.
 
-The first visit builds the page. Returning to a page reuses its controls,
+For public pages the first visit builds the page. Returning to a page reuses its controls,
 drafts and results. Tables refresh on return. Wait for a submission to
 finish before leaving. Close the window to end the desktop session, or
 stop the local server to end the web session.
@@ -48,11 +48,18 @@ Only declared links on the current page or menu can select another page.
 The worker rejects stale view tokens, including submissions from a
 previous visit. A menu controls presentation. Enforce access in Python.
 
-This Flutter path supports public, fixed, parameterless component pages.
-Protected destinations and dynamic links are unavailable in this menu.
-Start a supported protected page separately with
-`hug ui --flutter --page /review --sign-in app.py`. Signed-in pages remain
-isolated. The worker never forwards a credential through navigation.
+The public menu accepts fixed, parameterless public component pages.
+For a signed-in session use `hug ui --page /review --sign-in app.py`
+or replace `ui` with `web`. A fixed inline link can open a different page
+taking just `_actor` with the same provider. The client receives the
+authored label and a temporary link identifier. Keep sensitive information
+out of labels. Different providers and live peer notices require separate
+sessions. Dynamic links remain unavailable.
+
+Cancel to keep the current form or confirm leaving to discard drafts.
+Each transition, including Back, rechecks access and builds a fresh view.
+Only destinations are remembered. Changed identity or revoked access ends
+the session. If the navigation reply is lost, reopen and sign in again.
 Use `hug web --html app.py` for website routing and semantic HTML.
 
 For maintainer checks, run `python -IB flutter/test_navigation.py` with

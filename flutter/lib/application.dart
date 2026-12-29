@@ -78,6 +78,7 @@ class _PageState extends State<ApplicationPage> {
   String? _access;
   String? _ended;
   bool _canSignOut = false;
+  bool _lostPage = false;
   _ChangeWatch? _watch;
   _Connection _connection = _Connection.ready;
 
@@ -98,7 +99,10 @@ class _PageState extends State<ApplicationPage> {
     try {
       response = await widget.request({...message, 'access': ?_access});
     } catch (_) {
-      if (message['action'] != 'wait_changes' &&
+      if (mounted && (message['action'] == 'navigate' || message['action'] == 'back')) {
+        // A session check cannot recover which page the worker selected.
+        setState(() => _lostPage = true);
+      } else if (message['action'] != 'wait_changes' &&
           mounted &&
           _canSignOut &&
           _ended == null) {
@@ -138,7 +142,7 @@ class _PageState extends State<ApplicationPage> {
   }
 
   Widget _connectionNotice() {
-    if (_connection == _Connection.ready) return const SizedBox.shrink();
+    if (_lostPage || _connection == _Connection.ready) return const SizedBox.shrink();
     final connected = _connection == _Connection.restored;
     final checking = _connection == _Connection.checking;
     return Material(
@@ -190,7 +194,12 @@ class _PageState extends State<ApplicationPage> {
       if (_canSignOut && result['wait_changes'] == true) {
         _watch = _ChangeWatch(_request);
       }
-      _model = Future.value(_index({'root': result['root']}));
+      final nav = result['navigation'];
+      _model = Future.value(
+        nav is Data && nav['protected'] == true
+            ? {'root': result['root'], 'navigation': nav}
+            : _index({'root': result['root']}),
+      );
     });
   }
 
@@ -489,7 +498,14 @@ class _PageState extends State<ApplicationPage> {
             refreshOnResume: widget.refreshOnResume,
             watch: _watch,
             offerRefreshOnReturn:
-                _canSignOut && !widget.refreshOnResume && node['every'] == null,
+                (_canSignOut ||
+                    context
+                            .findAncestorStateOfType<_SiteState>()
+                            ?.widget
+                            .guarded ==
+                        true) &&
+                !widget.refreshOnResume &&
+                node['every'] == null,
           ),
         );
       default:
@@ -543,11 +559,27 @@ class _PageState extends State<ApplicationPage> {
       }
       final root = snapshot.data!['root'] as Data;
       if (snapshot.data?['navigation'] case final Data navigation) {
-        return _Site(
+        final guarded = _access != null;
+        if (guarded != (navigation['protected'] == true)) {
+          return const Center(
+            child: Text('Cannot open this page. Reopen the app.'),
+          );
+        }
+        final view = _Site(
           initial: root,
           navigation: navigation,
-          request: widget.request,
+          guarded: guarded,
+          request: guarded ? _request : widget.request,
           refreshOnResume: widget.refreshOnResume,
+        );
+        if (!guarded || !_canSignOut) return view;
+        return _withConnection(
+          Column(
+            children: [
+              _logoutButton(),
+              Expanded(child: view),
+            ],
+          ),
         );
       }
       final site = context.findAncestorStateOfType<_SiteState>();
@@ -588,17 +620,7 @@ class _PageState extends State<ApplicationPage> {
                 if (!_canSignOut) return content;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton.icon(
-                        onPressed: _signOut,
-                        icon: const Icon(Icons.logout),
-                        label: const Text('Sign out'),
-                      ),
-                    ),
-                    content,
-                  ],
+                  children: [_logoutButton(), content],
                 );
               },
             ),
@@ -608,20 +630,29 @@ class _PageState extends State<ApplicationPage> {
       if (!_canSignOut) return styled(page);
       // Keep the page mounted while the notice changes, including any row
       // revision and unsent form values. Never store private drafts on disk.
-      return styled(
-        LayoutBuilder(
-          builder: (context, box) => Column(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: box.maxHeight * .45),
-                child: _connectionNotice(),
-              ),
-              Expanded(child: page),
-            ],
-          ),
-        ),
-      );
+      return styled(_withConnection(page));
     },
+  );
+
+  Widget _logoutButton() => Align(
+    alignment: AlignmentDirectional.centerEnd,
+    child: TextButton.icon(
+      onPressed: _signOut,
+      icon: const Icon(Icons.logout),
+      label: const Text('Sign out'),
+    ),
+  );
+
+  Widget _withConnection(Widget page) => LayoutBuilder(
+    builder: (context, box) => Column(
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: box.maxHeight * .45),
+          child: _connectionNotice(),
+        ),
+        Expanded(child: page),
+      ],
+    ),
   );
 }
 

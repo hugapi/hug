@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from contextlib import ExitStack, suppress
 from contextvars import ContextVar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -138,6 +139,10 @@ class Session:
         self.appearance = {}
         self.focus = None
         self.protected = None
+        self.current_page = None
+        self.view = None
+        self.links = {}
+        self.history = deque(maxlen=100)
         self.reply_pipe = None
         self.account = None
         self.access = None
@@ -417,50 +422,147 @@ class Session:
                 return {"denied": True}
             return {"denied": True, "full": True}
 
-        reply_pipe = self.reply_pipe
+        account = PageAccount(binding.provide["_actor"], value, aw)
+        try:
+            result = self._open_protected(account, binding)
+        except Exception:  # noqa: BLE001 - keep provider errors private
+            account.close()
+            self._clear_protected()
+            return {"denied": True}
+        self.account = account
+        self.access = secrets.token_hex(32)
+        return {**result, "access": self.access}
+
+    def _clear_protected(self):
+        self.links.clear()
+        self.forms.clear()
+        self.references.clear()
+        self.tables.clear()
+        self.cursors.clear()
+        self.guard = self.root = None
+
+    def _protected_link(self, text, path):
+        item = {"kind": "link", "text": text}
+        matches = [
+            entry
+            for entry in self.destinations
+            if entry.kind == "page" and entry.name == path
+        ]
+        if len(matches) != 1 or "{" in path:
+            return item
+        target = matches[0]
+        if (
+            target is self.current_page
+            or target.template
+            or not self.guard.account.accepts(target)
+        ):
+            return item
+        params = _worker.shape(target.function).parameters
+        if set(params) != {"_actor"} or params["_actor"].kind not in (
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            return item
+        try:
+            _native.check_route(path, "page", None)
+        except _native.PlanError:
+            return item
+        # A destination can impose its own checks in the page factory.
+        # Link labels are authored content, but never disclose the route.
+        handle = secrets.token_hex(16)
+        self.links[handle] = target
+        item["path"] = handle
+        return item
+
+    def _open_protected(self, account, binding, *, handle=None):
+        # The history contains registration pointers only. Never reactivate a
+        # previous set of controls, opaque cursors, peer notices or input values.
+        initial = self.account is None
 
         def check_client():
-            if reply_pipe is not None and reply_pipe.poll(0):
+            if self.reply_pipe is not None and self.reply_pipe.poll(0):
                 raise PermissionError
 
         def open_page(*, _actor):
             # A slow provider may finish after the user closed the window.
-            # Do not start the page factory for a disconnected client.
             check_client()
             return binding.function(_actor=_actor)
 
-        account = PageAccount(binding.provide["_actor"], value, aw)
-        try:
-            check_client()
-            guard = account.open(open_page, {})
-            check_client()
-            build = _pages.describe(
-                binding.function,
-                aw,
-                _worker._handler,
-                desktop=True,
-                session=guard,
-                destinations=self.destinations,
-                row_edits=True,
-            )
-            self.guard = guard
-            if self.shared:
-                self.channels = guard.peer_channels()
-            self.root = self.component(build(_actor=guard.actor))
-            _style(self.root, self.appearance, binding.function.__name__)
-            _initial(self.root, self.focus)
+        check_client()
+        if not account.accepts(binding):
+            raise PermissionError
+        guard = account.open(open_page, {})
+        check_client()
+        channels = guard.peer_channels()
+        if channels and not initial:
+            # Change waits belong to a dedicated web session. Never redirect
+            # one to a new audience or silently suppress requested notices.
             guard.check(layout=False)
-            check_client()
-        except Exception:  # noqa: BLE001 - keep provider errors private
-            account.close()
-            self.forms.clear()
-            self.references.clear()
-            self.guard = None
-            self.tables.clear()
+            return {"error": "Open this page separately with --sign-in."}
+        build = _pages.describe(
+            binding.function,
+            account.await_result,
+            _worker._handler,
+            desktop=True,
+            session=guard,
+            destinations=self.destinations,
+            row_edits=True,
+        )
+        self._clear_protected()
+        if not initial:
+            if handle is None:
+                self.history.pop()
+            else:
+                self.history.append(self.current_page)
+        self.current_page = binding
+        self.guard = guard
+        self.channels = channels if self.shared else {}
+        self.link = None if channels else self._protected_link
+        self.root = self.component(build(_actor=guard.actor))
+        _style(self.root, self.appearance, binding.function.__name__)
+        if initial:
+            _initial(self.root, self.focus)
+        guard.check(layout=False)
+        check_client()
+        result = {"root": self.root}
+        if not initial or self.links:
+            self.view = secrets.token_hex(16)
+            result["navigation"] = {
+                "protected": True,
+                "route": handle or secrets.token_hex(16),
+                "view": self.view,
+                "back": bool(self.history),
+                "menu": [],
+                "theme": {},
+            }
+        return result
+
+    def _protected_dispatch(self, message):
+        if self.view is not None:
+            if message.pop("view", None) != self.view:
+                return {"error": "The active page changed. Reopen the app."}
+            action = message.get("action")
+            if action in ("navigate", "back"):
+                target = None
+                if message == {"action": "back"} and self.history:
+                    target = self.history[-1]
+                elif action == "navigate" and set(message) == {"action", "path"}:
+                    path = message["path"]
+                    if type(path) is str:
+                        target = self.links.get(path)
+                if target is None:
+                    return {"error": "Choose an available link on this page."}
+                try:
+                    self.guard.check()
+                    return self._open_protected(
+                        self.account, target, handle=message.get("path")
+                    )
+                except Exception:  # noqa: BLE001 - fail closed and hide page details
+                    self.account.close()
+                    return {"denied": True}
+        if message.get("action") not in ("read", "lookup", "submit"):
             return {"denied": True}
-        self.account = account
-        self.access = secrets.token_hex(32)
-        return {"root": self.root, "access": self.access}
+        return self._dispatch(message)
 
     def respond(self, message):
         with self.lock:
@@ -478,13 +580,11 @@ class Session:
                         or not hmac.compare_digest(self.access, token)
                     ):
                         return {"denied": True}
-                    if self.account.expired_or_closed or message.get("action") not in (
-                        "read",
-                        "lookup",
-                        "submit",
-                    ):
+                    if self.account.expired_or_closed:
                         return {"denied": True}
-                reply = self._dispatch(message)
+                    reply = self._protected_dispatch(message)
+                else:
+                    reply = self._dispatch(message)
             except Exception as exc:  # noqa: BLE001 - application errors stay private
                 # Page readers and reference searches run outside the prepared
                 # form adapter. Keep operator guidance out of the reply.
@@ -492,12 +592,9 @@ class Session:
                     _worker._report_store_issue(exc)
                 reply = {"error": UNKNOWN}
             if self.account is not None and self.account.expired_or_closed:
-                self.forms.clear()
-                self.references.clear()
-                self.guard = None
-                self.tables.clear()
-                self.cursors.clear()
-                self.root = None
+                self._clear_protected()
+                self.history.clear()
+                self.current_page = self.view = None
                 return {"denied": True, "error": UNKNOWN}
             return reply
 
