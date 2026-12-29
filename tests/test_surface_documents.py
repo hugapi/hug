@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import hug
 from hug.surface import document, inferred, load, node, save, validate
@@ -21,6 +22,26 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(model["root"]["children"][1]["value"], "hello")
         with self.assertRaises(ValueError):
             validate({**model, "version": "future"})
+
+    def test_undo_between_style_stat_and_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "surface.json"
+            save(document("demo", "Test", hug.column(hug.text("Hi"))), path)
+            path.with_suffix(".style.json").write_text(
+                '{"version":"hug.surface/1","tokens":{"gap":"9px"}}'
+            )
+            overlay = path.with_suffix(".style.2.json")
+            overlay.write_text("{}")
+            read = Path.read_bytes
+
+            def concurrent_undo(file):
+                if file == overlay:
+                    file.unlink()
+                return read(file)
+
+            with patch.object(Path, "read_bytes", concurrent_undo):
+                self.assertEqual(load(path)["tokens"]["gap"], "9px")
+            self.assertFalse(overlay.exists())
 
     def test_order_changes_only_named_sibling_slots(self):
         from hug.surface import VERSION, apply_style, child_orders

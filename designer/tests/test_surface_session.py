@@ -89,10 +89,19 @@ class SurfaceSession(unittest.TestCase):
         style = dict(editor.review()["style"], orders={"@root": ["more", "stats"]})
         review = editor.review(style)
         self.assertEqual(review["styleFile"], "surface.style.2.json")
+        self.assertTrue(
+            review["diff"].startswith("--- /dev/null\n+++ surface.style.2.json\n")
+        )
+        self.assertIn('+    "gap": "3px"', review["diff"])
         editor.save(review["ticket"])
         self.assertEqual(editor.path.read_bytes(), prior)
         saved = editor.ordered.read_bytes()
-        ticket = editor.review(undo=True)["ticket"]
+        undo = editor.review(undo=True)
+        self.assertTrue(
+            undo["diff"].startswith("--- surface.style.2.json\n+++ /dev/null\n")
+        )
+        self.assertEqual(undo["styleFile"], "surface.style.2.json")
+        ticket = undo["ticket"]
         editor.path.write_bytes(prior + b" ")
         with self.assertRaisesRegex(ValueError, "fallback"):
             editor.save(ticket)

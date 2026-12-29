@@ -161,12 +161,18 @@ class Session:
             warnings.append(
                 "Missing layouts ignored. Choose inherit to remove: " + ", ".join(stale)
             )
+        # Diff the file being written. The fallback does not change when
+        # switching to the ordered file or undoing its creation.
+        overlay = old != legacy or ordered
+        target = self.ordered.name if overlay else self.path.name
+        before = None if overlay and old == legacy else old
+        after = None if overlay and not ordered else next_bytes
         diff = "".join(
             difflib.unified_diff(
-                (old or b"").decode().splitlines(True),
-                (next_bytes or b"").decode().splitlines(True),
-                self.ordered.name if old != legacy else self.path.name,
-                self.ordered.name if ordered else self.path.name,
+                (before or b"").decode().splitlines(True),
+                (after or b"").decode().splitlines(True),
+                target if before is not None else "/dev/null",
+                target if after is not None else "/dev/null",
             )
         )
         ticket = None
@@ -176,7 +182,7 @@ class Session:
         return {
             "childOrders": groups,
             "staleOrders": stale_orders,
-            "styleFile": self.ordered.name if ordered else self.path.name,
+            "styleFile": target,
             "fieldDefaults": field_defaults,
             "tokenNames": [
                 "paper",

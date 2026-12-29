@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import stat
 import unicodedata
 import warnings
 from copy import deepcopy
@@ -428,19 +429,26 @@ def style_snapshot(path):
     previous, current = (
         source.with_suffix(s) for s in (".style.json", ".style.2.json")
     )
-    for file in (previous, current):
-        if file.is_symlink() or (file.exists() and not file.is_file()):
-            raise ValueError("Choose a regular style file")
-    legacy = previous.read_bytes() if previous.exists() else None
+
+    def read(file):
+        try:
+            if not stat.S_ISREG(file.lstat().st_mode):
+                raise ValueError("Choose a regular style file")
+            return file.read_bytes()
+        except FileNotFoundError:
+            # Undo may remove the style between the file check and open.
+            return None
+
+    legacy = read(previous)
     if legacy is not None:
         original = json.loads(legacy)
         if isinstance(original, dict) and (
             "previousStyle" in original or "orders" in original
         ):
             raise ValueError("Store ordered layouts in the version 2 style file")
-    if not current.exists():
+    active = read(current)
+    if active is None:
         return legacy, legacy
-    active = current.read_bytes()
     settings = json.loads(active)
     digest = hashlib.sha256(legacy).hexdigest() if legacy is not None else None
     if (
