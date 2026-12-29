@@ -42,6 +42,7 @@ class NativeDistribution(unittest.TestCase):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         expected = {
+            "tasks": "hug-tasks==0.1.0a1",
             "app": "hug-flutter==0.1.0a1",
             "aws": "boto3[crt]<2,>=1.41",
             "mcp": "mcp<2,>=1.30",
@@ -51,14 +52,18 @@ class NativeDistribution(unittest.TestCase):
             "templates": "Jinja2>=3.1.6",
             "browser": "playwright>=1.49",
         }
-        self.assertCountEqual(metadata.get_all("Provides-Extra", []), expected.keys())
+        self.assertCountEqual(
+            metadata.get_all("Provides-Extra", []), [*expected, "all"]
+        )
         # Allow either marker quote style. Never drop an unmarked requirement.
         actual = [
             re.sub(r"\s+", "", value).replace("'", '"')
             for value in metadata.get_all("Requires-Dist", [])
         ]
         self.assertCountEqual(
-            actual, [f'{dep};extra=="{extra}"' for extra, dep in expected.items()]
+            actual,
+            [f'{dep};extra=="{extra}"' for extra, dep in expected.items()]
+            + [f'{dep};extra=="all"' for dep in expected.values()],
         )
 
     def setUp(self):

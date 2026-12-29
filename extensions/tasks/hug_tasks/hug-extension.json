@@ -1,0 +1,53 @@
+{
+  "api": [
+    1,
+    1
+  ],
+  "hooks": [
+    {
+      "kind": "decorator",
+      "name": "task",
+      "target": "hug_tasks:task"
+    },
+    {
+      "kind": "decorator",
+      "name": "workflow",
+      "target": "hug_tasks:workflow"
+    },
+    {
+      "kind": "decorator",
+      "name": "every",
+      "target": "hug_tasks:every"
+    },
+    {
+      "kind": "decorator",
+      "name": "cron",
+      "target": "hug_tasks:cron"
+    },
+    {
+      "kind": "decorator",
+      "name": "depends",
+      "target": "hug_tasks:depends"
+    },
+    {
+      "kind": "function",
+      "name": "submit",
+      "target": "hug_tasks:submit"
+    },
+    {
+      "kind": "command",
+      "name": "task",
+      "target": "hug_tasks.cli:task"
+    },
+    {
+      "kind": "command",
+      "name": "worker",
+      "target": "hug_tasks.cli:worker"
+    },
+    {
+      "kind": "group",
+      "name": "tasks",
+      "target": "hug_tasks.cli:tasks"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+import tempfile
+import time
+import unittest
+from concurrent.futures import CancelledError
+from datetime import UTC, datetime
+from pathlib import Path
+
+import hug_tasks
+from hug_tasks import Queue, checkpoint
+from hug_tasks.schedule import tick
+
+import hug
+
+
+class Jobs(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.q = Queue(self.root / "queue.db")
+
+    def test_stack(self):
+        self.assertIs(hug.task, hug_tasks.task)
+
+        @hug.task(name="multiply")
+        @hug.cli()
+        def double(n: int) -> int:
+            hug.progress(0.5, "secret")
+            return n * 2
+
+        self.assertEqual(double(3), 6)
+        first = self.q.submit(double, "3", idempotency_key="a")
+        self.assertEqual(first.id, self.q.submit(double, "3", idempotency_key="a").id)
+        with self.assertRaises(ValueError):
+            self.q.submit(double, 5, idempotency_key="a")
+        final = self.q.submit(double, first)
+        self.q.drain(2)
+        self.assertEqual(final.result(1), 12)
+        self.assertNotIn("secret", str(first.progress()))
+        self.assertEqual(first.progress()[2]["fraction"], 0.5)
+        with self.assertRaises(ValueError):
+            Queue(self.root / "other").submit(double, first)
+
+    def test_retry(self):
+        @hug.task(repeatable=True, retries=1, backoff=0)
+        def resume() -> int:
+            if not checkpoint():
+                checkpoint(7)
+                raise RuntimeError()
+            return checkpoint()
+
+        future = self.q.submit(resume)
+        self.q.drain()
+        self.assertEqual(future.result(1), 7)
+        self.assertEqual(self.q.get(future.id)["attempt"], 2)
+
+    def test_cancel_and_lease(self):
+        @hug.task()
+        def once():
+            raise AssertionError()
+
+        future = self.q.submit(once)
+        self.assertTrue(future.cancel())
+        with self.assertRaises(CancelledError):
+            future.result(0)
+        active = self.q.submit(once)
+        row, *_ = self.q.claim()
+        self.q.update(row, expires=0)
+        self.q.drain()
+        self.assertEqual(active.status(), "uncertain")
+        with self.assertRaises(CancelledError):
+            self.q.update(row, state="done")
+        with self.assertRaises(ValueError):
+            self.q.retry(active.id)
+
+    def test_no_duplicate_write(self):
+        calls = []
+
+        @hug.effect(kind="write")
+        def save(number: int) -> int: ...
+        @hug.task(repeatable=True, retries=2, backoff=0)
+        @hug.effects(save)
+        def publish():
+            save(1)
+            raise RuntimeError("lost acknowledgment")
+
+        future = self.q.submit(publish)
+        with hug.handle({save: lambda number: calls.append(number) or number}):
+            self.q.drain()
+        self.assertEqual(calls, [1])
+        self.assertEqual(future.status(), "uncertain")
+        with self.assertRaises(ValueError):
+            self.q.retry(future.id)
+
+    def test_timeout(self):
+        @hug.task(timeout=0.01)
+        def slow():
+            time.sleep(0.03)
+            hug.progress(1)
+
+        future = self.q.submit(slow)
+        self.q.drain()
+        self.assertEqual(future.status(), "failed")
+
+    def test_cycle(self):
+        @hug.task()
+        def read():
+            pass
+
+        @hug.workflow()
+        @hug.depends(read)
+        def write():
+            pass
+
+        hug.depends(write)(read)
+        with self.assertRaises(ValueError):
+            self.q.submit(write)
+        self.assertFalse(self.q.list())
+
+    def test_clock(self):
+        @hug.cron("30 1 * * *", zone="America/New_York")
+        @hug.task()
+        def update():
+            pass
+
+        self.q.register(update)
+        tick(self.q, datetime(2026, 11, 1, 5, 29, tzinfo=UTC))
+        tick(self.q, datetime(2026, 11, 1, 5, 30, tzinfo=UTC))
+        self.q.drain()
+        tick(self.q, datetime(2026, 11, 1, 6, 30, tzinfo=UTC))
+        self.assertEqual(len(self.q.list()), 1)

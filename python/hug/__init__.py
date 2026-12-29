@@ -263,4 +263,10 @@ else:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | {"docs", "library", "schedule", "store", "tui"})
+    from .extensions import aliases
+
+    return sorted(
+        set(globals())
+        | {"docs", "library", "schedule", "store", "tui"}
+        | set(aliases())
+    )

@@ -276,3 +276,18 @@ def load_application(path: Path):
     from ._worker import _load
 
     return _load(path.resolve())
+
+
+def invoke(function, /, *args, **kwargs):
+    """Run a trusted local binding, refusing unsatisfied adapter policy."""
+    from ._local import call, raw
+    from ._surfaces import check_policy
+
+    fn = raw(function)
+    check_policy(sys.modules[fn.__module__], fn, None)
+    return call(function, *args, **kwargs)
+
+
+def aliases():
+    """Editor names without importing contribution modules."""
+    return {h.name: h.target for h in discover() if namespace(h.kind) == "alias"}

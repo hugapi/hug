@@ -1,0 +1,490 @@
+"""Process-safe local queue for trusted functions and JSON values."""
+
+import asyncio
+import inspect
+import json
+import math
+import os
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import CancelledError, ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeVar
+from uuid import uuid4
+
+import hug
+from hug.extensions import check_cancelled, execution, invoke, observe_effects
+
+F = TypeVar("F", bound=Callable)
+_active = ContextVar("current_job", default=None)
+_missing = object()
+
+
+@dataclass(frozen=True)
+class Policy:
+    name: str
+    repeatable: bool
+    retries: int
+    timeout: float | None
+    backoff: float
+
+
+def task(
+    *,
+    name: str | None = None,
+    repeatable: bool = False,
+    retries: int = 0,
+    timeout: float | None = None,
+    backoff: float = 1,
+) -> Callable[[F], F]:
+    if (
+        type(repeatable) != bool
+        or type(retries) != int
+        or not 0 <= retries <= 20
+        or retries
+        and not repeatable
+    ):
+        raise ValueError("Retries require repeatable=True and a limit of 1–20")
+    if (
+        not math.isfinite(backoff)
+        or backoff < 0
+        or timeout is not None
+        and (not math.isfinite(timeout) or timeout <= 0)
+    ):
+        raise ValueError("Choose finite nonnegative backoff and positive timeout")
+
+    def mark(fn: F) -> F:
+        label = fn.__name__ if name is None else name
+        if (
+            not label.isidentifier()
+            or label.startswith("_")
+            or hasattr(fn, "__hug_task__")
+        ):
+            raise ValueError("Choose a unique public task name")
+        fn.__hug_task__ = Policy(label, repeatable, retries, timeout, backoff)
+        return fn
+
+    return mark
+
+
+def workflow(**options):
+    def mark(fn):
+        fn.__hug_workflow__ = True
+        return task(**options)(fn)
+
+    return mark
+
+
+def depends(*parents):
+    def mark(fn):
+        fn.__hug_parents__ = parents
+        return fn
+
+    return mark
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def checkpoint(value=_missing):
+    job = _active.get()
+    if not job:
+        raise RuntimeError("Checkpoints require a running task")
+    queue, row = job
+    check_cancelled()
+    if value is not _missing:
+        queue.update(row, checkpoint=encode(value))
+    return json.loads(queue.get(row["id"])["checkpoint"])
+
+
+@dataclass(frozen=True)
+class Future:
+    queue: "Queue"
+    id: str
+    jobs: frozenset[str] = frozenset()
+
+    def status(self):
+        return self.queue.get(self.id)["state"]
+
+    def progress(self):
+        return self.queue.events(self.id)
+
+    def cancel(self):
+        return self.queue.cancel(self.id)
+
+    def result(self, timeout=None):
+        end = None if timeout is None else time.monotonic() + timeout
+        while True:
+            row = self.queue.get(self.id)
+            if row["state"] == "done":
+                return json.loads(row["result"])
+            if row["state"] == "cancelled":
+                raise CancelledError()
+            if row["state"] in ("failed", "blocked", "uncertain"):
+                raise RuntimeError(row["state"])
+            if end is not None and time.monotonic() >= end:
+                raise TimeoutError()
+            time.sleep(0.02)
+
+
+class Queue:
+    def __init__(self, path=None, *, lease=30):
+        if not math.isfinite(lease) or lease <= 0:
+            raise ValueError("Choose a positive lease")
+        self.lease = lease
+        self.path = Path(path or ".hug-tasks/jobs.sqlite3").absolute()
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.path.is_symlink() or self.path.parent.is_symlink():
+            raise ValueError("Choose a private database")
+        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        self.functions = {}
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            db.execute("pragma journal_mode=wal")
+        finally:
+            db.close()
+        with self.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS jobs(
+            id TEXT PRIMARY KEY, name TEXT, request TEXT, dedup TEXT UNIQUE,
+            state TEXT, owner TEXT, expires REAL, attempt INTEGER DEFAULT 0,
+            available REAL DEFAULT 0, result TEXT, checkpoint TEXT DEFAULT 'null',
+            dirty INTEGER DEFAULT 0, cancelled INTEGER DEFAULT 0, policy TEXT)""")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS events(job TEXT, stamp REAL, kind TEXT, fraction REAL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL)"
+            )
+
+    @contextmanager
+    def transaction(self, *, read=False):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                db.execute("BEGIN" if read else "BEGIN IMMEDIATE")
+                yield db
+        finally:
+            db.close()
+
+    def register(self, fn):
+        policy = getattr(fn, "__hug_task__", None)
+        if not policy:
+            raise ValueError("Register an explicit @task() function")
+        if self.functions.setdefault(policy.name, fn) is not fn:
+            raise ValueError(f"Duplicate task {policy.name}")
+        return policy
+
+    def submit(self, fn, /, *args, idempotency_key=None, **kwargs):
+        order = []
+
+        def visit(node, trail):
+            if node in trail:
+                raise ValueError("Cyclic task dependency")
+            if node in order:
+                return
+            self.register(node)
+            for parent in getattr(node, "__hug_parents__", ()):
+                visit(parent, (*trail, node))
+            order.append(node)
+
+        visit(fn, ())
+
+        def pack(value):
+            if isinstance(value, Future):
+                if value.queue.path != self.path:
+                    raise ValueError("Foreign task future")
+                return ["future", value.id]
+            return ["value", value]
+
+        inputs = [[pack(x) for x in args], {k: pack(v) for k, v in kwargs.items()}]
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str) or not idempotency_key
+        ):
+            raise ValueError("Supply a nonempty idempotency key")
+        with self.transaction() as db:
+            ids = {}
+            for node in order:
+                policy = node.__hug_task__
+                parents = [ids[p] for p in getattr(node, "__hug_parents__", ())]
+                a, k = inputs if node is fn else ([], {})
+                request = encode([a, k, parents])
+                for tag, value in [*a, *k.values()]:
+                    if (
+                        tag == "future"
+                        and not db.execute(
+                            "select 1 from jobs where id=?", (value,)
+                        ).fetchone()
+                    ):
+                        raise ValueError("Unknown future")
+                key = (
+                    encode([idempotency_key, fn.__hug_task__.name, policy.name])
+                    if idempotency_key
+                    else None
+                )
+                existing = db.execute(
+                    "select * from jobs where dedup=?", (key,)
+                ).fetchone()
+                if existing:
+                    if existing["request"] != request or existing["policy"] != encode(
+                        vars(policy)
+                    ):
+                        raise ValueError(
+                            "Idempotency key already bound to another request"
+                        )
+                    ids[node] = existing["id"]
+                    continue
+                ids[node] = uuid4().hex
+                db.execute(
+                    "insert into jobs(id,name,request,dedup,state,policy) values(?,?,?,?,'queued',?)",
+                    (ids[node], policy.name, request, key, encode(vars(policy))),
+                )
+                self.event(db, ids[node], "queued")
+        return Future(self, ids[fn], frozenset(ids.values()))
+
+    def get(self, job):
+        with self.transaction(read=True) as db:
+            row = db.execute("select * from jobs where id=?", (job,)).fetchone()
+            if not row:
+                raise LookupError("Unknown task ID")
+            return row
+
+    def list(self):
+        with self.transaction(read=True) as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    "select id,name,state,attempt from jobs order by rowid"
+                )
+            ]
+
+    def event(self, db, job, kind, fraction=None):
+        db.execute(
+            "insert into events values(?,?,?,?)", (job, time.time(), kind, fraction)
+        )
+
+    def events(self, job):
+        with self.transaction(read=True) as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    "select stamp,kind,fraction from events where job=? order by rowid",
+                    (job,),
+                )
+            ]
+
+    def cancel(self, job):
+        with self.transaction() as db:
+            changed = db.execute(
+                "update jobs set cancelled=1,state=case when state='queued' then 'cancelled' else state end where id=? and state in ('running','queued') and cancelled=0",
+                (job,),
+            ).rowcount
+            if changed:
+                self.event(db, job, "cancel_requested")
+            return bool(changed)
+
+    def update(self, row, *, event=None, fraction=None, **changes):
+        with self.transaction() as db:
+            assignments = ",".join(f"{k}=?" for k in changes) or "owner=owner"
+            if (
+                "expires" not in changes
+                and db.execute(
+                    "select cancelled from jobs where id=?", (row["id"],)
+                ).fetchone()[0]
+            ):
+                raise CancelledError()
+            if not db.execute(
+                f"update jobs set {assignments} where id=? and state='running' and owner=? and expires>?",
+                (*changes.values(), row["id"], row["owner"], time.time()),
+            ).rowcount:
+                raise CancelledError()
+            if event:
+                self.event(db, row["id"], event, fraction)
+
+    def _failure(self, db, row, *, lost=False):
+        policy = json.loads(row["policy"])
+        retry = policy["repeatable"] and row["attempt"] <= policy["retries"]
+        if row["dirty"] or lost and not policy["repeatable"]:
+            state = "uncertain"
+        elif row["cancelled"]:
+            state = "cancelled"
+        else:
+            state = "queued" if retry else "failed"
+        delay = min(3600, policy["backoff"] * 2 ** min(row["attempt"] - 1, 20))
+        db.execute(
+            "update jobs set state=?,available=? where id=?",
+            (state, time.time() + delay, row["id"]),
+        )
+        self.event(db, row["id"], state)
+
+    def retry(self, job):
+        with self.transaction() as db:
+            row = db.execute("select * from jobs where id=?", (job,)).fetchone()
+            if (
+                not row
+                or row["state"] != "failed"
+                or row["dirty"]
+                or not json.loads(row["policy"])["repeatable"]
+            ):
+                raise ValueError("Only confirmed repeatable failures can be retried")
+            db.execute("update jobs set state='queued', available=0 where id=?", (job,))
+            self.event(db, job, "manual_retry")
+
+    def claim(self, only=None):
+        with self.transaction() as db:
+            now = time.time()
+            for row in db.execute(
+                "select * from jobs where state='running' and expires<=?", (now,)
+            ).fetchall():
+                self._failure(db, row, lost=True)
+            for row in db.execute(
+                "select * from jobs where state='queued' and available<=? order by rowid",
+                (now,),
+            ).fetchall():
+                if only is not None and row["id"] not in only:
+                    continue
+                fn = self.functions.get(row["name"])
+                if fn is None or encode(vars(fn.__hug_task__)) != row["policy"]:
+                    continue
+                args, kwargs, parents = json.loads(row["request"])
+                refs = parents + [
+                    v for tag, v in [*args, *kwargs.values()] if tag == "future"
+                ]
+                deps = {
+                    key: db.execute(
+                        "select state,result from jobs where id=?", (key,)
+                    ).fetchone()
+                    for key in refs
+                }
+                if any(
+                    d["state"] in ("failed", "cancelled", "blocked", "uncertain")
+                    for d in deps.values()
+                ):
+                    db.execute(
+                        "update jobs set state='blocked' where id=?", (row["id"],)
+                    )
+                    self.event(db, row["id"], "blocked")
+                    continue
+                if any(d["state"] != "done" for d in deps.values()):
+                    continue
+
+                def unpack(pair, deps=deps):
+                    tag, value = pair
+                    return (
+                        json.loads(deps[value]["result"]) if tag == "future" else value
+                    )
+
+                db.execute(
+                    "update jobs set state='running',owner=?,expires=?,attempt=attempt+1 where id=?",
+                    (uuid4().hex, now + self.lease, row["id"]),
+                )
+                self.event(db, row["id"], "running")
+                return (
+                    db.execute(
+                        "select * from jobs where id=?", (row["id"],)
+                    ).fetchone(),
+                    fn,
+                    [unpack(x) for x in args],
+                    {k: unpack(v) for k, v in kwargs.items()},
+                )
+
+    def run_one(self, only=None):
+        claimed = self.claim(only)
+        if not claimed:
+            return False
+        row, fn, args, kwargs = claimed
+        stop = threading.Event()
+        started = time.monotonic()
+        timeout = fn.__hug_task__.timeout
+
+        def cancelled():
+            current = self.get(row["id"])
+            return (
+                current["owner"] != row["owner"]
+                or current["cancelled"]
+                or current["expires"] <= time.time()
+                or (timeout is not None and time.monotonic() - started >= timeout)
+            )
+
+        def heartbeat():
+            while not stop.wait(self.lease / 3):
+                try:
+                    self.update(row, expires=time.time() + self.lease)
+                except CancelledError:
+                    break
+
+        def observe(item):
+            if item["status"] == "intent" and item["kind"] != "read":
+                check_cancelled()
+                self.update(row, dirty=1, event="write_intent")
+
+        def report(progress):
+            self.update(row, event="progress", fraction=progress.fraction)
+
+        timer = threading.Thread(target=heartbeat, daemon=True)
+        timer.start()
+        token = _active.set((self, row))
+        try:
+            with execution(report, cancelled), observe_effects(observe):
+                check_cancelled()
+                result = invoke(fn, *args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = asyncio.run(result)
+                if isinstance(result, dict) and "errors" in result:
+                    raise ValueError("Invalid task inputs")
+                check_cancelled()
+                self.update(row, state="done", result=encode(result), event="done")
+        except Exception:  # noqa: BLE001 - project exceptions may contain secrets
+            with self.transaction() as db:
+                current = db.execute(
+                    "select * from jobs where id=? and state='running' and owner=? and expires>?",
+                    (row["id"], row["owner"], time.time()),
+                ).fetchone()
+                if current:
+                    self._failure(db, current)
+        finally:
+            _active.reset(token)
+            stop.set()
+            timer.join()
+        return True
+
+    def drain(self, workers=1):
+        def loop():
+            while self.run_one():
+                pass
+
+        if workers == 1:
+            return loop()
+        with ThreadPoolExecutor(workers) as pool:
+            list(
+                pool.map(
+                    lambda work: work(),
+                    [hug.effect_worker(loop) for _ in range(workers)],
+                )
+            )
+
+
+_default = {}
+_pool = ThreadPoolExecutor(4)
+
+
+def submit(fn, /, *args, **kwargs):
+    path = Path.cwd()
+    if path not in _default:
+        _default.setdefault(path, Queue())
+    queue = _default[path]
+    future = queue.submit(fn, *args, **kwargs)
+
+    def drive():
+        while future.status() in ("queued", "running"):
+            if not queue.run_one(future.jobs):
+                time.sleep(0.05)
+
+    _pool.submit(hug.effect_worker(drive))
+    return future

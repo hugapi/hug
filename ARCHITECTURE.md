@@ -354,3 +354,32 @@ data projection. A live reference has no public record shape.
 See [working draft decisions](docs/hope-reconciliation.md) and
 [interactive use](docs/objects.md). The worker separates lifetime and
 cancellation. Only run code trusted with the current user's permissions.
+
+## Extension contract 1
+
+A wheel advertises its distribution name and package in the
+`hug.extensions` entry point group. The package ships a RECORD-listed
+`hug-extension.json`. Its inclusive API interval and typed hooks are
+read without loading the entry point. Run `hug extensions new meter`
+to see the minimal layout. Use `hug extensions stubs` for editor imports.
+Enable command groups explicitly under `[tool.hug.extensions]` in the
+working directory with `enabled = ["hug-tasks"]`. A direct Python alias
+selects one hook. The `disabled` list takes precedence. Explicit Python
+imports remain ordinary trusted Python. Metadata is never a sandbox.
+
+Core owns source discovery, signatures, binding, validation, providers,
+effects, progress and cancellation. HTTP, CLI, TUI and optional MCP stay
+first-class consumers of those contracts. Only selected commands and
+aliases have automatic runtime integration today. Other hook kinds are
+available for explicit resolution. Studio and Flutter retain their build
+roots and use the public rendering capability list. A renderer may
+request data, never decide whether a protected operation should run.
+
+The local [task distribution](extensions/tasks/README.md) owns queue
+policy, SQLite, recurrence and worker commands. A task worker can be
+offered through an application-owned Hug execution operation as in
+`extensions/tasks/tests/test_socket.py`. There is no separate wire format.
+Keep AWS as an optional execution adapter, AI as an independent consumer,
+data contracts in core and browser automation as a test extra. Evaluate
+hug-sites against the static-sites branch after a public export and asset
+contract exists. Moving paths alone would leave private dependencies.

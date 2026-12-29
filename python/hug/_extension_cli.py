@@ -6,7 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from .extensions import _settings, discover, namespace
+from .extensions import _settings, aliases, discover, namespace
 
 
 def scaffold(name):
@@ -51,13 +51,18 @@ dependencies = ["hug>=3.0.0a2,<4"]
 def main(action, *args):
     if action == "extensions":
         verb, *rest = args or ("list",)
+        if verb == "stubs" and not rest:
+            for name, target in sorted(aliases().items()):
+                module, attr = target.split(":")
+                print(f"from {module} import {attr} as {name}")
+            return
         if verb == "new" and len(rest) == 1:
             return scaffold(rest[0])
         if (verb == "inspect" and len(rest) != 1) or (
             verb != "inspect" and (rest or verb not in ("list", "check"))
         ):
             raise ValueError(
-                "Use hug extensions [list | check | inspect DIST | new PACKAGE]"
+                "Use hug extensions [list | check | stubs | inspect DIST | new PACKAGE]"
             )
         hooks = discover()
         if verb == "check":

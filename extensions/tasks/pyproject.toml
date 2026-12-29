@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hug-tasks"
+version = "0.1.0a1"
+requires-python = ">=3.11"
+description = "Local durable work for ordinary Hug functions"
+readme = "README.md"
+dependencies = ["hug>=3.0.0a2,<4"]
+license = "MIT"
+
+[project.entry-points."hug.extensions"]
+hug-tasks = "hug_tasks"
+
+[tool.setuptools.package-data]
+hug_tasks = ["hug-extension.json", "py.typed"]

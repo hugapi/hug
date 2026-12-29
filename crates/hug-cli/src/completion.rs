@@ -222,7 +222,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
     if action == "extensions" && target.is_none() {
-        add("list inspect check new");
+        add("list inspect check new stubs");
         return out;
     }
     if action == "run"

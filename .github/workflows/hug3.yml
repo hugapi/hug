@@ -27,7 +27,9 @@ jobs:
           python -m pip install --only-binary=":all:" ruff==0.17.8
           ruff check setup.py python tests browser_tests tools benchmarks examples research
           ruff format --check setup.py python tests browser_tests tools benchmarks examples research
-          ruff check ai
+          ruff check extensions ai
+          ruff format --check extensions
+          python -I tools/check_extension_boundaries.py
           ruff format --check ai
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - name: Verify native dependency notices across release targets
@@ -125,6 +127,16 @@ jobs:
       - run: python -m pip install --no-index --only-binary=":all:" --find-links dist --pre hug
       - id: installed
         run: python -I -m unittest discover -s tests -v
+      - name: Build an independent extension from a copied source tree
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          cp -R extensions/tasks "$RUNNER_TEMP/tasks"
+          python -m build "$RUNNER_TEMP/tasks" -o "$RUNNER_TEMP/task-dist"
+          python -m pip install --no-index --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
+          hug extensions check
+          python -I -m unittest discover -s extensions/tasks/tests
+          python -m pip uninstall -y hug-tasks
+          python -I -c 'import hug; assert not hasattr(hug, "task")'
       - name: Install shared libraries required by Qt on the headless runner
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
