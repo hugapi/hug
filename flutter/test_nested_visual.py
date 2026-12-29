@@ -123,7 +123,9 @@ class Projection(unittest.TestCase):
             self.assertTrue(nodes[index]["snapshot_source"])
             snapshot = nodes[1 - index]
             self.assertEqual(snapshot["source"], "recent")
-            self.assertFalse({"control", "rows", "refresh", "columns"} & snapshot.keys())
+            self.assertFalse(
+                {"control", "rows", "refresh", "columns"} & snapshot.keys()
+            )
             self.assertEqual(list(session.tables), ["recent"])
             design["blocks"].reverse()
         for forms in (

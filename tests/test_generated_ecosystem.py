@@ -29,13 +29,13 @@ class GeneratedEcosystem(unittest.TestCase):
             self.assertEqual(len(bytes.fromhex(digest)), 32)
 
     def test_receiver_match_is_distinct_from_conversion_success(self):
-        outcome = dict(cli=True, match=False, reviewed=True, generated=True)
-        record = dict(
-            default=outcome,
-            selected=None,
-            method=dict(outcome, match=True),
-            manual=outcome,
-        )
+        outcome = {"cli": True, "match": False, "reviewed": True, "generated": True}
+        record = {
+            "default": outcome,
+            "selected": None,
+            "method": dict(outcome, match=True),
+            "manual": outcome,
+        }
         both = dict(record, default=dict(outcome, match=True))
         summary = generated.summarize([record, both])
         self.assertEqual(summary["default_or_selected"]["match"], 1)

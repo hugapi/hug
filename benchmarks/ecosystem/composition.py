@@ -11,9 +11,8 @@ import tempfile
 from contextlib import chdir
 from pathlib import Path
 
-from hug._workspace import Workspace
-
 from hug._explorer import Explorer
+from hug._workspace import Workspace
 
 ROOT = Path(__file__).resolve().parent
 AUDIT = runpy.run_path(str(ROOT / "audit.py"))
