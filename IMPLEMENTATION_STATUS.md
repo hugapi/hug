@@ -4,12 +4,22 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `fe9cbf4a6689f0178a0dc2c7823997d5769f6ac1`. Both remain drafts.
-With matching wheels installed, run `python -I tools/check_community.py --studio`
-in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
-[Community wheel checks](tools/check_community.py) exercise a constrained
-integer type, a decorator with progress and a disabled extension in disposable
-adapters. The static extension inspector identifies direct annotations.
+at HOPE revision `168fc95332260371fb45675f7ef8db11afc5ad65`. Both remain drafts.
+Start with the [installed extension guide](docs/extensions.md). Run
+`python -I tools/check_community.py --studio --tasks` in a disposable
+environment with build tools, core, tasks, Studio, Flutter, MCP and
+Playwright Chromium. Run `python -I -m unittest discover -s extensions/tasks/tests`
+for the queue. The [community wheel checks](tools/check_community.py)
+build the guide's decorator outside the checkout. They verify a constrained
+integer type and compare a returned progress summary in Python, CLI, HTTP,
+HTML, native, TUI, Flutter, Flutter web and MCP. They repeat the adapter
+checks with the extension disabled. This covers returned values. Live
+progress is checked separately through a subscribed MCP client, a Python
+execution callback and [two simultaneous jobs](tools/check_community_tasks.py)
+in private queues. An independent CLI worker records progress for replay.
+Use `--base-only` for core CI and add `--tasks` with the task and SDK wheels.
+
+The static extension inspector identifies direct annotations.
 Use explicit interface inputs to check the type's runtime constraints.
 Named example planning cannot derive those constraints from wheel code.
 The [case review](tests/test_fixture_case.py) binds the effective extension
