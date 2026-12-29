@@ -21,7 +21,7 @@ def is_schema(hint):
     return base is not None and any(t is base for t in type(hint).__mro__)
 
 
-def with_context(schema, context):
+def with_context(schema, context, *, output=False):
     """Bind a private schema to this invocation, including cached nested fields."""
     from copy import copy
 
@@ -56,30 +56,42 @@ def with_context(schema, context):
             # then update its context in place. Resolve with an empty parent
             # context before attaching any per-call data.
             bound._schema = clone(bound.schema, depth + 1)
-        elif isinstance(field, fields.Tuple):
-            bound.tuple_fields = [
-                bind(item, bound, root, depth + 1) for item in field.tuple_fields
-            ]
-        elif isinstance(field, fields.List):
-            bound.inner = bind(field.inner, bound, root, depth + 1)
-        elif isinstance(field, fields.Mapping):
-            for key in ("key_field", "value_field"):
-                child = getattr(field, key)
-                if child is not None:
-                    setattr(bound, key, bind(child, bound, root, depth + 1))
-        elif isinstance(field, fields.Method):
-            bound._bind_to_schema(field.name, parent)
+        else:
+            # Inferred memoizes fields bound to its parent. A shared memo
+            # would retain the first invocation and its context.
+            if isinstance(field, fields.Inferred):
+                bound._field_cache = {}
+            if isinstance(field, fields.Method):
+                bound._bind_to_schema(field.name, parent)
+            if isinstance(field, fields.Tuple):
+                bound.tuple_fields = [
+                    bind(item, bound, root, depth + 1) for item in field.tuple_fields
+                ]
+            # Includes List.inner, Mapping key/value fields, Enum.field
+            # and direct fields on user-defined wrappers.
+            for name, child in vars(field).items():
+                if name in ("parent", "root", "load_default", "dump_default"):
+                    continue
+                if isinstance(child, fields.Field):
+                    setattr(bound, name, bind(child, bound, root, depth + 1))
+                elif is_schema(child):
+                    setattr(bound, name, clone(child, depth + 1))
         return bound
 
     def clone(model, depth):
         result = private(model)
         result.context = {}
-        result.fields = {
-            k: bind(f, result, result, depth) for k, f in model.fields.items()
+        # Match the plan for this direction. A recursive dump-only field
+        # cannot affect a request that only loads the input fields.
+        active = model.dump_fields if output else model.load_fields
+        result.fields = {k: bind(f, result, result, depth) for k, f in active.items()}
+        result.declared_fields = result.fields.copy()
+        result.load_fields = {
+            k: result.fields[k] for k in model.load_fields if k in active
         }
-        result.declared_fields = {**model.declared_fields, **result.fields}
-        result.load_fields = {k: result.fields[k] for k in model.load_fields}
-        result.dump_fields = {k: result.fields[k] for k in model.dump_fields}
+        result.dump_fields = {
+            k: result.fields[k] for k in model.dump_fields if k in active
+        }
         result.context = context
         return result
 
@@ -92,9 +104,11 @@ def local_dump(schema, context):
 
     from .exceptions import InvalidTypeData
 
+    bound = with_context(schema, context, output=True)
+
     def dump(value):
         try:
-            return with_context(schema, context).dump(value)
+            return bound.dump(value)
         except (ValidationError, ValueError) as exc:
             raise InvalidTypeData(
                 f"Invalid {type(schema).__name__} passed in",

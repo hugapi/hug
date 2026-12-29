@@ -586,9 +586,12 @@ Marshmallow's field errors. Use `raise_on_invalid=True` to catch
 `hug.exceptions.InvalidTypeData` and inspect `.reasons`. A schema in
 `transform=` can also format the result. Local loading and dumping run
 with copies of the schema bound to the current context. For a typed list,
-the adapter binds the input schema once for the call. It resolves nested
-schema factories when binding, including fields omitted from the input.
-Use nonrecursive schemas with up to 512 fields and 16 nested levels.
+the adapter binds the input schema once for the call. Each direction binds
+only its active fields. A dump-only subtree is skipped on input. Nested
+factories for active fields resolve when binding, even for omitted keys.
+Use nonrecursive schemas with up to 512 fields and 16 nested levels in
+each direction. A schema that exceeds these limits raises a configuration
+error. Hug binds the local output schema before running the handler.
 Application validators, default values and other resources retain their
 identity. Make shared validators safe for concurrent use. Store per-call
 data in the context.

@@ -6,8 +6,8 @@ from contextlib import ExitStack, contextmanager
 from functools import wraps
 
 from ._invariants import evaluate, requirements
+from ._marshmallow import UnsupportedSchema, local_dump
 from ._marshmallow import is_schema as marshmallow_schema
-from ._marshmallow import local_dump
 from ._signatures import require_shared_args, signature
 from .exceptions import InvalidTypeData
 from .types import MarshmallowReturnSchema, _convert
@@ -177,6 +177,8 @@ def _invocation(
                         bound.arguments[name] = _convert(
                             hint, bound.arguments[name], context, converters
                         )
+                    except UnsupportedSchema:
+                        raise
                     except Exception as error:
                         if raise_on_invalid:
                             raise
@@ -222,7 +224,7 @@ def _invocation(
                 from ._marshmallow import with_context
 
                 transform = MarshmallowReturnSchema(
-                    with_context(transform.schema, context)
+                    with_context(transform.schema, context, output=True)
                 )
             if marshmallow_schema(transform):
                 transform = local_dump(transform, context)

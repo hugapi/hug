@@ -1699,6 +1699,79 @@ def many(rows:list[schema]):
                 self.assertIs(client.post("/read", json={"x": {"n": 1}}).json(), True)
             self.assertEqual(mod.counter.calls, 102)
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_schema_context_direction(self):
+        from hug._marshmallow import UnsupportedSchema
+
+        mod = ModuleType("direction_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+from marshmallow import Schema,fields
+events=[]
+@hug.context_factory()
+def create(api_version):
+    return {"version":api_version}
+class Version(fields.Field):
+    def _serialize(self,*args,**kwargs):
+        return self.context["version"]
+class Inferred(Schema):
+    TYPE_MAPPING={**Schema.TYPE_MAPPING,int:Version}
+    class Meta:
+        fields=("n",)
+class Wrapper(fields.Field):
+    def __init__(self):
+        super().__init__()
+        self.inner=Version()
+    def _bind_to_schema(self,name,schema):
+        super()._bind_to_schema(name,schema)
+        self.inner._bind_to_schema(name,self)
+    def _serialize(self,*args,**kwargs):
+        return self.inner._serialize(*args,**kwargs)
+class Wrapped(Schema):
+    n=Wrapper()
+inferred=Inferred()
+wrapped=Wrapped()
+def route(version,schema):
+    @hug.local(version=version,transform=schema,on_invalid=False)
+    def get():
+        return {"n":1}
+    return get
+class Tree(Schema):
+    n=fields.Integer(required=True)
+    child=fields.Nested(lambda:Tree(),dump_only=True)
+tree=Tree()
+@hug.post("/read")
+@hug.local()
+def read(x:tree)->int:
+    return x["n"]
+@hug.local()
+def write()->tree:
+    events.append("side effect")
+    return {"n":1}
+class Recursive(Schema):
+    child=fields.Nested(lambda:Recursive())
+@hug.local()
+def receive(x:Recursive()):
+    events.append("side effect")
+""",
+                vars(mod),
+            )
+            for schema in (mod.inferred, mod.wrapped):
+                for version in (1, 2):
+                    self.assertEqual(mod.route(version, schema)(), {"n": version})
+            self.assertEqual(mod.inferred.fields["n"]._field_cache, {})
+            self.assertEqual(mod.read({"n": 7}), 7)
+            with hug.TestClient(mod) as client:
+                self.assertEqual(client.post("/read", json={"x": {"n": 7}}).json(), 7)
+            with self.assertRaisesRegex(UnsupportedSchema, "nested levels"):
+                mod.write()
+            with self.assertRaisesRegex(UnsupportedSchema, "nested levels"):
+                mod.receive({})
+            self.assertEqual(mod.events, [])
+
     def test_local_policy(self):
         app = hug.Group()
 
