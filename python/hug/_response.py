@@ -191,6 +191,17 @@ def _metadata(response, default):
     return status, headers
 
 
+def validate_declarations(status, media_type, headers):
+    if media_type is not None and (
+        status in (204, 205, 304)
+        or not isinstance(media_type, str)
+        or not re.fullmatch(rf"{_TOKEN}/{_TOKEN}(?:;[ -~]+)?", media_type)
+    ):
+        raise ValueError("Declare a media type only for a response with a body.")
+    if headers:
+        _metadata(Response(headers=headers), status)
+
+
 def _encoding(public, media, headers, *, empty, download):
     if empty:
         if public is not None or media is not None:
@@ -221,6 +232,7 @@ def compile_response(annotation, include, ensure, binding):
     """Compile the body contract once and check it while providers are open."""
     hint = body_annotation(annotation)
     default = binding.status if binding else 200
+    declared_media = getattr(binding, "media_type", None)
     alternatives = {}
     empty_statuses = {204, 205, 304}
     for code, other in (binding.responses if binding else {}).items():
@@ -247,7 +259,7 @@ def compile_response(annotation, include, ensure, binding):
             response = _download(value, default)
         elif type(value) is Response:
             response = value
-        elif default != 200:
+        elif default != 200 or declared_media is not None:
             response = Response(value, status=default)
         else:
             if binary:
@@ -267,9 +279,18 @@ def compile_response(annotation, include, ensure, binding):
         if ensure:
             ensure(public, args, named)
         empty = status in empty_statuses or (public is None and 300 <= status < 400)
-        encoding = _encoding(
-            public, response.media_type, headers, empty=empty, download=download
-        )
+        media = response.media_type
+        if declared_media and status == default:
+            if (
+                media
+                and media.partition(";")[0].lower()
+                != declared_media.partition(";")[0].lower()
+            ):
+                raise ProjectionError(
+                    "Response media type differs from the declared type."
+                )
+            media = media or declared_media
+        encoding = _encoding(public, media, headers, empty=empty, download=download)
         # Ordinary projected tuples are lists. Only this HTTP adapter produces
         # a tuple, after validating both metadata and public data.
         return status, headers, encoding, public

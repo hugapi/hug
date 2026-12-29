@@ -5,7 +5,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType, ModuleType
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
 _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
@@ -20,6 +20,21 @@ _METHODS = {
     "stream": ("GET",),
     "ui": ("GET", "POST"),
 }
+
+
+class _Operation(TypedDict, total=False):
+    """Named options shared by the method decorators."""
+
+    provide: Mapping[str, Callable] | None
+    timeout_ms: int | None
+    tags: tuple[str, ...] | list[str]
+    operation_id: str | None
+    status: int
+    responses: Mapping[int, Any]
+    response_headers: Mapping[str, str]
+    media_type: str | None
+    security: Mapping[str, Mapping[str, Any]]
+    inputs: Mapping[str, tuple[Literal["header", "cookie", "query"], str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +59,8 @@ class Registration:
     tags: tuple[str, ...] = ()
     operation_id: str | None = None
     status: int = 200
+    media_type: str | None = None
+    response_headers: Mapping[str, str] = field(default_factory=dict)
     responses: Mapping = field(default_factory=dict)
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
@@ -111,6 +128,8 @@ def _register(
     tags=(),
     operation_id=None,
     status=200,
+    media_type=None,
+    response_headers=None,
     responses=None,
     security=None,
     inputs=None,
@@ -120,6 +139,10 @@ def _register(
         raise ValueError("Use format='ndjson' or format='sse' for a stream.")
     if type(status) is not int or not 200 <= status <= 599:
         raise ValueError("Use a final HTTP status code from 200 to 599.")
+    if media_type is not None or response_headers:
+        from ._response import validate_declarations
+
+        validate_declarations(status, media_type, response_headers)
     if callback is not None and not callable(callback):
         raise TypeError("Use a callable command callback.")
     if isinstance(aliases, str) or isinstance(tags, str):
@@ -202,6 +225,8 @@ def _register(
             tags=tuple(tags),
             operation_id=operation_id,
             status=status,
+            media_type=media_type,
+            response_headers=MappingProxyType(dict(response_headers or {})),
             responses=MappingProxyType(dict(responses or {})),
             security=MappingProxyType(dict(security or {})),
             inputs=MappingProxyType(sources),
@@ -229,48 +254,73 @@ def cli(
     return _register("cli", name, defaults=defaults, output=output)
 
 
-def route(method: str, path: str, include=None, **options):
+def route(
+    method: str,
+    path: str,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
+) -> Callable[[_F], _F]:
+    """Register one HTTP method. Only the declared method runs this handler."""
+    return _operation(None, method, path, include, options)
+
+
+def _operation(group, method, path, include, options):
     """Register one standard HTTP operation. HEAD and OPTIONS are explicit."""
     kind = method.lower()
     if kind not in _HTTP:
         raise ValueError("Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.")
-    return _register(kind, path, include=include, **options)
+    for key in options:
+        if key not in _Operation.__annotations__:
+            raise TypeError(f"Unknown HTTP operation option {key!r}.")
+    return _register(kind, path, include=include, group=group, **options)
 
 
-def get(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def get(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a GET operation."""
     return route("get", path, include, **options)
 
 
-def post(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def post(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a POST operation."""
     return route("post", path, include, **options)
 
 
-def put(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def put(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a PUT operation."""
     return route("put", path, include, **options)
 
 
-def patch(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def patch(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a PATCH operation."""
     return route("patch", path, include, **options)
 
 
-def delete(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def delete(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a DELETE operation."""
     return route("delete", path, include, **options)
 
 
-def head(path: str, include: _Include | None = None, **options) -> Callable[[_F], _F]:
+def head(
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+) -> Callable[[_F], _F]:
     """Register a HEAD operation."""
     return route("head", path, include, **options)
 
 
 def options(
-    path: str, include: _Include | None = None, **options
+    path: str, include: _Include | None = None, **options: Unpack[_Operation]
 ) -> Callable[[_F], _F]:
-    """Register a OPTIONS operation."""
+    """Register an OPTIONS operation."""
     return route("options", path, include, **options)
 
 
@@ -609,8 +659,14 @@ class Group:
         )
         group._sealed = True
 
-    def route(self, method, path, include=None, **options):
-        return route(method, path, include, group=self, **options)
+    def route(
+        self,
+        method: str,
+        path: str,
+        include: _Include | None = None,
+        **options: Unpack[_Operation],
+    ) -> Callable[[_F], _F]:
+        return _operation(self, method, path, include, options)
 
     def cli(
         self,
@@ -639,26 +695,40 @@ class Group:
 
         return main(self, argv)
 
-    def get(self, path, include=None, **options):
-        return _register("get", path, include=include, group=self, **options)
+    def get(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("get", path, include, **options)
 
-    def post(self, path, include=None, **options):
-        return _register("post", path, include=include, group=self, **options)
+    def post(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("post", path, include, **options)
 
-    def put(self, path, include=None, **options):
-        return _register("put", path, include=include, group=self, **options)
+    def put(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("put", path, include, **options)
 
-    def patch(self, path, include=None, **options):
-        return _register("patch", path, include=include, group=self, **options)
+    def patch(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("patch", path, include, **options)
 
-    def delete(self, path, include=None, **options):
-        return _register("delete", path, include=include, group=self, **options)
+    def delete(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("delete", path, include, **options)
 
-    def head(self, path, include=None, **options):
-        return _register("head", path, include=include, group=self, **options)
+    def head(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("head", path, include, **options)
 
-    def options(self, path, include=None, **options):
-        return _register("options", path, include=include, group=self, **options)
+    def options(
+        self, path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    ) -> Callable[[_F], _F]:
+        return self.route("options", path, include, **options)
 
     def stream(
         self, path, include=None, *, format: _StreamFormat = "ndjson", **options

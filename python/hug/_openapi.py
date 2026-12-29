@@ -92,6 +92,15 @@ def _responses(entry, op, result, annotation):
         }
     elif 300 <= status < 400 and result == {"type": "null"}:
         success.pop("content", None)
+    if entry.media_type and "content" in success:
+        success["content"] = {
+            entry.media_type.partition(";")[0]: next(iter(success["content"].values()))
+        }
+    if entry.response_headers:
+        success["headers"] = {
+            name: {"description": description, "schema": {"type": "string"}}
+            for name, description in entry.response_headers.items()
+        }
     responses[str(status)] = success
     responses.setdefault("403", {"description": "Access denied"})
     responses.setdefault("500", {"description": "Operation failed"})

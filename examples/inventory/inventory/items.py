@@ -37,7 +37,13 @@ def read(sku: int, *, _actor) -> Item:
     return stockroom[sku]
 
 
-@items.put("/{sku}", status=201, responses={200: Item}, security=bearer)
+@items.put(
+    "/{sku}",
+    status=201,
+    response_headers={"Location": "Address of the new item"},
+    responses={200: Item},
+    security=bearer,
+)
 def replace(sku: int, stock: Annotated[int, hug.Range(ge=0)], *, _actor) -> Item:
     """Create an item or replace its stock."""
     created = sku not in stockroom

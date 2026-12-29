@@ -33,7 +33,7 @@ class Inventory(unittest.TestCase):
         methods = schema["paths"]["/items/{sku}"]
         self.assertEqual(set(methods), {"get", "put", "delete"})
         self.assertEqual(methods["put"]["security"], [{"Demo": []}])
-        self.assertIn("201", methods["put"]["responses"])
+        self.assertIn("Location", methods["put"]["responses"]["201"]["headers"])
         self.assertNotIn("content", methods["delete"]["responses"]["204"])
         self.assertNotIn("_editor", json.dumps(schema))
         self.assertNotIn("_actor", json.dumps(schema))
@@ -137,6 +137,31 @@ class Inventory(unittest.TestCase):
 
 
 class Client(unittest.TestCase):
+    def test_media_declaration(self):
+        app = hug.Group()
+
+        @app.get("/note", media_type="text/plain; charset=utf-8")
+        def note() -> str:
+            return "ready"
+
+        @app.get("/wrong", media_type="text/plain")
+        def wrong() -> str:
+            return hug.Response("wrong", media_type="application/json")
+
+        with hug.TestClient(app) as client:
+            response = client.get("/note")
+            self.assertEqual(response.content, b"ready")
+            self.assertEqual(
+                response.headers["content-type"], "text/plain; charset=utf-8"
+            )
+            self.assertEqual(client.get("/wrong").status_code, 500)
+        response = hug.openapi(app)["paths"]["/note"]["get"]["responses"]["200"]
+        self.assertEqual(list(response["content"]), ["text/plain"])
+        with self.assertRaisesRegex(TypeError, "Unknown HTTP"):
+            app.get("/bad", stats=201)
+        with self.assertRaises(ValueError):
+            app.get("/bad", status=204, media_type="text/plain")
+
     def test_lifecycle_and_failures(self):
         events = []
         module = ModuleType("demo")
