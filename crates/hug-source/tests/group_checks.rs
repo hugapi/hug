@@ -1,0 +1,143 @@
+use hug_source::{
+    adaptive, analyze_editor_workspace, check, check_text, resolve, symbols_from_text,
+};
+use std::{collections::BTreeMap, fs, path::Path};
+
+fn codes(text: &str) -> Vec<&'static str> {
+    check_text(Path::new("app.py"), text)
+        .into_iter()
+        .map(|issue| issue.code)
+        .collect()
+}
+
+#[test]
+fn independent_groups_only_collide_on_selected_mounts() {
+    let declarations = r#"import hug
+one = hug.Group("items", prefix="/items")
+two = hug.Group("items", prefix="/items")
+@one.get("/{sku}")
+@two.route("GET", "/{sku}")
+@one.cli("show", aliases=["view"])
+@two.cli("view")
+def read(sku: int): pass
+one.put("/{sku}")(read)
+hug.mount(one)
+"#;
+    for (selection, expected) in [
+        ("", vec!["HUG-ROUTE-001", "HUG-CLI-001"]),
+        (", cli=False", vec!["HUG-ROUTE-001"]),
+        (", http=False", vec!["HUG-CLI-001"]),
+        (", http=False, cli=False", vec![]),
+        (", http=enabled", vec!["HUG-GROUP-001"]),
+    ] {
+        let text = format!("{declarations}hug.mount(two{selection})");
+        assert_eq!(codes(&text), expected);
+        for issue in check_text(Path::new("app.py"), &text) {
+            if issue.severity == "error" {
+                assert_eq!((issue.span.line, issue.related.unwrap().line), (11, 10));
+            }
+        }
+    }
+}
+
+#[test]
+fn nested_root_route_and_command_conflicts_follow_prefixes() {
+    let declarations = r#"import hug
+items = hug.Group("items", prefix="/items")
+app = hug.Group(prefix="/api")
+@items.get("/")
+@items.cli("list")
+def read(): pass
+app.include(items, prefix="/v1", name="stock")
+hug.mount(app)
+"#;
+    assert!(codes(declarations).is_empty());
+    for (call, code) in [
+        ("hug.get('/api/v1/items')(read)", "HUG-ROUTE-001"),
+        ("hug.cli('stock')(read)", "HUG-CLI-001"),
+        ("hug.assets('/api',directory='public')", "HUG-ROUTE-001"),
+    ] {
+        assert_eq!(codes(&format!("{declarations}{call}")), [code]);
+    }
+}
+
+#[test]
+fn grouped_routes_use_the_direct_path_and_selection_checks() {
+    let text = r#"import hug
+items = hug.Group()
+@items.route(method="PUT", path="/{sku}")
+def read(sku: int): pass
+items.put("/{sku}")(read)
+items.delete("/{other}")(read)
+items.route("POST", "bad")(read)
+items.route("GET", "/x/y", ["_secret"])(read)
+items.route("PUT", "/x")
+hug.route("PATCH", "/x")
+items.route(method, "bad")(read)
+"#;
+    assert_eq!(
+        codes(text),
+        [
+            "HUG-ROUTE-001",
+            "HUG-ROUTE-001",
+            "HUG-ROUTE-004",
+            "HUG-ROUTE-003",
+            "HUG-OUTPUT-001",
+            "HUG-BINDING-001",
+            "HUG-BINDING-001",
+            "HUG-ROUTE-002",
+            "HUG-ROUTE-003"
+        ]
+    );
+}
+
+#[test]
+fn sibling_evidence_is_limited_to_the_selected_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.py");
+    let app = "from items import items as stock\n@stock.route('PUT','/x')\ndef read(): pass";
+    let sibling = "import hug\nitems = hug.Group()\nraise AssertionError";
+    fs::write(&path, app).unwrap();
+    fs::write(dir.path().join("items.py"), sibling).unwrap();
+    assert!(check_text(&path, app).is_empty());
+    assert!(symbols_from_text(&path, app).unwrap()[0]
+        .authored_surfaces
+        .is_empty());
+    assert_eq!(
+        resolve(dir.path(), "app.py:read")
+            .unwrap()
+            .authored_surfaces,
+        ["put"]
+    );
+    assert!(adaptive::has_registration(&path).unwrap());
+    assert_eq!(check(&path).unwrap()[0].severity, "unresolved");
+    for (buffer, count) in [
+        (sibling, 1),
+        ("items = dict()", 0),
+        ("import other as hug\nitems = hug.Group()", 0),
+    ] {
+        let analysis =
+            analyze_editor_workspace(&path, app, &BTreeMap::from([("items.py", buffer)]));
+        assert!(analysis.dependencies.contains("items.py"));
+        assert_eq!(analysis.diagnostics.len(), count);
+    }
+}
+
+#[test]
+fn explicit_mount_is_evidence_even_without_local_functions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.py");
+    let app = "import hug\nfrom inventory import app\nhug.mount(app)";
+    fs::write(&path, app).unwrap();
+    assert!(adaptive::has_registration(&path).unwrap());
+    assert_eq!(codes(app), ["HUG-GROUP-001"]);
+    assert_eq!(codes("import hug\nfrom external import items\ndef read(): pass\nitems.get('/x')(read)\nhug.mount(items)"),["HUG-GROUP-001","HUG-GROUP-001"]);
+    for source in [
+        "import hug\nitems = dict()\nitems.get('bad')(read)",
+        "import hug\nitems = hug.Group()\nitems = other\nitems.put('bad')(read)",
+        "from client import items\nitems.get('bad')(read)",
+        "import other as hug\nitems = hug.Group()\nitems.put('bad')(read)",
+    ] {
+        assert!(codes(source).is_empty());
+    }
+}

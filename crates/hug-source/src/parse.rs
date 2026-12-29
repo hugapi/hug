@@ -36,6 +36,7 @@ mod records;
 mod script;
 pub mod storage;
 mod surfaces;
+use checks::siblings::Inputs;
 pub use checks::{
     analyze_editor, analyze_editor_workspace, check, check_text, check_with_examples, Diagnostic,
     EditorAnalysis, Span, StorageField,
@@ -75,13 +76,16 @@ pub fn has_page_declaration(path: &Path) -> Result<bool, String> {
 /// Inspect a supplied revision without reopening the source or invoking Python.
 pub fn has_page_declaration_from_text(path: &Path, text: &str) -> Result<bool, String> {
     let (parsed, _) = parse_source(path, text)?;
-    Ok(surfaces::registration(&parsed.syntax().body) == Registration::Page)
+    Ok(surfaces::registration(path, &parsed.syntax().body, Inputs::Isolated) == Registration::Page)
 }
 
 /// Include registrations on private functions without exposing their names.
 pub fn has_registration(path: &Path) -> Result<bool, String> {
     let (parsed, _) = parse_source(path, &source::read(path)?)?;
-    Ok(surfaces::registration(&parsed.syntax().body) != Registration::Undeclared)
+    Ok(
+        surfaces::registration(path, &parsed.syntax().body, Inputs::Disk)
+            != Registration::Undeclared,
+    )
 }
 
 pub(super) fn module(path: &Path, local: bool) -> Result<Vec<Symbol>, String> {
@@ -93,19 +97,19 @@ pub(super) fn select(
     local: bool,
     wanted: impl FnMut(&str) -> bool,
 ) -> Result<Vec<Symbol>, String> {
-    select_text(path, &source::read(path)?, local, wanted, None)
+    select_text(path, &source::read(path)?, local, wanted, Inputs::Disk)
 }
 
 /// Inspect the declared public functions in one supplied project revision.
 /// The path labels evidence only. There is no filesystem or Python access.
 pub fn symbols_from_text(path: &Path, text: &str) -> Result<Vec<Symbol>, String> {
-    select_text(path, text, false, |_| true, None)
+    select_text(path, text, false, |_| true, Inputs::Isolated)
 }
 
 /// Return public functions and the presence of an authored page, including
 /// unexported pages, from the same source revision and parser pass.
 pub fn module_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, bool), String> {
-    let (symbols, registration) = declarations_from_text(path, text)?;
+    let (symbols, registration) = declarations_from_text(path, text, Inputs::Isolated)?;
     Ok((symbols, registration == Registration::Page))
 }
 
@@ -119,14 +123,18 @@ pub enum Registration {
 
 /// Include registrations on private functions without publishing their names.
 pub fn declarations(path: &Path) -> Result<(Vec<Symbol>, Registration), String> {
-    declarations_from_text(path, &source::read(path)?)
+    declarations_from_text(path, &source::read(path)?, Inputs::Disk)
 }
 
-fn declarations_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, Registration), String> {
+fn declarations_from_text(
+    path: &Path,
+    text: &str,
+    inputs: Inputs<'_>,
+) -> Result<(Vec<Symbol>, Registration), String> {
     let (parsed, script) = parse_source(path, text)?;
     let body = &parsed.syntax().body;
-    let symbols = select_body(path, text, body, script, false, |_| true, None)?;
-    Ok((symbols, surfaces::registration(body)))
+    let symbols = select_body(path, text, body, script, false, |_| true, (inputs, None))?;
+    Ok((symbols, surfaces::registration(path, body, inputs)))
 }
 
 /// Review explicitly named forms whose example decorators only validate
@@ -150,7 +158,7 @@ pub fn adjacent_example_forms(path: &Path, raw: &[Symbol]) -> Option<Vec<String>
         script,
         false,
         |name| candidates.contains(name),
-        None,
+        (Inputs::Disk, None),
     )
     .ok()?;
     Some(
@@ -174,7 +182,15 @@ pub fn inspect_data(
     let text = source::read(&path)?;
     let (parsed, script) = parse_source(&path, &text)?;
     let body = &parsed.syntax().body;
-    let symbols = select_body(&path, &text, body, script, false, |_| true, None)?;
+    let symbols = select_body(
+        &path,
+        &text,
+        body,
+        script,
+        false,
+        |_| true,
+        (Inputs::Disk, None),
+    )?;
     let mut fields = vec![];
     if text.contains("collection") && text.contains("dataclass") {
         let exports = exports::read(body).map_err(|e| e.reason.to_string())?;
@@ -207,13 +223,21 @@ pub(super) fn index(
         script.clone(),
         false,
         |_| true,
-        Some(classes),
+        (Inputs::Disk, Some(classes)),
     )?;
     let Some(typed) = adjacent::example_body(path, body) else {
         return Ok(raw);
     };
     // A rejected hint must not make the underlying module disappear.
-    if let Ok(checked) = select_body(path, &text, &typed, script, false, |_| true, None) {
+    if let Ok(checked) = select_body(
+        path,
+        &text,
+        &typed,
+        script,
+        false,
+        |_| true,
+        (Inputs::Disk, None),
+    ) {
         for (original, mut symbol) in raw.iter_mut().zip(checked) {
             if original.name == symbol.name
                 && original.line == symbol.line
@@ -234,7 +258,7 @@ fn select_text(
     text: &str,
     local: bool,
     wanted: impl FnMut(&str) -> bool,
-    classes: Option<&mut Vec<crate::ClassDeclaration>>,
+    inputs: Inputs<'_>,
 ) -> Result<Vec<Symbol>, String> {
     let (parsed, script) = parse_source(path, text)?;
     select_body(
@@ -244,7 +268,7 @@ fn select_text(
         script,
         local,
         wanted,
-        classes,
+        (inputs, None),
     )
 }
 
@@ -255,7 +279,7 @@ fn select_body(
     script: Option<ScriptMetadata>,
     local: bool,
     mut wanted: impl FnMut(&str) -> bool,
-    mut classes: Option<&mut Vec<crate::ClassDeclaration>>,
+    (inputs, mut classes): (Inputs<'_>, Option<&mut Vec<crate::ClassDeclaration>>),
 ) -> Result<Vec<Symbol>, String> {
     let exports =
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
@@ -304,7 +328,12 @@ fn select_body(
             let mut bindings = None;
             (
                 aliases::collect(body, &exports, &mut bindings),
-                surfaces::collect(body, &mut bindings),
+                surfaces::registrations(
+                    body,
+                    &mut bindings,
+                    false,
+                    surfaces::imported_groups(path, body, inputs, None),
+                ),
                 surfaces::hug_import(body, &mut bindings, false).map(|i| body[i].start()),
             )
         });

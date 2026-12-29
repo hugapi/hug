@@ -87,6 +87,12 @@ fn location(root: &Path, s: &Symbol) -> String {
 }
 
 fn requirements(s: &Symbol) {
+    if !s.authored_surfaces.is_empty() {
+        println!(
+            "  Declared with Hug: {} (source only, mounting unverified)",
+            s.authored_surfaces.join(", ")
+        );
+    }
     if let Some(script) = &s.script {
         println!("  Script requirements (line {})", script.line);
         if let Some(python) = &script.requires_python {

@@ -12,7 +12,8 @@ use std::{
 
 pub(super) type Fields<'a> = BTreeMap<&'a str, (TextRange, Rc<Form>)>;
 
-pub(super) enum Inputs<'a> {
+#[derive(Clone, Copy)]
+pub(in crate::parse) enum Inputs<'a> {
     Disk,
     Isolated,
     Buffers(&'a BTreeMap<&'a str, &'a str>),
@@ -227,31 +228,8 @@ pub(super) fn resolve<'a>(
     for (module, aliases) in wanted.into_iter().take(64) {
         let filename: Arc<str> = format!("{module}.py").into();
         let path = root.join(module).with_extension("py");
-        let text = match inputs {
-            Inputs::Isolated => unreachable!(),
-            Inputs::Disk => {
-                let Ok(info) = path.symlink_metadata() else {
-                    continue;
-                };
-                if !info.is_file() || info.len() > remaining || !missing(&root.join(module)) {
-                    continue;
-                }
-                remaining -= info.len();
-                let Ok(text) = source::read(&path) else {
-                    continue;
-                };
-                std::borrow::Cow::Owned(text)
-            }
-            Inputs::Buffers(files) => {
-                let Some(text) = files.get(filename.as_ref()) else {
-                    continue;
-                };
-                if text.len() as u64 > remaining {
-                    continue;
-                }
-                remaining -= text.len() as u64;
-                super::normalize(text)
-            }
+        let Some(text) = inputs.read(&path, &filename, &mut remaining) else {
+            continue;
         };
         let Ok((parsed, _)) = super::super::parse_source(&path, &text) else {
             continue;
@@ -336,4 +314,40 @@ pub(super) fn resolve<'a>(
 fn missing(path: &Path) -> bool {
     path.symlink_metadata()
         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+impl<'a> Inputs<'a> {
+    pub(in crate::parse) fn read(
+        self,
+        path: &Path,
+        filename: &str,
+        remaining: &mut u64,
+    ) -> Option<std::borrow::Cow<'a, str>> {
+        let root = path.parent()?;
+        let module = path.file_stem()?;
+        Some(match self {
+            Inputs::Isolated => return None,
+            Inputs::Disk => {
+                let Ok(info) = path.symlink_metadata() else {
+                    return None;
+                };
+                if !info.is_file() || info.len() > *remaining || !missing(&root.join(module)) {
+                    return None;
+                }
+                *remaining -= info.len();
+                let Ok(text) = source::read(path) else {
+                    return None;
+                };
+                std::borrow::Cow::Owned(text)
+            }
+            Inputs::Buffers(files) => {
+                let text = files.get(filename)?;
+                if text.len() as u64 > *remaining {
+                    return None;
+                }
+                *remaining -= text.len() as u64;
+                super::normalize(text)
+            }
+        })
+    }
 }

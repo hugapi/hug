@@ -115,7 +115,7 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
         metadata,
         false,
         |name| name == original.name,
-        None,
+        (super::Inputs::Disk, None),
     )
     .ok()?
     .pop()?;

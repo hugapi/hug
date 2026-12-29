@@ -1,13 +1,14 @@
-//! Source-only diagnostics. Saved forms may read an adjacent Python source file.
+//! Source-only diagnostics. Saved forms and groups may read adjacent Python source.
+mod groups;
 #[path = "keys.rs"]
 mod keys;
 mod record_types;
-mod siblings;
+pub(super) mod siblings;
 pub(super) mod storage;
 pub use storage::StorageField;
 #[path = "tables.rs"]
 mod tables;
-use super::{aliases, exports, hover, source};
+use super::{aliases, exports, hover, source, surfaces};
 use hug_core::route;
 use ruff_python_ast::{
     visitor::{self, Visitor},
@@ -55,9 +56,10 @@ struct Checks<'a> {
     file_targets: BTreeMap<&'a str, TextRange>,
     forms: siblings::Fields<'a>,
     readers: BTreeMap<&'a str, Rc<siblings::Reader>>,
-    routes: BTreeMap<(&'static str, &'a str), TextRange>,
-    patterns: BTreeMap<&'a str, TextRange>,
-    mounts: BTreeMap<&'a str, TextRange>,
+    groups: BTreeMap<&'a str, groups::Group<'a>>,
+    imported: BTreeMap<&'a str, ruff_text_size::TextSize>,
+    remaining_claims: usize,
+    remaining_bytes: usize,
     hints: aliases::Aliases<'a>,
 }
 
@@ -249,10 +251,30 @@ impl<'a> Checks<'a> {
     }
 
     fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {
-        let Some(kind) = member(call) else { return };
+        let Some((owner, kind)) = surfaces::receiver(call) else {
+            return;
+        };
+        if owner != "hug" {
+            if !surfaces::group_method(kind) {
+                return;
+            }
+            if self
+                .imported
+                .get(owner)
+                .is_some_and(|start| *start <= call.start())
+            {
+                self.unresolved_group(range);
+            }
+        }
+        if !self.groups.contains_key(owner) {
+            return;
+        }
+        if kind == "cli" {
+            return self.command(owner, call, range, target);
+        }
         let offset = usize::from(kind == "route");
         let kind = if kind == "route" {
-            let Some(method) = super::surfaces::method(call) else {
+            surfaces::method(call).unwrap_or_else(|| {
                 self.report(
                     "HUG-ROUTE-002",
                     "unresolved",
@@ -261,9 +283,8 @@ impl<'a> Checks<'a> {
                     "Cannot determine a supported HTTP method.",
                     "Use a literal method such as PUT or a named decorator.",
                 );
-                return;
-            };
-            method
+                "route"
+            })
         } else {
             kind
         };
@@ -276,7 +297,7 @@ impl<'a> Checks<'a> {
             "delete" => &["DELETE"],
             "patch" => &["PATCH"],
             "ui" | "page" => &["GET", "POST"],
-            "assets" => &[],
+            "assets" | "route" => &[],
             _ => return,
         };
         let keyword = call.arguments.find_keyword("include");
@@ -320,10 +341,7 @@ impl<'a> Checks<'a> {
             return;
         };
         let label = path.value.to_str();
-        let patterned = matches!(
-            kind,
-            "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream" | "page"
-        );
+        let patterned = !matches!(kind, "ui" | "assets");
         let names = route::parameters(label).ok().filter(|names| {
             (patterned || names.is_empty())
                 && (!mount
@@ -349,65 +367,8 @@ impl<'a> Checks<'a> {
         if dynamic {
             self.route_inputs(target, &names, path.range());
         }
-        // Literal-only applications keep their exact method lookup. Scan all
-        // claims only for a new pattern or mount, in either declaration order.
-        let conflict = self
-            .mounts
-            .iter()
-            .find(|(prefix, _)| {
-                route::touches_mount(label, prefix)
-                    || (mount && route::touches_mount(prefix, label))
-            })
-            .map(|(_, range)| *range)
-            .or_else(|| {
-                if dynamic || mount {
-                    self.routes
-                        .iter()
-                        .find(|((_, other), _)| {
-                            if mount {
-                                route::touches_mount(other, label)
-                            } else {
-                                *other != label && route::overlaps(label, other)
-                            }
-                        })
-                        .map(|(_, range)| *range)
-                } else {
-                    self.patterns
-                        .iter()
-                        .find(|(pattern, _)| route::overlaps(label, pattern))
-                        .map(|(_, range)| *range)
-                }
-            });
-        if let Some(first) = conflict {
-            self.report(
-                "HUG-ROUTE-001",
-                "error",
-                range,
-                Some(first),
-                "This address overlaps an existing route or asset prefix, even across methods.",
-                "Use disjoint paths or an identical route spelling for distinct methods.",
-            );
-            return;
-        }
-        if mount {
-            self.mounts.insert(label, range);
-        } else if dynamic {
-            self.patterns.entry(label).or_insert(range);
-        }
-        for method in methods {
-            let key = (*method, label);
-            if let Some(first) = self.routes.get(&key) {
-                self.report(
-                    "HUG-ROUTE-001",
-                    "error",
-                    range,
-                    Some(*first),
-                    format!("{method} {:?} is already declared.", key.1),
-                    "Give the handlers distinct routes or remove the duplicate.",
-                );
-            } else {
-                self.routes.insert(key, range);
-            }
+        if kind != "route" {
+            self.claim_route(owner, label, range, methods, mount);
         }
     }
 
@@ -854,9 +815,10 @@ fn analyze(
         file_targets: BTreeMap::new(),
         forms: BTreeMap::new(),
         readers: BTreeMap::new(),
-        routes: BTreeMap::new(),
-        patterns: BTreeMap::new(),
-        mounts: BTreeMap::new(),
+        groups: BTreeMap::from([("hug", groups::Group::default())]),
+        imported: BTreeMap::new(),
+        remaining_claims: 4096,
+        remaining_bytes: 16 * 1024 * 1024,
         hints: aliases::Aliases::default(),
     };
     let module = match &parsed {
@@ -1034,7 +996,24 @@ fn analyze(
             }
         }
     }
-    for stmt in body {
+    let mut bindings = None;
+    let import = surfaces::hug_import(body, &mut bindings, false);
+    // Snippets may omit the import. An explicitly unrelated binding is different.
+    if import.is_none()
+        && surfaces::hug_import(body, &mut bindings, true).is_none()
+        && !bindings
+            .get_or_insert_with(|| super::bindings::Names::collect(body))
+            .unbound("hug")
+    {
+        checks.groups.remove("hug");
+    }
+    checks.imported = surfaces::imported_groups(
+        path,
+        body,
+        inputs,
+        checks.editor.as_mut().map(|e| &mut e.dependencies),
+    );
+    for (index, stmt) in body.iter().enumerate() {
         if let Stmt::FunctionDef(function) = stmt {
             if let Some(previous) = checks.functions.insert(function.name.as_str(), function) {
                 checks.report(
@@ -1054,42 +1033,46 @@ fn analyze(
         } else {
             // Imported functions can also be bound directly at module scope,
             // e.g. hug.get("/reports")(reports). A factory alone binds nothing.
-            let value = match stmt {
-                Stmt::Expr(statement) => Some(statement.value.as_ref()),
-                Stmt::Assign(statement) => Some(statement.value.as_ref()),
-                Stmt::AnnAssign(statement) => statement.value.as_deref(),
-                _ => None,
-            };
-            let Some(Expr::Call(outer)) = value else {
+            let Some(outer) = surfaces::outer(stmt) else {
                 continue;
             };
+            if import.is_some_and(|i| index > i) {
+                if let Some(name) = surfaces::group_name(stmt, bindings.as_ref().unwrap()) {
+                    checks.group(name, outer);
+                    continue;
+                }
+            }
             if let Expr::Call(route) = outer.func.as_ref() {
                 let target = form_target(outer)
                     .and_then(|name| checks.functions.get(name))
                     .copied();
                 checks.route(route, outer.range(), target);
-            } else if member(outer) == Some("mount") {
-                checks.report("HUG-GROUP-001", "unresolved", outer.range(), None,
-                    "Group contents and final paths require application composition.",
-                    "Review the selected group, then run hug check --runtime on the trusted entry module.");
+            } else if member(outer) == Some("mount") && checks.groups.contains_key("hug") {
+                checks.compose("hug", outer);
+            } else if let Some((owner, "include")) = surfaces::receiver(outer) {
+                if owner != "hug" && checks.groups.contains_key(owner) {
+                    checks.compose(owner, outer);
+                }
             } else if member(outer) == Some("assets") {
                 checks.route(outer, outer.range(), None);
             } else if matches!(stmt, Stmt::Expr(_)) {
                 // An assignment can save a decorator for later. A bare
                 // expression discards it without registering a function.
-                if let Some(
-                    kind @ ("ui" | "page" | "get" | "post" | "put" | "patch" | "delete" | "head"
-                    | "options" | "stream" | "cli"),
-                ) = member(outer)
+                let Some((owner, kind)) = surfaces::receiver(outer) else {
+                    continue;
+                };
+                if checks.groups.contains_key(owner)
+                    && (surfaces::group_method(kind)
+                        || owner == "hug" && matches!(kind, "ui" | "page"))
                 {
                     checks.report(
                         "HUG-BINDING-001",
                         "error",
                         outer.range(),
                         None,
-                        format!("hug.{kind}(...) has no function to register."),
+                        format!("{owner}.{kind}(...) has no function to register."),
                         format!(
-                            "Use hug.{kind}(...)(your_function) or put @hug.{kind}(...) above the function definition."
+                            "Use {owner}.{kind}(...)(your_function) or put @{owner}.{kind}(...) above the function definition."
                         ),
                     );
                 }
@@ -1099,9 +1082,15 @@ fn analyze(
     if let (true, Ok(metadata)) = (companions, script) {
         // Syntax, export, script and duplicate declaration failures already
         // have source diagnostics. Never guess a target in an ambiguous file.
-        if let Ok(targets) =
-            super::select_body(path, text, example_body, metadata, false, |_| true, None)
-        {
+        if let Ok(targets) = super::select_body(
+            path,
+            text,
+            example_body,
+            metadata,
+            false,
+            |_| true,
+            (inputs, None),
+        ) {
             for target in targets {
                 if let Some(function) = checks.functions.get(target.name.as_str()) {
                     checks.companion(&target, function.name.range());

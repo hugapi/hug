@@ -3,6 +3,7 @@
 import json
 import os
 import py_compile
+import shutil
 import signal
 import subprocess
 import sys
@@ -164,6 +165,49 @@ class ReloadSession(unittest.TestCase):
         if os.name == "nt":
             return result is None
         return result is not None and result[0] == 503 and b"did not run" in result[1]
+
+
+class InventoryReload(ReloadSession):
+    def test_mounted_group_sibling_edit_denial_failure_and_recovery(self):
+        example = Path(__file__).resolve().parents[1] / "examples" / "inventory"
+        shutil.copyfile(example / "app.py", self.path)
+        package = self.root / "inventory"
+        package.mkdir()
+        for source in (example / "inventory").glob("*.py"):
+            shutil.copyfile(source, package / source.name)
+        sibling = package / "items.py"
+        original = sibling.read_text()
+        self.launch()
+        self.wait_for(lambda: self.out.read_text().startswith("http://127.0.0.1:"))
+        self.host = urlsplit(self.out.read_text().splitlines()[0]).netloc
+
+        def read(token):
+            conn = HTTPConnection(self.host, timeout=3)
+            try:
+                conn.request(
+                    "GET", "/items/7", headers={"Authorization": f"Bearer {token}"}
+                )
+                response = conn.getresponse()
+                return response.status, response.read()
+            except OSError:
+                return None, b""
+            finally:
+                conn.close()
+
+        status, body = read("demo")
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(body), {"detail": "Unknown item"})
+        self.assertEqual(read("next")[0], 403)
+        # Change only the provider in a transitive import, preserving size and mtime.
+        self.replace(sibling, original.replace("Bearer demo", "Bearer next"))
+        self.wait_for(lambda: read("next")[0] == 404)
+        self.assertEqual(read("demo")[0], 403)
+        self.replace(sibling, original + '\nitems.get("/{sku}")(read)\n')
+        self.wait_for(lambda: "Unavailable until edited" in self.err.read_text())
+        self.assertTrue(self.unavailable())
+        self.replace(sibling, original)
+        self.wait_for(lambda: read("demo")[0] == 404)
+        self.assertEqual(read("next")[0], 403)
 
 
 class PendingSaveTests(ReloadSession):
