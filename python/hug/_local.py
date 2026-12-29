@@ -72,6 +72,36 @@ def _supply(fn, values, *args):
     return result
 
 
+def _forwarded(hint):
+    """These annotations describe a call shape or leave the item type open."""
+    from collections.abc import Callable
+    from types import UnionType
+    from typing import (
+        Any,
+        ParamSpecArgs,
+        ParamSpecKwargs,
+        TypeVar,
+        Union,
+        Unpack,
+        get_args,
+        get_origin,
+    )
+
+    origin = get_origin(hint)
+    if origin in (Union, UnionType):
+        args = get_args(hint)
+        # Optional[T] has a single concrete converter for non-null values.
+        return len(args) != 2 or type(None) not in args
+    return (
+        hint is object
+        or hint is Any
+        or hint is Callable
+        or isinstance(hint, (ParamSpecArgs, ParamSpecKwargs, TypeVar))
+        or origin in (Unpack, Callable)
+        or getattr(hint, "__unpacked__", False) is True
+    )
+
+
 def _convert_argument(
     parameter, value, context, cache, errors, public, raise_on_invalid
 ):
@@ -95,11 +125,17 @@ def _convert_argument(
     if hint is parameter.empty:
         return value
     if len(value) > 4096:
-        message = "Expected at most 4096 items"
+        message = (
+            "Expected at most 4096 entries"
+            if parameter.kind == parameter.VAR_KEYWORD
+            else "Expected at most 4096 items"
+        )
         if raise_on_invalid:
             raise ValueError(message)
         errors[public] = message
         return
+    if _forwarded(hint):
+        return value
     issues = {}
     if parameter.kind == parameter.VAR_POSITIONAL:
         result = tuple(convert(item, issues, index) for index, item in enumerate(value))
@@ -131,6 +167,14 @@ def _invocation(
         raise PermissionError("Use hug.use.Local for routes with providers.")
     sig = signature(fn)
     require_shared_args(fn, sig)
+    if directives and any(
+        p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+        and getattr(p.annotation, "directive", False)
+        for p in sig.parameters.values()
+    ):
+        raise TypeError(
+            "Declare directives on named parameters, not variadic arguments."
+        )
     result_hint = sig.return_annotation
 
     if transform is None and result_hint is not sig.empty:
@@ -192,21 +236,17 @@ def _invocation(
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
                 hint = p.annotation
-                if name == "hug_timer" and hint is p.empty and directives:
+                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                    if name not in bound.arguments:
+                        continue
+                elif name == "hug_timer" and hint is p.empty and directives:
                     from .directives import Timer
 
                     hint = Timer
-                if name == "hug_api_version" and hint is p.empty and directives:
+                elif name == "hug_api_version" and hint is p.empty and directives:
                     from .directives import api_version
 
                     hint = api_version
-                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                    if getattr(hint, "directive", False):
-                        raise TypeError(
-                            "Declare directives on named parameters, not variadic arguments."
-                        )
-                    if name not in bound.arguments:
-                        continue
                 if getattr(hint, "directive", False):
                     if directives and name not in bound.arguments:
                         value = _supply(
@@ -323,6 +363,8 @@ def local(
     options["map_params"] = dict(map_params or {})
 
     def decorate(fn):
+        if type(fn) in (classmethod, staticmethod):
+            return type(fn)(decorate(fn.__func__))
         if raw(fn) is not fn:
             raise TypeError("Use one @hug.local() per function.")
         mapping = options["map_params"]

@@ -62,6 +62,17 @@ For interfaces with a fixed field list, declare a collection parameter.
 Hug 2 raised `IndexError` on extra positional values and passed extra
 keyword values through unchanged.
 
+For forwarding functions, `Unpack`, starred tuples, `ParamSpec`, type variables,
+`object`, `Any`, callable signatures and unions with several possible element
+types preserve the supplied values without runtime type checking. An
+optional element such as `int | None` still converts non-null values to integers.
+Use an explicit converter when you need validation for a forwarded value.
+
+You can put `@hug.local()` above or below `@classmethod` or `@staticmethod`.
+A class method receives the class through which it was called, including
+subclasses. For raw access, pass the receiver explicitly just as you would
+to the original unbound function, for example `Account.credit.raw(Account, "5")`.
+
 Managed calls also apply `@hug.require` before the handler and `@hug.ensure`
 to its public result. You can opt in for a single bound method call without
 changing other callers.

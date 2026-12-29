@@ -1468,11 +1468,134 @@ def price(main:Line,others:list[Line])->int:
         too_many = "Expected at most 4096 items"
         self.assertEqual(
             echo(*many, **{str(i): v for i, v in enumerate(many)}),
-            {"errors": {"items": too_many, "charges": too_many}},
+            {"errors": {"items": too_many, "charges": "Expected at most 4096 entries"}},
         )
         self.assertEqual(seen, [])
         self.assertEqual(echo(*many[:-1]), 4096)
         self.assertEqual(len(seen), 4096)
+
+    def test_local_preserves_method_descriptors(self):
+        events = []
+
+        def permit():
+            events.append("check")
+
+        def convert(value):
+            events.append(("convert", value))
+            return int(value)
+
+        class Account:
+            @hug.local(requires=permit)
+            @classmethod
+            async def credit(cls, amount: int) -> int:
+                """Apply credit."""
+                events.append((cls, amount))
+                return amount
+
+            @hug.local(requires=permit)
+            @staticmethod
+            def charge(amount: convert):
+                return amount
+
+            @classmethod
+            @hug.local()
+            def owner(cls, amount: int):
+                return cls, amount
+
+            @staticmethod
+            @hug.local()
+            def rate(amount: int):
+                return amount
+
+        class Team(Account):
+            pass
+
+        for cls in (Account, Team):
+            for obj in (cls, cls()):
+                self.assertTrue(inspect.iscoroutinefunction(obj.credit))
+                self.assertEqual(obj.credit.__doc__, "Apply credit.")
+                self.assertEqual(
+                    list(inspect.signature(obj.credit).parameters), ["amount"]
+                )
+                self.assertEqual(asyncio.run(hug.call(obj.credit, "5")), 5)
+                self.assertEqual(events, ["check", (cls, 5)])
+                events.clear()
+                self.assertEqual(obj.charge("6"), 6)
+                self.assertEqual(events, ["check", ("convert", "6")])
+                events.clear()
+                self.assertEqual(obj.owner("2"), (cls, 2))
+                self.assertEqual(obj.rate("3"), 3)
+                self.assertEqual(obj.charge.raw("6"), "6")
+                self.assertEqual(asyncio.run(obj.credit.raw(cls, "5")), "5")
+                self.assertEqual(events, [(cls, "5")])
+                events.clear()
+
+        app = hug.Group()
+        app.cli("credit")(app.get("/credit")(Team.credit))
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/credit?amount=4").json(), 4)
+        self.assertEqual(events, ["check", (Team, 4)])
+        events.clear()
+        self.assertEqual(hug.CliRunner(app).invoke(["credit", "7"]).exit_code, 0)
+        self.assertEqual(events, ["check", (Team, 7)])
+
+    def test_forwarding_annotations_are_not_element_converters(self):
+        from collections.abc import Callable
+        from typing import ParamSpec, TypedDict, TypeVar, TypeVarTuple, Unpack
+
+        class Options(TypedDict, total=False):
+            retries: int
+
+        params = ParamSpec("params")
+        values = TypeVarTuple("values")
+        element = TypeVar("element")
+
+        def fetch(*args: *tuple[int, str], **kwargs: Unpack[Options]):
+            return args, kwargs
+
+        def forward(*args: params.args, **kwargs: params.kwargs):
+            return args, kwargs
+
+        def generic(*args: *values, **kwargs: element):
+            return args, kwargs
+
+        for fn in (fetch, forward, generic):
+            self.assertEqual(
+                hug.call(fn, 1, "a", retries=3), ((1, "a"), {"retries": 3})
+            )
+
+        def callbacks(*args: Callable[[str], str], **kwargs: int | str):
+            return args, kwargs
+
+        def objects(*args: object):
+            return args
+
+        self.assertEqual(hug.call(callbacks, str, id="01"), ((str,), {"id": "01"}))
+        self.assertEqual(hug.call(objects, self), (self,))
+
+        def optional(*args: int | None):
+            return args
+
+        self.assertEqual(hug.call(optional, "1", None), (1, None))
+
+    def test_variadic_directives_and_reserved_names(self):
+        seen = []
+
+        def supply(*args: hug.directives.user):
+            return args
+
+        self.assertEqual(hug.local(directives=False)(supply)("A"), ("A",))
+        self.assertEqual(
+            hug.local(skip_directives=True, validate=False)(supply)("B"), ("B",)
+        )
+        with self.assertRaisesRegex(TypeError, "named parameters"):
+            hug.local(requires=lambda: seen.append("checked"))(supply)("C")
+        self.assertEqual(seen, [])
+
+        def names(*hug_timer, **hug_api_version):
+            return hug_timer, hug_api_version
+
+        self.assertEqual(hug.call(names, 1, label="x"), ((1,), {"label": "x"}))
 
     def test_hooks(self):
         events = []
