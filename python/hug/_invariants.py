@@ -253,7 +253,10 @@ def _dependency(predicate, message):
         elif not inspect.isfunction(target):
             raise TypeError("Apply the rule above @dataclass or a function.")
         rule = (predicate, (source, field), field, message)
-        target.__hug_require__ = (rule, *vars(target).get("__hug_require__", ()))
+        from ._local import raw
+
+        function = raw(target)
+        function.__hug_require__ = (rule, *vars(function).get("__hug_require__", ()))
         return target
 
     return declare

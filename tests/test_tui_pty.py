@@ -67,6 +67,14 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    def test_composed_article(self):
+        path = Path(__file__).resolve().parents[1] / "examples/composition/articles.py"
+        with self.launch("comments", path.read_text()):
+            self.expect("Article Id")
+            self.send("\t\r42\r\r")
+            self.expect("Comments for article 42")
+            self.send("q")
+
     def test_managed_checkout(self):
         folder = Path(__file__).resolve().parents[1] / "examples/managed_effects"
         files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}

@@ -46,3 +46,5 @@ recursive-include python/hug/_typeshed *.pyi
 
 include examples/managed_effects/gateway.pyi examples/managed_effects/services.toml
 include flutter/check_managed_effects.py
+include examples/composition/catalog.pyi examples/composition/services.toml
+include flutter/check_composition.py

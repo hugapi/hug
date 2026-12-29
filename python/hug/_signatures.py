@@ -500,9 +500,9 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
 
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
-    sig = resolve(
-        fn, command_help=getattr(entry, "command_version", None) is not None
-    )[0]
+    sig = resolve(fn, command_help=getattr(entry, "command_version", None) is not None)[
+        0
+    ]
     from ._local import raw
 
     target = raw(fn)

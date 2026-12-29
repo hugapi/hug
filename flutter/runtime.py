@@ -188,6 +188,7 @@ class Session:
         durations = getattr(fields, "durations", {})
         available = getattr(fields, "available", {})
         requirements = getattr(fields, "requirements", {})
+        groups = getattr(fields, "groups", {})
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
             upload = {}
@@ -272,6 +273,7 @@ class Session:
                     ),
                     **({"reference": True} if field in references else {}),
                     "name": field,
+                    **({"group": title(groups[field])} if field in groups else {}),
                     "label": options.get(
                         "label", " · ".join(map(title, field.split(".")))
                     ),

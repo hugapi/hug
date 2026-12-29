@@ -110,6 +110,18 @@ def analyze(path, name):
         for decorator in fn.decorator_list:
             expr = decorator.func if isinstance(decorator, ast.Call) else decorator
             label = resolve(module, _name(expr))
+            if label == "hug.inject" and isinstance(decorator, ast.Call):
+                for kw in decorator.keywords:
+                    target = kw.value
+                    if (
+                        isinstance(target, ast.Call)
+                        and resolve(module, _name(target.func)) == "hug.bind"
+                        and target.args
+                    ):
+                        target = target.args[0]
+                    callee = resolve(module, _name(target))
+                    walk(callee, [*chain, f"{key}:{decorator.lineno}", callee])
+                continue
             if label not in ("hug.effects", "hug.effect"):
                 report["unknown"].append(
                     [*chain, f"{key}:{decorator.lineno}", "@" + label]

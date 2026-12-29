@@ -271,20 +271,32 @@ def local(
 
         def prepare(args, kwargs):
             if not getattr(fn, "__hug_inject__", None):
-                return _invocation(fn, args, kwargs, **options), fn, inspect.iscoroutinefunction(fn)
+                return (
+                    _invocation(fn, args, kwargs, **options),
+                    fn,
+                    inspect.iscoroutinefunction(fn),
+                )
             from ._composition import Plan
 
-            if getattr(fn, "__hug_provider_inputs__", False):
+            if getattr(fn, "__hug_provider_inputs__", False) or getattr(
+                fn, "__hug_protected__", False
+            ):
                 raise PermissionError("Use a registered adapter for private providers.")
             if not validate:
                 raise ValueError("Composed inputs require validation.")
             plan = Plan(fn)
+            if options["map_params"]:
+                raise ValueError("Use hug.bind aliases for composed inputs.")
             sig, named, supplied = plan.local_inputs(args, kwargs)
 
             def execute(**values):
                 return plan.invoke(values, supplied)
 
-            return _invocation(fn, (), named, composed_signature=sig, **options), execute, plan.async_call
+            return (
+                _invocation(fn, (), named, composed_signature=sig, **options),
+                execute,
+                plan.async_call,
+            )
 
         async def asynchronous(context, execute):
             with context as (bound, step, formatter):

@@ -235,10 +235,16 @@ def scan(path, *, tree=None, imported=None):
 
     _callbacks(tree, functions, blocked, aliases)
     reviews = {}
-    if any(isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.inject"
-           for f in functions.values() for d in f.decorator_list):
+    if any(
+        isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.inject"
+        for f in functions.values()
+        for d in f.decorator_list
+    ):
         from . import _native
-        reviews = json.loads(_native.composition_review(path, path.read_text(encoding="utf-8")))
+
+        reviews = json.loads(
+            _native.composition_review(path, path.read_text(encoding="utf-8"))
+        )
         incomplete |= any(c["unresolved"] for c in reviews.values())
 
     declarations = [
@@ -609,9 +615,12 @@ def select(source, surface, explicit=False):
 
 
 def describe_composition(review):
-    return (f"Python {review['python_signature']} (local={review['local']}) "
-            f"Hug {review['hug_signature']} " + ", ".join(review["dependencies"])
-            + (" — " + review["unresolved"] if review["unresolved"] else ""))
+    return (
+        f"Python {review['python_signature']} (local={review['local']}) "
+        f"Hug {review['hug_signature']} "
+        + ", ".join(review["dependencies"])
+        + (" — " + review["unresolved"] if review["unresolved"] else "")
+    )
 
 
 def reconcile(module, fn, review):
@@ -621,21 +630,40 @@ def reconcile(module, fn, review):
     if not review and not getattr(fn, "__hug_inject__", None):
         return
     if not review or review["unresolved"] or not getattr(fn, "__hug_inject__", None):
-        raise ValueError(f"{fn.__name__}: use literal @hug.inject bindings to local loaders.")
+        raise ValueError(
+            f"{fn.__name__}: use literal @hug.inject bindings to local loaders."
+        )
     plan = Plan(fn)
-    fields = [[name, p.default is p.empty] for name, p in plan.fields.items() if not name.startswith("_")]
+    fields = [
+        [name, p.default is p.empty]
+        for name, p in plan.fields.items()
+        if not name.startswith("_")
+    ]
     paths = []
     for step in plan.steps[:-1]:
         loader = step.function
-        if (vars(module).get(loader.__name__) is not loader
-            or loader.__module__ != module.__name__ or loader.__qualname__ != loader.__name__
-            or reserved(module, loader)):
+        if (
+            vars(module).get(loader.__name__) is not loader
+            or loader.__module__ != module.__name__
+            or loader.__qualname__ != loader.__name__
+            or reserved(module, loader)
+        ):
             raise ValueError(f"{fn.__name__}: expected the reviewed local loader.")
-        paths.append(" <- ".join("private loader" if part.startswith("_") else part for part in step.path.split(" <- ")))
+        paths.append(
+            " <- ".join(
+                "private loader" if part.startswith("_") else part
+                for part in step.path.split(" <- ")
+            )
+        )
     wrapped = vars(module).get(fn.__name__)
-    if (sorted(paths) != sorted(review["dependencies"]) or fields != review["inputs"]
-        or (raw(wrapped) is not wrapped) != review["local"]):
-        raise ValueError(f"{fn.__name__}: composition changed. Review the loader tree and inputs.")
+    if (
+        sorted(paths) != sorted(review["dependencies"])
+        or fields != review["inputs"]
+        or (raw(wrapped) is not wrapped) != review["local"]
+    ):
+        raise ValueError(
+            f"{fn.__name__}: composition changed. Review the loader tree and inputs."
+        )
 
 
 def reserved(module, fn):

@@ -289,7 +289,11 @@ class Project:
                     "entries": [
                         dict(
                             asdict(e),
-                            **({"composition": plan.reviews[e.source]} if e.source in plan.reviews else {}),
+                            **(
+                                {"composition": plan.reviews[e.source]}
+                                if e.source in plan.reviews
+                                else {}
+                            ),
                             origin=str(Path(e.origin).relative_to(self.root))
                             if e.origin
                             else file,
