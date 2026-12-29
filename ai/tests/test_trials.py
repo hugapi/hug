@@ -2,6 +2,7 @@
 
 import json
 import runpy
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -21,6 +22,9 @@ class Trial(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial["schedule"](["one"], 301)
 
+    @unittest.skipUnless(
+        Path(sys.executable).with_name("hug").is_file(), "requires installed Hug wheel"
+    )
     def test_packets(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kit"
         trial["kit"](root, 301)
@@ -48,6 +52,7 @@ class Trial(unittest.TestCase):
             row = {
                 **truth,
                 "packet": packet,
+                "role": truth["role"].replace(",", ", "),
                 "edit_passed": True,
                 "seconds": 1,
                 "edit_seconds": 3,

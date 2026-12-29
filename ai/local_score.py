@@ -22,7 +22,7 @@ try:
     passed = verify(Path("/work"), app, arm, int(phase))
 except subprocess.TimeoutExpired:
     sys.exit(72)
-except (UnicodeError, IsADirectoryError):
+except (UnicodeError, OSError, MemoryError):
     sys.exit(71)
 sys.exit(0 if passed else 71)
 """
@@ -126,12 +126,7 @@ def validate(root):
         hashlib.sha256(data).hexdigest() != plan[name] for name, data in inputs.items()
     ):
         raise ValueError("Trial inputs changed")
-    first = plan["runs"][0]
-    models = [first["model"], first["handoff"]]
-    if not any(
-        plan["runs"] == TRIALS["schedule"](order, 301)
-        for order in (models, models[::-1])
-    ):
+    if plan["runs"] != TRIALS["schedule"](plan["servers"], 301):
         raise ValueError("Unexpected trial schedule")
     return plan["runs"]
 
@@ -145,7 +140,8 @@ def evaluate(root, edit=None):
             path = folder / f"{phase}.txt"
             row = json.loads((folder / f"{phase}.json").read_text("utf8"))
             if (
-                row["edit"] != phase
+                row["editor"] != run["model" if phase <= 2 else "handoff"]
+                or row["edit"] != phase
                 or hashlib.sha256(path.read_bytes()).hexdigest() != row["source_sha256"]
             ):
                 raise ValueError("Submission changed")

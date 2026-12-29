@@ -16,7 +16,7 @@ HUG = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
 
 class Authoring(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.agents = self.root / "AGENTS.md"
         self.config = self.root / "pyproject.toml"
         self.source = self.root / "app.py"
@@ -74,7 +74,7 @@ class Authoring(unittest.TestCase):
         self.assertIn("-old", self.cli("agents", "update", "--diff"))
         self.assertIn("old", self.agents.read_text())
         claude = self.root / "CLAUDE.md"
-        claude.write_text(claude.read_text().replace("revision 2", "my edits"))
+        claude.write_text(claude.read_text().replace("# Hug 3 authoring", "# my edits"))
         self.assertIn("conflict", self.cli("agents", "update", success=False))
         self.assertIn("old", self.agents.read_text())
         self.cli("agents", "update", "--target", "agents")
@@ -191,7 +191,7 @@ def save(actor, token="PRIVATE_VALUE", *, _principal="SECRET_FIELD"):
                     "mcp",
                     "--development",
                     "--allow",
-                    "app.py",
+                    "./app.py",
                     "--allow",
                     "next.py",
                     "--allow",
@@ -218,6 +218,15 @@ def save(actor, token="PRIVATE_VALUE", *, _principal="SECRET_FIELD"):
                 self.assertEqual(
                     {t.name for t in (await client.list_tools()).tools},
                     {"hug_" + n for n in calls},
+                )
+                schema = next(
+                    t.inputSchema
+                    for t in (await client.list_tools()).tools
+                    if t.name == "hug_inspect"
+                )
+                self.assertEqual(
+                    schema["properties"]["file"]["enum"],
+                    ["app.py", "duplicate.py", "next.py"],
                 )
                 for name, args in calls.items():
                     response = await client.call_tool("hug_" + name, args)
@@ -390,6 +399,28 @@ serve(["app.py"], "offline")
         self.assertNotIn("HFR011", self.cli("check", ".", "--readability"))
 
     def test_syntax_location(self):
-        self.source.write_text("café = )\n")
+        self.source.write_text("café = )\n", encoding="utf8")
         report = json.loads(self.cli("check", "app.py", "--readability", "--json"))
         self.assertEqual(report["findings"][0]["column"], len("café = ".encode()) + 1)
+
+    def test_bom_suppressions_and_limits(self):
+        self.source.write_bytes(b"\xef\xbb\xbfdef do(x=[]): return x\n")
+        self.assertIn("HFR006", self.cli("check", ".", "--readability"))
+        self.source.write_text(
+            "def do(x=[]): return x  # noqa: D103  # hug: ignore[HFR005, HFR006] shared cache\n"
+        )
+        self.assertNotIn("HFR", self.cli("check", ".", "--readability"))
+        self.source.write_text("value = " + "+".join(["x"] * 1500))
+        self.assertIn("app.py:1:1 HFR010", self.cli("check", ".", "--readability"))
+        self.source.write_bytes(b"# bad encoding: \xff")
+        self.assertIn("app.py", self.cli("check", ".", "--readability", success=False))
+
+    @unittest.skipUnless(os.name == "posix", "requires symlinks")
+    def test_absolute_scan_with_linked_ancestor(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.root)
+        self.source.write_text("def do(): pass")
+        (self.root / "copy.py").hardlink_to(self.source)
+        self.assertIn("HFR005", self.cli("check", alias / "app.py", "--readability"))
+        self.assertIn("2 files", self.cli("check", ".", "--readability"))
+        self.cli("mcp", "--development", "--allow", "app.py", success=False)

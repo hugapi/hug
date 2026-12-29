@@ -126,12 +126,38 @@ separate from the builder. Score human forms only with trials.py grade.
 
 [Reference results](rehearsal.json) cover 27 synthetic trajectories and
 108 passing checkpoints. The moderator test distinguished all nine faulty
-packets from nine controls. On 12 labelled acceptable snippets three
-warnings affected two files (16.7% of this set). One intentional conversion
+packets from nine controls. On 14 labelled acceptable snippets three
+warnings affected two files (14.3% of this set). One intentional conversion
 and one projection were flagged as wrappers. The projection also raised
 a possible exposure question. The initial examples audit surfaced a
 constructor, an explicit policy predicate and a SELECT query. The rules
 now distinguish those cases. After tuning and sharing the Household Clock
 name validation, scanning 71 example files raised six nesting questions.
-Those examples have no independent quality labels. No reviewer or model
-results are available.
+Those examples have no independent quality labels. The [offline pilot](evidence/README.md)
+records local model completions. No human participants were contacted.
+
+### Fixed-prompt pilot with guide revision 2
+
+Each checkpoint cell counts passes out of 18. Each row covers two
+builders, three tasks and three repetitions. Format failures are included
+in those denominators. The last column sums them over all four checkpoints.
+
+| Arm | Build | Edit 2 | Edit 5, new model | Edit 10 | Format failures / 72 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain Hug | 6 | 5 | 5 | 2 | 17 |
+| Guided Hug | 3 | 2 | 2 | 1 | 17 |
+| argparse | 6 | 6 | 6 | 6 | 14 |
+
+Guided Hug passed fewer cases at every checkpoint in this small pilot.
+In an exploratory check after the initial builds, HFR011 matched 15 of 15
+failed guided builds and 11 of 12 failed plain builds. Printing a value
+then returning it can double the output. The brief asked for printing
+while the Hug instructions requested returning. This confound, patch
+failures, repeated tasks and the lack of feedback limit interpretation.
+The result prompted a new example in the manual, an advisory and clearer
+guidance in revision 3. The pilot offers no evidence of improvement.
+
+Use [the reproduction instructions](evidence/README.md) to rescore the
+216 records, or run [local_trial.py](local_trial.py) with two local
+servers and [local_score.py](local_score.py) in a disposable environment.
+Never pool this evidence with autonomous agent or human results.

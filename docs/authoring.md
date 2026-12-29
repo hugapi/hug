@@ -94,7 +94,8 @@ one line. An explicit write to a separate stream has different semantics.
 A finding is advisory, including syntax in this pass. Set strict to
 true explicitly to fail on remaining findings. Use a same-line comment
 such as `# hug: ignore[HFR008] public compatibility adapter` on the
-reported line, or list IDs in ignore. A suppression in a string has
+reported line. Combine IDs with commas, as in
+`# hug: ignore[HFR005, HFR006]`, or list IDs in ignore. A suppression in a string has
 no effect. Fix parse errors before expecting comment suppression.
 These heuristics use spelling and shape. Dynamic dispatch, aliases,
 cross-file policy and actual runtime access remain unknown. A clean

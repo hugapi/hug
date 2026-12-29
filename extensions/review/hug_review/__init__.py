@@ -36,7 +36,7 @@ def fake(payload):
     ]
 
 
-def dispatch(payload, confirmation, provider, destination="fake"):
+def dispatch(payload, confirmation, provider, destination):
     fingerprint = hashlib.sha256((destination + "\n" + payload).encode()).hexdigest()
     if confirmation is None:
         return {

@@ -85,9 +85,11 @@ def suppressed(source):
     result = {}
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT and (
-            m := re.fullmatch(r"# hug: ignore\[(HFR\d{3})\](?: .*)?", token.string)
+            m := re.search(
+                r"# hug: ignore\[(HFR\d{3}(?:, *HFR\d{3})*)\](?: |$)", token.string
+            )
         ):
-            result[token.start[0]] = m[1]
+            result[token.start[0]] = {code.strip() for code in m[1].split(",")}
     return result
 
 
@@ -116,12 +118,30 @@ def duplicate_outputs(node):
 
 
 def analyze(path, source):
+    try:
+        return analyze_source(path, source.removeprefix("\ufeff"))
+    except RecursionError:
+        return [
+            {
+                "id": "HFR010",
+                "path": str(path),
+                "line": 1,
+                "column": 1,
+                **explain("HFR010"),
+                "confidence": "high",
+                "why": "Source exceeds the analyzer nesting limit.",
+                "fix": "Inspect this file manually and simplify deep expressions.",
+            }
+        ]
+
+
+def analyze_source(path, source):
     rows = []
     ignore = {}
 
     def ask(code, node):
         line = node.lineno or 1
-        if ignore.get(line) == code:
+        if code in ignore.get(line, ()):
             return
         if isinstance(node, SyntaxError):
             offset = max(0, (node.offset or 1) - 1)
@@ -197,7 +217,15 @@ def analyze(path, source):
         if (
             isinstance(node, ast.If)
             and func
-            and isinstance(node.body[0], (ast.Raise, ast.Return))
+            and (
+                isinstance(node.body[0], ast.Raise)
+                or (
+                    isinstance(node.body[0], ast.Return)
+                    and isinstance(node.body[0].value, ast.Constant)
+                    and node.body[0].value.value
+                    in ("denied", "forbidden", "unauthorized")
+                )
+            )
         ):
             guard = (ast.dump(node.test), ast.dump(node.body[0]))
             if guards.setdefault(guard, func) is not func:
@@ -291,7 +319,7 @@ def project(path, config):
     rows = []
     count = 0
     for file in sources(path):
-        text = read_local(file)
+        text = read_local(file, scan=True)
         if text is None:
             raise ValueError(f"Missing {file}")
         rows.extend(r for r in analyze(file, text) if r["id"] not in ignore)

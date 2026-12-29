@@ -14,6 +14,8 @@ CONTROLS = {
     "projection": "def summary(row): return {'name': row.name}",
     "formula": "def area(x, y): return x * y",
     "immutable": "def total(values=()): return sum(values)+0",
+    "empty": "def start(rows):\n    if not rows: return []\ndef end(rows):\n    if not rows: return []",
+    "optional": "def read(x):\n    if x is None: return None\ndef write(x):\n    if x is None: return None",
     "distinct": "def stop(cursor):\n    if cursor is None: return\ndef start(cursor):\n    if cursor is None: return 0",
     "public_adapter": "@hug.get('/health')\ndef health(request): return status(request)",
     "public_dataclass": "def public_coordinates(point): return asdict(point)",

@@ -21,15 +21,16 @@ GUIDE = (HERE.parent / "python/hug/SKILL.md").read_text("utf8")
 PHASES = TRIALS["PHASES"]
 
 
-def completion(path, request):
+def local_request(path, request=None):
     # Never accept URLs or consult proxy configuration.
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(600)
         conn.connect(str(path))
-        body = json.dumps(request).encode()
+        body = json.dumps(request).encode() if request else b""
+        route = "POST /v1/chat/completions" if request else "GET /v1/models"
         conn.sendall(
             (
-                f"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n"
+                f"{route} HTTP/1.1\r\nHost: localhost\r\n"
                 f"Connection: close\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
             ).encode()
             + body
@@ -39,6 +40,13 @@ def completion(path, request):
             if response.status != 200:
                 raise RuntimeError(f"Local inference returned HTTP {response.status}")
             return json.load(response)
+
+
+def check_server(path, model):
+    # Require one named local model on each socket, including on resume.
+    rows = local_request(path)["data"]
+    if [item["id"] for item in rows] != [model]:
+        raise ValueError(f"Expected a dedicated server with --alias {model}")
 
 
 def prompt(run, phase, source):
@@ -62,7 +70,9 @@ def prompt(run, phase, source):
     else:
         action = "Return the complete file.py as a Python source string. No Markdown."
     return (
-        f"{guide}\n{convention}\n{run['brief']} {requirements}\nNow: {changes}\n"
+        f"{guide}\n{convention}\nOriginal brief: {run['brief']}\n"
+        f"Already requested changes to preserve (do not apply twice): {requirements or 'none'}\n"
+        f"Now: {changes}\n"
         "The test harness supplies the cases and runs them. Only implement file.py. "
         "Estimate confidence from 1 (low) to 5 (high) before testing. " + action
     )
@@ -94,6 +104,7 @@ def request(run, phase, source, seed):
         "additionalProperties": False,
     }
     return {
+        "model": run["model" if phase <= 2 else "handoff"],
         "messages": [{"role": "user", "content": prompt(run, phase, source)}],
         "temperature": 0.4,
         "seed": seed,
@@ -132,7 +143,9 @@ def generate(root, index, run, phase, path):
         return
     query = request(run, phase, source, 301 + 100 * index + phase)
     start = time.monotonic()
-    result = completion(path, query)
+    result = local_request(path, query)
+    if result["model"] != query["model"]:
+        raise ValueError("Unexpected model in local completion")
     seconds = time.monotonic() - start
     usage = result["usage"]
     cached = usage["prompt_tokens_details"]["cached_tokens"]
@@ -154,6 +167,7 @@ def generate(root, index, run, phase, path):
         new = source
     (folder / f"{phase}.txt").write_text(new, encoding="utf8")
     data = {
+        "editor": result["model"],
         "edit": phase,
         "seconds": seconds,
         "files_touched": int(new != source),
@@ -186,7 +200,10 @@ def main():
         parser.error("Use two distinct local inference sockets")
     sockets = dict(zip(args.model, args.socket, strict=True))
     runs = TRIALS["schedule"](args.model, 301)
+    for model, path in sockets.items():
+        check_server(path, model)
     manifest = {
+        "servers": args.model,
         "runs": runs,
         "guide": hashlib.sha256(GUIDE.encode()).hexdigest(),
         "driver": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

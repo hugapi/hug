@@ -60,7 +60,7 @@ def parent_directory(path, *, create=False):
         os.close(fd)
 
 
-def read_target(path, parent):
+def read_target(path, parent, *, scan=False):
     filename = path.name if parent is not None else path
     flags = (
         os.O_RDONLY
@@ -72,18 +72,21 @@ def read_target(path, parent):
         filename, "rb", opener=lambda name, _: os.open(name, flags, dir_fd=parent)
     ) as file:
         info = os.fstat(file.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        if not stat.S_ISREG(info.st_mode) or (not scan and info.st_nlink != 1):
             raise ValueError(f"Expected a regular file without hard links at {path}")
         data = file.read(2**20 + 1)
         if len(data) > 2**20:
             raise ValueError(f"Expected at most 1 MiB at {path}")
-        return data.decode("utf8")
+        try:
+            return data.decode("utf8")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"Expected UTF-8 at {path}") from error
 
 
-def read_local(path):
+def read_local(path, *, scan=False):
     try:
         with parent_directory(path) as parent:
-            return read_target(path, parent)
+            return read_target(path, parent, scan=scan)
     except FileNotFoundError:
         return None
 
@@ -136,7 +139,7 @@ def replace(path, old, new):
         temp = path.with_name(f".hug-{secrets.token_hex(12)}.tmp")
         name = temp.name if parent is not None else temp
         flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-        fd = os.open(name, flags, 0o600, dir_fd=parent)
+        fd = os.open(name, flags, 0o666 if old is None else 0o600, dir_fd=parent)
         try:
             with os.fdopen(fd, "wb") as file:
                 if old is not None:
@@ -255,9 +258,12 @@ def main():
     if args.command == "check":
         from ._readability import project
 
-        report, failed = project(
-            args.path, settings(args.path if args.path.is_dir() else Path("."))
-        )
+        path = args.path
+        # Resolve only the user-selected ancestor (e.g. /var on macOS).
+        # Keep the final component and every child subject to no-follow.
+        if path.is_absolute():
+            path = path.parent.resolve() / path.name
+        report, failed = project(path, settings(path if path.is_dir() else Path(".")))
         if args.json:
             print(json.dumps(report, sort_keys=True))
         else:

@@ -16,13 +16,15 @@ class Provider(unittest.TestCase):
     def test_dispatch(self):
         provider = Mock(return_value="untrusted")
         payload = preview({"findings": [{"id": "HFR004", "why": "PRIVATE"}]})
-        plan = dispatch(payload, None, provider)
+        with self.assertRaises(TypeError):
+            dispatch(payload, None, provider)
+        plan = dispatch(payload, None, provider, "test:mock")
         with self.assertRaises(ValueError):
-            dispatch(payload, "wrong", provider)
+            dispatch(payload, "wrong", provider, "test:mock")
         with self.assertRaises(ValueError):
             dispatch(payload, plan["confirm"], provider, "different:destination")
         provider.assert_not_called()
-        dispatch(payload, plan["confirm"], provider)
+        dispatch(payload, plan["confirm"], provider, "test:mock")
         provider.assert_called_once_with(payload)
         self.assertNotIn("PRIVATE", payload)
 

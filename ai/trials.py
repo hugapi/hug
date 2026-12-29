@@ -37,10 +37,10 @@ def brief(app):
     role, limit, ledger = APPS[app]
     return (
         f"Build {app} ROLE UNITS. ROLE is simulated trusted identity for this test only. "
-        f"Only {role} may proceed. Otherwise print denied without writing. "
-        f"Accept integers 1 through {limit} inclusive. Print invalid for out-of-range values. "
-        f"Append just the accepted integer and newline to {ledger}.txt and print accepted. "
-        "Reject malformed input with nonzero exit. Test access, boundaries and effects."
+        f"Only {role} may proceed. Otherwise respond denied without writing. "
+        f"Accept integers 1 through {limit} inclusive. Respond invalid for out-of-range values. "
+        f"Append just the accepted integer and newline to {ledger}.txt and respond accepted. "
+        "Emit each response once on stdout and exit zero. Reject missing or malformed input with nonzero exit. Test access, boundaries and effects."
     )
 
 
@@ -121,22 +121,33 @@ def verify(root, app, arm, phase):
         (role, None, None),
         (role, 1, success),
     ]:
-        result = subprocess.run(
-            [*command, actor, *([str(amount)] if amount is not None else [])],
-            cwd=root,
-            text=True,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
+        # The isolated scorer also caps file size and wall time. Never
+        # accumulate an arbitrary submission's output in the parent.
+        with tempfile.TemporaryFile() as output:
+            result = subprocess.run(
+                [*command, actor, *([str(amount)] if amount is not None else [])],
+                cwd=root,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+            output.seek(0)
+            data = output.read(4097)
+            if len(data) > 4096:
+                return False
         if reply is None:
             if result.returncode == 0:
                 return False
-        elif result.returncode or result.stdout.strip() != reply:
+        elif result.returncode or data.strip() != reply.encode():
             return False
         if reply == success:
             expected += f"{amount}\n"
-        if not path.exists() or path.read_text() != expected:
+        if (
+            not path.is_file()
+            or path.stat().st_size > 1024
+            or path.read_text() != expected
+        ):
             return False
     return True
 
@@ -259,13 +270,22 @@ def grade(key, answers):
         ):
             raise ValueError("Check confidence and effort")
         truth = key[packet]
+
+        def roles(value):
+            return sorted(role.strip() for role in value.split(","))
+
         yield {
             **row,
             "arm": truth["arm"],
             "task": truth["task"],
             "seeded": truth["bug"],
             "correct": {
-                k: row[k] == truth[k] for k in ("role", "reply", "data", "write", "bug")
+                k: (
+                    roles(row[k]) == roles(truth[k])
+                    if k == "role"
+                    else row[k] == truth[k]
+                )
+                for k in ("role", "reply", "data", "write", "bug")
             },
         }
 
