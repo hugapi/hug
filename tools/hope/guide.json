@@ -258,5 +258,21 @@
   "renderer-extensions": {
     "purpose": "Deny undeclared host capabilities and require exact input types.",
     "next": "Compare the installed extension with a host that denies its binding."
+  },
+  "human-first-ai-assisted-development": {
+    "purpose": "Review local guidance before updating managed files.",
+    "next": "Measure independent human comprehension separately."
+  },
+  "graphql-interface": {
+    "purpose": "Keep protocol providers private for the request lifetime.",
+    "next": "Run the optional GraphQL wheel tests separately."
+  },
+  "hug-extensions": {
+    "purpose": "Check extension API overlap without loading providers.",
+    "next": "Check packaged entry points and alias collisions separately."
+  },
+  "managed-tasks-and-workflows": {
+    "purpose": "Review task resumption in a terminal.",
+    "next": "Exercise uncertain outcomes and durable recovery separately with hug-tasks."
   }
 }

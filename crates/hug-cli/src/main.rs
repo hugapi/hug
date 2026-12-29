@@ -492,7 +492,7 @@ fn dispatch() -> Result<u8, String> {
         }
         return launch(command, args);
     }
-    let builtin_renderer = (action == "web" && args.next_if(|s| s == "--html").is_some());
+    let builtin_renderer = action == "web" && args.next_if(|s| s == "--html").is_some();
     if !builtin_renderer
         && matches!(action.as_str(), "ui" | "web")
         && args.next_if(|s| s == "--flutter").is_some()

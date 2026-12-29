@@ -11737,5 +11737,69 @@
       "tests/test_surface_documents.py::SurfaceTests.test_capability_trust"
     ],
     "gap": "Compare the installed extension with a host that denies its binding."
+  },
+  {
+    "id": "human-first-ai-assisted-development-integration",
+    "hope": "human-first-ai-assisted-development",
+    "section": "Interaction and authority",
+    "area": "Integration",
+    "category": "normative",
+    "description": "Review local guidance before updating managed files.",
+    "source": [
+      "python/hug/_authoring.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_authoring.py::Authoring.test_lifecycle"
+    ],
+    "gap": "Measure independent human comprehension separately."
+  },
+  {
+    "id": "graphql-interface-integration",
+    "hope": "graphql-interface",
+    "section": "Extension contract",
+    "area": "Integration",
+    "category": "normative",
+    "description": "Keep protocol providers private for the request lifetime.",
+    "source": [
+      "python/hug/extensions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_protocol_hooks.py::ProtocolHooks.test_private_lifetime"
+    ],
+    "gap": "Run the optional GraphQL wheel tests separately."
+  },
+  {
+    "id": "hug-extensions-integration",
+    "hope": "hug-extensions",
+    "section": "Extension API versions",
+    "area": "Integration",
+    "category": "normative",
+    "description": "Check extension API overlap without loading providers.",
+    "source": [
+      "python/hug/extensions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_extensions.py::Contract.test_extension_api_overlap_is_static"
+    ],
+    "gap": "Check packaged entry points and alias collisions separately."
+  },
+  {
+    "id": "managed-tasks-and-workflows-integration",
+    "hope": "managed-tasks-and-workflows",
+    "section": "Review and resume",
+    "area": "Integration",
+    "category": "normative",
+    "description": "Review task resumption in a terminal.",
+    "source": [
+      "extensions/tasks/hug_tasks/queue.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_task_resume"
+    ],
+    "gap": "Exercise uncertain outcomes and durable recovery separately with hug-tasks."
   }
 ]

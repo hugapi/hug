@@ -209,7 +209,7 @@ pub(super) async fn serve<const SSE: bool>(
                 result
                     .map(|_| ())
                     .map_err(|e| match site.app.rejection(py, &e) {
-                        Some(issue) => super::input_error(issue),
+                        Some(issues) => super::input_errors(issues),
                         None => application_error(py, e, site.quiet_errors()).into_response(),
                     })
             })

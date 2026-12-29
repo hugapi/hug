@@ -3,14 +3,15 @@
     "title": "Index of Hug Official Proposals for Enhancement (HOPEs)",
     "status": "Accepted",
     "type": "Informational",
-    "revision": "0e62d12b62575c3f23a3468f9e1c27cf48316d3f",
+    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
     "path": "all/HOPE-0--HOPE-index.md",
-    "sha256": "63c730a51f6f99c84bfff032be0d710aec368cacb999373913c653d30c97c32e",
+    "sha256": "27b3bd15c80676b569618e818f61d58f83d3672ff6a31e49ce39f13ad03a0cda",
     "sections": [
       "Hug 3 foundations and interfaces",
       "Hug 3 language conventions and development tools",
       "Earlier decisions, guidance and process",
-      "Reading the record"
+      "Reading the record",
+      "Unnumbered drafts"
     ]
   },
   "1": {
@@ -1048,6 +1049,68 @@
       "Install a separate renderer",
       "Boundaries",
       "Distribution tests"
+    ]
+  },
+  "human-first-ai-assisted-development": {
+    "title": "Human-First AI-Assisted Development",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
+    "path": "drafts/HOPE-9999--Human-First-AI-Assisted-Development.md",
+    "sha256": "9fe13a2a2926f52c82c19a6bc07aaa94003a1f4071a7b858447a7b79aec24ed3",
+    "sections": [
+      "Can another person change the limit?",
+      "Interaction and authority",
+      "Evidence and decision"
+    ]
+  },
+  "graphql-interface": {
+    "title": "GraphQL Interface",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
+    "path": "drafts/HOPE-9999--GraphQL-Interface.md",
+    "sha256": "936ffbadfaa408c59cb8676642d0dfca06ea7bf9b518cd33709137a03557caaf",
+    "sections": [
+      "A product and its reviews",
+      "Extension contract",
+      "Protocol and alternatives",
+      "Migration and executable criteria",
+      "Compatibility trial"
+    ]
+  },
+  "hug-extensions": {
+    "title": "Hug Extensions",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
+    "path": "drafts/HOPE-9999--Hug-Extensions.md",
+    "sha256": "cacdcdf1c91bb207eb390153bbef8ab09cdd2c22a4626882ca2c0fa51b6eebe1",
+    "sections": [
+      "Try a community wheel",
+      "Extension API versions",
+      "Named project calls",
+      "Acceptance",
+      "Local implementation evidence",
+      "Shell snapshots",
+      "Optional protocol adapters"
+    ]
+  },
+  "managed-tasks-and-workflows": {
+    "title": "Managed Tasks and Workflows",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "9b442100b7ea41f1e25c72b811861c469dc2dad0",
+    "path": "drafts/HOPE-9999--Managed-Tasks-and-Workflows.md",
+    "sha256": "9cda190f1f9f9fc931bd9ed61c83956a0a4a269faddd5bfea961c123675fba1f",
+    "sections": [
+      "Refresh a local dataset",
+      "Recovery and time",
+      "Review and resume",
+      "Acceptance",
+      "Local implementation evidence",
+      "Named workers and live observers",
+      "Adapter evidence and progress"
     ]
   }
 }

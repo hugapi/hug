@@ -193,5 +193,25 @@
     "priority": "P1",
     "conflict": "A client declaration cannot establish runtime authority.",
     "decision": "Require explicit host binding even when an extension package is installed."
+  },
+  "human-first-ai-assisted-development": {
+    "priority": "P1",
+    "conflict": "Measure independent human comprehension separately.",
+    "decision": "Keep guidance local and make updates reviewable."
+  },
+  "graphql-interface": {
+    "priority": "P1",
+    "conflict": "Run the optional GraphQL wheel tests separately.",
+    "decision": "Acquire private values only from trusted providers."
+  },
+  "hug-extensions": {
+    "priority": "P1",
+    "conflict": "Check packaged entry points and alias collisions separately.",
+    "decision": "Inspect manifests before importing an explicitly selected provider."
+  },
+  "managed-tasks-and-workflows": {
+    "priority": "P1",
+    "conflict": "Exercise uncertain outcomes and durable recovery separately with hug-tasks.",
+    "decision": "Resuming observation grants no authority to repeat an effect."
   }
 }

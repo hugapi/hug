@@ -35,7 +35,7 @@ if 'aws_sdk' in receipt:
     import hug_flutter
     modules.append(hug_flutter)
     assert os.environ['HUG_APP_RENDERER'] == 'flutter'
-    for wheel in receipt['aws_sdk']:
+    for wheel in (*receipt["aws_sdk"], *receipt.get("mcp_sdk", {})):
         package, expected, *_ = wheel.split('-')
         assert version(package) == expected, package
 for _ in sys.stdin:
@@ -168,6 +168,7 @@ def rehearse(
     selection,
     *,
     sdk,
+    mcp_sdk=None,
     check_samples=False,
     chromium=None,
 ):
@@ -202,6 +203,8 @@ def rehearse(
     def stage(name, wheels, *flags):
         report = reports[name]
         extras = ["--aws-sdk", sdk]
+        if mcp_sdk:
+            extras.extend(["--mcp-sdk", mcp_sdk])
         run(sys.executable, "-IB", STAGE, *flags, home, report, wheels, *extras)
         ids = json.loads(report.read_bytes())["declared_commits"]
         return ids["core"], ids["studio"]
@@ -226,6 +229,8 @@ def rehearse(
         check_editor(home, env, slot, editor)
         if not report.get("aws_sdk"):
             raise RuntimeError("The staged slot lost its pinned SDK.")
+        if mcp_sdk and not report.get("mcp_sdk"):
+            raise RuntimeError("The staged slot lost its pinned MCP SDK.")
         return slot
 
     first = stage("candidate", reviewed, "--init")
@@ -356,6 +361,7 @@ if __name__ == "__main__":
     parser.add_argument("--studio-wheels", type=Path)
     parser.add_argument("--previous-studio-wheels", type=Path)
     parser.add_argument("--aws-sdk", type=Path)
+    parser.add_argument("--mcp-sdk", type=Path)
     parser.add_argument("--check-samples", action="store_true")
     parser.add_argument(
         "--chromium",
@@ -387,6 +393,7 @@ if __name__ == "__main__":
             reviewed,
             selection,
             sdk=args.aws_sdk.resolve(),
+            mcp_sdk=args.mcp_sdk.resolve() if args.mcp_sdk else None,
             check_samples=args.check_samples,
             chromium=args.chromium.resolve(strict=True) if args.chromium else None,
         )

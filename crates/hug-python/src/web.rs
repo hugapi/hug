@@ -894,9 +894,13 @@ async fn operation(
 }
 
 fn input_error(issue: hug_core::FieldError) -> Response {
+    input_errors(vec![issue])
+}
+
+fn input_errors(issues: hug_core::Errors) -> Response {
     (
         StatusCode::BAD_REQUEST,
-        axum::Json(serde_json::json!({"errors":[issue]})),
+        axum::Json(serde_json::json!({"errors":issues})),
     )
         .into_response()
 }

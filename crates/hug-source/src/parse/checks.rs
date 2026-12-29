@@ -556,7 +556,7 @@ impl<'a> Checks<'a> {
                         _ => return None,
                     }
                     hint.map_or(implicit_string, |value| self.path_scalar(value))
-                });
+                })
             };
             if supported != Some(true) {
                 self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},
