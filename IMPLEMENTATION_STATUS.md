@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `168fc95332260371fb45675f7ef8db11afc5ad65`. Both remain drafts.
+at HOPE revision `c39be86985a307b608f7cea77877f3b6277d990e`. Both remain drafts.
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
@@ -17,7 +17,26 @@ checks with the extension disabled. This covers returned values. Live
 progress is checked separately through a subscribed MCP client, a Python
 execution callback and [two simultaneous jobs](tools/check_community_tasks.py)
 in private queues. An independent CLI worker records progress for replay.
-Use `--base-only` for core CI and add `--tasks` with the task and SDK wheels.
+
+Run `python -I tools/check_community.py --base-only --tasks --live DIR`
+with an extracted task sdist as DIR and the SDK installed. The
+[live check](tools/check_community_live.py) holds one community job at
+27% and 63% until a Python follower, CLI logs, a terminal PTY, HTTP SSE
+and MCP all observe it. The [event sample](extensions/tasks/examples/dashboard/events.py)
+uses synthetic loopback identities. Revoke observer access while idle,
+check that local ownership continues, then restore scope and test replay
+and invalid offsets. A watch occupies the stdio server until it ends.
+For local Linux rendering replace `--base-only` with
+`--studio --desktop-python /usr/bin/python`. The [rendered trials](flutter/check_task_activity.py)
+use separate jobs for HTML, Flutter web and isolated native Linux.
+These three live rendering trials are outside the base CI run.
+
+The [stream tests](tests/test_streams.py) cover sync and async teardown.
+A provider failure during cleanup takes precedence over a generator's
+public correction. A late correction interrupts the response without a
+separate server diagnostic. Python converter failures on protected routes
+can still produce a private 500 where a plain stream returns 400. Use a
+native field bound for validation before provider acquisition.
 
 The static extension inspector identifies direct annotations.
 Use explicit interface inputs to check the type's runtime constraints.
