@@ -19,12 +19,12 @@ from hug.surface import from_inspection, save
 from hug.surface.web import application, build
 
 SOURCE = """from typing import Annotated, Literal
-def estimate(memo: Annotated[str, hug.Length(min=2, max=12)], taxable: bool, price: Annotated[float, hug.Range(gt=-2,lt=100)], rush: bool=True, count: Annotated[int,hug.Range(ge=1,le=80)]=8, paper:Literal["Matte","Satin"]="Matte"):
+def estimate(note:str|None, memo: Annotated[str, hug.Length(min=2, max=12)], taxable: bool, price: Annotated[float, hug.Range(gt=-2,lt=100)], rush: bool=True, count: Annotated[int,hug.Range(ge=1,le=80)]=8, paper:Literal["Matte","Satin"]="Matte", stock:Literal["none","default"]|None="default", extra:Annotated[int,hug.Range(ge=1)]|None=5, proof:bool|None=True):
     if price == 0:
         return hug.Response(None, status=204)
     if price < 0:
         return hug.Response({"error":"Invalid price"}, status=400)
-    return {"total": price * count, "rush": rush, "taxable":taxable,"memo":memo,"paper":paper}
+    return {"total": price * count,"note":note,"stock":stock,"extra":extra,"proof":proof, "rush": rush, "taxable":taxable,"memo":memo,"paper":paper}
 """
 PRESENTATION = """[estimate]
 title = "Print estimate"
@@ -166,7 +166,7 @@ def exercise(root, output):
             # A separate client cannot evade Python validation by skipping these controls.
             response = page.request.post(
                 url + "/api/estimate",
-                data={"memo": "🌿", "price": 1.25, "taxable": False},
+                data={"note": None, "memo": "🌿", "price": 1.25, "taxable": False},
                 headers={"Origin": url},
             )
             assert response.status in (400, 422), response.status
@@ -177,13 +177,55 @@ def exercise(root, output):
             count.fill("")
             button.click()
             page.get_by_text('"total":10', exact=False).wait_for()
-            assert posts == [{"memo": "Etching", "taxable": False, "price": 1.25}]
+            assert posts == [
+                {"note": "", "memo": "Etching", "taxable": False, "price": 1.25}
+            ]
             assert '"rush":true' in page.locator('div[role="status"]').inner_text()
             assert '"paper":"Matte"' in page.locator('div[role="status"]').inner_text()
+            status = page.locator('div[role="status"]')
+            assert json.loads(status.inner_text())["stock"] == "default"
+            note = page.get_by_label("Note", exact=True)
+            note.fill("Draft")
+            page.get_by_label("Note mode").select_option("none")
+            expect(note).to_be_hidden()
+            page.get_by_label("Stock mode").select_option("value")
+            page.get_by_label("Stock", exact=True).select_option("none")
+            page.get_by_label("Extra mode").select_option("value")
+            extra = page.get_by_label("Extra", exact=True)
+            extra.fill("0")
+            button.click()
+            expect(status).to_contain_text("at least 1")
+            assert len(posts) == 1
+            page.get_by_label("Extra mode").select_option("none")
+            page.get_by_label("Proof mode").select_option("value")
+            page.get_by_label("Proof", exact=True).select_option("false")
+            button.click()
+            expect(status).to_contain_text('"stock":"none"')
+            assert posts[-1] == {
+                "memo": "Etching",
+                "price": 1.25,
+                "taxable": False,
+                "note": None,
+                "stock": "none",
+                "extra": None,
+                "proof": False,
+            }
+            actual = json.loads(status.inner_text())
+            assert actual["extra"] is None and actual["proof"] is False
+            page.screenshot(path=output / "nullable.png", full_page=True)
+            page.get_by_label("Note mode").select_option("value")
+            expect(note).to_have_value("Draft")
+            page.get_by_label("Stock mode").select_option("none")
+            page.get_by_label("Extra mode").select_option("default")
+            page.get_by_label("Proof mode").select_option("default")
             page.get_by_label("Paper").select_option("Satin")
             button.click()
             page.get_by_text('"paper":"Satin"', exact=False).wait_for()
             assert posts[-1]["paper"] == "Satin"
+            assert posts[-1]["stock"] is None and posts[-1]["note"] == "Draft"
+            assert not {"extra", "proof"}.intersection(posts[-1])
+            actual = json.loads(status.inner_text())
+            assert actual["extra"] == 5 and actual["proof"] is True
             page.get_by_label("Rush").select_option("false")
             page.get_by_label("Price").fill("-1")
             button.click()
@@ -207,7 +249,7 @@ def exercise(root, output):
             assert button.is_enabled() and len(posts) == attempts
         browser.close()
     print(
-        "Source-only inference, disconnected form, typed submissions, default omission and Python rejection passed"
+        "Source-only inference, disconnected form, typed submissions, default omission, explicit nulls and Python rejection passed"
     )
 
 

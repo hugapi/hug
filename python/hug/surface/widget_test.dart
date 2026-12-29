@@ -14,6 +14,77 @@ class _LocalTransport extends HttpOverrides {}
 
 void main() {
   testWidgets(
+    'nullable fields distinguish empty, omitted, literal and null values',
+    (tester) async {
+      final submitted = <Node>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PreviewForm(
+                {
+                  'fields': [
+                    {
+                      'name': 'note',
+                      'label': 'Note',
+                      'control': 'text',
+                      'type': 'str',
+                      'required': true,
+                      'nullable': true,
+                    },
+                    {
+                      'name': 'stock',
+                      'label': 'Stock',
+                      'control': 'select',
+                      'type': 'choice',
+                      'required': false,
+                      'nullable': true,
+                      'choices': ['none', 'default'],
+                    },
+                  ],
+                  'button': 'Send',
+                },
+                endpoint: Uri.parse('https://example.test/api/nullable'),
+                submit: (_, values) async {
+                  submitted.add(values);
+                  return 'Confirmed';
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> pick(String key, String value) async {
+        await tap(find.byKey(ValueKey(key)));
+        await tap(find.text(value).last);
+      }
+
+      await tap(find.text('Send'));
+      expect(submitted.single, {'note': ''});
+      await tester.enterText(find.byType(TextFormField), 'draft');
+      await pick('mode:note', 'Send None');
+      await pick('mode:stock', 'Enter value');
+      await tap(find.text('Send'));
+      expect(submitted, hasLength(1));
+      expect(find.text('Required'), findsOneWidget);
+      await pick('stock', 'none');
+      await tap(find.text('Send'));
+      expect(submitted.last, {'note': null, 'stock': 'none'});
+      await pick('mode:note', 'Enter value');
+      await pick('mode:stock', 'Send None');
+      await tap(find.text('Send'));
+      expect(submitted.last, {'note': 'draft', 'stock': null});
+      await pick('mode:stock', 'Use Python default');
+      await tap(find.text('Send'));
+      expect(submitted.last, {'note': 'draft'});
+    },
+  );
+  testWidgets(
     'Narrow screens show complete range and length diagnostics at larger text sizes',
     (tester) async {
       tester.view.devicePixelRatio = 1;

@@ -227,6 +227,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
               [
                 field['label'],
                 field['control'],
+                if (field['nullable'] == true)
+                  field['required'] == true
+                      ? 'value or None'
+                      : 'default, value or None',
                 field['hint'],
                 if (field['bounds'] != null)
                   "${field['bounds']['requirement']}${field['control'] == 'currency' ? ' cents' : ''}",

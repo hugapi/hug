@@ -552,6 +552,16 @@ function fields(spec, parent, submit) {
   const form = el("form", parent);
   if (!submit) form.classList.add("entry-form");
   const entries = spec.fields.map((f) => {
+    // Keep transport choices separate from application values. Even a
+    // literal "null" or "default" remains a valid string choice.
+    let mode;
+    if (f.nullable) {
+      mode = el("select", el("label", form, f.label + " mode"));
+      if (!f.required)
+        el("option", mode, "Use Python default").value = "default";
+      el("option", mode, "Enter value").value = "value";
+      el("option", mode, "Send None").value = "none";
+    }
     const label = el("label", form, f.label);
     const choice = f.control === "select";
     const input = el(
@@ -567,12 +577,23 @@ function fields(spec, parent, submit) {
     }
     if (f.rows) input.rows = f.rows;
     input.name = f.name;
-    input.required = f.required;
+    input.required = f.nullable ? f.type !== "str" : f.required;
+    if (mode) {
+      const sync = () => {
+        input.disabled = mode.value !== "value";
+        label.style.display = input.disabled ? "none" : "";
+      };
+      mode.addEventListener("change", sync);
+      sync();
+    }
     if (choice) {
       const prompt =
         f.type === "bool" ? "Choose yes or no" : "Choose an option";
-      el("option", input, f.required ? prompt : "Use Python default").value =
-        "";
+      el(
+        "option",
+        input,
+        f.required || mode ? prompt : "Use Python default",
+      ).value = "";
       const options =
         f.type === "bool"
           ? [
@@ -590,12 +611,12 @@ function fields(spec, parent, submit) {
       input.step = "0.01";
       input.placeholder = "0.00";
     }
-    if (!f.required && !choice)
+    if (!f.required && !mode && !choice)
       input.placeholder =
         f.numericHint === undefined
           ? "Use Python default"
           : "Default: " + f.numericHint;
-    return [f, input];
+    return [f, input, mode];
   });
   const send = el("button", form, spec.button);
   send.disabled = !spec.action;
@@ -615,9 +636,14 @@ function fields(spec, parent, submit) {
     e.preventDefault();
     if (!spec.action || send.disabled) return;
     const values = Object.create(null);
-    for (const [field, input] of entries) {
+    for (const [field, input, mode] of entries) {
+      if (mode?.value === "default") continue;
+      if (mode?.value === "none") {
+        values[field.name] = null;
+        continue;
+      }
       const raw = input.value;
-      if (!field.required && raw === "") continue;
+      if (!mode && !field.required && raw === "") continue;
       let value = raw;
       if (field.control === "currency") {
         const amount = /^(-?)([0-9]+)(?:\.([0-9]{1,2}))?$/.exec(raw);

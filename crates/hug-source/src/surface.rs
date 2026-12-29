@@ -111,12 +111,24 @@ pub fn project(facts: &Value) -> Result<Value, String> {
             Value::Array(a) => a.as_slice(),
             _ => return Err(INVALID.into()),
         };
+        // Null is a value, independent of whether Python permits omission.
+        // Require both pieces of source evidence before enabling that choice.
+        let (ty, input, nullable) = match (field["type"].as_str(), field["control"].as_str()) {
+            (Some(ty), Some(input)) => {
+                match (ty.strip_suffix(" | None"), input.strip_prefix("nullable_")) {
+                    (Some(base), Some(control)) => (Some(base), Some(control), true),
+                    (None, None) => (Some(ty), Some(input), false),
+                    _ => return Err(INVALID.into()),
+                }
+            }
+            (ty, input) => (ty, input, false),
+        };
         if !choices.is_empty() {
             let mut seen = BTreeSet::new();
             if crate::hide_default(name)
-                || field["control"] != "select"
+                || input != Some("select")
                 || !field["type"].is_string()
-                || field["type"] == "bool"
+                || ty == Some("bool")
                 || choices.iter().any(|v| {
                     !v.as_str()
                         .is_some_and(|s| visible_choice(s) && seen.insert(s))
@@ -127,7 +139,7 @@ pub fn project(facts: &Value) -> Result<Value, String> {
                 );
             }
         }
-        let (kind, control) = match (field["type"].as_str(), field["control"].as_str()) {
+        let (kind, control) = match (ty, input) {
             (Some(_), Some("select")) if !choices.is_empty() => ("choice", "select"),
             (Some("str"), Some("text")) if !rows.is_null() => ("str", "textarea"),
             (Some("str"), Some(control @ ("text" | "textarea"))) => ("str", control),
@@ -153,6 +165,9 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         };
         let mut item = json!({"name":name, "type":kind, "control":control,
             "label":caption(&style["label"])?, "required":required});
+        if nullable {
+            item["nullable"] = true.into();
+        }
         if !field["bounds"].is_null() {
             item["bounds"] = project_bounds(name, kind, &field["bounds"])?;
         }
@@ -239,6 +254,25 @@ mod tests {
             input["fields"][0]["bounds"] = bad;
             assert!(project(&input).is_err());
         }
+    }
+
+    #[test]
+    fn nullable_is_independent_of_omission_and_requires_matching_evidence() {
+        let mut input = facts();
+        input["fields"][0]["type"] = json!("str | None");
+        assert!(project(&input).is_err());
+        input["fields"][0]["control"] = json!("nullable_text");
+        for required in [false, true] {
+            input["fields"][0]["required"] = json!(required);
+            let doc = project(&input).unwrap();
+            let field = &doc["root"]["children"][1]["fields"][0];
+            assert_eq!(field["required"], required);
+            assert_eq!(field["nullable"], true);
+            assert_eq!(field["control"], "textarea");
+            assert!(field.get("default").is_none());
+        }
+        input["fields"][0]["type"] = json!("str");
+        assert!(project(&input).is_err());
     }
 
     #[test]

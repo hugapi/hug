@@ -351,6 +351,10 @@ Object? fieldValue(Node field, String raw) {
 
 Object? _parseField(Node field, String raw) {
   if (raw.isEmpty) {
+    if (field['nullable'] == true) {
+      if (field['type'] == 'str') return '';
+      throw const FormatException('Required');
+    }
     if (field['required'] == true) throw const FormatException('Required');
     return null;
   }
@@ -406,6 +410,7 @@ class _FormState extends State<PreviewForm> {
   final form = GlobalKey<FormState>();
   final feedback = GlobalKey();
   final values = <String, dynamic>{};
+  final modes = <String, String>{};
   bool pending = false, uncertain = false;
   String status = '';
 
@@ -460,12 +465,53 @@ class _FormState extends State<PreviewForm> {
   }
 
   Widget input(Node field) {
+    if (field['nullable'] != true) return editor(field);
+    final String name = field['name'];
+    final optional = field['required'] == false;
+    final mode = modes[name] ?? (optional ? 'default' : 'value');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('mode:$name'),
+          initialValue: mode,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: "${field['label']} mode"),
+          items: [
+            if (optional)
+              const DropdownMenuItem(
+                value: 'default',
+                child: Text('Use Python default'),
+              ),
+            const DropdownMenuItem(value: 'value', child: Text('Enter value')),
+            const DropdownMenuItem(value: 'none', child: Text('Send None')),
+          ],
+          onChanged: pending || widget.disabled
+              ? null
+              : (next) {
+                  if (next != null) setState(() => modes[name] = next);
+                },
+        ),
+        // Keep the draft and selection while removing inactive editors
+        // from keyboard traversal, semantics and submission.
+        Visibility(
+          visible: mode == 'value',
+          maintainState: true,
+          child: editor(field, mode: mode),
+        ),
+      ],
+    );
+  }
+
+  Widget editor(Node field, {String mode = 'value'}) {
     final String label = field['label'], name = field['name'];
     final help = [field['hint'], guidance(field)].whereType<String>().join(' ');
     final hint = help.isEmpty ? null : help;
-    final optional = field['required'] == false;
+    final optional = field['required'] == false && field['nullable'] != true;
 
     String? validate(String? raw) {
+      if (mode != 'value') return null;
       try {
         fieldValue(field, raw ?? '');
         return null;
@@ -475,6 +521,11 @@ class _FormState extends State<PreviewForm> {
     }
 
     void save(String? raw) {
+      if (mode == 'default') return;
+      if (mode == 'none') {
+        values[name] = null;
+        return;
+      }
       final value = fieldValue(field, raw ?? '');
       if (value != null) values[name] = value;
     }

@@ -245,7 +245,7 @@ def _check_node(item):
             _public(
                 field,
                 {"name", "type", "required", "label", "control"},
-                {"numericHint", "hint", "rows", "choices", "bounds"},
+                {"numericHint", "hint", "rows", "choices", "bounds", "nullable"},
             )
             name = field["name"]
             if (
@@ -266,6 +266,10 @@ def _check_node(item):
                 ("choice", "select"),
             ):
                 raise ValueError("Unsupported input control")
+            if type(field.get("nullable", False)) is not bool:
+                raise ValueError("Use a boolean for nullable")
+            if kind == "register" and field.get("nullable"):
+                raise ValueError("Register entries require a label and integer amount")
             if "bounds" in field:
                 rule = field["bounds"]
                 _public(rule, {"scalar", "limits", "requirement"})

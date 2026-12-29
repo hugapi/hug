@@ -19,6 +19,8 @@ Data document({String? ticket, bool saved = false}) => {
             {
               'label': 'Copies',
               'control': 'number',
+              'nullable': true,
+              'required': false,
               'bounds': {'requirement': 'at least 1'},
             },
           ],
@@ -214,7 +216,10 @@ void main() {
     final input = find.byKey(const ValueKey('paper'));
     await tester.enterText(input, '#ff0000');
     await tester.pumpAndSettle();
-    expect(find.text('Copies · number · at least 1'), findsOneWidget);
+    expect(
+      find.text('Copies · number · default, value or None · at least 1'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Review redo'));
     expect(calls, ['project']);
     await tester.tap(find.text('Discard draft'));

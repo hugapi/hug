@@ -40,6 +40,7 @@ def order(rush:bool,reason:str=""): pass
 def timed(n:Annotated[int,hug.Duration("minutes")]): pass
 def counted(n:Annotated[int,hug.Range(ge=1,le=5)]): pass
 def limits(title:Annotated[str,hug.Length(min=2,max=18)], price:Annotated[float,hug.Range(gt=0.5,lt=20)], quantity:Annotated[int,hug.Range(ge=1,le=5)]=3): pass
+def options(note:str|None, quantity:Annotated[int,hug.Range(ge=1)]|None, price:float|None, flag:bool|None, stock:Literal["default","none"]|None="none", active:bool|None=False, label:str|None="HIDDEN"): pass
 def nonempty(n:Annotated[str,hug.NonEmpty()]): pass
 def notes(n:Annotated[str,hug.TextArea(rows=5)]): pass
 '''
@@ -150,11 +151,37 @@ class FormProjection(unittest.TestCase):
                 save(model, self.root / "bad.json")
             with self.assertRaises(ValueError):
                 from_inspection(raw)
-        for name in ("nullable", "empty", "restricted", "altered"):
+        for name in ("empty", "restricted", "altered"):
             with self.subTest(name=name):
                 result = self.inspect(name, "--surface")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("HIDDEN", result.stdout + result.stderr)
+
+    def test_nullable_controls_preserve_default_and_public_limits(self):
+        for name in ("nullable", "options"):
+            model = json.loads(self.inspect(name, "--surface").stdout)
+            facts = json.loads(self.inspect(name, "--json", "--presentation").stdout)
+            self.assertEqual(model, from_inspection(facts))
+            self.assertNotIn("HIDDEN", json.dumps(model))
+            fields = model["root"]["children"][1]["fields"]
+            self.assertTrue(all(f["nullable"] is True for f in fields))
+        self.assertEqual([f["required"] for f in fields], [True] * 4 + [False] * 3)
+        self.assertEqual(fields[1]["bounds"], bounds("int", ge=1))
+        self.assertEqual(fields[4]["choices"], ["default", "none"])
+        apply_style(
+            model,
+            {
+                "version": model["version"],
+                "tokens": {},
+                "fields": {"options.note": {"control": "textarea", "label": "Message"}},
+            },
+        )
+        self.assertEqual(fields[0]["control"], "textarea")
+        self.assertIs(fields[0]["nullable"], True)
+        for bad in [0, 1, "true", None]:
+            fields[0]["nullable"] = bad
+            with self.assertRaises(ValueError):
+                save(model, self.root / "bad.json")
 
     def test_denials_without_source_values(self):
         for name, flags in (

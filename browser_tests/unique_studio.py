@@ -38,7 +38,25 @@ def check(page, root, capture=None):
         {
             "kind": "column",
             "key": "details",
-            "children": [{"kind": "text", "value": "Inherited", "children": []}],
+            "children": [
+                {"kind": "text", "value": "Inherited", "children": []},
+                {
+                    "kind": "form",
+                    "children": [],
+                    "action": None,
+                    "button": "Review",
+                    "fields": [
+                        {
+                            "name": "number",
+                            "label": "Copies",
+                            "type": "int",
+                            "control": "number",
+                            "required": False,
+                            "nullable": True,
+                        }
+                    ],
+                },
+            ],
         }
     )
     path.write_text(json.dumps(model))
@@ -48,6 +66,9 @@ def check(page, root, capture=None):
             with socket.create_connection(("127.0.0.1", urlsplit(url).port)):
                 page.goto(url, timeout=3000)
                 page.get_by_label("gap", exact=True).wait_for(timeout=3000)
+            page.locator("#preview").get_by_text(
+                "default, value or None", exact=False
+            ).wait_for()
             for field in model["root"]["children"][1]["fields"]:
                 if "bounds" in field:
                     page.locator("#preview").get_by_text(

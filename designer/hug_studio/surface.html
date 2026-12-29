@@ -254,6 +254,11 @@
             field.label +
             " · " +
             field.control +
+            (field.nullable
+              ? field.required
+                ? " · value or None"
+                : " · default, value or None"
+              : "") +
             (field.hint ? " · " + field.hint : "") +
             (field.bounds
               ? " · " +
