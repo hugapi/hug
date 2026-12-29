@@ -195,6 +195,62 @@ def ready()->bool:
                     (self.root / name).unlink(missing_ok=True)
                 asyncio.run(exercise(subscribe))
 
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_success_does_not_cancel_inherited_contexts(self):
+        self.script.write_text("""import asyncio, atexit, threading, time
+from pathlib import Path
+import hug
+
+atexit.register(Path("closed").touch)
+
+def _report(name):
+    try:
+        hug.progress(.75, "private")
+    except BaseException as exc:
+        Path(name).write_text(type(exc).__name__)
+    else:
+        Path(name).write_text("ok")
+
+def start()->int:
+    def later():
+        until = time.monotonic()+5
+        while not Path("release").exists() and time.monotonic()<until:
+            time.sleep(.01)
+        _report("thread")
+    threading.Thread(target=hug.effect_worker(later)).start()
+    return 1
+
+async def schedule()->int:
+    async def later():
+        until = time.monotonic()+5
+        while not Path("release").exists() and time.monotonic()<until:
+            await asyncio.sleep(.01)
+        _report("async")
+    asyncio.create_task(later())
+    return 1
+""")
+
+        async def exercise():
+            notifications = []
+
+            async def record(*args):
+                notifications.append(args)
+
+            async with self.session(".") as client:
+                for name in ("start", "schedule"):
+                    result = await client.call_tool(name, {}, progress_callback=record)
+                    self.assertEqual(result.structuredContent, {"result": 1})
+                (self.root / "release").touch()
+                for name in ("thread", "async"):
+                    path = self.root / name
+                    while not path.exists() or not path.stat().st_size:
+                        await asyncio.sleep(0.01)
+                    self.assertEqual(path.read_text(), "ok")
+                await client.list_tools()
+                self.assertFalse(notifications)
+
+        asyncio.run(exercise())
+
     def launch(self, *args):
         return subprocess.run(
             [*SERVER, *args],

@@ -148,6 +148,25 @@ class Contract(unittest.TestCase):
         source.write_text("raise AssertionError()\ndef mark(): pass\n")
         self.assertTrue(extensions.check_target(hook))
 
+    def test_complex_source_identifies_distribution(self):
+        self.write("measure")
+        (hook,) = extensions.discover()
+        source = self.path.with_name("__init__.py")
+        source.write_text("raise AssertionError()")
+        for error in (RecursionError, MemoryError):
+            with (
+                patch.object(extensions, "hook_source", return_value=source),
+                patch.object(extensions, "select", return_value=(hook,)),
+                patch.object(extensions.ast, "parse", side_effect=error),
+            ):
+                for action in (
+                    lambda: extensions.check_target(hook),
+                    lambda: extensions.documentation("demo"),
+                    lambda: list(extensions.inspect_source(source, "demo")),
+                ):
+                    with self.assertRaisesRegex(ValueError, "demo: source too complex"):
+                        action()
+
     def test_reject_raw_clients(self):
         group = hug.Group()
 

@@ -239,7 +239,10 @@ def _serve(path, selected, *, library=None, project=None):
                         try:
                             await anyio.sleep_forever()
                         finally:
-                            stopped.set()
+                            # Normal task-group shutdown closes the observer,
+                            # but does not cancel a successful tool's context.
+                            if not group.cancel_scope.cancel_called:
+                                stopped.set()
 
                     # Never abandon an application thread or release the lock
                     # while it may still write. The sibling sees cancellation

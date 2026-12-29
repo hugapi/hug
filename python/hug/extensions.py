@@ -179,6 +179,16 @@ def hook_source(hook: Hook) -> Path:
     return candidates[0]
 
 
+@contextmanager
+def _source_limits(distribution: str):
+    try:
+        yield
+    except (MemoryError, RecursionError):
+        raise ValueError(
+            f"{distribution}: source too complex for static inspection"
+        ) from None
+
+
 def check_target(hook: Hook) -> bool:
     """Check source ownership and binding without importing the target.
 
@@ -189,8 +199,9 @@ def check_target(hook: Hook) -> bool:
     path = hook_source(hook)
     attr = hook.target.split(":")[1]
     source = path.read_bytes()
-    tree = ast.parse(source, filename=str(path))
-    symbols = symtable.symtable(ast.unparse(tree), str(path), "exec")
+    with _source_limits(hook.distribution):
+        tree = ast.parse(source, filename=str(path))
+        symbols = symtable.symtable(ast.unparse(tree), str(path), "exec")
     if attr in symbols.get_identifiers():
         binding = symbols.lookup(attr)
         if binding.is_assigned() or binding.is_namespace():
@@ -538,7 +549,8 @@ def documentation(distribution: str) -> dict[str, str]:
     for hook in select(Kind.DOCS, distribution):
         path = hook_source(hook)
         attr = hook.target.split(":")[1]
-        tree = ast.parse(path.read_bytes(), filename=str(path))
+        with _source_limits(hook.distribution):
+            tree = ast.parse(path.read_bytes(), filename=str(path))
         matches = [
             node
             for node in tree.body
@@ -568,7 +580,8 @@ def inspect_source(path: Path, distribution: str):
         for h in hooks
         if h.kind == Kind.DECORATOR and h.target in notes
     }
-    tree = ast.parse(path.read_bytes(), filename=str(path))
+    with _source_limits(distribution):
+        tree = ast.parse(path.read_bytes(), filename=str(path))
     imports = {}
     for node in tree.body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -585,7 +598,8 @@ def inspect_source(path: Path, distribution: str):
             for call in node.decorator_list:
                 if not isinstance(call, ast.Call):
                     continue
-                root, sep, member = ast.unparse(call.func).partition(".")
+                with _source_limits(distribution):
+                    root, sep, member = ast.unparse(call.func).partition(".")
                 target = imports.get(root, root) + sep + member
                 name = (
                     target.removeprefix("hug.")
