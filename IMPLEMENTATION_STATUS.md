@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `0b5687ae484b0f6c0c104d522c6e40826b10f416`. Both remain drafts.
+at HOPE revision `2c4993f92a76c264f9e480c57c738232f13822c6`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -61,8 +61,15 @@ handler leaves its cleanup block. Successful calls also leave inherited
 contexts usable without late notifications. The [account tests](extensions/tasks/tests/test_principals.py)
 exercise two private stores behind one loopback service, reject misrouted
 requests and abort timer advancement after enqueue. A replacement poller
-must observe either the entire transaction or none of it. Cross-host
-scheduling and production tenant isolation remain unverified. The live page samples progress.
+must observe either the entire transaction or none of it. The [kill test](extensions/tasks/tests/test_scheduler_crash.py)
+interrupts a scheduler with a dependency graph in flight and starts six
+replacements. Each step runs once. The [composed task tests](extensions/tasks/tests/test_composed_jobs.py)
+stop dispatch between loaders on cancellation, timeout or lease loss and
+still drain an independent job. The [CLI tests](extensions/tasks/tests/test_cli.py)
+cover public loader inputs, runtime timers, Ctrl+C and EOF. The MCP suite
+checks cancellation during a loader whose cleanup returns a value.
+Cross-host scheduling and production tenant isolation remain unverified.
+The live page samples progress.
 Use event replay for full history. Named service dashboards return
 snapshots on demand. These changes have local evidence only.
 

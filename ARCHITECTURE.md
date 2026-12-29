@@ -405,10 +405,19 @@ registers handlers and authorizes one job ID. An operation can return a
 claim indication without exposing arguments or results. A second claim
 can only run work still eligible under the original queue policy.
 
+Use `hug.extensions.bind_inputs` to bind ordered command inputs after
+selecting a trusted application. Store expanded public loader fields by
+name. Leave runtime directives for invocation. The worker invokes the
+same plan through `hug.extensions.invoke`. Every step, including a blocking
+step moved to an executor, checks the active cancellation signal before
+entering application code. A running step must still cooperate. A checked
+input or successful loader does not authorize a later step.
+
 The [account example](extensions/tasks/examples/accounts.py) uses
-`Queue.provision` once per private store. A worker supplies the expected
-principal on reopen. Each transaction checks that binding before reading
-jobs, writing events or processing outbox entries. The binding catches
+`Queue.provision` once per private store. It links a closed, committed
+SQLite file into place without replacing an existing store. Workers
+supply the expected principal on reopen. Each transaction checks that
+binding before reading jobs, writing events or processing outbox entries. The binding catches
 routing errors. File permissions and application authorization remain
 essential. An actor scopes idempotency inside a store.
 
