@@ -58,10 +58,15 @@ in a URL.
 
 Run `hug check app.py` before launching. An incomplete segment like
 `/books/id-{book_id}` produces `HUG-ROUTE-003`. A missing parameter
-produces `HUG-ROUTE-004` when the signature is known. A pattern such as
-`/books/{book_id}` also matches `/books/new`. Choose separate paths
-instead of relying on registration order. GET and POST can share the
-exact same pattern. Computed addresses require runtime review.
+produces `HUG-ROUTE-004` when the signature is known. For JSON operations,
+`/books/new` takes precedence over `/books/{book_id}` in either order.
+That selection precedes method dispatch. A request for an unsupported
+method on the fixed path gets 405 even if the broader path has a handler.
+Fixed documentation paths also take precedence. Different methods can
+share the same path spelling. Renamed captures and crossing patterns
+such as `/books/{id}` and `/{section}/new` conflict. Pages, streams and
+asset mounts retain exclusive matches. Computed addresses require runtime
+review.
 
 ## Review in an editor
 
