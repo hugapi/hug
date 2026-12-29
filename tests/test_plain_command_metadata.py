@@ -1,0 +1,107 @@
+"""Exercise explicit module commands through the installed launcher."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import HUG
+
+
+class PlainCommandMetadata(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "team.py").write_text(
+            """
+from __future__ import annotations
+from pathlib import Path
+from typing import Annotated
+import hug
+
+Path("imported").touch()
+
+@hug.cli()
+def choose(profile: Annotated[str, hug.Option("-p", env="TEAM_PROFILE")] = "d"):
+    return profile
+
+@hug.cli("order")
+def buy(item: Annotated[str, hug.Argument(help="Product name")],
+        count: Annotated[int, hug.Option("-c", prompt="How many")]):
+    Path("called").touch()
+    return [item, count]
+
+@hug.cli()
+def show(item: Annotated[str, hug.Argument(help="Item to show")]):
+    return item
+
+@hug.cli()
+def invalid(value: Annotated[str, hug.Argument(), hug.Option("-v")]):
+    Path("called").touch()
+
+@hug.cli()
+def legacy():
+    print("progress")
+""",
+            encoding="utf-8",
+        )
+
+    def cli(self, *args, profile=None, status=0):
+        env = dict(os.environ, HUG_PYTHON=sys.executable)
+        env.pop("TEAM_PROFILE", None)
+        env.pop("CI", None)
+        if profile is not None:
+            env["TEAM_PROFILE"] = profile
+        result = subprocess.run(
+            [HUG, *args],
+            env=env,
+            check=False,
+            cwd=self.root,
+            input="42\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, status, result)
+        if status:
+            self.assertEqual(result.stdout, "")
+            return result.stderr
+        return result.stdout
+
+    def test_explicit_values_override_environment_and_default(self):
+        args = ("run", "team.py", "choose")
+        self.assertEqual(self.cli(*args), "d\n")
+        self.assertEqual(self.cli(*args, profile="envv"), "envv\n")
+        for flags in (("-p", "z"), ("--profile=z",)):
+            self.assertEqual(self.cli(*args, *flags, profile="envv"), "z\n")
+
+    def test_help_and_static_check_are_inert(self):
+        self.cli("check", "team.py")
+        self.assertFalse((self.root / "imported").exists())
+        help_text = self.cli("run", "team.py", "choose", "-h")
+        self.assertIn("-p, --profile", help_text)
+        self.assertIn("[env TEAM_PROFILE]", help_text)
+        self.assertIn("Item to show", self.cli("run", "team.py", "show", "--help"))
+        self.assertIn("Product name", self.cli("run", "team.py", "order", "--help"))
+        self.assertFalse((self.root / "called").exists())
+
+    def test_pipe_does_not_prompt_and_invalid_value_can_be_corrected(self):
+        args = ("run", "team.py", "order", "tea")
+        for flags in ((), ("-c", "bad")):
+            error = self.cli(*args, *flags, status=2)
+            self.assertIn("count", error)
+            self.assertNotIn("How many", error)
+            self.assertFalse((self.root / "called").exists())
+        self.assertEqual(self.cli(*args, "-c2"), '["tea",2]\n')
+        self.assertTrue((self.root / "called").exists())
+
+    def test_conflicting_hints_are_rejected_only_when_selected(self):
+        error = self.cli("run", "team.py", "invalid", "text", status=2)
+        self.assertIn("value: declare only one Argument or Option", error)
+        self.assertFalse((self.root / "called").exists())
+
+    def test_legacy_stdout_is_unchanged(self):
+        self.assertEqual(self.cli("run", "team.py", "legacy"), "progress\nnull\n")

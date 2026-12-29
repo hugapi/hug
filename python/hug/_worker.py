@@ -652,6 +652,7 @@ def _application(
         action = "ui"
     if profile:
         from time import perf_counter_ns
+    signatures = {}
     try:
         if profile:
             before_import = perf_counter_ns()
@@ -800,6 +801,15 @@ def _application(
 
                     return run_group(target, [*name.split(" "), *args])
             selected = _select(target, action, name)
+            if action == "command":
+                from ._commands import _run, has_command_metadata
+
+                # Resolve postponed annotations once, only for the selected
+                # command. Reuse the signature whichever parser handles it.
+                function = selected[0][0]
+                sig = signatures[id(function)] = resolved_signature(function)
+                if has_command_metadata(sig):
+                    return _run(target, [name, *args], {}, False, sig)[0]
         site = prepare_site(target) if action in ("runtime", "dev") else None
         if action == "test":
             return _examples(target, selected[0][0], name)
@@ -827,7 +837,6 @@ def _application(
             if profile:
                 before_plans = perf_counter_ns()
             with planning():
-                signatures = {}
                 plans = []
                 destinations = tuple(
                     entry for _, entry in selected if entry and entry.kind == "page"

@@ -56,6 +56,34 @@ group to the command, then Hug acquires the command's explicit providers and
 calls the function. Put access checks in those providers or the application.
 A direct Python call skips CLI callbacks, provider injection and projection.
 
+## Use options in a single file
+
+Save this as `team.py`. Either `hug.Option` or `hug.Argument` on a parameter
+opts a plain `@hug.cli()` command into the same argument parsing, help and
+prompt rules as a group command.
+
+```python
+from typing import Annotated
+
+import hug
+
+
+@hug.cli()
+def greet(
+    name: Annotated[str, hug.Argument(help="Team member")],
+    profile: Annotated[str, hug.Option("-p", env="TEAM_PROFILE")] = "guest",
+):
+    return f"{name} ({profile})"
+```
+
+Run `hug run team.py greet --help` to see both spellings. With
+`TEAM_PROFILE=staff`, `hug run team.py greet Ada` prints `Ada (staff)`.
+Pass `-p guest` or `--profile guest` to override it. Help imports the file
+and leaves the handler uncalled. Static `hug check team.py` never imports it.
+
+Opting in also sends progress from `print()` to stderr. Commands without
+either marker keep their existing parsing, help and output behavior.
+
 ## Paths and root options
 
 Here is a standalone example for a console script named `files`.

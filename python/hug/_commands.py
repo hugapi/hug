@@ -62,10 +62,21 @@ def _named(kind, keyword, nullable, required):
     return keyword or not required or nullable or kind in ("strings", "records")
 
 
-def _plan(function, bridge, entry=None):
+def has_command_metadata(sig):
+    """Only explicit Option or Argument metadata opts a module command in."""
+    return any(
+        isinstance(item, (Option, Argument))
+        for param in sig.parameters.values()
+        if get_origin(param.annotation) is Annotated
+        for item in get_args(param.annotation)[1:]
+    )
+
+
+def _plan(function, bridge, entry=None, sig=None):
     from ._worker import _handler
 
-    sig = signature(function)
+    if sig is None:
+        sig = signature(function)
     hints = {}
     paths = set()
     params = []
@@ -134,9 +145,9 @@ def _plan(function, bridge, entry=None):
     return plan, options, shorts
 
 
-def _command_plan(entry, bridge):
+def _command_plan(entry, bridge, sig=None):
     try:
-        return _plan(entry.function, bridge, entry)
+        return _plan(entry.function, bridge, entry, sig)
     except (TypeError, ValueError, _native.PlanError) as error:
         raise _Usage(f"{entry.name}: {error}") from None
 
@@ -403,7 +414,7 @@ def _select(paths, args, prog, flags):
     return paths[prefix], args[len(prefix) :]
 
 
-def _dispatch(group, args, overrides, simulated):
+def _dispatch(group, args, overrides, simulated, sig):
     from ._registry import Group, bindings
     from ._worker import _print_command
 
@@ -449,7 +460,7 @@ def _dispatch(group, args, overrides, simulated):
                 raise _Usage("Set the root callback before registering commands.")
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
-        plan, options, shorts = _command_plan(entry, bridge)
+        plan, options, shorts = _command_plan(entry, bridge, sig)
         if args in (["--help"], ["-h"]):
             _help(plan, options, prog)
             return 0
@@ -506,7 +517,7 @@ def _dispatch(group, args, overrides, simulated):
     return _print_command(bridge, code, text, silent)
 
 
-def _run(group, args, overrides, simulated):
+def _run(group, args, overrides, simulated, sig=None):
     args = list(args)
     diagnostic = False
     while args and args[0] in ("--traceback", "--no-input"):
@@ -515,7 +526,7 @@ def _run(group, args, overrides, simulated):
         else:
             simulated = None
     try:
-        return _dispatch(group, args, overrides, simulated), None
+        return _dispatch(group, args, overrides, simulated, sig), None
     except (_Usage, _native.PlanError) as exc:
         print(f"{exc} Try --help.", file=sys.stderr)
         return 2, exc
