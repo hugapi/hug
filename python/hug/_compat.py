@@ -17,7 +17,7 @@ from ._response import FileResponse, _download
 _starting = ContextVar("hug_starting", default=False)
 
 
-def _middleware(namespace, hook, *, generator=False):
+def _middleware(namespace, hook, *, generator=False, response_function=False):
     if _starting.get():
         raise ValueError("Register middleware at module scope before startup.")
     if type(hook).__module__ == "falcon_require_https.middleware":
@@ -26,7 +26,7 @@ def _middleware(namespace, hook, *, generator=False):
         )
     from ._hooks import Hook
 
-    prepared = Hook(hook, generator=generator)
+    prepared = Hook(hook, generator=generator, response_function=response_function)
     namespace.setdefault("__hug_middleware__", []).append(prepared)
 
 
@@ -557,7 +557,9 @@ def response_middleware(api=None):
     def register(fn):
         from types import SimpleNamespace
 
-        _middleware(namespace, SimpleNamespace(process_response=fn))
+        _middleware(
+            namespace, SimpleNamespace(process_response=fn), response_function=True
+        )
         return fn
 
     return register

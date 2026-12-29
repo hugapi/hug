@@ -3627,6 +3627,55 @@ def other(request):return request.path
             self.assertFalse(thread.is_alive())
 
     def test_middleware_signatures(self):
+        import ast
+
+        from hug._surfaces import scan, select
+
+        source = """import hug
+@hug.reqresp_middleware()
+def around(request: str):
+    yield request
+"""
+        plan = scan(Path("hooks.py"), tree=ast.parse(source))
+        self.assertFalse(plan.incomplete)
+        for surface in ("run", "ui", "web", "tui", "serve"):
+            self.assertEqual(select(plan, surface).entries, [])
+
+        archived = ModuleType("archived_hooks")
+        with fixture_modules(archived):
+            exec(  # noqa: S102 - Hug 2 middleware fixture
+                """import hug
+@hug.request_middleware()
+def before(*args):
+    request,response=args
+    request.env["SERVER_NAME"]="Bacon"
+    return request
+
+@hug.response_middleware()
+def after(*args):
+    request,response,resource=args
+    response.set_header("Bacon","Yumm")
+    return response
+
+@hug.reqresp_middleware()
+def around(request):
+    request.env["MEET"]="Ham"
+    response,resource=yield request
+    response.set_header("Ham","Buu!!")
+    yield response
+
+@hug.get()
+def hello(request):
+    return [request.env["SERVER_NAME"], request.env["MEET"]]
+""",
+                vars(archived),
+            )
+            with hug.TestClient(archived, legacy_http=True) as client:
+                reply = client.get("/hello")
+                self.assertEqual(reply.json(), ["Bacon", "Ham"])
+                self.assertEqual(reply.headers["Bacon"], "Yumm")
+                self.assertEqual(reply.headers["Ham"], "Buu!!")
+
         mod = ModuleType("middleware_signatures")
         with fixture_modules(mod):
             api = hug.API(mod.__name__)
@@ -3635,6 +3684,7 @@ def other(request):return request.path
             @hug.request_middleware(api=api)
             def start(request, response=None):
                 seen.append(request.path)
+                request.env["checked"] = True
                 response.set_header("X-Id", "first")
 
             @hug.middleware_class(api=mod)
@@ -3664,7 +3714,8 @@ def other(request):return request.path
 
             exec(  # noqa: S102 - fixed fixture
                 """import hug
-@hug.get("/v/{n}")
+def checked(request):return request.env["checked"]
+@hug.get("/v/{n}",requires=checked)
 def read(n:int):
     if n<0:raise ValueError
     return n

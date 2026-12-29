@@ -244,6 +244,7 @@ def probe(key, old):
                 ]
             )
             response.set_header("X-After", response.get_header("X-Call"))
+            return response
 
         @hug.middleware_class()
         class Tracking:
@@ -259,9 +260,9 @@ def probe(key, old):
         @hug.reqresp_middleware()
         def around(request):
             events.append("open")
-            response, resource = yield
+            response, resource = yield request
             events.append(["sent", response.status, resource is not None])
-            yield
+            yield response
 
         @hug.get("/item/{n}")
         def item(n: int):

@@ -335,15 +335,21 @@ def call(fn, /, *args, **kwargs):
 class Request:
     def __init__(self, path, headers):
         self.path = path
-        self.env = {}
-        self.context = {}
+        self.context = _RequestContext()
+        self.env = self.context.env
         self.headers = {key.lower(): value for key, value in headers}
 
     def get_header(self, name, default=None):
         return self.headers.get(name.lower(), default)
 
 
-class _LegacyContext(dict):
+class _RequestContext(dict):
+    def __init__(self):
+        super().__init__()
+        self.env = {}
+
+
+class _LegacyContext(_RequestContext):
     """Per-request metadata stays out of the application mapping."""
 
     challenge = None
@@ -424,6 +430,8 @@ def guard(
         request.method = binding.kind.upper()
         if context is not None:
             request.context = context
+            if isinstance(context, _RequestContext):
+                request.env = context.env
         return request
 
     @contextmanager

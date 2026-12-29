@@ -263,6 +263,8 @@ def scan(path, *, tree=None, imported=None):
             "exception",
             "request_middleware",
             "response_middleware",
+            "reqresp_middleware",
+            "middleware_class",
             "sink",
             "not_found",
             "static",

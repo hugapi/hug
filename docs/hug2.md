@@ -435,11 +435,20 @@ the class instance is shared. For a single generator, use this pattern.
 ```python
 @hug.reqresp_middleware()
 def mark(request):
-    response, resource = yield
+    response, resource = yield request
     response.set_header("X-Result", str(response.status_code))
+    yield response
 ```
 
-Use synchronous hooks returning None. Raise `PermissionError` in a request
+Use synchronous hooks. Return None or pass through the original request
+or response. A generator can also use a bare yield and finish after setting
+headers. Use `request.env` for per-request application entries. It starts
+empty and does not contain server or process variables.
+
+Variadic hooks receive two request arguments, three response arguments
+or four arguments for a class response method. For optional arguments
+use `response` or `resp`, `resource` or `route`, and `req_succeeded`.
+Other optional parameters keep their defaults. Raise `PermissionError` in a request
 hook to deny dispatch. Put cleanup in a generator's `finally` block.
 Hug closes each generator on its own request, even on early rejection.
 Transport rejections can precede middleware. A denied request or an

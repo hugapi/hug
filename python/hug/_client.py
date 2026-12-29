@@ -413,6 +413,7 @@ class TestClient:
             from ._local import _LegacyContext
 
             request.context = _LegacyContext()
+            request.env = request.context.env
         public_cors = (
             unavailable is None
             and request.method == "GET"

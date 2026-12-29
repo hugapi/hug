@@ -58,7 +58,7 @@ class _Headers:
         self._status = response.status_code
 
 
-def _arity(fn, minimum, maximum):
+def _arity(fn, minimum, maximum, *, function=False):
     if fn is None:
         return 0
     if not callable(fn) or any(
@@ -89,11 +89,15 @@ def _arity(fn, minimum, maximum):
         names = (
             ({"response", "resp"},)
             if minimum == 1
-            else ({"resource"}, {"req_succeeded", "succeeded", "successful"})
+            else ({"resource", "route"}, {"req_succeeded", "succeeded", "successful"})
         )
         params = tuple(sig.parameters.values())
+        if any(p.kind == p.VAR_POSITIONAL for p in params[:size]):
+            return 3 if function else maximum
         while size < maximum and size < len(params):
             param = params[size]
+            if param.kind == param.VAR_POSITIONAL:
+                return 3 if function else maximum
             if (
                 param.kind not in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
                 or param.name.lstrip("_") not in names[size - minimum]
@@ -106,17 +110,17 @@ def _arity(fn, minimum, maximum):
     )
 
 
-def _check(value):
-    if value is not None:
+def _check(value, request, response):
+    if value is not None and value is not request and value is not response:
         if inspect.iscoroutine(value) or inspect.isgenerator(value):
             value.close()
         raise TypeError(
-            "Middleware must return None. Raise PermissionError in a request hook to deny access."
+            "Return None or the original request or response. Raise PermissionError in a request hook to deny access."
         )
 
 
 class Hook:
-    def __init__(self, source, *, generator=False):
+    def __init__(self, source, *, generator=False, response_function=False):
         self.source = source
         self.generator = generator
         if generator:
@@ -133,7 +137,7 @@ class Hook:
         self.before = getattr(source, "process_request", None)
         self.after = getattr(source, "process_response", None)
         self.inputs = _arity(self.before, 1, 2)
-        self.outputs = _arity(self.after, 2, 4)
+        self.outputs = _arity(self.after, 2, 4, function=response_function)
         if not (self.inputs or self.outputs):
             raise TypeError("Supply process_request or process_response middleware.")
 
@@ -153,11 +157,15 @@ class Invocation:
                     raise TypeError(
                         "Yield once before handling the response."
                     ) from None
-                _check(value)
+                _check(value, request, self.headers)
                 self.pending.append((hook, iterator))
                 continue
             if hook.inputs:
-                _check(hook.before(*(request, self.headers)[: hook.inputs]))
+                _check(
+                    hook.before(*(request, self.headers)[: hook.inputs]),
+                    request,
+                    self.headers,
+                )
             if hook.outputs:
                 self.pending.append((hook, None))
 
@@ -170,9 +178,9 @@ class Invocation:
                     value = iterator.send((self.headers, resource))
                 except StopIteration as end:
                     value = end.value
-                _check(value)
+                _check(value, self.request, self.headers)
             elif hook.outputs == 2:
-                _check(hook.after(self.request, response))
+                _check(hook.after(self.request, response), self.request, response)
             else:
                 args = (
                     self.request,
@@ -180,4 +188,4 @@ class Invocation:
                     resource,
                     response.status_code < 500,
                 )
-                _check(hook.after(*args[: hook.outputs]))
+                _check(hook.after(*args[: hook.outputs]), self.request, self.headers)
