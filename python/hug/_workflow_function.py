@@ -20,6 +20,8 @@ _PROJECTIONS = (
     "hex",
     "utf-8",
     "ascii",
+    "float",
+    "integer",
 )
 
 
@@ -139,7 +141,6 @@ def draft(source, message):
         raise ValueError("Choose a public field name.")
     notes = []
     encoding = projection if projection in ("hex", "utf-8", "ascii") else None
-    annotation, expression = _result("", notes, encoding, projection, field)
     lines = source.split("\n")
     params = []
     defaults = {}
@@ -180,9 +181,8 @@ def draft(source, message):
     signature = ", ".join(params)
     if len(signature) > 60:
         signature = "\n    " + ",\n    ".join(params) + ",\n"
-    returns = f" -> {annotation}" if annotation else ""
     body = "\n".join(lines[split + 1 :]).rstrip()
-    if runner or projection == "image":
+    if runner or projection in ("image", "float", "integer"):
         header.append("import builtins as _builtins")
     if runner:
         # Check before any recorded step creates an awaitable or changes state.
@@ -193,6 +193,31 @@ def draft(source, message):
             '    raise _builtins.RuntimeError("Use asyncio.to_thread from a running event loop.")\n'
             + body
         )
+    if projection in ("float", "integer"):
+        # Some complex scalars implement float() by discarding the imaginary part.
+        kind = "Real" if projection == "float" else "Integral"
+        header.append(f"from numbers import {kind} as _{kind}")
+        body += (
+            f"\nif _builtins.isinstance({result}, _builtins.bool) or "
+            f"not _builtins.isinstance({result}, _{kind}):"
+            f'\n    raise _builtins.TypeError("Expected a non-boolean numbers.{kind} result.")'
+        )
+        if projection == "float":
+            header.append("from math import isfinite as _isfinite")
+            body += (
+                "\n# float() may run custom code and lose precision."
+                f"\n_number = _builtins.float({result})"
+                "\nif not _isfinite(_number):"
+                '\n    raise _builtins.ValueError("Expected a finite float result.")'
+            )
+            annotation, expression = "float", "_number"
+        else:
+            header.append("from operator import index as _index")
+            notes.append("index() may run custom code. It does not truncate fractions.")
+            annotation, expression = "int", "_index({})"
+    else:
+        annotation, expression = _result("", notes, encoding, projection, field)
+    returns = f" -> {annotation}" if annotation else ""
     if projection == "image":
         # Public JSON arrays compare to Python lists in a seven-adapter fixture.
         # A grayscale pixel remains an integer. An empty image has no sample.
