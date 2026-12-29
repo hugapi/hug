@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `d68135b87e655ea505fab699ed39c8731db67f90`. Both remain drafts.
+at HOPE revision `480dcc1a9f032a41835d068969d4c9afe0b84a68`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -31,7 +31,13 @@ selects a backend, reviewed interface and configuration validator. Run
 require runtime verification. The [tool tests](extensions/tasks/tests/test_plans.py)
 exercise `hug mcp --extension hug-tasks --preview` and SDK calls against
 a named plan without disclosing arguments. The [observer page](extensions/tasks/examples/dashboard/overview.py)
-uses a read-only widget in Flutter and the terminal. Native and browser Studio show
+uses a read-only widget in Flutter and the terminal. The [live page](extensions/tasks/examples/dashboard/live.py)
+uses a one-second table refresh with separate permission checks for listing,
+inspection and events. Run `python flutter/check_task_activity.py "$(command -v hug)" DIR`
+with the unpacked task source as DIR. This exercises two Chromium clients.
+Use the system AT-SPI Python with `--desktop` for isolated native Linux.
+The [PTY test](tests/test_tui_pty.py) exercises the same revocation during
+a live job. Native and browser Studio show
 declared documentation in [F8 panels](designer/tests/test_extension_panels.py).
 The [Flutter Studio rehearsal](designer/flutter/rehearse_panels.py) checks
 the project dialog before and after extension removal on a separate build.
@@ -51,9 +57,11 @@ Install the matching development core before updating the task wheel.
 fractions only to subscribers. The SDK test waits for the observer before
 completing the job. The [cancellation regression](tests/test_mcp.py)
 checks that a second call can run in the same session after the first
-handler leaves its cleanup block. Cross-host scheduling, multi-tenant operation and live
-progress display in every client remain open. These changes have local
-evidence only.
+handler leaves its cleanup block. Successful calls also leave inherited
+contexts usable without late notifications. Cross-host scheduling and
+multi-tenant operation remain unverified. The live page samples progress.
+Use event replay for full history. Named service dashboards return
+snapshots on demand. These changes have local evidence only.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 

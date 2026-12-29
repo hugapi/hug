@@ -384,6 +384,13 @@ data contracts in core and browser automation as a test extra. Evaluate
 hug-sites against the static-sites branch after a public export and asset
 contract exists. Moving paths alone would leave private dependencies.
 
+A task dashboard is an application of existing page and tool contracts.
+Its [live table](extensions/tasks/examples/dashboard/live.py) uses periodic
+reads. Queue state and the current attempt's latest fraction come from
+one SQLite snapshot. An observer needs separate list, inspect and event
+permissions on each read. Refreshing the view never renews a lease,
+resumes a job or authorizes a retry. Use per-job event offsets for replay.
+
 For extension commands, `hug.extensions.project_plan(command, name)`
 reads named calls under `[tool.hug.commands.COMMAND.NAME]`. It returns
 dependency order and the declared positional arguments. A static preview
