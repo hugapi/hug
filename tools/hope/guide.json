@@ -242,5 +242,13 @@
   "managed-effects": {
     "purpose": "Review managed operations, handler selection and approval before a write.",
     "next": "Compare a changed checkout amount against a single-use grant, then reconcile the journal after a crash."
+  },
+  "local-interaction": {
+    "purpose": "Compose a public document while preserving the ordinary function and rejecting incompatible versions.",
+    "next": "Check cold restart and cancellation in both renderers."
+  },
+  "renderer-extensions": {
+    "purpose": "Deny undeclared host capabilities and require exact input types.",
+    "next": "Compare the installed extension with a host that denies its binding."
   }
 }

@@ -14,6 +14,10 @@ def main(args):
         args = args[:-1]
     if not args or args[-1] not in ("--web", "--native"):
         raise StudioError("Reinstall matching hug and hug studio packages.")
+    if args[:1] == ["--surface"] and args[-1] == "--web":
+        from .surface import launch
+
+        return launch(no_open)
     return run(args[:-1], web=args[-1] == "--web", no_open=no_open)
 
 

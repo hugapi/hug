@@ -99,6 +99,9 @@ def build(project, output, controls, platform):
     shutil.copyfile(
         controls.with_name("tool_browser.dart"), project / "lib/tool_browser.dart"
     )
+    shutil.copyfile(
+        controls.with_name("image_proof.dart"), project / "lib/image_proof.dart"
+    )
     shutil.copyfile(controls, project / "lib/controls.dart")
     shutil.copyfile(controls.with_name("pipe.dart"), project / "lib/pipe.dart")
     for image in ("logo.png", "icon.png"):
@@ -184,6 +187,7 @@ def main():
         parser.error("The studio lib/main.dart source is missing.")
     if (
         not args.controls.is_file()
+        or not args.controls.with_name("image_proof.dart").is_file()
         or not args.controls.with_name("pipe.dart").is_file()
         or not args.controls.with_name("tool_browser.dart").is_file()
         or not args.controls.with_name("appearance.dart").is_file()

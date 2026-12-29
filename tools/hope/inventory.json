@@ -992,5 +992,31 @@
       "Review and rehearsal",
       "Alternatives and acceptance work"
     ]
+  },
+  "local-interaction": {
+    "title": "Local Interaction",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "966e22357b76c85da0f6972db5422b9514c1fff3",
+    "path": "drafts/HOPE-9999--Local-Interaction.md",
+    "sha256": "45ca55cf3446a1545e40ea9c39b0f61c803cdb6f1f76c57e9757270a9371c596",
+    "sections": [
+      "Drag a plan while disconnected",
+      "Ownership",
+      "Authority and evidence"
+    ]
+  },
+  "renderer-extensions": {
+    "title": "Renderer Extensions",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "966e22357b76c85da0f6972db5422b9514c1fff3",
+    "path": "drafts/HOPE-9999--Renderer-Extensions.md",
+    "sha256": "e82f28847145df70375d1b06e353f49016b22e2de7403a8b40f4b90c632258f5",
+    "sections": [
+      "Install a separate renderer",
+      "Boundaries",
+      "Distribution tests"
+    ]
   }
 }

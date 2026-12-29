@@ -173,5 +173,15 @@
     "priority": "P1",
     "conflict": "Discovery and simulation cannot account for arbitrary Python I/O.",
     "decision": "Report declared operations, possible paths and runtime attempts separately. Require explicit simulators and trusted approvals."
+  },
+  "local-interaction": {
+    "priority": "P1",
+    "conflict": "A client declaration cannot establish runtime authority.",
+    "decision": "Keep private data and durable effects outside the public tree."
+  },
+  "renderer-extensions": {
+    "priority": "P1",
+    "conflict": "A client declaration cannot establish runtime authority.",
+    "decision": "Require explicit host binding even when an extension package is installed."
   }
 }

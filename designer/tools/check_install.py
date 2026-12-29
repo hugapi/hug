@@ -82,6 +82,7 @@ def verify_editor(wheel):
     record = f"{info}/RECORD"
     script = f"hug_studio-{version}.data/scripts/hug-studio{SUFFIX}"
     sources = {
+        "hug_studio/surface.html": DESIGNER / "hug_studio/surface.html",
         "hug_studio/icon.png": DESIGNER / "hug_studio/icon.png",
         "hug_studio/logo.png": DESIGNER / "hug_studio/logo.png",
         "hug_studio/__init__.py": DESIGNER / "hug_studio/__init__.py",
@@ -89,6 +90,7 @@ def verify_editor(wheel):
         **{
             f"hug_studio/{part}.py": DESIGNER / f"hug_studio/{part}.py"
             for part in (
+                "surface",
                 "desktop",
                 "canvas",
                 "overview",
