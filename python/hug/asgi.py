@@ -1,4 +1,4 @@
-"""Optional, buffered asyncio ASGI adapter for explicitly registered APIs."""
+"""Optional, bounded asyncio ASGI adapter for explicitly registered APIs."""
 
 import asyncio
 import re
@@ -14,7 +14,7 @@ async def _reply(send, status, headers=(), body=b""):
     await send({"type": "http.response.body", "body": body})
 
 
-def _target(scope):
+def _target(scope, prefix=""):
     path = scope["path"]
     raw = scope.get("raw_path")
     if any(
@@ -32,16 +32,33 @@ def _target(scope):
         or "?" in target
         or "#" in target + query
         or unquote(target, errors="strict") != path
-        or scope.get("root_path")
+        or scope.get("root_path", "") != prefix
+        or prefix
+        and not target.startswith(prefix + "/")
     ):
         raise ValueError("Expected an unmounted local path.")
-    return target + ("?" + query if query else "")
+    return target[len(prefix) :] + ("?" + query if query else "")
 
 
 class Application:
     """Serve one Hug module or group per asyncio lifespan, behind an exact host."""
 
-    def __init__(self, app, *, host: str, websockets=None, after_response=None):
+    def __init__(
+        self,
+        app,
+        *,
+        host: str,
+        websockets=None,
+        after_response=None,
+        prefix="",
+        default_version=None,
+        negotiation=None,
+    ):
+        self._negotiation = negotiation
+        if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
+            raise ValueError("Use an absolute mount prefix without a trailing slash.")
+        self._prefix = prefix
+        self._default_version = default_version
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
@@ -69,7 +86,7 @@ class Application:
         for route in bindings(self._app):
             if not route.http:
                 continue
-            if route.kind not in _HTTP or any(
+            if route.kind not in (*_HTTP, "stream") or any(
                 source == "header" and key.lower() in ("host", "origin")
                 for source, key in route.inputs.values()
             ):
@@ -81,7 +98,11 @@ class Application:
                 )
                 return
         self._pool = ThreadPoolExecutor(max_workers=1)
-        self._client = TestClient(self._app)
+        self._client = TestClient(
+            self._app,
+            default_version=self._default_version,
+            negotiation=self._negotiation,
+        )
         try:
             try:
                 await loop.run_in_executor(self._pool, self._client.__enter__)
@@ -133,7 +154,19 @@ class Application:
                 origins.append(value.lower())
             else:
                 pairs.append((name.decode("ascii"), value.decode("ascii")))
-        if hosts != [self._host] or origins and origins != [b"http://" + self._host]:
+        from .middleware import allowed
+
+        if hosts != [self._host] or len(origins) > 1:
+            raise PermissionError
+        if (
+            origins
+            and origins != [b"http://" + self._host]
+            and scope["type"] == "http"
+            and allowed(self._app, origins[0].decode("ascii"))
+        ):
+            pairs.append(("origin", origins[0].decode("ascii")))
+            return pairs
+        if origins and origins != [b"http://" + self._host]:
             raise PermissionError
         # The native in-process transport uses a fixed local authority.
         # Only translate after checking both external values above.
@@ -155,7 +188,7 @@ class Application:
             if scope.get("scheme", scheme) != scheme:
                 raise PermissionError
             headers = self._headers(scope)
-            target = _target(scope)
+            target = _target(scope, self._prefix)
             if target is None or len(target) > 8192:
                 status = 414
             elif not self._ready or self._active >= 16:
@@ -205,8 +238,41 @@ class Application:
         method = scope["method"]
         if not re.fullmatch("[A-Z]+", method):
             return await _reply(send, 400)
+        loop = asyncio.get_running_loop()
+        started = False
+        stopped = False
+
+        async def deliver(item):
+            nonlocal started
+            if stopped:
+                raise BrokenPipeError
+            async with asyncio.timeout(10):
+                if isinstance(item, list):
+                    started = True
+                    fields = [(k.encode("ascii"), v.encode("latin1")) for k, v in item]
+                    await send(
+                        {
+                            "type": "http.response.start",
+                            "status": 200,
+                            "headers": fields,
+                        }
+                    )
+                else:
+                    await send(
+                        {"type": "http.response.body", "body": item, "more_body": True}
+                    )
+
+        def emit(item):
+            # Wait for downstream backpressure before polling the native stream.
+            asyncio.run_coroutine_threadsafe(deliver(item), loop).result()
+
         request = self._pool.submit(
-            self._client.request, method, target, headers=headers, content=bytes(body)
+            self._client.request,
+            method,
+            target,
+            headers=headers,
+            content=bytes(body),
+            _emit=emit,
         )
         future = asyncio.wrap_future(request)
         self._pending.add(future)
@@ -215,13 +281,19 @@ class Application:
             response = await asyncio.shield(future)
         except asyncio.CancelledError:
             # Skip queued calls. Running callbacks cannot be interrupted.
+            stopped = True
             request.cancel()
             future.add_done_callback(_observe)
             raise
         except ValueError:
             return await _reply(send, 400)
         except OSError:
+            if started:
+                raise
             return await _reply(send, 500)
+        if started:
+            await send({"type": "http.response.body", "body": b""})
+            return
         fields = [
             (k.lower().encode("ascii"), v.encode("latin1"))
             for k, v in response.headers.raw_items()

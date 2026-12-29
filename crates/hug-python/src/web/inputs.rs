@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct Locations {
+    pub(super) api_key: bool,
     fields: BTreeMap<String, Location>,
     pub(super) body: Option<String>,
 }
@@ -28,6 +29,7 @@ impl App {
     ) -> PyResult<()> {
         self.plan.validate_route(path).map_err(PlanError::new_err)?;
         let function = self.function.bind(py);
+        self.http_inputs.api_key = function.hasattr("__hug_api_key__")?;
         let Some(declared) = function.getattr_opt("__hug_http_inputs__")? else {
             return Ok(());
         };

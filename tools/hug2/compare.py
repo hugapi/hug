@@ -1,0 +1,194 @@
+"""Run trusted archived examples with network access disabled, under both interpreters."""
+
+import ast
+import hashlib
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+BASE = "c588961850408aa1956296125e0132acd9fd84d7"
+HERE = Path(__file__).resolve()
+CASES = {
+    "happy_birthday": [
+        ("/happy_birthday", {"name": "HUG", "age": "1"}),
+        ("/happy_birthday", {"name": "HUG", "age": "x"}),
+    ],
+    "write_once": [("/top_post", {})],
+    "authentication": [
+        ("/authenticated", {}),
+        (
+            "/authenticated",
+            {"headers": {"Authorization": "Basic VXNlcjE6bXlwYXNzd29yZA=="}},
+        ),
+    ],
+    "versioning": [("/v1/echo", {"text": "hello"}), ("/v3/echo", {"text": "hello"})],
+    "file_upload_example": [
+        (
+            "/upload",
+            {
+                "headers": {"Content-Type": "multipart/form-data; boundary=demo"},
+                "body": b'--demo\r\nContent-Disposition: form-data; name="sample"; filename="a"\r\nContent-Type: application/octet-stream\r\n\r\nabc\r\n--demo--\r\n',
+            },
+        )
+    ],
+    "image_serve": [("/image.png", {})],
+    "cors_middleware": [("/demo", {"headers": {"Origin": "https://app.example"}})],
+    "cors_per_route": [("/cors_supported", {})],
+    "override_404": [("/missing", {})],
+    "sink_example": [("/all/hello", {})],
+    "cli_object": [],
+    "multiple_files/api": [("/part1", {})],
+    "sqlalchemy_example/demo/app": [("/hello", {})],
+    "marshmallow_example": [
+        ("/dateadd", {"value": "2020-01-01T10:00:00", "addend": "1"})
+    ],
+    "static_serve": [("/static/a/hi.txt", {})],
+    "streaming_movie_server/movie_server": [("/watch", {})],
+}
+
+
+def probe(key, old):
+    if old:
+        sys.path.insert(0, os.getcwd())
+    import requests
+
+    import hug
+
+    def offline(event, args):
+        if event in ("socket.connect", "socket.getaddrinfo"):
+            raise RuntimeError("external access disabled")
+
+    sys.addaudithook(offline)
+    if key == "local":
+
+        @hug.local()
+        def add(a: int, b: int):
+            return a + b
+
+        return [add("1", "2"), add("x", "2"), add()]
+    path = Path("examples", key + ".py").resolve()
+    os.chdir(path.parent)
+    sys.path.insert(
+        0, str(path.parent.parent if key.endswith("demo/app") else path.parent)
+    )
+    module = importlib.import_module(
+        "demo.app" if key.endswith("demo/app") else path.stem
+    )
+    if key == "cli_object":
+        return (
+            hug.test.cli(module.GIT.push)
+            if old
+            else hug.CliRunner(module.API.group).invoke(["push"]).stdout.strip()
+        )
+    results = []
+    with patch.object(
+        requests,
+        "get",
+        return_value=SimpleNamespace(
+            content=b"<tr class='athing'><a href='x'>fixture</a>"
+        ),
+    ) as get:
+        if key == "write_once":
+            results.append(module.top_post())
+        for path, kwargs in CASES[key]:
+            method = "post" if "body" in kwargs else "get"
+            r = getattr(hug.test, method)(module, path, **kwargs)
+            body = r.data
+            if isinstance(body, bytes):
+                body = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            results.append(
+                [
+                    int(str(r.status).split()[0]),
+                    body,
+                    {
+                        k.lower(): v
+                        for k, v in r.headers_dict.items()
+                        if k.lower()
+                        in (
+                            "content-type",
+                            "access-control-allow-origin",
+                            "www-authenticate",
+                            "location",
+                        )
+                    },
+                ]
+            )
+        if key == "write_once":
+            results.append(get.call_count)
+    return results
+
+
+def inventory(root):
+    files = {
+        str(p.relative_to(root)): len(p.read_bytes().splitlines())
+        for p in sorted((root / "examples").rglob("*"))
+        if p.is_file()
+    }
+    api = {}
+    for p in sorted((root / "hug").rglob("*.py")):
+        names = set()
+        for node in ast.parse(p.read_bytes()).body:
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.add(node.name)
+                if isinstance(node, ast.ClassDef):
+                    names.update(
+                        node.name + "." + f.name
+                        for f in node.body
+                        if isinstance(f, ast.FunctionDef) and not f.name.startswith("_")
+                    )
+            if isinstance(node, ast.Assign):
+                names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            if isinstance(node, ast.ImportFrom):
+                names.update(a.asname or a.name for a in node.names)
+        api[str(p.relative_to(root))] = sorted(
+            n for n in names if not n.startswith("_")
+        )
+    return {"revision": BASE, "lines": files, "public_candidates": api}
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(
+            ["tar", "-x", "-C", tmp],
+            input=subprocess.check_output(["git", "archive", BASE]),
+            check=True,
+        )
+        report = inventory(root)
+        report["cases"] = {}
+        for key in ["local", *CASES]:
+            pair = []
+            for exe, mode in [(sys.argv[1], "old"), (sys.executable, "new")]:
+                p = subprocess.run(
+                    [exe, "-IB", HERE, key, mode],
+                    check=False,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                pair.append(
+                    {"error": p.stderr.strip().splitlines()[-1]}
+                    if p.returncode
+                    else json.loads(p.stdout.splitlines()[-1])
+                )
+            report["cases"][key] = {
+                "oracle": pair[0],
+                "candidate": pair[1],
+                "match": pair[0] == pair[1] and not isinstance(pair[0], dict),
+            }
+        print(json.dumps(report, indent=2))
+        return int(any(not case["match"] for case in report["cases"].values()))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3:
+        print(json.dumps(probe(sys.argv[1], sys.argv[2] == "old")))
+    else:
+        sys.exit(main())

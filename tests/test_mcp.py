@@ -207,6 +207,10 @@ class MCP(unittest.TestCase):
                     greet.name, greet.inputSchema["examples"][0]
                 )
                 self.assertEqual(answer.structuredContent, {"result": "Hi Ada"})
+                import hug
+
+                reply = await hug.use.MCP(client).request("greet", name="Ada")
+                self.assertEqual((reply.status_code, reply.data), (200, "Hi Ada"))
                 self.assertTrue(
                     (
                         await client.call_tool(

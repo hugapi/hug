@@ -7,6 +7,19 @@ at the terminal for the offline guide.
 
 from typing import TYPE_CHECKING
 
+from . import authentication, directives, types
+from . import authentication as auth
+from ._compat import (
+    API,
+    exception,
+    extend_api,
+    not_found,
+    request_middleware,
+    response_middleware,
+    sink,
+    static,
+)
+from ._compat import object_routes as object
 from ._components import (
     Email,
     File,
@@ -36,6 +49,7 @@ from ._invariants import (
     requires_positive,
 )
 from ._lifespan import lifespan
+from ._local import call, context_factory, delete_context, local
 from ._pages import HTML as html
 from ._postconditions import ensure
 from ._references import Reference
@@ -61,11 +75,16 @@ from ._registry import (
     ui,
     web,
 )
-from ._response import FileResponse, Response, redirect
+from ._response import FileResponse, Response, redirect, redirect_to
 from ._table_proof import preview_table
 from ._unique import Unique
+from .directives import directive
+from .types import create as type
+
+redirect.to = redirect_to
 
 __all__ = [
+    "API",
     "UNSET",
     "Argument",
     "Busy",
@@ -87,11 +106,20 @@ __all__ = [
     "TextArea",
     "Unique",
     "assets",
+    "auth",
+    "authentication",
+    "call",
     "cli",
     "column",
+    "context_factory",
     "delete",
+    "delete_context",
+    "directive",
+    "directives",
     "ensure",
     "example",
+    "exception",
+    "extend_api",
     "form",
     "get",
     "head",
@@ -100,9 +128,12 @@ __all__ = [
     "image",
     "lifespan",
     "link",
+    "local",
     "mcp",
     "mount",
     "not_before",
+    "not_found",
+    "object",
     "openapi",
     "options",
     "page",
@@ -115,16 +146,22 @@ __all__ = [
     "pwa",
     "redirect",
     "refresh",
+    "request_middleware",
     "require",
     "required_if",
     "requires_positive",
+    "response_middleware",
     "route",
     "row",
+    "sink",
     "site",
+    "static",
     "stream",
     "table",
     "text",
     "tui",
+    "type",
+    "types",
     "ui",
     "web",
 ]
@@ -160,7 +197,18 @@ else:
             from ._openapi import openapi
 
             return openapi
-        if name in ("docs", "library", "schedule", "store", "tui"):
+        if name in (
+            "test",
+            "use",
+            "output_format",
+            "input_format",
+            "middleware",
+            "docs",
+            "library",
+            "schedule",
+            "store",
+            "tui",
+        ):
             from importlib import import_module
 
             return import_module("." + name, __name__)

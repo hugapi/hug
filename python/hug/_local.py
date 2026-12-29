@@ -1,0 +1,353 @@
+"""Explicit managed Python calls with ordinary Python argument binding."""
+
+import inspect
+import sys
+from contextlib import ExitStack, contextmanager
+from functools import wraps
+
+from ._invariants import evaluate, requirements
+from ._signatures import signature
+from .types import convert
+
+
+def _hook(name):
+    def register():
+        namespace = sys._getframe(1).f_globals
+
+        def declare(fn):
+            namespace[name] = fn
+            return fn
+
+        return declare
+
+    return register
+
+
+context_factory = _hook("__hug_context_factory__")
+delete_context = _hook("__hug_delete_context__")
+
+
+def hooks(value):
+    return (
+        ()
+        if value is None
+        else tuple(value)
+        if isinstance(value, (tuple, list))
+        else (value,)
+    )
+
+
+def raw(fn):
+    target = getattr(fn, "__func__", fn)
+    if getattr(target, "__hug_local__", None) is not target:
+        return fn
+    original = target.__wrapped__
+    return original.__get__(fn.__self__) if inspect.ismethod(fn) else original
+
+
+def _supply(fn, values, *args):
+    params = inspect.signature(fn).parameters
+    if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
+        values = {k: v for k, v in values.items() if k in params}
+    result = fn(*args, **values)
+    if inspect.isawaitable(result):
+        if inspect.iscoroutine(result):
+            result.close()
+        raise TypeError("Use synchronous directives and requirements.")
+    return result
+
+
+@contextmanager
+def _invocation(
+    fn,
+    args,
+    kwargs,
+    *,
+    directives,
+    validate,
+    version,
+    requires,
+    transform,
+    output,
+    on_invalid,
+    output_invalid,
+    raise_on_invalid,
+    map_params,
+):
+    if getattr(fn, "__hug_provider_inputs__", False):
+        raise PermissionError("Use hug.use.Local for routes with providers.")
+    sig = signature(fn)
+    result_hint = sig.return_annotation
+    if transform is None and result_hint is not sig.empty:
+        from typing import Any, get_origin
+
+        if hasattr(result_hint, "dump"):
+            transform = result_hint.dump
+        elif (
+            result_hint is not Any
+            and not get_origin(result_hint)
+            and callable(result_hint)
+            and (
+                not isinstance(result_hint, type)
+                or result_hint in (int, str, float, bool)
+            )
+        ):
+            transform = result_hint
+    named = {}
+    for k, v in kwargs.items():
+        name = map_params.get(k, k)
+        if name in named:
+            raise TypeError(f"Multiple values for {name}")
+        named[name] = v
+    bound = sig.bind_partial(*args, **named)
+    module = sys.modules.get(fn.__module__) or inspect.getmodule(fn)
+    if module is None:
+        raise ValueError("Load the declaring module before managed invocation.")
+    factory = vars(module).get("__hug_context_factory__")
+    delete = vars(module).get("__hug_delete_context__")
+    info = {"api": module, "api_version": version, "interface": fn}
+    context = _supply(factory, info) if factory else {}
+    info.update(context=context)
+    outcome = {}
+    try:
+        with ExitStack() as stack:
+            for check in getattr(fn, "__hug_checks__", ()):
+                denied = _supply(
+                    check,
+                    {
+                        "request": None,
+                        "response": None,
+                        "context": context,
+                        "module": module,
+                    },
+                )
+                if denied is False:
+                    raise PermissionError
+                if denied and denied is not True:
+                    outcome["lacks_requirement"] = denied
+                    yield None, denied, output
+                    return
+            errors = {}
+            for name, p in sig.parameters.items():
+                hint = p.annotation
+                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                    continue
+                if getattr(hint, "directive", False):
+                    if directives and name not in bound.arguments:
+                        value = _supply(
+                            hint, info, *(() if p.default is p.empty else (p.default,))
+                        )
+                        bound.arguments[name] = value
+                        if hasattr(value, "cleanup"):
+
+                            def cleanup(kind, exc, tb, obj=value):
+                                obj.cleanup(exception=exc)
+
+                            stack.push(cleanup)
+                elif validate and name in bound.arguments:
+                    try:
+                        bound.arguments[name] = convert(
+                            hint, bound.arguments[name], context
+                        )
+                    except Exception as error:
+                        if raise_on_invalid:
+                            raise
+                        errors[name] = error.args[0] if error.args else str(error)
+                if validate and name not in bound.arguments and p.default is p.empty:
+                    errors[name] = f"Required parameter '{name}' not supplied"
+            if not errors and callable(validate):
+                errors = validate(bound.arguments)
+            if errors:
+                invalid = {"errors": errors}
+                if on_invalid:
+                    invalid = on_invalid(invalid)
+                outcome["errors"] = invalid
+                yield (
+                    None,
+                    invalid,
+                    output_invalid if output_invalid is not None else output,
+                )
+                return
+            evaluate(
+                requirements(fn),
+                lambda k: bound.arguments.get(k, sig.parameters[k].default),
+            )
+            from ._postconditions import guarantees, postconditions
+
+            if guarantees(fn):
+                from ._projection import compile_result
+
+                ensure = postconditions(
+                    fn, sig, [(n, "scalar") for n in sig.parameters], None, {}
+                )
+                project = compile_result(sig.return_annotation)
+                step = transform
+
+                def transform(value):
+                    ensure(project(value), bound.args, bound.kwargs)
+                    return step(value) if step else value
+
+            yield bound, transform, output
+    except BaseException as exc:
+        outcome["exception"] = exc
+        raise
+    finally:
+        if delete:
+            _supply(delete, outcome, context)
+
+
+def local(
+    *,
+    skip_directives=None,
+    directives=True,
+    validate=True,
+    version=None,
+    requires=None,
+    transform=None,
+    output=None,
+    on_invalid=None,
+    output_invalid=None,
+    raise_on_invalid=False,
+    map_params=None,
+):
+    options = locals().copy()
+    if not all(callable(check) for check in hooks(requires)):
+        raise TypeError("Use callable requirements.")
+    if options.pop("skip_directives") is not None:
+        options["directives"] = not skip_directives
+    options["map_params"] = dict(map_params or {})
+
+    def decorate(fn):
+        if raw(fn) is not fn:
+            raise TypeError("Use one @hug.local() per function.")
+        if transform is not None and on_invalid is None:
+            options["on_invalid"] = transform
+
+        def prepare(args, kwargs):
+            return _invocation(fn, args, kwargs, **options)
+
+        if inspect.iscoroutinefunction(fn):
+
+            @wraps(fn)
+            async def wrapper(*args, **kwargs):
+                with prepare(args, kwargs) as (bound, step, formatter):
+                    if bound is None:
+                        value = step
+                    else:
+                        value = await fn(*bound.args, **bound.kwargs)
+                        if step:
+                            value = step(value)
+                return formatter(value) if formatter else value
+        else:
+
+            @wraps(fn)
+            def wrapper(*args, **kwargs):
+                with prepare(args, kwargs) as (bound, step, formatter):
+                    if bound is None:
+                        value = step
+                    else:
+                        value = fn(*bound.args, **bound.kwargs)
+                        if step:
+                            value = step(value)
+                return formatter(value) if formatter else value
+
+        if requires is not None:
+            fn.__hug_checks__ = getattr(fn, "__hug_checks__", ()) + hooks(requires)
+        wrapper.__hug_local__ = wrapper
+        wrapper.raw = fn
+        return wrapper
+
+    return decorate
+
+
+def call(fn, /, *args, **kwargs):
+    return (local()(fn) if raw(fn) is fn else fn)(*args, **kwargs)
+
+
+class Request:
+    def __init__(self, path, headers):
+        self.path = path
+        self.context = {}
+        self.headers = {key.lower(): value for key, value in headers}
+
+    def get_header(self, name, default=None):
+        return self.headers.get(name.lower(), default)
+
+
+def guard(handler, fn, binding, injections):
+    """Apply the same requirements before any provider or handler runs."""
+    checks = getattr(fn, "__hug_checks__", ())
+    if not checks and not injections:
+        return handler
+    module = sys.modules.get(fn.__module__)
+    api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
+    if api_key and (
+        len(checks) != 1 or binding is None or not binding.http or binding.provide
+    ):
+        raise ValueError("Use API key authentication alone on an HTTP operation.")
+
+    def checked(authorization=None, /, *args, **kwargs):
+        request = Request(
+            getattr(binding, "name", ""),
+            [("x-api-key" if api_key else "authorization", authorization)],
+        )
+        factory = vars(module).get("__hug_context_factory__") if module else None
+        delete = vars(module).get("__hug_delete_context__") if module else None
+        context = (
+            _supply(
+                factory,
+                {
+                    "api": module,
+                    "api_version": getattr(binding, "version", None),
+                    "interface": fn,
+                },
+            )
+            if factory
+            else request.context
+        )
+        with ExitStack() as stack:
+            if delete:
+
+                def release(kind, exc, tb):
+                    _supply(delete, {"exception": exc}, context)
+
+                stack.push(release)
+            return execute(stack, context, request, authorization, args, kwargs)
+
+    def execute(stack, context, request, authorization, args, kwargs):
+        for check in checks:
+            denied = _supply(
+                check,
+                {
+                    "request": request,
+                    "response": None,
+                    "context": context,
+                    "module": module,
+                },
+            )
+            if denied is False or (denied and denied is not True):
+                raise PermissionError
+        with ExitStack() as directives:
+            for p in injections:
+                info = {
+                    "api": module,
+                    "api_version": getattr(binding, "version", None),
+                    "interface": fn,
+                    "request": request,
+                    "context": context,
+                }
+                value = _supply(
+                    p.annotation, info, *(() if p.default is p.empty else (p.default,))
+                )
+                kwargs[p.name] = value
+                if hasattr(value, "cleanup"):
+
+                    def cleanup(kind, exc, tb, obj=value):
+                        obj.cleanup(exception=exc)
+
+                    directives.push(cleanup)
+            return handler(authorization, *args, **kwargs)
+
+    if api_key:
+        checked.__hug_api_key__ = True
+    return checked

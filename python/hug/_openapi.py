@@ -48,8 +48,15 @@ def _inputs(entry, plan, result):
             op["responses"]["400"]["description"] = "Invalid JSON body or arguments"
 
     cases = [case for case in examples(entry.function) if case.kind != "raises"]
+    from urllib.parse import parse_qs
+
+    if entry.deprecated:
+        op["deprecated"] = True
+    query_examples = parse_qs(entry.examples or "", max_num_fields=100)
     for param in op.get("parameters", ()):
         name = param["name"]
+        if name in query_examples:
+            param["example"] = query_examples[name][0]
         if name in locations:
             param["in"], param["name"] = locations[name]
         samples = {

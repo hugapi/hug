@@ -38,7 +38,10 @@ def ensure(predicate: Callable[..., bool]) -> Callable[[_F], _F]:
     def declare(function: _F) -> _F:
         if not inspect.isfunction(function):
             raise TypeError("Apply hug.ensure to a Python function.")
-        function.__hug_ensure__ = ((predicate, names), *guarantees(function))
+        from ._local import raw
+
+        target = raw(function)
+        target.__hug_ensure__ = ((predicate, names), *guarantees(target))
         return function
 
     return declare

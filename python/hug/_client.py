@@ -55,8 +55,20 @@ class TestClient:
 
     __test__ = False
 
-    def __init__(self, app, *, overrides=None, headers=None):
-        self.app = app
+    def __init__(
+        self,
+        app,
+        *,
+        overrides=None,
+        headers=None,
+        default_version=None,
+        negotiation=None,
+    ):
+        self.negotiation = negotiation
+        from ._compat import API
+
+        self.app = (app.module or app.group) if isinstance(app, API) else app
+        self.default_version = default_version
         self.overrides = dict(overrides or {})
         self.headers = dict(headers or {})
         self._stack = None
@@ -72,6 +84,9 @@ class TestClient:
         with ExitStack() as stack:
             bridge = stack.enter_context(AsyncBridge())
             bridge.provider_overrides = self.overrides.copy()
+            from ._registry import bindings
+
+            self._versioned = any(e.version is not None for e in bindings(self.app))
             routes = _routes(self.app, bridge)
             router = _native.fixture_routes(routes)
             stack.enter_context(resources(registered(self.app), bridge))
@@ -98,6 +113,7 @@ class TestClient:
         cookies=None,
         json=_MISSING,
         content=None,
+        _emit=None,
     ):
         if not path.startswith("/") or path.startswith("//") or "#" in path:
             raise ValueError("Use a local path without a fragment.")
@@ -118,13 +134,103 @@ class TestClient:
             content = content.encode()
         if self._router is None:
             self.__enter__()
-        status, raw, body = self._router.request(
-            method.upper(), path, pairs, content or b""
+        from ._compat import fallback, version_path
+        from ._local import Request
+        from .input_format import decode
+
+        try:
+            if self._versioned:
+                path = version_path(path, pairs, self.default_version)
+            content, pairs = decode(content or b"", pairs)
+        except ValueError:
+            return TestResponse(400, Message(), b"")
+        middleware = vars(self.app).get("__hug_middleware__", ())
+        request = Request(path.partition("?")[0], pairs)
+        formatter = None
+        if self.negotiation and method.upper() == "GET":
+            route, sep, query = path.partition("?")
+            base, dot, suffix = route.rpartition(".")
+            if dot and suffix in self.negotiation.suffixes:
+                path = base + sep + query
+            else:
+                suffix = None
+            try:
+                formatter = self.negotiation.select(
+                    request.get_header("accept", "*/*"), suffix
+                )
+            except ValueError:
+                return TestResponse(400, Message(), b"")
+            if not formatter:
+                return TestResponse(406, Message(), b"")
+        for hook in middleware:
+            if hasattr(hook, "process_request"):
+                hook.process_request(request)
+        from .middleware import allowed
+
+        origins = [v for k, v in pairs if k.lower() == "origin"]
+        if len(origins) == 1 and allowed(self.app, origins[0]):
+            pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
+        status, raw, body, missing = self._router.dispatch(
+            method.upper(), path, pairs, content, _emit
         )
+        if missing and method.upper() == "GET" and not content:
+            hosts = [v for k, v in pairs if k.lower() == "host"]
+            if hosts not in ([], ["127.0.0.1:0"]) or [
+                v for k, v in pairs if k.lower() == "origin"
+            ] not in ([], ["http://127.0.0.1:0"]):
+                return TestResponse(403, Message(), b"")
+            result = fallback(self.app, path, pairs)
+            if result:
+                status, raw, body = result
         fields = Message()
         for key, value in raw:
             fields[key] = value
-        return TestResponse(status, fields, body)
+        response = TestResponse(status, fields, body)
+        if (
+            formatter
+            and status == 200
+            and fields.get_content_type() == "application/json"
+        ):
+            from ._response import Response
+
+            encoded = formatter(response.json())
+            if (
+                type(encoded) is not Response
+                or encoded.headers
+                or encoded.status
+                or encoded.background
+            ):
+                raise TypeError(
+                    "Negotiated formatters must return a body and media type only."
+                )
+            if encoded.media_type == "application/json":
+                payload = _json.dumps(encoded.body, allow_nan=False).encode()
+            elif type(encoded.body) is str:
+                payload = encoded.body.encode()
+            elif type(encoded.body) is bytes:
+                payload = encoded.body
+            else:
+                raise TypeError("Use text, bytes or JSON.")
+            if len(payload) > 16 * 1024 * 1024:
+                raise ValueError("Representation exceeds 16 MiB.")
+            del fields["content-length"]
+            del fields["content-type"]
+            fields["Content-Type"] = encoded.media_type
+            fields["Vary"] = "Accept"
+            response = TestResponse(status, fields, payload)
+        for hook in reversed(middleware):
+            if hasattr(hook, "process_response"):
+                hook.process_response(request, response)
+        import re
+
+        from ._response import _TOKEN
+
+        if any(
+            not re.fullmatch(_TOKEN, k) or not re.fullmatch(r"[ -~]*", v)
+            for k, v in response.headers.raw_items()
+        ):
+            raise ValueError("Invalid response header.")
+        return response
 
     def get(self, path, **kwargs):
         return self.request("get", path, **kwargs)

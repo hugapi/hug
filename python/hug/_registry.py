@@ -40,6 +40,11 @@ class _StreamOptions(TypedDict, total=False):
 
 
 class _Operation(_StreamOptions, total=False):
+    requires: Callable | tuple[Callable, ...]
+    output: Callable
+    versions: int | str | range | tuple[int, ...]
+    examples: str
+    deprecated: bool
     timeout_ms: int | None
     status: int
     responses: Mapping[int, Any]
@@ -75,6 +80,9 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
+    examples: str | None = None
+    deprecated: bool = False
+    version: int | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
     )
@@ -177,6 +185,10 @@ def _register(
     security=None,
     inputs=None,
     stream_format="ndjson",
+    requires=None,
+    versions=None,
+    examples=None,
+    deprecated=False,
 ):
     if type(stream_format) is not str or stream_format not in ("ndjson", "sse"):
         raise ValueError("Use format='ndjson' or format='sse' for a stream.")
@@ -224,10 +236,12 @@ def _register(
     selection = _selection(include)
     if (
         kind in (*_HTTP, "page", "ui", "stream")
-        and not (kind == "get" and name is None)
+        and not (kind in _HTTP and name is None)
         and (not isinstance(name, str) or not name.startswith("/"))
     ):
         raise ValueError("A route path must start with '/'.")
+    if kind in _HTTP and output is not None and not callable(output):
+        raise TypeError("Use an HTTP output formatter.")
     if output is str:
         pass  # str accepts one argument but has no inspectable signature.
     elif callable(output):
@@ -249,11 +263,40 @@ def _register(
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
 
+    from ._local import hooks, raw
+
+    checks = hooks(requires)
+    if not all(callable(check) for check in checks):
+        raise TypeError("Use callable requirements.")
+    if versions is not None:
+        if isinstance(versions, (int, str)):
+            versions = (versions,)
+        if (
+            not isinstance(versions, (list, tuple, range))
+            or not 1 <= len(versions) <= 100
+        ):
+            raise ValueError("Choose 1 to 100 versions.")
+        if not all(
+            str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 9
+            for v in versions
+        ):
+            raise ValueError("Choose nonnegative integer versions.")
+        versions = tuple(int(v) for v in versions)
+
     def attach(function: _F) -> _F:
+        original = function
+        function = raw(function)
         if not callable(function):
             raise TypeError("Register a callable.")
+        from .directives import cors
+
+        if kind in _HTTP and any(
+            p.annotation is cors
+            for p in inspect.signature(function).parameters.values()
+        ):
+            raise ValueError("Use CORSMiddleware with an explicit origin allowlist.")
         label = getattr(function, "__name__", None) if name is None else name
-        if kind == "get" and name is None:
+        if kind in _HTTP and name is None:
             label = "/" + label
         if not isinstance(label, str) or not label or any(c.isspace() for c in label):
             raise ValueError("Provide a nonempty command name or path without spaces.")
@@ -291,16 +334,27 @@ def _register(
             ),
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
+            examples=examples,
+            deprecated=deprecated,
         )
         namespace = caller.f_globals
+        entries = (
+            [entry]
+            if versions is None
+            else [replace(entry, name=f"/v{v}{label}", version=v) for v in versions]
+        )
         if group is None:
-            _extend(namespace, [entry])
+            _extend(namespace, entries)
         else:
-            group._add([entry])
-            namespace.setdefault("__hug_group_entries__", []).append(
-                group.__hug_bindings__[-1]
+            group._add(entries)
+            namespace.setdefault("__hug_group_entries__", []).extend(
+                group.__hug_bindings__[-len(entries) :]
             )
-        return function
+        if checks:
+            function.__hug_checks__ = getattr(function, "__hug_checks__", ()) + checks
+        if providers or group is not None and group.provide:
+            function.__hug_provider_inputs__ = True
+        return original
 
     return attach
 
@@ -347,7 +401,9 @@ def get(
 
 
 def post(
-    path: str, include: _Include | None = None, **options: Unpack[_Operation]
+    path: str | None = None,
+    include: _Include | None = None,
+    **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
     """Register a POST operation."""
     return route("post", path, include, **options)

@@ -7,10 +7,12 @@ import sys
 from contextlib import redirect_stdout
 from dataclasses import is_dataclass
 from datetime import date, datetime, time
+from decimal import Decimal
 from enum import EnumType
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
+from uuid import UUID
 
 from ._components import Page
 from ._invariants import bounds, control, requirements, result_bounds
@@ -22,6 +24,9 @@ from ._registry import prepare_site
 from ._signatures import signature as resolved_signature
 
 _SCALARS = {
+    UUID: {"type": "string", "format": "uuid"},
+    Decimal: {"type": "string", "format": "decimal"},
+    Path: {"type": "string"},
     str: {"type": "string"},
     int: {"type": "integer", "format": "int64"},
     float: {"type": "number", "format": "double"},

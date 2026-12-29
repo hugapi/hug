@@ -147,12 +147,16 @@ def require(
             raise TypeError(
                 "Apply hug.require to a Python function or above @dataclass."
             )
+        from ._local import raw
+
+        original = function
+        function = raw(function)
         previous = vars(function).get("__hug_require__", ())
         function.__hug_require__ = (
             (predicate, tuple(params), field, message),
             *previous,
         )
-        return function
+        return original
 
     return declare
 

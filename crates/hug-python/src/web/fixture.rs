@@ -9,13 +9,42 @@ use tower::ServiceExt;
 
 const HOST: &str = "127.0.0.1:0";
 
-fn dispatch(router: Router, request: Request<Body>, limit: usize) -> io::Result<(Parts, Bytes)> {
+fn dispatch(
+    router: Router,
+    request: Request<Body>,
+    limit: usize,
+    send: Option<Py<PyAny>>,
+) -> io::Result<(Parts, Bytes)> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
             let response = router.oneshot(request).await.expect("infallible router");
             let (parts, body) = response.into_parts();
+            if let Some(send) =
+                send.filter(|_| parts.extensions.get::<super::stream::Streaming>().is_some())
+            {
+                use futures_core::Stream;
+                use std::{future::poll_fn, pin::Pin};
+                let mut stream = body.into_data_stream();
+                let fields: Headers = parts
+                    .headers
+                    .iter()
+                    .map(|(key, v)| {
+                        (
+                            key.to_string(),
+                            v.as_bytes().iter().copied().map(char::from).collect(),
+                        )
+                    })
+                    .collect();
+                Python::attach(|py| send.call1(py, (fields,))).map_err(io::Error::other)?;
+                while let Some(item) = poll_fn(|cx| Pin::new(&mut stream).poll_next(cx)).await {
+                    let chunk = item.map_err(io::Error::other)?;
+                    Python::attach(|py| send.call1(py, (pyo3::types::PyBytes::new(py, &chunk),)))
+                        .map_err(io::Error::other)?;
+                }
+                return Ok((parts, Bytes::new()));
+            }
             let bytes = to_bytes(body, limit).await.map_err(io::Error::other)?;
             Ok((parts, bytes))
         })
@@ -72,7 +101,7 @@ impl Client {
         let request = request
             .body(Body::from(body.unwrap_or_default()))
             .map_err(io::Error::other)?;
-        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024)?;
+        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024, None)?;
         if let Some(value) = header_value(&response.headers, "set-cookie") {
             self.cookie = value.split(';').next().map(str::to_owned);
         }
@@ -134,6 +163,20 @@ impl HttpClient {
         headers: Headers,
         body: Vec<u8>,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>)> {
+        let (status, fields, data, _) = self.dispatch(py, method, target, headers, body, None)?;
+        Ok((status, fields, data))
+    }
+
+    #[pyo3(signature=(method,target,headers,body,send=None))]
+    fn dispatch(
+        &self,
+        py: Python<'_>,
+        method: &str,
+        target: &str,
+        headers: Headers,
+        body: Vec<u8>,
+        send: Option<Py<PyAny>>,
+    ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>, bool)> {
         let mut request = Request::builder().method(method).uri(target);
         if !headers
             .iter()
@@ -146,7 +189,7 @@ impl HttpClient {
         }
         let request = request.body(Body::from(body)).map_err(io::Error::other)?;
         let (parts, bytes) =
-            py.detach(move || dispatch(self.router.clone(), request, 16 * 1024 * 1024))?;
+            py.detach(move || dispatch(self.router.clone(), request, 16 * 1024 * 1024, send))?;
         let headers = parts
             .headers
             .iter()
@@ -159,6 +202,7 @@ impl HttpClient {
             parts.status.as_u16(),
             headers,
             pyo3::types::PyBytes::new(py, &bytes).unbind(),
+            parts.extensions.get::<super::Unmatched>().is_some(),
         ))
     }
 }

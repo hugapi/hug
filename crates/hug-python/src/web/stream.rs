@@ -157,6 +157,9 @@ impl Stream for Records {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Streaming;
+
 pub(super) async fn serve<const SSE: bool>(
     State(site): State<Shared>,
     headers: HeaderMap,
@@ -221,12 +224,14 @@ pub(super) async fn serve<const SSE: bool>(
     } else {
         "application/x-ndjson"
     };
-    Ok((
+    let mut response = (
         [
             (header::CONTENT_TYPE, media),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         Body::from_stream(records),
     )
-        .into_response())
+        .into_response();
+    response.extensions_mut().insert(Streaming);
+    Ok(response)
 }

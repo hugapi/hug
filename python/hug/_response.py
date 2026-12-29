@@ -61,6 +61,14 @@ def redirect(location: str, *, status: int = 307, headers=None) -> Response[None
     return Response(status=status, headers={**(headers or {}), "Location": location})
 
 
+class Redirect(Exception):
+    pass
+
+
+def redirect_to(location, code=302):
+    raise Redirect(redirect(location, status=code))
+
+
 class FileResponse:
     """Download an application-selected regular file up to 16 MiB."""
 
@@ -374,7 +382,23 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         raise ProjectionError("Use include only on record results.")
     project = None if binary else compile_result(hint, include=include)
 
+    formatter = getattr(binding, "output", None) if not command else None
+
     def finish(value, args, named):
+        if formatter:
+            if binary or type(value) in (Response, FileResponse):
+                raise ProjectionError("Choose output= or a response envelope.")
+            public = project(value)
+            if ensure:
+                ensure(public, args, named)
+            formatted = formatter(public)
+            if type(formatted) is str:
+                formatted = Response(formatted, media_type="text/plain")
+            if type(formatted) not in (Response, FileResponse):
+                raise ProjectionError(
+                    "Return text, Response or FileResponse from output=."
+                )
+            return formatted_finish(formatted, args, named)
         download = type(value) is FileResponse
         if download:
             if command:
@@ -437,4 +461,10 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         # Rust calls only the scheduler, after cleanup, deadline and encoding.
         return envelope, partial(bridge.schedule_background, response.background)
 
+    if formatter:
+        from dataclasses import replace
+
+        formatted_finish = compile_response(
+            Any, None, None, replace(binding, output=None), bridge
+        )
     return finish

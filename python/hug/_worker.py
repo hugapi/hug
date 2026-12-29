@@ -303,6 +303,28 @@ def _fields(
                     raise ValueError(f"{name}: email addresses require a single line")
                 choices = [str(controls[0].rows)]
                 kind = "nonempty_textarea" if kind else "textarea"
+        from .types import Mapping, OneOf, convert, wire_codec
+
+        if (
+            converters is not None
+            and wire_codec(annotation)
+            and not (cli and annotation is Path)
+        ):
+
+            def parse(value, hint=annotation, key=name):
+                try:
+                    return convert(hint, value)
+                except Exception:  # noqa: BLE001 - never expose converter failures
+                    from ._errors import InputError
+
+                    raise InputError(key, "Invalid value.") from None
+
+            converters[name] = parse
+            if isinstance(annotation, OneOf) and not isinstance(annotation, Mapping):
+                choices = list(annotation.values)
+            if param.default is not empty and type(param.default) is not str:
+                raise ValueError(f"{name}: use a text default or omit it")
+            annotation = str
         if cli and annotation is Path:
             # Transport paths as text. Only the command decides whether to
             # expand, resolve, authorize or open a path.
@@ -312,6 +334,22 @@ def _fields(
                     raise ValueError(f"{name}: expected a Path default")
                 param = param.replace(default=str(param.default))
             annotation = str
+        if get_origin(annotation) is list and get_args(annotation) in (
+            (int,),
+            (float,),
+        ):
+            if converters is not None:
+
+                def items(value, hint=annotation, key=name):
+                    try:
+                        return convert(hint, value)
+                    except (TypeError, ValueError):
+                        from ._errors import InputError
+
+                        raise InputError(key, "Invalid list item.") from None
+
+                converters[name] = items
+            annotation = list[str]
         if annotation == list[str]:
             if param.default is not empty:
                 if cli:
@@ -1304,9 +1342,20 @@ def _handler(
     destinations=(),
     local_form=False,
 ):
+    from ._local import guard, raw
     from ._providers import bind
     from ._providers import plan as provider_plan
 
+    function = raw(function)
+    injections = [
+        p
+        for p in signature.parameters.values()
+        if getattr(p.annotation, "directive", False)
+    ]
+    if injections:
+        signature = signature.replace(
+            parameters=[p for p in signature.parameters.values() if p not in injections]
+        )
     providers = binding.provide if binding else {}
     if binding and binding.kind == "cli":
         missing = binding.command_requires.difference(providers).intersection(
@@ -1373,12 +1422,19 @@ def _handler(
             _native.check_route(binding.name, binding.kind, plan)
         except _native.PlanError as exc:
             raise _RouteError(str(exc)) from None
+    if (
+        (injections or getattr(function, "__hug_checks__", ()))
+        and binding
+        and binding.kind in ("ui", "page", "stream")
+    ):
+        raise ValueError("Use provide= for page, stream and form identity.")
     if providers and binding.kind == "ui":
         from ._providers import protected_form
 
         return protected_form(handler), name, doc, fields
     page = binding and binding.kind == "page" and not binding.template
     bound = bind(handler, roots, blocking, asynchronous, await_result, page=page)
+    bound = guard(bound, function, binding, injections)
     if binding and binding.inputs:
         unknown = set(binding.inputs) - {field[0].partition(".")[0] for field in fields}
         if unknown:
@@ -1400,6 +1456,33 @@ def _adapter(
     destinations=(),
     local_form=False,
 ):
+    if (
+        binding
+        and binding.kind == "post"
+        and "body" in signature.parameters
+        and signature.parameters["body"].annotation is inspect.Parameter.empty
+    ):
+        from .input_format import upload
+
+        signature = signature.replace(
+            parameters=[
+                p.replace(annotation=upload) if p.name == "body" else p
+                for p in signature.parameters.values()
+            ]
+        )
+    if (
+        binding
+        and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
+        and (binding.examples or binding.version is not None)
+    ):
+        signature = signature.replace(
+            parameters=[
+                p.replace(annotation=str)
+                if p.annotation is p.empty and p.default is p.empty
+                else p
+                for p in signature.parameters.values()
+            ]
+        )
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     unknown = set(overrides) - {
@@ -1584,16 +1667,30 @@ def _adapter(
             raise _native._BusyRefusal() from None
         raise error
 
+    from ._compat import handle_error
+    from ._response import Redirect
+
+    def failure(exc):
+        if not binding or not binding.http:
+            raise exc
+        return handle_error(function, exc)
+
     if scoped:
 
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
                 value = await function(*args, **named)
+            except Redirect as moved:
+                if not binding or not binding.http:
+                    raise
+                value = moved.args[0]
             except Duplicate as error:
                 raise error.correction(records) from None
             except Busy as error:
                 refuse(error)
+            except Exception as error:  # noqa: BLE001 - re-raise unless explicitly mapped
+                value = failure(error)
             return finish(value, args, named)
     else:
 
@@ -1601,12 +1698,16 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
+            except Redirect as moved:
+                if not binding or not binding.http:
+                    raise
+                value = moved.args[0]
             except Duplicate as error:
                 raise error.correction(records) from None
             except ValueError as error:
                 if local_form:
                     _report_store_issue(error)
-                raise
+                value = failure(error)
             except NameError as error:
                 if local_form:
                     frame = error.__traceback__
@@ -1620,9 +1721,11 @@ def _adapter(
                             )
                             break
                         frame = frame.tb_next
-                raise
+                value = failure(error)
             except Busy as error:
                 refuse(error)
+            except Exception as error:  # noqa: BLE001 - re-raise unless explicitly mapped
+                value = failure(error)
             return finish(value, args, named)
 
     if binding and binding.kind == "cli" and callable(binding.output):

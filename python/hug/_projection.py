@@ -328,6 +328,22 @@ def compile_result(annotation, include=None, *, local_datetime=False):
             item = build(next(t for t in args if t is not NoneType), path, records)
             return lambda v, p, a: None if v is None else item(v, p, a)
         kind = origin or hint
+        from decimal import Decimal
+        from pathlib import Path
+        from uuid import UUID
+
+        if kind in (UUID, Decimal, Path):
+
+            def encoded(value, location, active):
+                if (
+                    type(value) is not (type(Path()) if kind is Path else kind)
+                    or kind is Decimal
+                    and not value.is_finite()
+                ):
+                    raise ProjectionError(f"{location}: expected {kind.__name__}")
+                return str(value)
+
+            return encoded
         if kind is datetime:
             return timestamp
         if kind is date or kind is time:

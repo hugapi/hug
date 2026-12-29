@@ -248,7 +248,24 @@ def scan(path, *, tree=None, imported=None):
             if node and decorator in node.decorator_list or kind in _METHODS:
                 blocked[name] = "unresolved decorator or registration"
             continue
-        if kind in ("provider", "lifespan"):
+        if qualified == "hug.local":
+            blocked[name] = "managed local call"
+            continue
+        if kind in (
+            "provider",
+            "lifespan",
+            "directive",
+            "context_factory",
+            "delete_context",
+            "exception",
+            "request_middleware",
+            "response_middleware",
+            "sink",
+            "not_found",
+            "static",
+            "extend_api",
+            "type",
+        ):
             blocked[name] = kind
             continue
         if kind not in _METHODS and kind != "route":
@@ -275,7 +292,7 @@ def scan(path, *, tree=None, imported=None):
         ):
             kind = "desktop"
         if label is None:
-            label = "/" + name if kind == "get" else name
+            label = "/" + name if kind in _HTTP else name
         if not isinstance(label, str):
             incomplete = True
             continue
@@ -438,6 +455,10 @@ def _callbacks(tree, functions, blocked, aliases):
                 protect(kw.value, reason)
             elif (qualified, kw.arg) == ("hug.Response", "background") or kw.arg in (
                 "provide",
+                "requires",
+                "transform",
+                "on_invalid",
+                "output_invalid",
                 "callback",
                 "output",
                 "on_success",
@@ -644,6 +665,8 @@ def resolve(module, plan, *, defer_command_policy=False):
             result.append((binding.function, binding))
             continue
         fn = vars(module).get(e.source)
+
+        fn = raw(vars(module).get(e.source))
         imported = (
             plan.mode == "explicit"
             and any(b.function is fn and b.line == e.line for b in live)

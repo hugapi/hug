@@ -101,7 +101,27 @@ def _sensitive(name):
 # Stub expressions can only construct types from the vocabulary below.
 # A small vocabulary gives adapters concrete Python data types. All other
 # expressions stay visible in the original declarations.
-_SCALARS = {t.__name__: t for t in (str, bool, int, float, complex, bytes)}
+from datetime import date, datetime, time
+from decimal import Decimal
+from uuid import UUID
+
+_SCALARS = {
+    t.__name__: t
+    for t in (
+        str,
+        bool,
+        int,
+        float,
+        complex,
+        bytes,
+        UUID,
+        Decimal,
+        Path,
+        datetime,
+        date,
+        time,
+    )
+}
 _CONTAINERS = {
     "list": list,
     "set": set,
@@ -128,6 +148,10 @@ def _annotation(expression, aliases, records):
                 "typing",
                 "typing_extensions",
                 "builtins",
+                "uuid",
+                "decimal",
+                "pathlib",
+                "datetime",
             ):
                 return node.attr
         return None

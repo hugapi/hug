@@ -121,6 +121,18 @@ fn header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
+fn credential(site: &Site, headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
+    if !site.app.http_inputs.api_key {
+        return authorization(headers);
+    }
+    if headers.contains_key(header::AUTHORIZATION)
+        || headers.get_all("x-api-key").iter().count() > 1
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(header_value(headers, "x-api-key").map(str::to_owned))
+}
+
 fn authorization(headers: &HeaderMap) -> Result<Option<String>, StatusCode> {
     if headers.get_all(header::AUTHORIZATION).iter().count() > 1 {
         return Err(StatusCode::BAD_REQUEST);
@@ -166,9 +178,14 @@ async fn drain_rejected(request: axum::extract::Request) {
     .await;
 }
 
-async fn unknown_route(request: axum::extract::Request) -> StatusCode {
+#[derive(Clone)]
+struct Unmatched;
+
+async fn unknown_route(request: axum::extract::Request) -> Response {
     drain_rejected(request).await;
-    StatusCode::NOT_FOUND
+    let mut response = StatusCode::NOT_FOUND.into_response();
+    response.extensions_mut().insert(Unmatched);
+    response
 }
 
 #[derive(Clone, Copy)]
@@ -790,12 +807,13 @@ async fn operation(
             message: message.into(),
         }));
     }
+    let auth = credential(&site, &headers)?;
     json_response(
         profile::method_key(method.as_str()),
         site,
         input,
         Source::Json,
-        authorization(&headers)?,
+        auth,
         captures,
     )
     .await
@@ -829,12 +847,13 @@ async fn query(
     {
         return Ok(input_error(issue));
     }
+    let auth = credential(&site, &headers)?;
     json_response(
         profile::method_key(method.as_str()),
         site,
         input,
         Source::Query,
-        authorization(&headers)?,
+        auth,
         captures,
     )
     .await

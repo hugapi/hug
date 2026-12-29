@@ -66,6 +66,14 @@ def openapi_operation(
 def invoke_json(handler: _Handler, body: str) -> str: ...
 
 class _Router(Protocol):
+    def dispatch(
+        self,
+        method: str,
+        target: str,
+        headers: list[tuple[str, str]],
+        body: bytes,
+        send: Any = None,
+    ) -> tuple[int, list[tuple[str, str]], bytes, bool]: ...
     def request(
         self, method: str, target: str, headers: list[tuple[str, str]], body: bytes
     ) -> tuple[int, list[tuple[str, str]], bytes]: ...
