@@ -364,7 +364,7 @@ def _module_binding(module, labels):
     # A later import must not overwrite an earlier result, even after release.
     # Labels cannot start with "_". Escape underscores to distinguish a_b from a.b.
     if module.partition(".")[0] in labels:
-        return "_" + module.replace("_", "__").replace(".", "_")
+        return "_module_" + module.replace("_", "__").replace(".", "_")
     return module
 
 

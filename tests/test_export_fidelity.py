@@ -66,6 +66,22 @@ class ExportFidelityTests(unittest.TestCase):
         edited = source.replace("append(5)", "append(9)")
         self.replay(edited, identity + "assert sales == [3, 4, 9] and total == 16")
 
+    def test_import_aliases_do_not_leak_into_function_controls(self):
+        self.call("builtins", "str", ["warmup"], "asyncio")
+        self.call("asyncio", "sleep", [0], "response", result="ready")
+        options = self.request("function_options")["options"]
+        field = options["inputs"][-1]
+        self.assertEqual(field["operation"], "asyncio.sleep")
+        preview = self.request(
+            "function_preview",
+            name="echo",
+            parameters={field["id"]: "message"},
+            projection="text",
+            result="response",
+            revision=options["revision"],
+        )
+        self.replay(preview["source"], "assert echo('hello') == 'hello'")
+
     def test_bounded_pages_keep_one_iterator(self):
         stream = self.call("builtins", "iter", [[3, 4, 5]], "itertools")
         page = {"op": "take", "token": stream, "limit": 2, "label": "first"}

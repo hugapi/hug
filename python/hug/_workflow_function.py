@@ -42,9 +42,13 @@ def _literals(node, path):
 
 def _plan(source):
     names, assignments, inputs = set(), [], {}
+    aliases = {}
     for stmt in ast.parse(source).body:
         if isinstance(stmt, ast.Import) and not assignments:
-            names.update(alias.name.partition(".")[0] for alias in stmt.names)
+            for alias in stmt.names:
+                names.add(alias.name.partition(".")[0])
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
             continue
         if not isinstance(stmt, ast.Assign) or not isinstance(stmt.value, ast.Call):
             raise ValueError(  # noqa: TRY004 - unsupported operation in a valid script
@@ -57,12 +61,18 @@ def _plan(source):
         # Async steps record the approved call inside a synchronous runner.
         # Keep the runner in the script, but expose the library's own inputs.
         if (
-            ast.unparse(call.func) in ("asyncio.run", "_asyncio.run")
+            isinstance(call.func, ast.Attribute)
+            and isinstance(call.func.value, ast.Name)
+            and aliases.get(call.func.value.id, call.func.value.id) == "asyncio"
+            and call.func.attr == "run"
             and len(call.args) == 1
             and isinstance(call.args[0], ast.Call)
         ):
             call = call.args[0]
         operation = ast.unparse(call.func)
+        root, dot, path = operation.partition(".")
+        if root in aliases:
+            operation = aliases[root] + dot + path
         args = [(f"argument {i}", node) for i, node in enumerate(call.args, 1)]
         args.extend((k.arg, k.value) for k in call.keywords)
         for key, arg in args:
