@@ -1754,16 +1754,18 @@
     "hope": "python-operation-export",
     "section": "Record data dependencies",
     "area": "Composition",
-    "category": "normative",
-    "description": "Replay JSON to DataFrame sorting, column selection and summary.",
+    "category": "draft",
+    "description": "Pass decoded JSON records to pandas by reference. Sort the frame, select a column and reproduce its values and mean in a fresh interpreter.",
     "source": [
-      "python/hug/_objects.py"
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py",
+      "tests/object_catalog.py"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_object_session.py::ObjectTests.test_data_frame"
     ],
-    "gap": ""
+    "gap": "Requires pandas. Uses a top-level JSON list and DataFrame.get. The graphical walkthrough with a nested rows key and edited replay remains separate."
   },
   {
     "id": "python-operation-export-quantity",
@@ -3080,7 +3082,7 @@
     "section": "Which side enforces a rule?",
     "area": "Flutter",
     "category": "normative",
-    "description": "Present typed methods with the reviewed revision and one-time effect approval.",
+    "description": "Present typed methods with the reviewed revision and one-time effect approval. Warn before submitting a mismatched live reference and restore the literal draft when the reference is removed.",
     "source": [
       "flutter/lib/object_workspace.dart",
       "flutter/lib/explorer.dart"
@@ -3129,7 +3131,7 @@
     "section": "Acceptance",
     "area": "Tooling",
     "category": "draft",
-    "description": "Detect implementation failure, skip, missing tests, stale source or proposal, absent tooling and restoration.",
+    "description": "Detect failure, skip, missing tests, stale source, unavailable tooling and restoration. Distinguish missing proposal files from changed content and preserve the earlier receipt.",
     "source": [
       "tools/hope_status.py"
     ],
@@ -3147,7 +3149,7 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Detect lost coverage and compare regressions without rerunning unchanged checks.",
+    "description": "Compare regressions without rerunning unchanged checks. Keep removed baseline checks visible under requirement and proposal filters even after the proposal leaves the inventory.",
     "source": [
       "tools/hope_status.py"
     ],
@@ -8646,5 +8648,606 @@
       "flutter/test/object_workspace_test.dart::keyboard recovery reviews a failure without discarding or retrying the draft"
     ],
     "gap": "Simulated bridge at 320 × 640. No file write or replay."
+  },
+  {
+    "id": "executable-hope-verification-verifier-drift",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Mark receipts stale when the verifier changes. Select the affected check for fresh execution and report the changed inputs against the prior baseline.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_changed_verifier_requires_fresh_execution"
+    ],
+    "gap": "Changes between runs. Replacement during a running process remains untested."
+  },
+  {
+    "id": "interactive-python-objects-async-receiver",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Require approval before an async factory or method runs. Preserve alias identity and mutations across calls and replay, honor revocation and require one-time approval for save.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_installed.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_async_objects.py::AsyncObjectTests.test_async_factory_mutation_and_fresh_replay"
+    ],
+    "gap": "Local fixture with native coroutines. No shared event loop across steps."
+  },
+  {
+    "id": "python-operation-export-async-failure",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Warn that a failing or cancelled async method may have changed its receiver. Withhold full export and exclude the failed operation from the explicitly requested prefix.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_async_objects.py::AsyncObjectTests.test_failed_mutation_and_cancellation_are_not_replayed"
+    ],
+    "gap": "The fixture raises cancellation inside the method. Worker termination is separate."
+  },
+  {
+    "id": "interactive-python-objects-async-boundaries",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Decline async streams and unresolved awaitables without consuming them or closing a borrowed coroutine. Reject nested event loop execution before recording a step.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_async_objects.py::AsyncObjectTests.test_unsupported_results_give_guidance_without_running_hooks",
+      "tests/test_async_objects.py::AsyncObjectTests.test_sync_method_cannot_implicitly_run_or_close_a_borrowed_coroutine",
+      "tests/test_async_objects.py::AsyncObjectTests.test_no_nested_loop"
+    ],
+    "gap": "Direct return values only. No traversal of containers for pending work."
+  },
+  {
+    "id": "python-operation-export-async-iterator",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Replay an iterator passed through asyncio.sleep and Queue.get with its aliases intact. Require approval and a bounded page before consumption and preserve the cursor across aliases.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_presentation_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_async_objects.py::AsyncWorkspaceTests.test_stdlib_iterator_through_async_function_and_method"
+    ],
+    "gap": "Local worker and isolated interpreter. No host interaction."
+  },
+  {
+    "id": "python-operation-export-async-parameters",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Expose the original async operation and its positional and keyword inputs in a function draft. Replay the generated function with the original default and an edited argument.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_async_inputs_keep_the_library_operation_and_replay"
+    ],
+    "gap": "Executes preview source for asyncio.sleep. Saving from a graphical host is separate."
+  },
+  {
+    "id": "336-child-search",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Rank exact child and qualified module names ahead of partial matches. Prefer a prefix to a substring and restore the query on Back.",
+    "source": [
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_discovery.py::TerminalDiscovery.test_child_name_and_qualified_name_select_the_same_module"
+    ],
+    "gap": "Simulated screen and package inventory."
+  },
+  {
+    "id": "330-catalog-reflow",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep keyboard focus and the module query through resizing. Keep Objects, Launcher and the empty result reachable in a narrow pane.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/catalog_width_test.dart::resizing an active catalog preserves keyboard search",
+      "flutter/test/catalog_width_test.dart::catalog actions fit a narrow pane inside a wider view"
+    ],
+    "gap": "Widget checks with simulated catalog replies."
+  },
+  {
+    "id": "330-catalog-scaling",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "At double text scale, keep package and module searches reachable above the keyboard. Expose search labels, documentation and child modules and restore focus with keyboard shortcuts.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/catalog_picker.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/catalog_width_test.dart::large text keeps installed package and module search reachable"
+    ],
+    "gap": "320 × 480 widget with simulated keyboard insets. No platform screen reader check."
+  },
+  {
+    "id": "328-catalog-failure",
+    "hope": "328",
+    "section": "Start with software that already works",
+    "area": "Discovery",
+    "category": "example",
+    "description": "Show a package discovery failure and let Escape return to module search without a second lookup.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/catalog_picker.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/catalog_width_test.dart::package discovery failure can be read and dismissed"
+    ],
+    "gap": "Flutter widget with a simulated failure."
+  },
+  {
+    "id": "317-ledger-columns",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "example",
+    "description": "Use the chosen column order in the sales preview, opt-in CSV export and replayed Python. Preserve existing output on conflict and keep replay free of file writes.",
+    "source": [
+      "examples/data_explorer/explorer.py",
+      "python/hug/_table_proof.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_data_explorer.py::ChosenLedger.test_typed_selection_export_and_replay"
+    ],
+    "gap": "Application projection with fictional records. No adapter or rendered table check."
+  },
+  {
+    "id": "304-ledger-correction",
+    "hope": "304",
+    "section": "A correction after binding",
+    "area": "Validation",
+    "category": "example",
+    "description": "Identify the columns field for invalid selections and the data field and line for malformed sales rows, including filtered rows. Withhold export until corrected and omit rejected values from diagnostics.",
+    "source": [
+      "examples/data_explorer/explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_data_explorer.py::ChosenLedger.test_correct_columns_before_export",
+      "tests/test_data_explorer.py::ChosenLedger.test_correct_file_even_when_invalid_row_would_be_filtered_out"
+    ],
+    "gap": "Direct InputError checks. Adapter error envelopes are separate."
+  },
+  {
+    "id": "328-reference-hints",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Limit retained input hints to supported concrete types. Withhold ambiguous hints and require separate approval even when the form identifies compatible types.",
+    "source": [
+      "python/hug/_object_suggestions.py",
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_reference_advice.py::ReferenceAdvice.test_only_simple_concrete_annotations",
+      "tests/test_reference_advice.py::ReferenceAdvice.test_json_input_hint_and_authority_are_independent"
+    ],
+    "gap": "Checks simple annotation strings and json.loads. No general type compatibility inference."
+  },
+  {
+    "id": "interactive-python-objects-reference-warning",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Warn about a mismatched retained type before approval. Preserve the reference, hide its token in review and remove the warning for a compatible type without calling Python.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_object_description.py",
+      "python/hug/_object_suggestions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_reference_advice.py::ReferenceAdvice.test_warning_before_approval_preserves_reference_and_draft"
+    ],
+    "gap": "Simulated terminal and worker."
+  },
+  {
+    "id": "336-draft-reference",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Preserve a draft reference ID through navigation and refresh. Drop the cached label without an extra lookup and never reuse it for another ID.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_reference_labels.py::ReferenceLabels.test_return_to_draft_after_rename_keeps_id_without_stale_name",
+      "tests/test_tui_reference_labels.py::ReferenceLabels.test_refresh_drops_cached_label_without_an_extra_lookup",
+      "tests/test_tui_reference_labels.py::ReferenceLabels.test_replacing_row_does_not_reuse_another_ids_label"
+    ],
+    "gap": "Terminal form model with simulated picker and session."
+  },
+  {
+    "id": "335-clock-refresh",
+    "hope": "335",
+    "section": "Selection and authority",
+    "area": "Applications",
+    "category": "example",
+    "description": "Resolve activity links when a second client records a new activity during timer or timeline refresh. Aggregate a repeated activity across event pages.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_relationships.py::RelationshipTests.test_new_link_during_timer_refresh",
+      "tests/test_household_relationships.py::RelationshipTests.test_new_link_during_timeline_refresh",
+      "tests/test_household_relationships.py::RelationshipTests.test_repeated_activity_across_event_pages"
+    ],
+    "gap": "Local clients with a controlled order of reads and writes. No remote replication."
+  },
+  {
+    "id": "335-clock-history",
+    "hope": "335",
+    "section": "Joint acceptance",
+    "area": "Applications",
+    "category": "example",
+    "description": "Keep event IDs, revisions and recorded units through an activity rename and reuse of its old name. Finish an older timer after reopening and reject stale corrections.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_relationships.py::RelationshipTests.test_rename_reuse_and_finish_old_timer"
+    ],
+    "gap": "Local Household Clock only. Offline replica convergence is separate."
+  },
+  {
+    "id": "335-clock-missing",
+    "hope": "335",
+    "section": "Selection and authority",
+    "area": "Storage",
+    "category": "example",
+    "description": "Reject an update that would link a saved event to a missing activity and preserve the prior snapshot.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_relationships.py::RelationshipTests.test_missing_activity_cannot_be_stored"
+    ],
+    "gap": "Local Household Clock storage. No concurrent deletion."
+  },
+  {
+    "id": "standalone-application-distribution-runtime-dependency",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Reject a runtime linked to the sender interpreter. After relocation, stop before invoking the client when a required bundled Python library disappears.",
+    "source": [
+      "python/hug/_portable.py",
+      "python/hug/_bundle.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_decline_a_runtime_using_the_sender_python",
+      "tests/test_portable_build.py::Portable.test_missing_library_stops_before_client_even_if_host_has_python"
+    ],
+    "gap": "Synthetic Linux runtime and launcher fixture. No clean recipient or native library loading check."
+  },
+  {
+    "id": "328-catalog-depth",
+    "hope": "328",
+    "section": "Start with software that already works",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Expose a nested module only after opening its parent. Exclude private children, reject unrelated modules and leave the package unimported.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_explorer.py",
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_catalog.py::InstalledCatalog.test_package_navigation_reads_only_the_opened_level"
+    ],
+    "gap": "Temporary package with a terminal model."
+  },
+  {
+    "id": "328-catalog-browse",
+    "hope": "328",
+    "section": "Start with software that already works",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Request descriptions one level at a time, explain unavailable modules and unsupported signatures and withhold Run for an unsupported selection.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::installed package traversal discovers one level at a time",
+      "flutter/test/explorer_test.dart::search and package traversal are inert, unsupported items explain why"
+    ],
+    "gap": "Flutter widget with simulated replies. No installed library invocation."
+  },
+  {
+    "id": "328-catalog-origin",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Keep the public export, defining module, original name and parameter kinds visible without importing. Detect changed definitions and same-timestamp changes to a re-exported stub.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_stubs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_catalog.py::InstalledCatalog.test_package_reexport_preserves_public_identity",
+      "tests/test_installed_catalog.py::InstalledCatalog.test_call_snapshot_detects_changes_to_reexported_stub_even_with_same_mtime"
+    ],
+    "gap": "Static fixture with local Python source and adjacent stub."
+  },
+  {
+    "id": "328-alias-substitution",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Require fresh review when a nonexported dependency changes and reject a replaced class alias before construction.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py",
+      "python/hug/_explorer.py",
+      "python/hug/_library.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_review_covers_nonexported_dependency",
+      "tests/test_installed_aliases.py::InstalledAliases.test_holder_substitution_rejected_before_construction"
+    ],
+    "gap": "Installed call path with a temporary package."
+  },
+  {
+    "id": "328-alias-order",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Binding",
+    "category": "normative",
+    "description": "Keep a positional-only alias input and the hidden Python default. Reject a stale overload that would bind a private slot and detect reordered public positions even for equal values.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py",
+      "python/hug/_explorer.py",
+      "python/hug/_library.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_local_alias_keeps_export_boundary_and_python_default",
+      "tests/test_installed_aliases.py::InstalledAliases.test_stale_overload_cannot_shift_value_into_hidden_parameter",
+      "tests/test_installed_aliases.py::InstalledAliases.test_stale_public_positions_must_match_even_for_equal_values"
+    ],
+    "gap": "Temporary class aliases and direct binder checks."
+  },
+  {
+    "id": "328-confirm-run",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Show the installed origin and access warning before running. Keep input on cancellation, send trust only on confirmation and ask again on the next attempt.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::installed code requires confirmation for every invocation"
+    ],
+    "gap": "Flutter widget with simulated replies. No installed library invocation."
+  },
+  {
+    "id": "328-run-shortcut",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Ignore a repeated run shortcut while a request is pending. Return focus after failure and require a choice before discarding edits.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::Ctrl+Enter runs once, Escape protects edits and returns focus"
+    ],
+    "gap": "Flutter widget with simulated replies. No installed library invocation."
+  },
+  {
+    "id": "330-catalog-drafts",
+    "hope": "330",
+    "section": "One permanent application toolkit",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Preserve the active input when search hides a tool. Keep and refocus constructor input through method and property navigation in a narrow window.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::runnable filter and keyboard search leave the active draft intact",
+      "flutter/test/explorer_test.dart::navigate from class to members without losing narrow drafts"
+    ],
+    "gap": "Widget checks for drafts only. No prior result or live resize in these cases."
+  },
+  {
+    "id": "330-catalog-repair",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Check JSON syntax and array shape locally. Submit the original large integer spelling unchanged and focus the field named in the Python diagnostic.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/explorer_rows.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::JSON feedback is local and Python errors focus the named field"
+    ],
+    "gap": "Flutter widget with simulated replies. No installed library invocation."
+  },
+  {
+    "id": "328-wrapper-effects",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Adaptation",
+    "category": "normative",
+    "description": "Preview a generated method wrapper without importing its library. Identify descriptor and string conversion effects in source and perform them only on invocation.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_explorer.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_objects.py::ObjectWrapperTests.test_preview_is_inert_and_runtime_effects_are_explicit"
+    ],
+    "gap": "Temporary library and direct invocation of generated Python."
+  },
+  {
+    "id": "328-wrapper-field",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Adaptation",
+    "category": "normative",
+    "description": "Limit field conversion to a single public name. Reject sensitive fields and competing conversions before writing. Run date and URL wrappers with explicitly chosen fields.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_objects.py::ObjectWrapperTests.test_field_is_one_public_name_and_conversions_are_exclusive",
+      "tests/test_adapt_objects.py::ObjectWrapperTests.test_explicit_field_replaces_iso_and_selects_structured_output"
+    ],
+    "gap": "Installed adaptation CLI. No graphical authoring check."
+  },
+  {
+    "id": "317-explorer-hooks",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "example",
+    "description": "Keep opaque values and hidden records out of detailed previews without invoking custom lookup, conversion or iteration hooks. Withhold a declared field replaced by a descriptor.",
+    "source": [
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_results.py::ResultTests.test_no_conversion_or_discovery_hooks",
+      "tests/test_explorer_results.py::ResultTests.test_hidden_records_and_field_descriptors"
+    ],
+    "gap": "Local one-call result projection. Public adapter output is separate."
+  },
+  {
+    "id": "317-explorer-sensitive",
+    "hope": "317",
+    "section": "Acceptance cases",
+    "area": "Projection",
+    "category": "example",
+    "description": "Omit private and sensitive values from nested mappings, named tuples and declared records. Mark the resulting local preview incomplete.",
+    "source": [
+      "python/hug/_explorer_call.py",
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_results.py::ResultTests.test_sensitive_keys_and_named_tuples",
+      "tests/test_explorer_results.py::ResultTests.test_declared_data_only"
+    ],
+    "gap": "Direct projection of fixture values. No rendering, public response or persistence check."
+  },
+  {
+    "id": "336-approval-drift",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Scope remembered terminal approval to the callable, origin and revision. Require another review after any change or explicit revocation.",
+    "source": [
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_external_approval_is_scoped_to_this_review_and_callable"
+    ],
+    "gap": "Simulated explorer counts dispatches and confirmations."
+  },
+  {
+    "id": "336-refresh-once",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "After saving, clear only the designated field and retry a failed refresh without repeating the write. Preserve draft text on cancelled confirmation or validation failure.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui.py::TerminalTests.test_failed_refresh_never_replays_a_write",
+      "tests/test_tui.py::TerminalTests.test_denial_and_invalid_input_retain_drafts"
+    ],
+    "gap": "Simulated terminal session records the sequence of actions."
   }
 ]
