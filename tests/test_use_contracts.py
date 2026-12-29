@@ -562,7 +562,105 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
         self.assertEqual(formats["x.price"], "decimal")
         self.assertEqual(formats["x.item"], "uuid")
 
+    def order_contract(self):
+        (self.root / "orders.py").write_text("""from dataclasses import dataclass
+__all__ = ["order"]
+
+@dataclass
+class Item:
+    name: str
+    quantity: int = 2
+    _private: str = "internal"
+
+def order(items: list[Item]) -> list[Item]:
+    return items
+""")
+        stub = self.root / "orders.pyi"
+        stub.write_text("""from typing import TypedDict, Required, NotRequired
+
+class Input(TypedDict, total=False):
+    name: Required[str]
+    quantity: int
+
+class Output(TypedDict):
+    name: str
+    quantity: int
+
+def order(items: list[Input]) -> list[Output]: ...
+""")
+        return stub
+
+    def check_order(self, client):
+        items = [{"name": "tea"}, {"name": "rice", "quantity": 0}]
+        self.assertEqual(
+            client.order(items), [{"name": "tea", "quantity": 2}, items[1]]
+        )
+        self.assertNotIn("quantity", items[0])
+
+    def test_optional_records(self):
+        stub = self.order_contract()
+        import orders
+
+        routes = hug.Group()
+        routes.post("/order")(orders.order)
+        client = Local(routes, interface=stub)
+        self.check_order(client)
+        submit = client.operation(hug.openapi(routes), "post_order")
+        self.assertEqual(
+            submit(items=[{"name": "tea"}]).data, [{"name": "tea", "quantity": 2}]
+        )
+        with patch.object(client, "_describe") as discover:
+            for item in (
+                {},
+                {"name": "tea", "quantity": None},
+                {"name": "tea", "_private": "x"},
+            ):
+                with self.assertRaises(TypeError):
+                    client.order([item])
+            discover.assert_not_called()
+        stub.write_text(
+            stub.read_text()
+            .replace(", total=False", "")
+            .replace("Required[str]", "str")
+            .replace("quantity: int", "quantity: NotRequired[int]", 1)
+        )
+        self.check_order(Local(routes, interface=stub))
+        for change in ("private", "default", "duplicate", "missing", "result"):
+            doc = hug.openapi(routes)
+            op = doc["paths"]["/order"]["post"]
+            row = op["requestBody"]["content"]["application/json"]["schema"][
+                "properties"
+            ]["items"]["items"]
+            if change == "private":
+                row["properties"]["password"] = {"type": "string"}
+            elif change == "default":
+                row["properties"]["quantity"]["default"] = False
+            elif change == "duplicate":
+                row["required"].append("name")
+            elif change == "missing":
+                row["required"] = ["unknown"]
+            else:
+                op["responses"]["200"]["content"]["application/json"]["schema"][
+                    "items"
+                ]["required"].remove("quantity")
+            with (
+                self.subTest(change=change),
+                patch.object(client, "_describe", return_value=doc),
+                patch.object(client, "_submit") as send,
+            ):
+                with self.assertRaises(ValueError):
+                    client.order([{"name": "tea"}])
+                send.assert_not_called()
+
     def test_record_stub_restrictions(self):
+        for expression in ("1", "flag", "print(1)"):
+            self.stub.write_text(
+                f"from typing import TypedDict\nclass Row(TypedDict, total={expression}):\n"
+                " n: int\ndef quote(item:Row)->Row: ..."
+            )
+            with self.subTest(total=expression), self.assertRaises(ValueError):
+                use.HTTP("http://localhost", interface=self.stub)
+
         for body in (
             "_hidden: int",
             "password: str",
@@ -594,6 +692,8 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
     def test_record_mcp(self):
         self.stub.write_text((self.root / "receipts.pyi").read_text())
         self.check_quote(self.select("mcp", 'script="receipts.py"'))
+        self.stub.write_text(self.order_contract().read_text())
+        self.check_order(self.select("mcp", 'script="orders.py"'))
         self.stub.write_text(self.slots().read_text())
         self.check_slot(self.select("mcp", 'script="slots.py"'))
 
@@ -657,7 +757,11 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
             slot_stub = self.slots()
             import slots
 
+            order_stub = self.order_contract()
+            import orders
+
             combined = hug.Group()
+            combined.post("/order")(orders.order)
             combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)
             combined.post("/quote")(receipts.quote)
@@ -687,6 +791,7 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
                 schema = hug.openapi(combined)
                 read = versioned.operation(schema, "get_shop_v2_stock_item")
                 self.assertEqual(read(item=9).data, 18)
+                self.check_order(use.HTTP(url, interface=order_stub))
                 self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))
                 self.check_calendar(use.HTTP(url, interface=calendar_stub))

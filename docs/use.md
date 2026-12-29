@@ -149,10 +149,34 @@ or select a named MCP service with `script="receipts.py"` and
 use `import receipts as client` in a `TYPE_CHECKING` branch as in
 `shop.py`.
 
-Declare each record before referring to it. Use required public fields,
+Declare each record before referring to it. If a server dataclass gives
+`quantity` a default, separate its input and output in the stub.
+
+```python
+from typing import NotRequired, TypedDict
+
+class Input(TypedDict):
+    name: str
+    quantity: NotRequired[int]
+
+class Output(TypedDict):
+    name: str
+    quantity: int
+
+def order(items: list[Input]) -> list[Output]: ...
+```
+
+Calling `client.order([{"name": "tea"}])` leaves the quantity to the server.
+Sending zero overrides the default. Sending `None` fails before discovery.
+You can also use `class Input(TypedDict, total=False)` and mark the name
+as `Required[str]` with `Required` imported from `typing`. These contracts
+check which fields may be omitted. They do not pin the server's default value.
+Supply a value explicitly when its exact value matters.
+
+Use public fields,
 exact dictionaries and named JSON body arguments. Results can also be
 records or lists of records. Closed schemas must agree on required keys,
-scalar formats and supported list bounds. Optional fields, recursive types,
+scalar formats and supported list bounds. Nullable fields, recursive types,
 field constraints and arbitrary model construction need a separate client.
 The client accepts input record lists of up to 32 rows even when a schema
 permits 128. The result limit is 128 rows per list. Each record contract

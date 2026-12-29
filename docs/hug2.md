@@ -175,8 +175,9 @@ function runs](use.md). The same `inventory.reserve(42, quantity=3)` call is
 tested over five destinations including an offline AWS fixture.
 For dataclass operations, [declare the public record fields](use.md#share-a-record-contract)
 with `TypedDict` in a client stub. Local, HTTP and MCP check the projected
-shape and restore nested UUID and Decimal values. Use explicit adapters for
-optional record fields and legacy model reconstruction.
+shape and restore nested UUID and Decimal values. Use `NotRequired[T]` for
+keys that may be omitted, or `Required[T]` inside a `total=False` record.
+Nullable fields and legacy model reconstruction still need explicit adapters.
 
 Install Uvicorn in the same environment. From the directory containing demo.py run
 

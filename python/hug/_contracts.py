@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import TypedDict, get_args, get_origin, is_typeddict
+from typing import NotRequired, Required, TypedDict, get_args, get_origin, is_typeddict
 from uuid import UUID
 
 from ._registry import _HTTP, bindings
@@ -72,6 +72,10 @@ def _public(key):
     )
 
 
+def _field_type(kind):
+    return get_args(kind)[0] if get_origin(kind) in (Required, NotRequired) else kind
+
+
 def _shape(kind, depth=0, budget=None):
     """Compare independently declared records by public structure, never class identity."""
     if budget is None:
@@ -85,12 +89,15 @@ def _shape(kind, depth=0, budget=None):
         fields = kind.__annotations__
         if (
             not fields
-            or kind.__required_keys__ != fields.keys()
-            or kind.__optional_keys__
+            or kind.__required_keys__ | kind.__optional_keys__ != fields.keys()
+            or kind.__required_keys__ & kind.__optional_keys__
             or not all(map(_public, fields))
         ):
-            raise TypeError("Use required, public TypedDict fields.")
-        return {k: _shape(v, depth + 1, budget) for k, v in fields.items()}
+            raise TypeError("Use public TypedDict fields.")
+        return (
+            kind.__required_keys__,
+            {k: _shape(_field_type(v), depth + 1, budget) for k, v in fields.items()},
+        )
     if kind in _JSON or kind in _LISTS:
         return kind
     raise TypeError("Unsupported client record field.")
@@ -129,13 +136,33 @@ def described_record(spec, *, result=False):
                 and type(props) is dict
                 and props
                 and type(required) is list
-                and len(required) == len(props) <= remaining
+                and len(required) <= len(props) <= remaining
+                and all(map(_public, props))
                 and all(map(_public, required))
-                and set(required) == props.keys()
+                and len(set(required)) == len(required)
+                and set(required) <= props.keys()
             ):
-                return TypedDict(
-                    "Record", {k: read(v, depth + 1) for k, v in props.items()}
-                )
+                keys = set(required)
+                fields = {}
+                for name, child in props.items():
+                    if name in keys:
+                        fields[name] = read(child, depth + 1)
+                        continue
+                    # The server owns defaults. Validate advertised literals
+                    # without inserting them into the submitted dictionary.
+                    if not result and type(child) is dict and "default" in child:
+                        child = child.copy()
+                        default = child.pop("default")
+                        field = read(child, depth + 1)
+                        if _record(field):
+                            raise ValueError(
+                                "Use explicit record defaults on the server."
+                            )
+                        _value(field, default, name, result=True)
+                    else:
+                        field = read(child, depth + 1)
+                    fields[name] = NotRequired[field]
+                return TypedDict("Record", fields)
         elif clean.get("type") == "array":
             for kind in _LISTS:
                 if _matches(kind, node, result=result):
@@ -155,7 +182,9 @@ def described_record(spec, *, result=False):
                 )
                 if clean == {k: v for k, v in expected.items() if k != "description"}:
                     return kind
-        raise ValueError("Expected closed public records with required fields.")
+        raise ValueError(
+            "Expected closed public records with an explicit required list."
+        )
 
     kind = read(spec, 0)
     if not _record(kind):
@@ -179,11 +208,17 @@ def _value(kind, value, name, *, result=False, budget=None):
         ]
     if is_typeddict(kind):
         fields = kind.__annotations__
-        if type(value) is not dict or value.keys() != fields.keys():
+        if (
+            type(value) is not dict
+            or not kind.__required_keys__ <= value.keys() <= fields.keys()
+        ):
             raise TypeError(f"{name}: expected the declared public fields")
         return {
-            k: _value(t, value[k], f"{name}.{k}", result=result, budget=budget)
+            k: _value(
+                _field_type(t), value[k], f"{name}.{k}", result=result, budget=budget
+            )
             for k, t in fields.items()
+            if k in value
         }
     if not result:
         return _wire(kind, value, name)
@@ -410,7 +445,7 @@ def _annotation(node, types):
     if (
         isinstance(node, ast.Name)
         and node.id in types
-        and types[node.id] is not TypedDict
+        and types[node.id] not in (TypedDict, Required, NotRequired)
     ):
         return types[node.id]
     raise TypeError("Use supported scalar annotations in the client stub.")
@@ -424,6 +459,8 @@ def _stub(path):
         if isinstance(node, ast.ImportFrom) and not node.level:
             permitted = {
                 ("typing", "TypedDict"): TypedDict,
+                ("typing", "Required"): Required,
+                ("typing", "NotRequired"): NotRequired,
                 ("uuid", "UUID"): UUID,
                 ("decimal", "Decimal"): Decimal,
                 **{("datetime", t.__name__): t for t in _CALENDAR},
@@ -432,7 +469,7 @@ def _stub(path):
                 kind = permitted.get((node.module, imported.name))
                 if kind is None or imported.asname is not None:
                     raise ValueError(
-                        "Use unaliased TypedDict, UUID, Decimal, date, time or datetime imports in client stubs."
+                        "Use unaliased TypedDict, Required, NotRequired, UUID, Decimal, date, time or datetime imports in client stubs."
                     )
                 types[imported.name] = kind
             continue
@@ -447,7 +484,13 @@ def _stub(path):
                 node.name in types
                 or node.name == "list"
                 or node.decorator_list
-                or node.keywords
+                or len(node.keywords) > 1
+                or any(
+                    kw.arg != "total"
+                    or not isinstance(kw.value, ast.Constant)
+                    or type(kw.value.value) is not bool
+                    for kw in node.keywords
+                )
                 or getattr(node, "type_params", ())
                 or len(node.bases) != 1
                 or not isinstance(node.bases[0], ast.Name)
@@ -465,8 +508,19 @@ def _stub(path):
                     raise ValueError(
                         "Use unique annotated TypedDict fields without defaults."
                     )
-                fields[field.target.id] = _annotation(field.annotation, types)
-            record = TypedDict(node.name, fields)
+                hint = field.annotation
+                if (
+                    isinstance(hint, ast.Subscript)
+                    and isinstance(hint.value, ast.Name)
+                    and types.get(hint.value.id) in (Required, NotRequired)
+                ):
+                    fields[field.target.id] = types[hint.value.id][
+                        _annotation(hint.slice, types)
+                    ]
+                else:
+                    fields[field.target.id] = _annotation(hint, types)
+            total = node.keywords[0].value.value if node.keywords else True
+            record = TypedDict(node.name, fields, total=total)
             _shape(record)
             types[node.name] = record
             continue
