@@ -12,6 +12,8 @@ from pathlib import Path
 def _name(node, aliases):
     if isinstance(node, ast.Name):
         return aliases.get(node.id, node.id)
+    if isinstance(node, ast.NamedExpr):
+        return _name(node.value, aliases)
     if isinstance(node, ast.Attribute):
         return f"{_name(node.value, aliases)}.{node.attr}"
     if isinstance(node, ast.Call):
@@ -67,6 +69,9 @@ class _Boundary(ast.NodeVisitor):
             self.inspect(node, alias.name)
             if alias.asname:
                 self.aliases[alias.asname] = alias.name
+            else:
+                root = alias.name.partition(".")[0]
+                self.aliases[root] = root
 
     def visit_ImportFrom(self, node):
         if not node.level:
@@ -76,12 +81,22 @@ class _Boundary(ast.NodeVisitor):
                 self.aliases[alias.asname or alias.name] = name
 
     def visit_FunctionDef(self, node):
+        # Defaults, annotations and decorators see the enclosing bindings.
+        for field, value in ast.iter_fields(node):
+            if field != "body":
+                for item in value if isinstance(value, list) else [value]:
+                    if isinstance(item, ast.AST):
+                        self.visit(item)
         outer = self.aliases
         self.aliases = outer.copy()
         for arg in ast.iter_child_nodes(node.args):
             if isinstance(arg, ast.arg):
                 self.aliases[arg.arg] = ""
-        self.generic_visit(node)
+        if isinstance(node, ast.Lambda):
+            self.visit(node.body)
+        else:
+            for statement in node.body:
+                self.visit(statement)
         self.aliases = outer
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -92,7 +107,7 @@ class _Boundary(ast.NodeVisitor):
         value = _name(node.value, self.aliases)
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         for target in targets:
-            if isinstance(target, ast.Name) and value:
+            if isinstance(target, ast.Name) and node.value is not None:
                 self.aliases[target.id] = value
 
     visit_AnnAssign = visit_Assign

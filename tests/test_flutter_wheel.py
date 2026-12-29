@@ -52,6 +52,10 @@ class FlutterWheel(unittest.TestCase):
     def build(self):
         return PACK["build"](self.out, self.root)
 
+    def test_literal_build_directory(self):
+        self.out = self.root / "build[1]"
+        self.assertTrue(self.build().is_file())
+
     def test_reject_private_import_before_copying_wheel(self):
         (self.app / "runtime.py").write_text("from hug import _native")
         with self.assertRaisesRegex(SystemExit, "runtime.py:1"):

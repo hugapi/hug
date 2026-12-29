@@ -21,15 +21,21 @@ class Boundary(unittest.TestCase):
         (root / "flutter/runtime.py").touch()
         module = root / "extensions/demo/src/demo/nested/widget.py"
         module.parent.mkdir(parents=True)
-        module.write_text("from . import _local\nfrom hug.extensions import Widget\n")
         module.write_text(
-            "from hug.extensions import Widget\n"
+            "from . import _local\nfrom hug.extensions import Widget\n"
+            "api = hug.extensions\napi = make_obj()\napi._private()\n"
             "name = Widget.__name__\n"
             "def other(Widget): return Widget._helper()\n"
         )
         check(root)
         for snippet in (
             "from hug import _native",
+            "import hug\n@hug._native\ndef f(hug): pass",
+            "import hug\ndef f(hug=hug._native): pass",
+            "from hug import extensions\ndef f(extensions: extensions._settings): pass",
+            "def f(hug):\n import hug\n return hug._native",
+            "def f(hug):\n import hug.extensions\n return hug.extensions._settings()",
+            "(api := hug.extensions)._settings()",
             "def f():\n if True:\n  import hug as h\n api = h.extensions\n api._settings()",
             'import hug, builtins\nbuiltins.getattr(hug, "_native")',
             'from builtins import getattr\ngetattr(hug, "_native")',
