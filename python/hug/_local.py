@@ -6,7 +6,7 @@ from contextlib import ExitStack, contextmanager
 from functools import wraps
 
 from ._invariants import evaluate, requirements
-from ._signatures import signature
+from ._signatures import require_shared_args, signature
 from .types import convert
 
 
@@ -90,6 +90,7 @@ def _invocation(
     if getattr(fn, "__hug_provider_inputs__", False):
         raise PermissionError("Use hug.use.Local for routes with providers.")
     sig = composed_signature or signature(fn)
+    require_shared_args(fn, sig)
     result_hint = sig.return_annotation
     if transform is None and result_hint is not sig.empty:
         from typing import Any, get_origin

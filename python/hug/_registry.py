@@ -318,7 +318,7 @@ def _register(
         raise TypeError("Use a boolean for raise_on_invalid.")
     if args is not None and (
         not isinstance(args, Mapping)
-        or not 1 <= len(args) <= 513
+        or len(args) > 513
         or any(
             type(key) is not str or not key.isidentifier() or key.startswith("_")
             for key in args
@@ -346,6 +346,19 @@ def _register(
             raise TypeError("Register a business function, not a managed operation.")
         if not callable(function):
             raise TypeError("Register a callable.")
+        if annotations:
+            # Non-HTTP interfaces can be mounted without the route. Keep
+            # at most one requirement per field, even across app factories.
+            target = getattr(function, "__func__", function)
+            if not inspect.isfunction(target):
+                raise TypeError("Use args= on a Python function or method.")
+            shared = dict(getattr(target, "__hug_http_args__", {}))
+            for key, hint in annotations.items():
+                if shared.setdefault(key, hint) is not hint:
+                    # No single annotation can satisfy conflicting routes.
+                    shared[key] = object()
+            if len(shared) > 513:
+                raise ValueError("Use up to 512 HTTP inputs and one return type.")
         if (
             command_version is not None
             and "version" in inspect.signature(function).parameters
@@ -439,6 +452,8 @@ def _register(
             or callback is not None
         ) and inspect.isfunction(function):
             function.__hug_protected__ = True
+        if annotations:
+            target.__hug_http_args__ = MappingProxyType(shared)
         if checks:
             from ._local import add_checks
 

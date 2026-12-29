@@ -344,16 +344,19 @@ assert double("3") == "33"
 
 GET `/double?n=3` returns the JSON number `6`. A non-integer returns 400.
 The operation stores a snapshot of the mapping. Hug 3 applies it only
-to this registration, including its path aliases and versions. Other
-registrations and `@hug.local()` use their own declarations. Untouched
-fields retain their annotations. Hug 2 used the first interface's entire
+to this HTTP registration, including its path aliases and versions.
+Other HTTP registrations use their own declarations. Untouched fields
+retain their annotations. An empty mapping leaves them all intact. Hug 2 used the first interface's entire
 mapping for the function. Check omitted fields when porting.
 
 Use actual types, `@hug.type` converters or supported Marshmallow fields.
 A Marshmallow schema under `"return"` can narrow an unannotated result
-or a bare `dict` annotation to named public fields. Put a shared result
-projection on the function itself before exposing the same operation to a
-command or tool. Keep credentials, providers and directives out of
+or a bare `dict` annotation to named public fields. Declare shared converters
+and projections on the function itself. A command, tool, form or managed
+Python call refuses to drop an HTTP-only override. To keep separate
+contracts, register distinct wrappers around a plain function. To call
+the HTTP contract in process, use `hug.use.Local`. Ordinary undecorated
+Python calls and explicit `.raw` access keep Python semantics. Keep credentials, providers and directives out of
 `args=`. Unknown names, replacement of existing constraints, and changes
 to an existing typed result fail during planning.
 

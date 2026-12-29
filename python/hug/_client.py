@@ -55,6 +55,13 @@ def _migration_issue(entry, sig):
     return None
 
 
+def check_served_validation(entry):
+    if entry.raise_on_invalid:
+        raise ValueError(
+            f"{entry.name}: raise_on_invalid=True is for hug.test only. Omit it on served routes."
+        )
+
+
 def _unavailable(*args, **kwargs):
     raise PermissionError("Route requires migration.")
 
