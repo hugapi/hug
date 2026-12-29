@@ -10755,5 +10755,56 @@
     "tests": [],
     "gap": "The paired Chromium rehearsal needs separate Studio helpers and an application launcher. The installed protocol test does not inspect the dialog or rendered results.",
     "state": "Implemented but unverified"
+  },
+  {
+    "id": "311-current-page",
+    "hope": "311",
+    "section": "Application identity and navigation",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Before and after following a link, disable the current page button and use the secondary container color pair to distinguish it from an unavailable destination.",
+    "source": [
+      "flutter/lib/site_navigation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/site_navigation_test.dart::inline link, keyboard Back and site menu retain a draft and isolate writes"
+    ],
+    "gap": "Checks theme colors and button state. No measured contrast or screen reader check."
+  },
+  {
+    "id": "311-review-focus",
+    "hope": "311",
+    "section": "Style the same screen at several sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Page down from the function review heading, Tab to the visible filename and use Shift+Tab to bring the heading back into view with focus.",
+    "source": [
+      "flutter/lib/workflow_function.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at desktop",
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at narrow",
+      "flutter/test/workflow_function_test.dart::Review opens at the heading above the omission warning at double text"
+    ],
+    "gap": "Widget checks at desktop, narrow and double text sizes with a synthetic preview. No native keyboard check.",
+    "flutter_template": "Review opens at the heading above the omission warning at $layout"
+  },
+  {
+    "id": "311-workspace-error",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Show one live correction for an invalid callable name, retain its semantics node across resize and clear the message when a corrected name requests a description.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::workspace validation exposes one selectable live error"
+    ],
+    "gap": "The widget runner checks the live value. Web label and selection assertions require a web run. No spoken announcement or field association check."
   }
 ]
