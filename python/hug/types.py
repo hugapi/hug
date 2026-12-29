@@ -9,6 +9,8 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from uuid import UUID
 
+from ._schema import Schema  # noqa: F401 - public hug.types.Schema
+
 
 def create(
     doc=None,
@@ -433,6 +435,10 @@ def wire_codec(hint):
 
 
 def convert(hint, value, context=None):
+    from ._schema import as_input, is_schema
+
+    if is_schema(hint):
+        return as_input(hint, value, context)
     if hint is Parameter.empty or hint is Any:
         return value
     origin, args = get_origin(hint), get_args(hint)

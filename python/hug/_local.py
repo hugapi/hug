@@ -93,7 +93,9 @@ def _invocation(
     if transform is None and result_hint is not sig.empty:
         from typing import Any, get_origin
 
-        if hasattr(result_hint, "dump"):
+        from ._schema import is_schema
+
+        if not is_schema(result_hint) and hasattr(result_hint, "dump"):
             transform = result_hint.dump
         elif (
             result_hint is not Any

@@ -358,6 +358,217 @@ def sample(item:{annotation}{actor}):
             for size in (0, 16 * 1024 * 1024):
                 self.assertEqual(c.get(f"/png?size={size}").status_code, 500)
 
+    def test_mutable_schema(self):
+        conversions = []
+
+        @hug.type(extend=hug.types.number)
+        def positive(value):
+            conversions.append(value)
+            if value <= 0:
+                raise ValueError("Choose a positive number.")
+            return value
+
+        class Base(hug.types.Schema):
+            count = positive
+
+        class Item(Base):
+            label = hug.types.text
+
+        @hug.local()
+        def unpack(item: Item):
+            return item.count, item.label
+
+        item = Item({"count": "2"})
+        self.assertIs(Item(item), item)
+        self.assertEqual((item.count, item._count, item.label), (2, 2, None))
+        self.assertEqual(unpack(item), (2, None))
+        self.assertEqual(conversions, [2])
+        item.label = "tools"
+        with self.assertRaises(ValueError):
+            item.count = "-1"
+        self.assertEqual(item.count, 2)
+        with self.assertRaises(AttributeError):
+            del item.count
+        with self.assertRaises(AttributeError):
+            item._count = -1
+        for data in (
+            {"unknown": "x"},
+            {"_count": -1},
+            {"force": True},
+            {"__dict__": {}},
+        ):
+            with self.assertRaises(ValueError):
+                Item(data)
+        self.assertEqual(unpack({"count": "3", "label": "x"}), (3, "x"))
+        self.assertIn("item", unpack({"count": "0"})["errors"])
+        forced = Item({"count": -1}, force=True)
+        self.assertEqual(forced.count, -1)
+        self.assertIn("item", unpack(forced)["errors"])
+        forced.count = "5"
+        self.assertEqual(unpack(forced), (5, None))
+
+        class Report(hug.types.Schema):
+            dump = hug.types.text
+
+        @hug.local()
+        def report(item: Report) -> Report:
+            return item
+
+        self.assertEqual(report({"dump": "data"}).dump, "data")
+
+        class Payment(hug.types.Schema):
+            amount = hug.types.decimal
+
+        with self.assertRaises(ValueError):
+            Payment({"amount": "NaN"})
+        payment = Payment({"amount": "12.50"})
+        with self.assertRaises(ValueError):
+            payment.amount = "Infinity"
+        self.assertEqual(payment.amount, Decimal("12.50"))
+
+    def test_schema_wire_contract(self):
+        class Line(hug.types.Schema):
+            title = hug.types.text
+            units = hug.types.in_range(1, 10)
+
+        class Order(hug.types.Schema):
+            item = hug.types.uuid
+            line = Line
+
+        class Account(hug.types.Schema):
+            name = hug.types.text
+            password = hug.types.text
+
+        app = hug.Group()
+        effects = []
+
+        @app.post("/orders")
+        def save(order: Order) -> Order:
+            effects.append(order.line.units)
+            self.assertIs(type(order.item), UUID)
+            return order
+
+        @app.post("/bulk", inputs={"orders": ("body", "")}, include=("item",))
+        def bulk(orders: list[Order]) -> list[Order]:
+            effects.extend(order.line.units for order in orders)
+            return orders
+
+        @app.get("/account")
+        def account() -> Account:
+            return Account({"name": "Ada", "password": "hidden"})
+
+        @app.get("/unvalidated")
+        def unvalidated() -> Line:
+            return Line({"title": "unchecked", "units": 0}, force=True)
+
+        @app.get("/incomplete")
+        def incomplete() -> Line:
+            return Line({"title": "partial"})
+
+        doc = hug.openapi(app)["paths"]
+
+        def schema(path):
+            return doc[path]["post"]["requestBody"]["content"]["application/json"][
+                "schema"
+            ]
+
+        shape = schema("/orders")["properties"]["order"]
+        self.assertEqual(shape, schema("/bulk")["items"])
+        self.assertEqual(schema("/bulk")["maxItems"], 128)
+        self.assertEqual(shape["properties"]["item"]["format"], "uuid")
+        units = shape["properties"]["line"]["properties"]["units"]
+        self.assertEqual((units["minimum"], units["exclusiveMaximum"]), (1, 10))
+        self.assertNotIn("password", str(doc["/account"]))
+        self.assertFalse(effects)
+        good = {"item": str(UUID(int=1)), "line": {"title": "tools", "units": 3}}
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.post("/orders", json={"order": good}).json(), good)
+            self.assertEqual(
+                client.post("/bulk", json=[good]).json(), [{"item": good["item"]}]
+            )
+            for bad in (
+                dict(good, force=True),
+                dict(good, item="private-input"),
+                dict(good, _item="private-input"),
+                {"item": good["item"]},
+                *[
+                    dict(good, line={"title": "a", "units": x})
+                    for x in (10, 0, "2", True)
+                ],
+            ):
+                for path, body in (("/orders", {"order": bad}), ("/bulk", [good, bad])):
+                    result = client.post(path, json=body)
+                    self.assertEqual(result.status_code, 400, result.text)
+                    self.assertNotIn("private-input", result.text)
+            self.assertEqual(client.post("/bulk", json=[good] * 129).status_code, 400)
+            self.assertEqual(client.get("/account").json(), {"name": "Ada"})
+            for path in ("/unvalidated", "/incomplete"):
+                response = client.get(path)
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn("unchecked", response.text)
+        self.assertEqual(effects, [3, 3])
+        forbidden = hug.Group()
+
+        @forbidden.post("/secret")
+        def secret(account: Account) -> str:
+            return account.name
+
+        with self.assertRaisesRegex(ValueError, "nonsensitive"):
+            hug.openapi(forbidden)
+
+    def test_schema_context(self):
+        mod = ModuleType("mutable_context")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - isolated application
+                """import hug
+events=[]
+@hug.context_factory()
+def start():
+    events.append("start")
+    return {"offset":len(events)}
+@hug.delete_context()
+def finish(context):
+    events.append("end")
+@hug.type(accept_context=True)
+def offset(value,context):
+    events.append("convert")
+    return int(value)+context["offset"]
+class Entry(hug.types.Schema):
+    units=offset
+class Order(hug.types.Schema):
+    entry=Entry
+@hug.post("/orders")
+@hug.local()
+def add(orders:list[Order])->int:
+    events.append("run")
+    return sum(order.entry.units for order in orders)
+""",
+                vars(mod),
+            )
+            rows = [{"entry": {"units": "2"}}] * 2
+            self.assertEqual(mod.add(rows), 6)
+            with hug.TestClient(mod) as client:
+                self.assertEqual(
+                    client.post("/orders", json={"orders": rows}).json(), 16
+                )
+                self.assertEqual(
+                    client.post(
+                        "/orders",
+                        json={"orders": [{"entry": {"units": "private-input"}}]},
+                    ).status_code,
+                    400,
+                )
+            self.assertEqual(
+                mod.events,
+                ["start", "convert", "convert", "run", "end"] * 2
+                + ["start", "convert", "end"],
+            )
+
+            previous = mod.Order(rows[0], context={"offset": 42})
+            self.assertIn("orders", mod.add([previous])["errors"])
+            with self.assertRaisesRegex(ValueError, "context"):
+                previous.entry.units = "1"
+
     def test_compatibility_types(self):
         types = hug.types
         self.assertEqual(types.Multiple[int]()(["1", "2"]), [1, 2])
