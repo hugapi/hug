@@ -38,7 +38,15 @@ from ._components import (
     table,
     text,
 )
-from ._effects import EffectError, effect, effect_policy, effects, handle, preview
+from ._effects import (
+    EffectError,
+    effect,
+    effect_policy,
+    effect_worker,
+    effects,
+    handle,
+    preview,
+)
 from ._errors import Busy, InputError
 from ._examples import example
 from ._image_proof import preview_image
@@ -128,6 +136,7 @@ __all__ = [
     "directives",
     "effect",
     "effect_policy",
+    "effect_worker",
     "effects",
     "ensure",
     "example",

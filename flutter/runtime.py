@@ -977,14 +977,7 @@ def select(
         from hug._surfaces import select as select_surface
 
         scanned = scan(path)
-        managed = {
-            key
-            for key, node in scanned.functions.items()
-            if any(
-                isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.effects"
-                for d in node.decorator_list
-            )
-        }
+        managed = scanned.managed
         if managed and (whole or data["name"] in managed):
             candidate = select_surface(scanned, surface, explicit)
             if not whole:

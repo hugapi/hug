@@ -445,12 +445,14 @@ fn dispatch() -> Result<u8, String> {
         println!("{}", help::command(&action));
         return Ok(0);
     }
-    let managed = env::args().skip(2).take_while(|s| s != "--").any(|s| {
-        matches!(
-            (action.as_str(), s.as_str()),
-            ("inspect", "--effects") | ("run", "--dry-run" | "--record") | ("test", "--replay")
-        )
-    });
+    let application_flags = action == "run" && args.peek().is_some_and(|s| s == "--local");
+    let managed = !application_flags
+        && env::args().skip(2).take_while(|s| s != "--").any(|s| {
+            matches!(
+                (action.as_str(), s.as_str()),
+                ("inspect", "--effects") | ("run", "--dry-run" | "--record") | ("test", "--replay")
+            )
+        });
     if managed {
         let target = args.next().ok_or("Choose a local managed function.")?;
         let rest: Vec<_> = args.collect();
@@ -461,6 +463,15 @@ fn dispatch() -> Result<u8, String> {
         }
         let root = env::current_dir().map_err(|e| e.to_string())?;
         let symbol = source::resolve_local(&root, &target)?;
+        if action != "inspect"
+            && symbol.fields.iter().any(|field| {
+                let flag = format!("--{}", field.name.replace('_', "-"));
+                matches!(flag.as_str(), "--dry-run" | "--record" | "--replay")
+                    && rest.contains(&flag)
+            })
+        {
+            return Err("Effect option conflicts with an application parameter. Use hug run --local FUNCTION to pass application options directly.".into());
+        }
         let script = if action == "inspect" {
             None
         } else {

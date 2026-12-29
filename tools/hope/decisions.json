@@ -168,5 +168,10 @@
     "priority": "P0",
     "conflict": "An imported group's handlers may look like plain functions to discovery even when a private provider was declared.",
     "decision": "Track declarations separately from mounted bindings. Use one native route table for tests and serving, and bind installed commands through the same typed plan."
+  },
+  "managed-effects": {
+    "priority": "P1",
+    "conflict": "Discovery and simulation cannot account for arbitrary Python I/O.",
+    "decision": "Report declared operations, possible paths and runtime attempts separately. Require explicit simulators and trusted approvals."
   }
 }

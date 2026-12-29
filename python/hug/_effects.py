@@ -3,9 +3,10 @@
 import inspect
 import json
 import math
+import os
 import time
-from contextlib import contextmanager
-from contextvars import ContextVar
+from contextlib import contextmanager, nullcontext, suppress
+from contextvars import ContextVar, copy_context
 from functools import wraps
 from threading import Lock
 from typing import get_type_hints
@@ -65,7 +66,18 @@ def handle(mapping=None, /, **named):
         yield
 
 
-def effects(*operations, audit=None):
+def effect_worker(function):
+    """Capture the current scope for a trusted thread pool submission."""
+    context = copy_context()
+
+    @wraps(function)
+    def invoke(*args, **kwargs):
+        return context.copy().run(function, *args, **kwargs)
+
+    return invoke
+
+
+def effects(*operations, audit=None, policy=None):
     """Limit calls, including nested helpers, to the declared operations."""
     if audit is not None and (
         not callable(audit) or inspect.iscoroutinefunction(audit)
@@ -91,24 +103,46 @@ def effects(*operations, audit=None):
         @contextmanager
         def enter():
             outer = _bounds.get()
-            with _bind(_bounds, allowed if outer is None else allowed & outer):
+            authority = (
+                policy()
+                if policy is not None and _scope.get() is None
+                else nullcontext()
+            )
+            with (
+                _bind(_bounds, allowed if outer is None else allowed & outer),
+                authority,
+            ):
                 if audit is None:
                     yield
                     return
                 receipt = uuid4().hex
 
                 def publish(item):
-                    audit(dict(item, execution=receipt))
+                    audit(
+                        dict(
+                            item,
+                            execution=receipt,
+                            function=fn.__qualname__,
+                            mode=_session.mode if _session else "live",
+                        )
+                    )
 
                 with _bind(_audits, (*_audits.get(), publish)):
                     publish({"status": "started"})
                     try:
                         yield
                     except BaseException:
-                        publish({"status": "failed"})
+                        # Preserve the application failure, including cancellation.
+                        with suppress(Exception):
+                            publish({"status": "failed"})
                         raise
                     else:
-                        publish({"status": "returned"})
+                        try:
+                            publish({"status": "returned"})
+                        except Exception:  # noqa: BLE001 - never expose private sink failures
+                            raise EffectError(
+                                "Body returned but audit failed. Check the outcome before retrying."
+                            ) from None
 
         if inspect.iscoroutinefunction(fn):
 
@@ -121,7 +155,18 @@ def effects(*operations, audit=None):
             @wraps(fn)
             def call(*args, **kwargs):
                 with enter():
-                    return fn(*args, **kwargs)
+                    result = fn(*args, **kwargs)
+                    if (
+                        inspect.isawaitable(result)
+                        or inspect.isgenerator(result)
+                        or inspect.isasyncgen(result)
+                    ):
+                        if inspect.iscoroutine(result) or inspect.isgenerator(result):
+                            result.close()
+                        raise EffectError(
+                            "Use an eager result or declare an async function for managed effects."
+                        )
+                    return result
 
         call.__hug_effects__ = operations
         if operations:
@@ -194,17 +239,32 @@ class Intent:
         return Approval(self._binding, seconds)
 
 
+def _revision(value):
+    value = value() if callable(value) else value
+    if type(value) is not str or not value:
+        raise EffectError("Supply a current nonempty revision.")
+    return value
+
+
 def preview(operation, /, *, actor, destination, revision, inputs):
     """Validate a proposed operation without calling a handler or business body."""
     return Intent(
-        operation, operation.bind(**inputs).arguments, actor, destination, revision
+        operation,
+        operation.bind(**inputs).arguments,
+        actor,
+        destination,
+        _revision(revision),
     )
 
 
 @contextmanager
 def effect_policy(*, actor, destination, revision, authorize, audit=None):
     """Authorize each actual intent. Return an Approval or deny with None."""
-    if not all(type(v) is str and v for v in (actor, destination, revision)):
+    if _scope.get() is not None:
+        raise EffectError("Cannot replace an active effect policy.")
+    if not all(type(v) is str and v for v in (actor, destination)) or not (
+        callable(revision) or type(revision) is str and revision
+    ):
         raise ValueError("Supply trusted actor, destination and revision strings.")
     events = []
     with _bind(_scope, (actor, destination, revision, authorize, audit, events)):
@@ -222,6 +282,10 @@ def _check(value, expected):
 
 @contextmanager
 def _dispatch(op, args, kwargs):
+    if os.environ.get("HUG_INTERNAL_EFFECT_GUARD") and (
+        _session is None or _session.pid != os.getpid()
+    ):
+        raise EffectError("Managed simulation and replay cannot cross processes.")
     bound = op.bind(*args, **kwargs)
     values = bound.arguments
     policy = _scope.get()
@@ -235,14 +299,25 @@ def _dispatch(op, args, kwargs):
 
     def emit(status):
         item = dict(event, status=status)
-        for publish in _audits.get():
-            publish(item)
+        sinks = list(_audits.get())
         if policy:
             policy[5].append(item.copy())
             if policy[4] is not None:
-                policy[4](item)
+                sinks.append(policy[4])
         if session:
-            session.report(item)
+            sinks.append(session.report)
+        failed = False
+        for sink in sinks:
+            try:
+                sink(item.copy())
+            except Exception:  # noqa: BLE001 - notify remaining sinks first
+                failed = True
+        if failed and status == "intent":
+            raise EffectError("Audit unavailable. Managed call refused.")
+        if failed and status == "completed":
+            raise EffectError(
+                "Operation completed but audit failed. Check the outcome before retrying."
+            )
 
     emit("intent")
     status = "denied"
@@ -255,18 +330,20 @@ def _dispatch(op, args, kwargs):
         handler = _handler(op)
         if session and session.mode != "record":
             handler = session.substitute(op, values)
-        elif policy:
-            intent = Intent(op, values, *policy[:3])
-            grant = policy[3](intent)
-            if type(grant) is not Approval:
-                raise EffectError(f"Denied {op.identity}.")
-            grant.consume(intent._binding)
-        elif op.approval:
-            raise EffectError(f"Trusted approval required for {op.identity}.")
-        if handler is None:
+        elif handler is None:
             raise EffectError(
                 f"Unhandled effect {op.identity}. Supply an explicit handler."
             )
+        elif policy:
+            intent = Intent(op, values, *policy[:2], _revision(policy[2]))
+            grant = policy[3](intent)
+            if type(grant) is not Approval:
+                raise EffectError(f"Denied {op.identity}.")
+            if intent.revision != _revision(policy[2]):
+                raise EffectError("Revision changed during authorization.")
+            grant.consume(intent._binding)
+        elif op.approval:
+            raise EffectError(f"Trusted approval required for {op.identity}.")
         slot = session.begin(op, values) if session else None
         status = "uncertain"
 

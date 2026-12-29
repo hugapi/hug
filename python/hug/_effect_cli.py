@@ -54,6 +54,7 @@ def _event(op, values):
 
 class Session:
     def __init__(self, mode, events):
+        self.pid = os.getpid()
         self.mode = mode
         self.events = events
         self.index = 0
@@ -111,6 +112,8 @@ def run(action, path, name, args, application):
             if sorted(args) not in (["--effects"], ["--effects", "--json"]):
                 raise EffectError("Use --effects with optional --json.")
             return inspect_effects(path, name, "--json" in args)
+        if os.environ.get("HUG_INTERNAL_EFFECT_GUARD"):
+            raise EffectError("A child process cannot start another managed session.")
         options = (
             ["--replay"] if action == "effects-test" else ["--dry-run", "--record"]
         )
@@ -120,6 +123,14 @@ def run(action, path, name, args, application):
         flag = flags[0]
         pos = args.index(flag)
         args.pop(pos)
+        from ._effect_source import analyze
+        from ._surfaces import scan
+
+        source = scan(path)
+        if name not in source.managed and not analyze(path, name)["inferred"]:
+            raise EffectError(
+                "No recognizable managed calls. Declare @hug.effects before rehearsal."
+            )
         target = f"{path.stem}.{name}"
         if flag != "--dry-run":
             if pos >= len(args) or args[pos].startswith("-"):
@@ -136,6 +147,8 @@ def run(action, path, name, args, application):
             "Executing trusted Python, including imports and raw I/O. Only managed operations are controlled.",
             file=sys.stderr,
         )
+        if flag != "--record":
+            os.environ["HUG_INTERNAL_EFFECT_GUARD"] = "1"
         _effects._session = session
         try:
             code = application(str(path), name, "run", args, None, None)

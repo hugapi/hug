@@ -11470,5 +11470,23 @@
       "tests/test_command_responses.py::CommandResponses.test_plain_result_keeps_independent_cli_selection"
     ],
     "gap": ""
+  },
+  {
+    "id": "managed-effects-checkout",
+    "hope": "managed-effects",
+    "section": "Authority and evidence",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Reject a changed amount or reused approval and preserve an unmatched intent after a process exit.",
+    "source": [
+      "python/hug/_effects.py",
+      "examples/managed_effects/app.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_managed_effects.py::Checkout.test_denial_and_reuse",
+      "tests/test_managed_effects.py::Checkout.test_crash"
+    ],
+    "gap": "Process-local grants and fictional settlement only."
   }
 ]

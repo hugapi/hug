@@ -238,5 +238,9 @@
   "explicit-api-and-command-groups": {
     "purpose": "Compose explicit API and command declarations across files without publishing unrelated functions.",
     "next": "Compare two independent mounts, then review their runtime snapshots and test the installed entry point."
+  },
+  "managed-effects": {
+    "purpose": "Review managed operations, handler selection and approval before a write.",
+    "next": "Compare a changed checkout amount against a single-use grant, then reconcile the journal after a crash."
   }
 }

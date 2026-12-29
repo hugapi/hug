@@ -90,6 +90,7 @@ the function. --builtin selects public functions in embedded math.",
             "Usage: hug run TARGET [ARG ...]
        hug run FUNCTION [ARG ...] [--dry-run | --record NEW.json]
 Dry runs execute Python with explicit managed simulators. Recording calls live handlers.
+Use hug run --local FUNCTION to pass conflicting flags directly to your application.
        hug run FILE.py [--explicit] [--preview] [COMMAND [ARG ...]]
 Omit COMMAND to list commands. --preview reviews source without importing.
 --explicit requires registered commands. Otherwise new public helpers can become commands.

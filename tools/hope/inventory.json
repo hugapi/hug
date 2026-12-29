@@ -977,5 +977,20 @@
       "Alternatives and open questions",
       "Acceptance"
     ]
+  },
+  "managed-effects": {
+    "title": "Managed Effects",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "9cf5db6ae4fe3109d7c3f7be55b7b9e23975a312",
+    "path": "drafts/HOPE-9999--Managed-Effects.md",
+    "sha256": "2159d4b480d70962f3ecefd4949f5cf312d0c6d7de68b143807c025f838f1380",
+    "sections": [
+      "A receipt for a fictional checkout",
+      "Contract",
+      "Authority and evidence",
+      "Review and rehearsal",
+      "Alternatives and acceptance work"
+    ]
   }
 }

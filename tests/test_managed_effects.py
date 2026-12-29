@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import json
 import shutil
 import socket
@@ -103,6 +104,10 @@ class Checkout(unittest.TestCase):
             ["Receipt Ada for 123 cents", "Receipt Ben for 123 cents"],
         )
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("mcp") and importlib.util.find_spec("uvicorn"),
+        "optional MCP SDK and uvicorn",
+    )
     def test_clients(self):
         import uvicorn
 
@@ -233,6 +238,7 @@ class Checkout(unittest.TestCase):
             return p
 
         info = json.loads(cli("inspect", "checkout", "--effects", "--json").stdout)
+        cli("run", "checkout", "501", ok=False)
         self.assertEqual(len(info["declared"]), 2)
         self.assertEqual(len(info["inferred"]), 2)
         self.assertIsNone(info["observed"])
@@ -346,6 +352,7 @@ def buy(cents:int, *, _actor)->str:
                 200,
             )
 
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
     def test_mcp(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -362,6 +369,10 @@ def buy(cents:int, *, _actor)->str:
                 await client.initialize()
                 (tool,) = (await client.list_tools()).tools
                 self.assertEqual(tool.name, "checkout")
+                self.assertTrue(tool.inputSchema["x-hug-effects"][0]["approval"])
+                self.assertTrue(
+                    (await client.call_tool("checkout", {"cents": 501})).isError
+                )
                 self.assertEqual(len(tool.inputSchema["x-hug-effects"]), 2)
                 self.assertFalse((self.root / "demo.sqlite3").exists())
                 result = await client.call_tool("checkout", {"cents": 70})
@@ -433,3 +444,132 @@ def purchase(n:int)->int:
                 [e.source for e in review(self.root / "tools.py", surface).entries],
                 ["purchase"],
             )
+
+    def test_cli_option_and_child_guard(self):
+        (self.root / "guard.py").write_text("""from pathlib import Path
+import sys, subprocess, hug
+def deploy(dry_run:bool=False)->bool:
+    if not dry_run:
+        Path("deployed").touch()
+    return dry_run
+
+def _live()->bool:
+    Path("deployed").touch()
+    return True
+
+@hug.effect(default=_live)
+def commit()->bool: ...
+
+@hug.effects(commit)
+def child()->bool:
+    return subprocess.run([sys.executable,"-c","import guard; guard.commit()"]).returncode != 0
+""")
+
+        def dry(target):
+            return subprocess.run(
+                [HUG, "run", target, "--dry-run"],
+                cwd=self.root,
+                capture_output=True,
+                check=False,
+                timeout=10,
+            )
+
+        self.assertNotEqual(dry("deploy").returncode, 0)
+        passed = subprocess.run(
+            [HUG, "run", "--local", "deploy", "--dry-run"],
+            cwd=self.root,
+            check=False,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        result = dry("child")
+        self.assertIn(b"cannot cross processes", result.stderr)
+        self.assertFalse((self.root / "deployed").exists())
+
+    def test_worker_and_deferred_bounds(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        @hug.effects()
+        def pool():
+            with ThreadPoolExecutor() as executor:
+                return executor.submit(
+                    hug.effect_worker(self.app.send_email), "no"
+                ).result()
+
+        with self.assertRaisesRegex(hug.EffectError, "Undeclared"):
+            pool()
+
+        async def late():
+            self.app.send_email("no")
+
+        with self.assertRaisesRegex(hug.EffectError, "eager"):
+            hug.effects()(lambda: late())()
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_revision_and_nested_policy(self):
+        state = ["1"]
+
+        def decide(intent):
+            state[0] = "2"
+            return intent.approve()
+
+        with hug.effect_policy(
+            **{**WHO, "revision": lambda: state[0]}, authorize=decide
+        ):
+            with (
+                self.assertRaises(hug.EffectError),
+                hug.effect_policy(**WHO, authorize=lambda i: i.approve()),
+            ):
+                pass
+            with self.assertRaisesRegex(hug.EffectError, "Revision changed"):
+                self.app.checkout(120)
+        self.assertFalse((self.root / "demo.sqlite3").exists())
+
+    def test_audit_failure(self):
+        def broken(item):
+            if item["status"] in ("uncertain", "completed", "failed"):
+                raise OSError("private")
+
+        def lost(cents):
+            raise hug.use.OutcomeUnknown("lost")
+
+        with hug.effect_policy(
+            **WHO, authorize=lambda i: i.approve(), audit=broken
+        ) as events:
+            with self.assertRaisesRegex(hug.EffectError, "completed but audit failed"):
+                self.app.checkout(125)
+            self.assertEqual(events[-1]["status"], "completed")
+            with (
+                hug.handle({self.app.charge_card: lost}),
+                self.assertRaises(hug.use.OutcomeUnknown),
+            ):
+                self.app.checkout(125)
+            self.assertEqual(events[-1]["status"], "uncertain")
+
+    def test_read_and_background(self):
+        routes = hug.Group()
+        operation = self.app.send_email
+
+        @routes.get("/unsafe")
+        def unsafe() -> bool:
+            return operation("no")
+
+        closed = threading.Event()
+
+        async def later():
+            try:
+                operation("no")
+            finally:
+                closed.set()
+
+        @routes.post("/background")
+        @hug.effects()
+        def launch() -> hug.Response[int]:
+            return hug.Response(1, background=later)
+
+        with hug.TestClient(routes) as client:
+            self.assertEqual(client.get("/unsafe").status_code, 500)
+            self.assertEqual(client.post("/background", json={}).status_code, 200)
+            self.assertTrue(closed.wait(3))
+        self.assertFalse((self.root / "demo.sqlite3").exists())

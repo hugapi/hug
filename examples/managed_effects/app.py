@@ -18,7 +18,13 @@ def _queued(receipt):
     return True
 
 
-@hug.effect(kind="financial", default=gateway.charge, simulate=_simulate, public=True)
+@hug.effect(
+    kind="financial",
+    approval=True,
+    default=gateway.charge,
+    simulate=_simulate,
+    public=True,
+)
 def charge_card(cents: int) -> str: ...
 
 
@@ -34,7 +40,19 @@ def _audit(event):
         print(json.dumps(event), file=stream)
 
 
-@hug.effects(charge_card, send_email, audit=_audit)
+def _demo_policy():
+    # Fixed local identity and limit for fictitious transactions only.
+    def decide(intent):
+        if intent.operation == charge_card.identity and intent.inputs["cents"] > 500:
+            raise PermissionError("Demo limit exceeded.")
+        return intent.approve()
+
+    return hug.effect_policy(
+        actor="demo", destination="local-journal", revision="demo-v1", authorize=decide
+    )
+
+
+@hug.effects(charge_card, send_email, audit=_audit, policy=_demo_policy)
 def checkout(cents: int) -> str:
     """Charge demo cents and queue one fictitious receipt."""
     if cents <= 0:

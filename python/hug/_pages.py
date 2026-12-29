@@ -313,7 +313,10 @@ def describe(
         if session is not None:
             root, events = session.layout
         else:
-            tree = call(factory, **kwargs)
+            from ._effects import reading
+
+            with reading():
+                tree = call(factory, **kwargs)
             if isinstance(tree, HTML):
                 return ("html", str(tree))
             if isinstance(tree, str):

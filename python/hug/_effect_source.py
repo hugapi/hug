@@ -12,7 +12,7 @@ def _name(node):
     return "?"
 
 
-def inspect_effects(path, name, machine):
+def analyze(path, name):
     root = path.parent
     report = {
         "declared": [],
@@ -23,6 +23,7 @@ def inspect_effects(path, name, machine):
     }
     modules = {}
     visited = set()
+    work = 0
 
     def load(module):
         if module in modules:
@@ -99,11 +100,20 @@ def inspect_effects(path, name, machine):
         }
 
     def walk(key, chain):
+        nonlocal work
+        work += 1
         module, fn, decorators = lookup(key)
-        if not fn or key in visited or len(chain) > 32 or len(visited) >= 256:
+        if not fn or key in visited or len(chain) > 32 or work > 256:
             report["unknown"].append(chain)
             return
         visited.add(key)
+        for decorator in fn.decorator_list:
+            expr = decorator.func if isinstance(decorator, ast.Call) else decorator
+            label = resolve(module, _name(expr))
+            if label not in ("hug.effects", "hug.effect"):
+                report["unknown"].append(
+                    [*chain, f"{key}:{decorator.lineno}", "@" + label]
+                )
         if not chain and "hug.effects" in decorators:
             for arg in decorators["hug.effects"].args:
                 evidence(resolve(module, _name(arg)), [key], "declared")
@@ -121,10 +131,17 @@ def inspect_effects(path, name, machine):
                 else:
                     report["unknown"].append(via)
 
+        visited.remove(key)
+
     walk(f"{path.stem}.{name}", [])
     report["limits"] = (
         "No runtime observations. Dynamic calls, imports, providers and raw I/O can have unknown effects."
     )
+    return report
+
+
+def inspect_effects(path, name, machine):
+    report = analyze(path, name)
     if machine:
         print(json.dumps(report, sort_keys=True))
     else:

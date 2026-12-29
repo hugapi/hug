@@ -111,6 +111,7 @@ class Source:
     incomplete: bool
     composed: bool
     groups: dict
+    managed: frozenset = frozenset()
 
 
 def scan(path, *, tree=None, imported=None):
@@ -123,6 +124,7 @@ def scan(path, *, tree=None, imported=None):
     factories = []
     composed = False
     imports = {}
+    managed = set()
     blocked = {}
     entries = []
     exports = None
@@ -250,6 +252,7 @@ def scan(path, *, tree=None, imported=None):
                 blocked[name] = "unresolved decorator or registration"
             continue
         if qualified == "hug.effects":
+            managed.add(name)
             continue
         if qualified == "hug.effect":
             blocked[name] = "managed operation"
@@ -426,6 +429,7 @@ def scan(path, *, tree=None, imported=None):
         incomplete,
         composed,
         grouped,
+        frozenset(managed),
     )
 
 
@@ -485,7 +489,7 @@ def _callbacks(tree, functions, blocked, aliases):
                 protect(kw.value, reason)
             elif (
                 (qualified == "hug.effect" and kw.arg in ("default", "simulate"))
-                or (qualified == "hug.effects" and kw.arg == "audit")
+                or (qualified == "hug.effects" and kw.arg in ("audit", "policy"))
                 or (qualified, kw.arg) == ("hug.Response", "background")
                 or kw.arg
                 in (

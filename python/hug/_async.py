@@ -71,7 +71,11 @@ class AsyncBridge:
         async def run():
             try:
                 async with deadline:
-                    await callback()
+                    # Detached work has no request authority or resource lease.
+                    from ._effects import _bind, _bounds
+
+                    with _bind(_bounds, frozenset()):
+                        await callback()
             except asyncio.CancelledError:
                 raise
             except BaseException:  # noqa: BLE001 - never log application details
