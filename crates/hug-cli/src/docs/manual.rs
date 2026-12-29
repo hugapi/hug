@@ -110,6 +110,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/shared-repair.md",
     "docs/shipping-journey.md",
     "docs/shipping-site.md",
+    "docs/signature-composition.md",
     "docs/signature-evolution.md",
     "docs/site-authoring.md",
     "docs/six-interfaces.md",

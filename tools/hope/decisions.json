@@ -173,5 +173,10 @@
     "priority": "P1",
     "conflict": "Discovery and simulation cannot account for arbitrary Python I/O.",
     "decision": "Report declared operations, possible paths and runtime attempts separately. Require explicit simulators and trusted approvals."
+  },
+  "function-signature-composition": {
+    "priority": "P1",
+    "conflict": "An existing domain object can skip a lookup. A transport must never acquire that authority.",
+    "decision": "Keep direct Python binding unchanged. Expose only validated loader leaves and enforce consumer policy on every managed call."
   }
 }

@@ -199,7 +199,7 @@ def read(item: str) -> str:
 """)
         self.app.with_suffix(".pyi").write_text("def load(number: int) -> str: ...\n")
         data = json.loads(
-            self.cli("inspect", "app.py:read", "--types", "--json", static=True)
+            self.cli("inspect", "app.py:read", "--json", static=True)
         )
         self.assertEqual(data["fields"][0]["type_source"], "adjacent")
         self.assertIn("number: int", data["composition"]["hug_signature"])

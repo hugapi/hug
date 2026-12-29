@@ -242,5 +242,9 @@
   "managed-effects": {
     "purpose": "Review managed operations, handler selection and approval before a write.",
     "next": "Compare a changed checkout amount against a single-use grant, then reconcile the journal after a crash."
+  },
+  "function-signature-composition": {
+    "purpose": "Keep domain parameters in Python while accepting ordinary identifiers through Hug.",
+    "next": "Compare a direct article call with a prefixed journey and reject a supplied object on the HTTP route."
   }
 }
