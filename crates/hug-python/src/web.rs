@@ -996,4 +996,4 @@ fn build_router(
 }
 
 mod fixture;
-pub(super) use fixture::Client;
+pub(super) use fixture::{Client, HttpClient};

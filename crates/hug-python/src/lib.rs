@@ -495,6 +495,37 @@ fn prepare_site(
     })
 }
 
+fn compile_routes(
+    py: Python<'_>,
+    routes: Vec<Route>,
+    site: Option<std::sync::Arc<hug_render::PreparedSite>>,
+    install: Option<std::sync::Arc<web::pwa::Install>>,
+) -> PyResult<Vec<(String, String, App)>> {
+    routes
+        .into_iter()
+        .map(
+            |(kind, path, handler, timeout_ms, title, button, form_identity)| {
+                let mut app = compile_for(py, &kind, handler)?;
+                app.plan.validate_route(&path).map_err(PlanError::new_err)?;
+                app.form_identity = form_identity;
+                app.presentation = hug_render::Presentation::registered(title, button);
+                if kind == "page" {
+                    app.presentation.site = site.clone();
+                    app.install = install.clone();
+                }
+                app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
+                Ok((kind, path, app))
+            },
+        )
+        .collect()
+}
+
+#[pyfunction]
+fn fixture_routes(py: Python<'_>, routes: Vec<Route>) -> PyResult<web::HttpClient> {
+    let routes = compile_routes(py, routes, None, None)?;
+    Ok(web::HttpClient::new(routes)?)
+}
+
 #[pyfunction]
 #[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None,pwa=None))]
 #[allow(clippy::too_many_arguments)]
@@ -534,23 +565,7 @@ fn dev(
     } else {
         None
     };
-    let routes = routes
-        .into_iter()
-        .map(
-            |(kind, path, handler, timeout_ms, title, button, form_identity)| {
-                let mut app = compile_for(py, &kind, handler)?;
-                app.plan.validate_route(&path).map_err(PlanError::new_err)?;
-                app.form_identity = form_identity;
-                app.presentation = hug_render::Presentation::registered(title, button);
-                if kind == "page" {
-                    app.presentation.site = site.clone();
-                    app.install = install.clone();
-                }
-                app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
-                Ok((kind, path, app))
-            },
-        )
-        .collect::<PyResult<Vec<_>>>()?;
+    let routes = compile_routes(py, routes, site, install)?;
     if let Some(start) = started {
         eprintln!(
             "hug profile startup native_planning={}us",
@@ -893,6 +908,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
     module.add_function(wrap_pyfunction!(invoke_json, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
+    module.add_function(wrap_pyfunction!(fixture_routes, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_page, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;

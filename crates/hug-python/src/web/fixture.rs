@@ -1,13 +1,25 @@
 //! The same router and request middleware as local serving, without a socket.
 use super::{build_router, header, header_value, io, App, Router};
 use axum::{
-    body::{to_bytes, Body},
-    http::Request,
+    body::{to_bytes, Body, Bytes},
+    http::{response::Parts, Request},
 };
 use pyo3::prelude::*;
 use tower::ServiceExt;
 
 const HOST: &str = "127.0.0.1:0";
+
+fn dispatch(router: Router, request: Request<Body>, limit: usize) -> io::Result<(Parts, Bytes)> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let response = router.oneshot(request).await.expect("infallible router");
+            let (parts, body) = response.into_parts();
+            let bytes = to_bytes(body, limit).await.map_err(io::Error::other)?;
+            Ok((parts, bytes))
+        })
+}
 
 #[pyclass]
 pub struct Client {
@@ -60,36 +72,22 @@ impl Client {
         let request = request
             .body(Body::from(body.unwrap_or_default()))
             .map_err(io::Error::other)?;
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(async {
-                let response = self
-                    .router
-                    .clone()
-                    .oneshot(request)
-                    .await
-                    .expect("infallible router");
-                if let Some(value) = header_value(response.headers(), "set-cookie") {
-                    self.cookie = value.split(';').next().map(str::to_owned);
-                }
-                let status = response.status().as_u16();
-                if status == 303 && header_value(response.headers(), "location") != Some(&self.path)
-                {
-                    return Err(io::Error::other("Unexpected fixture redirect"));
-                }
-                let media = header_value(response.headers(), "content-type")
-                    .unwrap_or_default()
-                    .to_owned();
-                let bytes = to_bytes(response.into_body(), 1024 * 1024)
-                    .await
-                    .map_err(io::Error::other)?;
-                Ok((
-                    status,
-                    media,
-                    String::from_utf8(bytes.to_vec()).map_err(io::Error::other)?,
-                ))
-            })
+        let (response, bytes) = dispatch(self.router.clone(), request, 1024 * 1024)?;
+        if let Some(value) = header_value(&response.headers, "set-cookie") {
+            self.cookie = value.split(';').next().map(str::to_owned);
+        }
+        let status = response.status.as_u16();
+        if status == 303 && header_value(&response.headers, "location") != Some(&self.path) {
+            return Err(io::Error::other("Unexpected fixture redirect"));
+        }
+        let media = header_value(&response.headers, "content-type")
+            .unwrap_or_default()
+            .to_owned();
+        Ok((
+            status,
+            media,
+            String::from_utf8(bytes.to_vec()).map_err(io::Error::other)?,
+        ))
     }
 }
 
@@ -99,5 +97,68 @@ impl Client {
     fn __call__(&mut self, py: Python<'_>, body: Option<String>) -> PyResult<(u16, String)> {
         let (status, _, text) = py.detach(move || self.send(body))?;
         Ok((status, text))
+    }
+}
+
+/// A complete registered application. Cookie policy and redirect handling
+/// belong to the caller. Preserve repeated headers and arbitrary body bytes.
+#[pyclass(frozen)]
+pub struct HttpClient {
+    router: Router,
+}
+
+impl HttpClient {
+    pub(crate) fn new(routes: Vec<(String, String, App)>) -> io::Result<Self> {
+        let router = build_router(
+            routes,
+            false,
+            vec![],
+            super::Origin::local(HOST.into()),
+            0,
+            None,
+            Default::default(),
+        )?;
+        Ok(Self { router })
+    }
+}
+
+type Headers = Vec<(String, String)>;
+
+#[pymethods]
+impl HttpClient {
+    fn request(
+        &self,
+        py: Python<'_>,
+        method: &str,
+        target: &str,
+        headers: Headers,
+        body: Vec<u8>,
+    ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>)> {
+        let mut request = Request::builder().method(method).uri(target);
+        if !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+        {
+            request = request.header(header::HOST, HOST);
+        }
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(body)).map_err(io::Error::other)?;
+        let (parts, bytes) =
+            py.detach(move || dispatch(self.router.clone(), request, 16 * 1024 * 1024))?;
+        let headers = parts
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                let value = value.as_bytes().iter().copied().map(char::from).collect();
+                (name.to_string(), value)
+            })
+            .collect();
+        Ok((
+            parts.status.as_u16(),
+            headers,
+            pyo3::types::PyBytes::new(py, &bytes).unbind(),
+        ))
     }
 }
