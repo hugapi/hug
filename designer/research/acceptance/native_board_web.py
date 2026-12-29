@@ -30,7 +30,7 @@ def exercise(page, cli, python):
     older = page.url
     email.fill("web@example.org")
     text.fill("From browser")
-    env = dict(os.environ, HUG_PYTHON=python, QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, HUG_PYTHON=python)
     with subprocess.Popen([cli, "ui", "--native", "instrumented.py"], env=env) as child:
         try:
             deadline = time.monotonic() + 12
@@ -70,11 +70,8 @@ def exercise(page, cli, python):
 
 if __name__ == "__main__":
     url, cli, python = sys.argv[1:]
-    if (
-        urlsplit(url).hostname != "127.0.0.1"
-        or os.getenv("QT_QPA_PLATFORM") != "offscreen"
-    ):
-        raise SystemExit("Use native_board.py in an offscreen test environment.")
+    if urlsplit(url).hostname != "127.0.0.1":
+        raise SystemExit("Use the local test listener.")
     with sync_playwright() as p:
         browser = getattr(p, os.environ.get("GUIBUILDER_BROWSER", "chromium")).launch()
         page = browser.new_page()

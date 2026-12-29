@@ -468,7 +468,6 @@ class BrowserLibrary(Project):
             DISPLAY="",
             WAYLAND_DISPLAY="",
             XDG_RUNTIME_DIR="",
-            QT_QPA_PLATFORM="",
         ):
             page = self.open_library(f.source, "parcel_ledger.calculate_shipping")
         dialog = self.choices(page)
@@ -479,38 +478,6 @@ class BrowserLibrary(Project):
         expect(dialog.get_by_role("alert")).to_contain_text("display")
         expect(dialog.get_by_role("link")).to_have_count(0)
         self.assertEqual(f.imports() + f.calls(), [])
-
-    def test_desktop_process_has_no_web_address(self):
-        f = build(self.project)
-        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
-            page = self.open_library(f.source, "parcel_ledger.calculate_shipping")
-        dialog = self.choices(page)
-        dialog.get_by_role("combobox", name="Run on").select_option("native")
-        dialog.get_by_role("combobox", name="Type for weight").select_option("float")
-        dialog.get_by_role("button", name="Review run").click()
-        self.approve(dialog)
-        expect(dialog).to_contain_text("Desktop process started")
-        expect(dialog.get_by_role("link")).to_have_count(0)
-        if find_spec("PySide6"):
-            # Native Run reports process creation, so wait for the worker to
-            # import the selected module and survive a studio status check.
-            for _ in range(5):
-                with page.expect_response(
-                    lambda r: (
-                        r.request.method == "POST"
-                        and r.request.post_data_json.get("op") == "runstatus"
-                    )
-                ) as event:
-                    pass
-                self.assertTrue(event.value.json().get("running"))
-                if "parcel_ledger.rates.parcel" in f.imports():
-                    break
-            self.assertIn("parcel_ledger.rates.parcel", f.imports())
-            dialog.get_by_role("button", name="Stop app").click()
-            expect(page.get_by_role("status")).to_have_text("Stopped")
-        else:
-            expect(dialog.get_by_role("alert")).to_contain_text("hug[native]")
-        self.assertEqual(f.calls(), [])
 
     def test_registered_application_cannot_run_as_a_library(self):
         source = self.project / "weights.py"

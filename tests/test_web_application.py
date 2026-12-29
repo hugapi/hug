@@ -124,7 +124,7 @@ class WebApplication(unittest.TestCase):
         clock, app = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
         (self.root / "clock.py").write_text(clock, encoding="utf-8")
         (self.root / "app.py").write_text(app, encoding="utf-8")
-        self.assertIn("`hug web app.py`", text)
+        self.assertIn("`hug web --html app.py`", text)
         command = re.search(r"`hug run (minutes [0-9]+ --extra [0-9]+)`", text)[1]
         value = subprocess.check_output(
             [HUG, "run", *command.split()],

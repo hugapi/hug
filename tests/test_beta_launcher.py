@@ -17,8 +17,7 @@ PROTOCOL = "3.0.0-alpha.2+protocol.28"
 WHEELS = (
     "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl",
     "hug_studio-0.1.0a1-py3-none-linux_x86_64.whl",
-    "pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl",
-    "shiboken6-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl",
+    "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl",
 )
 
 
@@ -28,7 +27,7 @@ def receipt(directory, revision):
         data = (revision + name).encode()
         sha = hashlib.sha256(data).hexdigest()
         wheels[name] = sha
-        target = directory / ("apps" if name.startswith("hug") else "qt") / name
+        target = directory / "apps" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     return {
@@ -96,7 +95,6 @@ class BetaLauncher(unittest.TestCase):
                 self.home,
                 self.report,
                 source / "apps",
-                source / "qt",
             ],
             capture_output=True,
             text=True,
@@ -115,20 +113,44 @@ class BetaLauncher(unittest.TestCase):
         )
         return slot
 
-    def test_flutter_replaces_both_qt_wheels_and_rejects_mixed_receipts(self):
+    def test_requires_the_exact_flutter_wheels(self):
         validate = self.switch.__globals__["validate"]
         report = receipt(self.artifacts, "d")
         wheels = report["previews"]["wheels"]
-        flutter = "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl"
-        wheels[flutter] = "e" * 64
-        for name in WHEELS[2:]:
-            with self.assertRaises(ValueError):
-                validate(report)
-            del wheels[name]
-        self.assertEqual(set(validate(report)), {*WHEELS[:2], flutter})
-        wheels[flutter] = "bad"
+        self.assertEqual(set(validate(report)), set(WHEELS))
+        wheels["other-0-py3-none-any.whl"] = "e" * 64
         with self.assertRaises(ValueError):
             validate(report)
+        del wheels["other-0-py3-none-any.whl"]
+        wheels[WHEELS[-1]] = "bad"
+        with self.assertRaises(ValueError):
+            validate(report)
+        del wheels[WHEELS[-1]]
+        with self.assertRaises(ValueError):
+            validate(report)
+
+    def test_preview_metadata_cannot_replace_the_renderer_wheel(self):
+        first = self.activate()
+        self.stage("b")
+        self.activate()
+        before = self.state.read_bytes()
+        self.smoke.reset_mock()
+        for action, path in (("update", self.next), ("rollback", first / "pair.json")):
+            report = json.loads(path.read_bytes())
+            del report["previews"]["wheels"][WHEELS[-1]]
+            path.write_text(json.dumps(report))
+            pair = hashlib.sha256(path.read_bytes()).hexdigest()
+            preview = self.home / "flutter-old"
+            preview.mkdir(exist_ok=True)
+            for name in ("dispatch.py", "preview.bash"):
+                (preview / name).touch()
+            (self.home / f"flutter-{pair}.json").write_text(
+                json.dumps({"pair": pair, "bundle": preview.name})
+            )
+            with self.assertRaisesRegex(ValueError, "verified Linux pair"):
+                self.switch(action)
+            self.smoke.assert_not_called()
+            self.assertEqual(self.state.read_bytes(), before)
 
     def test_unchanged_update_and_retested_rollback(self):
         first = self.activate()

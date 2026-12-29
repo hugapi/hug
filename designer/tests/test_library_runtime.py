@@ -284,7 +284,6 @@ def normalize(raw):
             DISPLAY="",
             WAYLAND_DISPLAY="",
             XDG_RUNTIME_DIR="",
-            QT_QPA_PLATFORM="",
         ):
             f, url, choice = self.shipping()
         review = api(url, "libraryreview", **(choice | {"surface": "native"}))

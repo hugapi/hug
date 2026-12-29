@@ -1,3 +1,5 @@
+> Historical measurements. The widget drivers were retired after `7d29a570`. Use that revision to reproduce the old procedure.
+
 # Fresh native shipping windows on Linux
 
 A fresh `hug ui --native calculate_shipping` process reached enabled
@@ -12,7 +14,7 @@ technologies and interactions with a window manager need separate tests.
 come from an installed Hug 3.0.0a2 release-mode wheel at `4fcfcd49`,
 SHA-256 `197692dadc4492ad76299b8639364cd78e790de6566ce890530e24bf6b09d427`.
 All 200 processes returned one visible, correct result of 45.0.
-The [driver](native_startup.py) ran 100 unmodified
+The driver (`7d29a570:benchmarks/native_startup.py`) ran 100 unmodified
 [shipping](../examples/shipping/file.py) samples, then 100 separate
 processes with a timed sleep inserted immediately before the return.
 Each row below uses 100 samples and nearest-rank percentiles, in ms.

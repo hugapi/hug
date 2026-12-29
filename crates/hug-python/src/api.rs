@@ -88,7 +88,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
                     &mut items,
                     &child.name,
                     field_schema(child, false),
-                    child.default.is_none(),
+                    child.required(),
                 );
             }
             json!({"type":"array", "maxItems":hug_core::MAX_ROWS, "items":items})
@@ -98,6 +98,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
                 name: field.name.clone(),
                 kind: *kind.clone(),
                 nullable: false,
+                omit_if_missing: false,
                 keyword_only: false,
                 default: None,
             };
@@ -152,7 +153,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
 
 fn parameter(field: &Field, location: &str) -> Value {
     let mut param = json!({
-        "name":field.name, "in":location, "required":location == "path" || field.default.is_none(),
+        "name":field.name, "in":location, "required":location == "path" || field.required(),
         "schema":field_schema(field, true)
     });
     if location == "path" && field.kind == Kind::Text {
@@ -226,7 +227,7 @@ pub fn operation(
             } else {
                 field_schema(field, false)
             };
-            add_field(&mut body, &field.name, schema, field.default.is_none());
+            add_field(&mut body, &field.name, schema, field.required());
         }
         op["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":body}}});
         op["responses"]["400"] = json!({"description":if captures.is_empty() {

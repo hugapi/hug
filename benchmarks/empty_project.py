@@ -1,12 +1,12 @@
 """Time a local wheel and an empty directory through a working shipping form."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
 import platform
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -27,7 +27,10 @@ from check_wheel import clean_environment
 
 from test_runtime import FIXTURE, request, server_process
 
-NATIVE = runpy.run_path(str(ROOT / "benchmarks/native_startup.py"))
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def quote(host):
@@ -50,7 +53,7 @@ def quote(host):
     return ready, now()
 
 
-def sample(wheel, work, wheelhouse=None):
+def sample(wheel, work):
     root = work / "empty project"
     root.mkdir()
     env = root / ".venv"
@@ -58,10 +61,6 @@ def sample(wheel, work, wheelhouse=None):
     python = scripts / ("python.exe" if os.name == "nt" else "python")
     hug = scripts / ("hug.exe" if os.name == "nt" else "hug")
     settings = clean_environment(env, scripts)
-    packages = [wheel]
-    if wheelhouse:
-        packages = ["--find-links", wheelhouse, f"hug[native] @ {wheel.as_uri()}"]
-        settings.update(QT_QPA_PLATFORM="offscreen", HUG_PYTHON=str(python))
     output = work / "url"
     start = now()
     venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(env)
@@ -80,7 +79,7 @@ def sample(wheel, work, wheelhouse=None):
             "--no-index",
             "--no-cache-dir",
             "--only-binary=:all:",
-            *packages,
+            wheel,
         ],
         cwd=root,
         env=settings,
@@ -89,18 +88,9 @@ def sample(wheel, work, wheelhouse=None):
         check=True,
     )
     installed = now()
-    if wheelhouse:
-        NATIVE["project"](root, False)
-    else:
-        shutil.copyfile(FIXTURE, root / "file.py")
+    shutil.copyfile(FIXTURE, root / "file.py")
     launch = now()
-    if wheelhouse:
-        row = NATIVE["sample"](
-            root, settings, False, cli=hug, explicit=False, started=launch
-        )
-        ready, answer = launch + row["ready"], launch + row["done"]
-    else:
-        ready, answer = web(root, settings, hug, work, output, launch)
+    ready, answer = web(root, settings, hug, work, output, launch)
     return {
         "venv": created - start,
         "install": installed - created,
@@ -148,49 +138,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path)
     parser.add_argument("--samples", type=int, default=100)
-    parser.add_argument(
-        "--native-wheelhouse",
-        type=Path,
-        help="Pair web with default desktop using a local directory of PySide6 Essentials and shiboken6 wheels",
-    )
     args = parser.parse_args()
     wheel = args.wheel.resolve(strict=True)
     if args.samples < 1 or wheel.suffix != ".whl":
         parser.error("Supply a local wheel and a positive sample count")
-    modes = {"web": None}
     files = [wheel, FIXTURE, Path(__file__)]
-    if args.native_wheelhouse:
-        folder = args.native_wheelhouse.resolve(strict=True)
-        dependencies = sorted(folder.iterdir())
-        if [f.name.lower().split("-")[0] for f in dependencies] != [
-            "pyside6_essentials",
-            "shiboken6",
-        ] or any(f.suffix != ".whl" for f in dependencies):
-            parser.error(
-                "Supply only one PySide6 Essentials wheel and one shiboken6 wheel"
-            )
-        modes["native"] = folder
-        files.extend([*dependencies, ROOT / "benchmarks/native_startup.py"])
-    hashes = {f.name: NATIVE["digest"](f) for f in files}
-    rows = {name: [] for name in modes}
+    hashes = {f.name: digest(f) for f in files}
+    rows = []
     load = []
     for i in range(args.samples):
         if hasattr(os, "getloadavg"):
             load.append(os.getloadavg()[0])
-        for name in modes if i % 2 == 0 else reversed(modes):
-            with tempfile.TemporaryDirectory() as work:
-                rows[name].append(sample(wheel, Path(work), modes[name]))
-    if any(NATIVE["digest"](f) != hashes[f.name] for f in files):
+        with tempfile.TemporaryDirectory() as work:
+            rows.append(sample(wheel, Path(work)))
+    if any(digest(f) != hashes[f.name] for f in files):
         raise RuntimeError("Input changed during measurements")
-    paired = {}
-    if "native" in modes:
-        paired = {
-            "native": {
-                "samples_ns": rows["native"],
-                "percentiles_ms": percentiles(rows["native"]),
-            },
-            "order": "web first on odd pairs, native first on even pairs",
-        }
     print(
         json.dumps(
             {
@@ -206,9 +168,8 @@ def main():
                 "inputs_sha256": hashes,
                 "load_1m": load,
                 "smoke": args.samples < 100,
-                "percentiles_ms": percentiles(rows["web"]),
-                "samples_ns": rows["web"],
-                **paired,
+                "percentiles_ms": percentiles(rows),
+                "samples_ns": rows,
             },
             indent=2,
         )

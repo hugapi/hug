@@ -23,6 +23,17 @@ struct Case {
     adapters: Vec<String>,
     expectation: String,
 }
+// Only this framework-authored note can cross the review boundary.
+const INT_TO_FLOAT: &str = "Direct Python calls preserve this int. Typed adapters bind a float. Use a float literal such as 10.0 if you want float behavior across interfaces.";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindingNote {
+    case: usize,
+    parameter: usize,
+    message: String,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BindingNote {
@@ -44,8 +55,6 @@ fn evidence(adapter: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-const FLOAT_NOTE: &str = "Direct Python calls preserve this int. Typed adapters bind a float. Use a float literal such as 10.0 if you want float behavior across interfaces.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,10 +92,13 @@ impl Plan {
                 .all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
             || plan.cases.is_empty()
             || plan.notes.iter().any(|note| {
-                note.case == 0
-                    || note.case > plan.cases.len()
+                note.message != INT_TO_FLOAT
                     || note.parameter == 0
-                    || note.message != FLOAT_NOTE
+                    || note.case == 0
+                    || !plan
+                        .cases
+                        .get(note.case - 1)
+                        .is_some_and(|case| case.source == "example")
             })
             || !plan.cases.iter().enumerate().all(|(i, c)| {
                 c.index == i + 1
@@ -172,8 +184,7 @@ impl Runner {
         }
         let mut notice = review.test_notice(REVIEW);
         if !plan.notes.is_empty() {
-            notice.push(' ');
-            notice.push_str(FLOAT_NOTE);
+            notice.push_str(" Some examples supply integers for float parameters. Direct Python calls preserve integers. Typed adapters bind floats.");
         }
         let result = json!({"approval":review.approval,"review":notice,"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});
@@ -290,7 +301,7 @@ mod tests {
         let mut plan = json!({"version":1,"revision":"a".repeat(64),"executed":false,
             "requires_trust":true,"external_effects":"unknown","runtime_checked":false,
             "reset":"fresh_process_and_directory_per_check","docs":false,"doctest":false,
-            "presentation":false,"notes":[{"case":1,"parameter":1,"message":"private"}],
+            "presentation":false,"notes":[{"case":1,"parameter":1,"message":INT_TO_FLOAT}],
             "cases":[{"index":1,"source":"example","adapters":["tui","mcp"],"expectation":"returns"}]});
         let valid = |v: &Value| Plan::parse(&serde_json::to_vec(v).unwrap()).is_ok();
         assert!(!valid(&plan));
@@ -300,6 +311,33 @@ mod tests {
         assert!(!valid(&plan));
         plan["notes"] = json!([]);
         plan["evidence"]["mcp"] = json!("direct_call");
+        assert!(!valid(&plan));
+    }
+
+    #[test]
+    fn binding_notes_are_limited_to_known_example_diagnostics() {
+        let mut plan = json!({
+            "version": 1, "revision": "a".repeat(64), "executed": false,
+            "requires_trust": true, "external_effects": "unknown",
+            "reset": "fresh_process_and_directory_per_check", "runtime_checked": false,
+            "doctest": false, "docs": false, "presentation": false,
+            "cases": [{"index": 1, "source": "example", "adapters": ["python"], "expectation": "returns"}],
+            "notes": [{"case": 1, "parameter": 1, "message": INT_TO_FLOAT}]
+        });
+        let valid = |value: &Value| Plan::parse(&serde_json::to_vec(value).unwrap()).is_ok();
+        assert!(valid(&plan));
+        for (key, value) in [
+            ("parameter", json!(0)),
+            ("case", json!(0)),
+            ("case", json!(2)),
+            ("message", json!("private")),
+            ("extra", json!("private")),
+        ] {
+            let mut invalid = plan.clone();
+            invalid["notes"][0][key] = value;
+            assert!(!valid(&invalid));
+        }
+        plan["cases"][0]["source"] = json!("explicit");
         assert!(!valid(&plan));
     }
 

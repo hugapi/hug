@@ -45,7 +45,7 @@ Only run Python you trust.
 
 ## Run the installed tests
 
-Use the paired Python environment with Qt. The [test driver](native_shipping.py)
+Use the paired Python environment with Qt. The test driver (`7d29a570:designer/research/acceptance/native_shipping.py`)
 uses [Playwright](../../benchmarks/browser.md) in that environment unless
 `HUG_STUDIO_BROWSER_PYTHON` points to a separate interpreter with Playwright.
 For a separate runtime, set `GUIBUILDER_HUG_ONLY_PYTHON` to an interpreter
@@ -68,7 +68,7 @@ and submits the live HTML form with JavaScript disabled. Blank and invalid
 weights returned HTTP 400. Each valid quote returned HTTP 200. Clearing
 the weight removed the previous result.
 
-The [offscreen observer](native_shipping_window.py) runs as the temporary
+The offscreen observer (`7d29a570:designer/research/acceptance/native_shipping_window.py`) runs as the temporary
 package initializer for the native CLI. It tabs through real controls and
 reads focus, combo value, popup row state, activation signals and submitted
 results. Invalid input retained the rejected text, focused the weight

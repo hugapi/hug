@@ -68,6 +68,7 @@ def openapi_operation(
 def invoke_json(handler: _Handler, body: str) -> str: ...
 
 class _Router(Protocol):
+    def close(self) -> None: ...
     def dispatch(
         self,
         method: str,
@@ -77,7 +78,7 @@ class _Router(Protocol):
         send: Any = None,
         context: Any = None,
         caller_thread: bool = False,
-    ) -> tuple[int, list[tuple[str, str]], bytes, bool]: ...
+    ) -> tuple[int, list[tuple[str, str]], bytes, bool, str | None]: ...
     def request(
         self, method: str, target: str, headers: list[tuple[str, str]], body: bytes
     ) -> tuple[int, list[tuple[str, str]], bytes]: ...
@@ -86,6 +87,8 @@ def fixture_routes(
     routes: list[tuple[Any, ...]],
     site: object | None = None,
     assets: list[tuple[str, str]] | None = None,
+    *,
+    defer_cleanup: bool = False,
 ) -> _Router: ...
 def fixture_http(handler: _Handler, body: str) -> tuple[int, str, str]: ...
 def fixture_ui(

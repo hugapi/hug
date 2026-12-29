@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import inspect
 import json
 import os
 import runpy
@@ -23,39 +22,6 @@ clean_environment = runpy.run_path(str(ROOT / "tools/check_wheel.py"))[
 ]
 server_process = runpy.run_path(str(ROOT / "tests/test_runtime.py"))["server_process"]
 NAME = "calculate_shipping"
-
-
-def watch_window():
-    """Run only in the disposable editor venv, before the native launch."""
-    import os
-    from pathlib import Path
-
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QMainWindow
-
-    original = QApplication.exec
-
-    def start():
-        def verify():
-            for window in QApplication.topLevelWidgets():
-                if not isinstance(window, QMainWindow) or not window.isVisible():
-                    continue
-                if "calculate_shipping" not in window.windowTitle():
-                    continue
-                fields = (
-                    window.findChild(QLineEdit, "weight"),
-                    window.findChild(QCheckBox, "international"),
-                )
-                if all(w and w.isVisible() and not w.isEnabled() for w in fields):
-                    Path(os.environ["PAIR_READY"]).touch()
-                    window.close()
-                    return
-            QTimer.singleShot(30, verify)
-
-        QTimer.singleShot(0, verify)
-        return original()
-
-    QApplication.exec = staticmethod(start)
 
 
 class ShippingPreview(HTMLParser):
@@ -122,16 +88,12 @@ def web_preview(line):
         raise RuntimeError("Expected the inert shipping preview in Studio.")
 
 
-def launch(command, project, env, *, native):
+def launch(command, project, env):
     root = project.parent
     output = root / "stdout"
     with server_process(
         command, cwd=project, output=output, errors=root / "stderr", env=env
     ) as child:
-        if native:
-            if child.wait(timeout=20) != 0 or not (root / "ready").is_file():
-                raise RuntimeError("Native Studio did not show the shipping controls.")
-            return
         deadline = time.monotonic() + 15
         while child.poll() is None and time.monotonic() < deadline:
             line = output.read_bytes()
@@ -142,11 +104,11 @@ def launch(command, project, env, *, native):
         raise RuntimeError("Studio did not start. Check the wheel pair and protocol.")
 
 
-def verify(core, studio, qt, *, flutter=None):
-    if flutter and (qt or sys.platform != "linux"):
+def verify(core, studio, *, flutter=None):
+    if flutter and sys.platform != "linux":
         raise ValueError("Use a dedicated Linux Flutter installation.")
-    paths = [core, studio, *qt]
-    names = ["hug", "hug_studio", *(["pyside6_essentials", "shiboken6"] if qt else [])]
+    paths = [core, studio]
+    names = ["hug", "hug_studio"]
     if flutter:
         paths.append(flutter)
         names.append("hug_flutter")
@@ -173,7 +135,6 @@ def verify(core, studio, qt, *, flutter=None):
         python = scripts / f"python{suffix}"
         cli = scripts / f"hug{suffix}"
         env = clean_environment(directory, scripts)
-        env["QT_QPA_PLATFORM"] = "offscreen"
 
         def run(*args):
             return subprocess.check_output(
@@ -191,7 +152,7 @@ def verify(core, studio, qt, *, flutter=None):
             "--python",
             python,
         )
-        extra = "[studio,native]" if qt else "[studio]"
+        extra = "[studio]"
         run(
             *pip,
             "install",
@@ -200,7 +161,7 @@ def verify(core, studio, qt, *, flutter=None):
             "--no-index",
             "--only-binary=:all:",
             f"{core.resolve()}{extra}",
-            f"{studio.resolve()}" + ("[native]" if qt else ""),
+            f"{studio.resolve()}",
             *(p.resolve() for p in paths[2:]),
         )
         report = json.loads((root / "install.json").read_bytes())
@@ -231,35 +192,19 @@ def verify(core, studio, qt, *, flutter=None):
                 check=True,
             )
         else:
-            launch(
-                [cli, "design", "--web", "--no-open", NAME], project, env, native=False
-            )
-        if qt:
-            env["PAIR_READY"] = str(root / "ready")
-            site = Path(
-                run(
-                    python,
-                    "-I",
-                    "-c",
-                    "import sysconfig; print(sysconfig.get_path('purelib'))",
-                )
-            )
-            with (site / "sitecustomize.py").open("x", encoding="utf-8") as stream:
-                stream.write(inspect.getsource(watch_window) + "\nwatch_window()\n")
-            flags = ["--native"] if tag in {"24", "25"} else []
-            launch([cli, "design", *flags, NAME], project, env, native=True)
+            launch([cli, "design", "--web", "--no-open", NAME], project, env)
         if list(project.iterdir()) != [script] or script.read_bytes() != source:
             raise RuntimeError("The preview imported or modified the project.")
     return {
         "wheels": hashes,
         "protocol": protocol,
         "web": "ready",
-        "native": "ready" if qt or flutter else "not requested",
+        "native": "ready" if flutter else "not requested",
     }
 
 
 def owner_kit(output, core, studio, report):
-    """Package the checked Linux pair and disposable examples, excluding Qt."""
+    """Package the checked Linux pair and disposable examples."""
     protocol = report["protocol"]
     if (
         protocol
@@ -324,9 +269,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("core", type=Path)
     parser.add_argument("studio", type=Path)
-    parser.add_argument(
-        "--qt", nargs=2, type=Path, metavar=("ESSENTIALS", "SHIBOKEN"), default=[]
-    )
+    parser.add_argument("--flutter", type=Path)
     parser.add_argument(
         "--owner-kit",
         type=Path,
@@ -335,7 +278,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        report = verify(args.core, args.studio, args.qt)
+        report = verify(args.core, args.studio, flutter=args.flutter)
         if args.owner_kit:
             report["kit_sha256"] = owner_kit(
                 args.owner_kit, args.core, args.studio, report

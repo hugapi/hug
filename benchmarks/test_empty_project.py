@@ -23,28 +23,18 @@ FORM = (
 
 
 class FirstResultTests(unittest.TestCase):
-    def test_pair_order_and_web_only_default_without_installing(self):
+    def test_web_only_default_without_installing(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         wheel = root / "hug.whl"
         wheel.touch()
-        qt = root / "qt"
-        qt.mkdir()
-        for name in ("pyside6_essentials", "shiboken6"):
-            (qt / f"{name}-6.whl").touch()
-        for args, order in [
-            ([], [None, None]),
-            (["--native-wheelhouse", str(qt)], [None, qt, qt, None]),
-        ]:
-            sample = Mock(return_value={"total": 1})
-            with (
-                patch.object(
-                    sys, "argv", ["driver", str(wheel), "--samples", "2", *args]
-                ),
-                patch.dict(quote.__globals__, sample=sample),
-                patch("builtins.print"),
-            ):
-                driver["main"]()
-            self.assertEqual([call.args[2] for call in sample.call_args_list], order)
+        sample = Mock(return_value={"total": 1})
+        with (
+            patch.object(sys, "argv", ["driver", str(wheel), "--samples", "2"]),
+            patch.dict(quote.__globals__, sample=sample),
+            patch("builtins.print"),
+        ):
+            driver["main"]()
+        self.assertEqual(sample.call_count, 2)
 
     def test_missing_session_or_control_fails_before_submission(self):
         for response in [
@@ -74,27 +64,6 @@ class FirstResultTests(unittest.TestCase):
         self.assertEqual(send.call_count, 2)
         self.assertEqual(send.call_args.args[1]["_hug_csrf"], "ticket")
         self.assertEqual(send.call_args.kwargs["Cookie"], "id=one")
-
-    def test_default_qt_probe_checks_result_before_accepting_timing(self):
-        sample = driver["NATIVE"]["sample"]
-        row = {
-            "ready": 13,
-            "submit": 14,
-            "done": 15,
-            "result": "45.0",
-            "visible": True,
-            "beats": [],
-            "calls": [],
-        }
-        with patch("subprocess.run") as run:
-            run.return_value.stdout = json.dumps(row)
-            result = sample(".", {}, False, cli="hug", explicit=False, started=10)
-            self.assertEqual(run.call_args.args[0], ["hug", "ui", "calculate_shipping"])
-            self.assertEqual((result["ready"], result["done"]), (3, 5))
-            for invalid in [{"done": 13}, {"visible": False}, {"result": "12.5"}]:
-                run.return_value.stdout = json.dumps(row | invalid)
-                with self.assertRaisesRegex(RuntimeError, "Invalid native interaction"):
-                    sample(".", {}, False, cli="hug", explicit=False, started=10)
 
     def test_frozen_trial_keeps_every_stage_and_launch(self):
         report = json.loads(

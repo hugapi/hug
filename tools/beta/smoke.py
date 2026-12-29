@@ -8,7 +8,6 @@ import sys
 import tempfile
 import time
 from contextlib import suppress
-from html.parser import HTMLParser
 from http.client import HTTPConnection
 from importlib.metadata import distribution, version
 from importlib.util import find_spec
@@ -24,69 +23,6 @@ Path("imported").touch()
 def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 """
-
-
-def observe(protocol):
-    """Drive the installed native Studio entry without modifying the installation."""
-    from hug_studio.__main__ import main
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit, QMainWindow
-
-    original = QApplication.exec
-
-    def start():
-        def verify():
-            for window in QApplication.topLevelWidgets():
-                if not isinstance(window, QMainWindow) or not window.isVisible():
-                    continue
-                if "calculate_shipping" not in window.windowTitle():
-                    continue
-                fields = (
-                    window.findChild(QLineEdit, "weight"),
-                    window.findChild(QCheckBox, "international"),
-                )
-                if all(w and w.isVisible() and not w.isEnabled() for w in fields):
-                    Path("../ready").touch()
-                    window.close()
-                    return
-            QTimer.singleShot(30, verify)
-
-        QTimer.singleShot(0, verify)
-        return original()
-
-    QApplication.exec = staticmethod(start)
-    sys.argv[1:] = [
-        "--source",
-        str(Path.cwd() / "file.py"),
-        "--function",
-        NAME,
-        "--hug",
-        str(CLI),
-        "--hug-protocol",
-        protocol,
-        "--native",
-    ]
-    main()
-
-
-class ShippingPreview(HTMLParser):
-    """Web previews allow sample edits locally, with no submission path."""
-
-    def __init__(self):
-        super().__init__()
-        self.fields = []
-        self.buttons = []
-
-    def handle_starttag(self, tag, attributes):
-        attrs = dict(attributes)
-        if tag == "form":
-            raise RuntimeError("Expected an inert preview without a form.")
-        if tag == "input":
-            self.fields.append(
-                (attrs.get("name"), attrs.get("type"), attrs.get("inputmode"))
-            )
-        if tag == "button":
-            self.buttons.append(attrs.get("type") == "button" and "disabled" in attrs)
 
 
 def post(line, path, header, payload):
@@ -119,24 +55,12 @@ def post(line, path, header, payload):
         conn.close()
 
 
-def web_preview(line, *, flutter):
+def web_preview(line):
     opened = post(line, "/api", "X-GuiBuilder", {"op": "open", "target": 0})
-    if flutter:
-        if opened["ok"] is not True or [
-            (f["name"], f["control"]) for f in opened["result"]["fields"]
-        ] != [("weight", "number"), ("international", "checkbox")]:
-            raise RuntimeError("Expected the shipping controls in Flutter studio.")
-        return
-    preview = ShippingPreview()
-    preview.feed(opened["html"])
-    preview.close()
-    if (
-        opened["name"] != NAME
-        or preview.fields
-        != [("weight", "text", "decimal"), ("international", "checkbox", None)]
-        or preview.buttons != [True]
-    ):
-        raise RuntimeError("Expected the inert shipping preview in Studio.")
+    if opened["ok"] is not True or [
+        (f["name"], f["control"]) for f in opened["result"]["fields"]
+    ] != [("weight", "number"), ("international", "checkbox")]:
+        raise RuntimeError("Expected the shipping controls in Flutter studio.")
 
 
 def quote(line):
@@ -208,8 +132,9 @@ def check(project, protocol):
         or version("hug-studio") != "0.1.0a1"
     ):
         raise RuntimeError("Unexpected Hug or Studio build.")
-    flutter = find_spec("hug_flutter") is not None
-    if flutter:
+    if find_spec("hug_flutter") is None:
+        raise RuntimeError("Missing hug-flutter.")
+    else:
         if version("hug-flutter") != "0.1.0a1" or find_spec("PySide6") is not None:
             raise RuntimeError("Expected a Qt-free Flutter installation.")
         for package, path in (
@@ -236,26 +161,18 @@ def check(project, protocol):
     launch(
         project,
         [CLI, "design", "--web", "--no-open", NAME],
-        lambda line: web_preview(line, flutter=flutter),
+        web_preview,
     )
     assert_inert()
-    if flutter:
-        launch(project, [CLI, "web", "--no-open", NAME], quote)
-        print(
-            "Verified inert Flutter studio preview, Linux executables and live web quote."
-        )
-    else:
-        launch(project, [sys.executable, "-IB", __file__, protocol, "--observe"])
-        assert_inert()
-        print("Verified shipping quotes and inert web and native Studio previews.")
+    launch(project, [CLI, "web", "--no-open", NAME], quote)
+    print(
+        "Verified inert Flutter studio preview, Linux executables and live web quote."
+    )
 
 
 if __name__ == "__main__":
     if not sys.flags.isolated or sys.prefix == sys.base_prefix:
         sys.exit("Use the staged environment's python -IB.")
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    if sys.argv[2:] == ["--observe"]:
-        observe(sys.argv[1])
     if len(sys.argv) != 2:
         sys.exit("Expected the protocol tag.")
     os.environ.pop("HUG_APP_RENDERER", None)

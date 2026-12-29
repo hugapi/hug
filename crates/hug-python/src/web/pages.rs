@@ -643,11 +643,13 @@ impl Request {
                                 data.errors
                                     .insert(String::new(), crate::BUSY_MESSAGE.into());
                             }
-                            Ok(crate::Outcome::Rejected(error)) => {
+                            Ok(crate::Outcome::Rejected(errors)) => {
                                 record("form_rejected");
                                 status = StatusCode::BAD_REQUEST;
-                                data.codes.insert(error.field.clone(), error.code);
-                                data.errors.insert(error.field, error.message);
+                                for error in errors {
+                                    data.codes.insert(error.field.clone(), error.code);
+                                    data.errors.insert(error.field, error.message);
+                                }
                             }
                             Ok(crate::Outcome::Success(result)) => {
                                 record("form_success");

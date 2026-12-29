@@ -231,7 +231,7 @@ impl PreparedForm {
                     response.set_item("value", output(py, value)?)?;
                     "ok"
                 }
-                Ok(Outcome::Rejected(issue)) => return invalid(py, [issue]),
+                Ok(Outcome::Rejected(issues)) => return invalid(py, issues),
                 Ok(Outcome::Busy) => "busy",
                 Err(e) if e.is_instance_of::<PyPermissionError>(py) => "denied",
                 Ok(Outcome::IncompleteLibraryResult) | Err(_) => "failed",

@@ -5,6 +5,7 @@ fn example() -> Plan {
         name: name.into(),
         kind,
         nullable,
+        omit_if_missing: false,
         keyword_only: false,
         default,
     };

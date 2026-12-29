@@ -5,6 +5,7 @@ mod keys;
 mod record_types;
 pub(super) mod siblings;
 pub(super) mod storage;
+mod versions;
 pub use storage::StorageField;
 #[path = "tables.rs"]
 mod tables;
@@ -330,19 +331,6 @@ impl<'a> Checks<'a> {
         let path = call
             .arguments
             .find_argument_value(if mount { "prefix" } else { "path" }, offset);
-        if kind == "get" && path.is_none() {
-            if let Some(function) = target {
-                self.claim_route(
-                    owner,
-                    &format!("/{}", function.name),
-                    range,
-                    methods,
-                    false,
-                    kind,
-                );
-                return;
-            }
-        }
         if kind == "ui"
             && call.arguments.find_keyword("path").is_none()
             && (path.is_none()
@@ -350,50 +338,153 @@ impl<'a> Checks<'a> {
         {
             return;
         }
-        let Some(Expr::StringLiteral(path)) = path else {
+        let http = matches!(
+            kind,
+            "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "route"
+        );
+        let version = call.arguments.find_keyword("versions").filter(|_| http);
+        let mut prefixes = versions::prefixes(version.map(|kw| &kw.value)).unwrap_or_default();
+        if prefixes.is_empty() {
             self.report(
                 "HUG-ROUTE-002",
                 "unresolved",
                 range,
                 None,
-                "The route path is unknown from source.",
-                "Use a literal path to check for duplicates.",
+                "Cannot determine the versioned paths from source.",
+                "Use up to 100 literal version numbers, False or a bounded integer range.",
             );
-            return;
         };
-        let label = path.value.to_str();
-        let patterned = !matches!(kind, "ui" | "assets");
-        let names = route::parameters(label).ok().filter(|names| {
-            (patterned || names.is_empty())
-                && (!mount
-                    || label[1..]
-                        .split('/')
-                        .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with('.')))
-        });
-        let Some(names) = names else {
-            self.report(
-                "HUG-ROUTE-003", "error", path.range(), None,
-                "Invalid local route.",
-                if patterned {
+        // Match the HTTP worker's str fallback for required legacy inputs.
+        // Compute this before the expansion budget can discard route claims.
+        let examples = call
+            .arguments
+            .find_keyword("examples")
+            .filter(|_| matches!(kind, "get" | "route"));
+        let implicit_string = match (version.map(|kw| &kw.value), examples.map(|kw| &kw.value)) {
+            (_, Some(Expr::StringLiteral(s))) if !s.value.to_str().is_empty() => Some(true),
+            (
+                None | Some(Expr::NoneLiteral(_)),
+                None | Some(Expr::NoneLiteral(_) | Expr::StringLiteral(_)),
+            ) => Some(false),
+            (None | Some(Expr::NoneLiteral(_)), _) => None,
+            _ => (!prefixes.is_empty()).then_some(true),
+        };
+        let default_path;
+        let paths: Vec<(&str, TextRange)> = match (path, target) {
+            (None, Some(function)) if kind == "get" => {
+                default_path = format!("/{}", function.name);
+                vec![(&default_path, range)]
+            }
+            (Some(Expr::StringLiteral(value)), _) => vec![(value.value.to_str(), value.range())],
+            (Some(Expr::Tuple(tuple)), _) if http && (1..=64).contains(&tuple.elts.len()) => {
+                let mut paths = Vec::new();
+                for item in &tuple.elts {
+                    if let Expr::StringLiteral(value) = item {
+                        paths.push((value.value.to_str(), value.range()));
+                    } else {
+                        self.report(
+                            "HUG-ROUTE-002",
+                            "unresolved",
+                            item.range(),
+                            None,
+                            "A route alias is unknown from source.",
+                            "Use literal paths to check for duplicates.",
+                        );
+                    }
+                }
+                paths
+            }
+            _ => {
+                return self.report(
+                    "HUG-ROUTE-002",
+                    "unresolved",
+                    range,
+                    None,
+                    "The route path is unknown from source.",
+                    "Use a literal path to check for duplicates.",
+                )
+            }
+        };
+        // A computed method cannot claim paths. Its literal aliases still
+        // need the syntax and parameter checks below.
+        if kind == "route" {
+            prefixes.clear();
+        }
+        // Charge only additional claims against the shared expansion budget.
+        let extra = (prefixes.len() * paths.len()).saturating_sub(1);
+        if extra > self.remaining_claims {
+            self.unresolved_group(range);
+            prefixes.clear();
+        } else {
+            self.remaining_claims -= extra;
+        }
+        // Unknown versions prevent duplicate claims only. Literal path
+        // syntax and parameter matching are independent of selection.
+        let converters = call
+            .arguments
+            .find_keyword("args")
+            .filter(|_| http)
+            .map(|kw| &kw.value);
+        for (label, span) in paths {
+            let patterned = !matches!(kind, "ui" | "assets");
+            let names = route::parameters(label).ok().filter(|names| {
+                (patterned || names.is_empty())
+                    && (!mount
+                        || label[1..]
+                            .split('/')
+                            .all(|p| !p.is_empty() && !p.starts_with('.') && !p.ends_with('.')))
+            });
+            let Some(names) = names else {
+                let correction = if patterned {
                     "Start with / and use single slashes and ASCII path segments. Each {name} must be a distinct public parameter occupying one whole segment."
                 } else if mount {
                     "Start with / and use a literal asset prefix such as /assets without trailing slashes or hidden segments."
                 } else {
                     "Start with / and use a literal local route such as /timer without placeholders."
-                },
-            );
-            return;
-        };
-        let dynamic = !names.is_empty();
-        if dynamic {
-            self.route_inputs(target, &names, path.range());
-        }
-        if kind != "route" {
-            self.claim_route(owner, label, range, methods, mount, kind);
+                };
+                self.report(
+                    "HUG-ROUTE-003",
+                    "error",
+                    span,
+                    None,
+                    "Invalid local route.",
+                    correction,
+                );
+                continue;
+            };
+            let dynamic = !names.is_empty();
+            if dynamic {
+                self.route_inputs(target, &names, span, converters, implicit_string);
+            }
+            for prefix in &prefixes {
+                if prefix.len() + label.len() > self.remaining_bytes {
+                    self.unresolved_group(range);
+                    break;
+                }
+                if prefix.is_empty() {
+                    self.claim_route(owner, label, range, methods, mount, kind);
+                } else {
+                    self.claim_route(
+                        owner,
+                        &format!("{prefix}{label}"),
+                        range,
+                        methods,
+                        mount,
+                        kind,
+                    );
+                }
+            }
         }
     }
 
-    fn route_inputs(&mut self, target: Option<&StmtFunctionDef>, names: &[&str], span: TextRange) {
+    fn route_inputs(
+        &mut self,
+        target: Option<&StmtFunctionDef>,
+        names: &[&str],
+        span: TextRange,
+        converters: Option<&Expr>,
+        implicit_string: Option<bool>,
+    ) {
         let Some(function) = target else {
             self.report(
                 "HUG-ROUTE-004",
@@ -427,10 +518,45 @@ impl<'a> Checks<'a> {
                     if arg.default.is_some() {
                         return Some(false);
                     }
-                    arg.parameter
-                        .annotation()
-                        .map_or(Some(false), |hint| self.path_scalar(hint))
-                })
+                    // Literal entries in args= override ordinary scalar types.
+                    // Never evaluate computed keys or converter expressions.
+                    let mut hint = arg.parameter.annotation();
+                    if let Some(previous) = hint {
+                        let declared = self.path_scalar(previous);
+                        if declared != Some(true) || converters.is_none() {
+                            return declared;
+                        }
+                    }
+                    match converters {
+                        None | Some(Expr::NoneLiteral(_)) => {}
+                        Some(Expr::Dict(mapping)) if mapping.items.len() <= 513 => {
+                            for pair in mapping.items.iter().rev() {
+                                let Expr::StringLiteral(key) = pair.key.as_ref()? else {
+                                    return None;
+                                };
+                                if key.value.to_str() == *name {
+                                    if matches!(pair.value, Expr::StringLiteral(_)) {
+                                        return Some(false);
+                                    }
+                                    if let Some(old) = hint.and_then(super::annotation) {
+                                        if matches!(old.as_str(), "date" | "time" | "datetime") {
+                                            let new = super::annotation(&pair.value)?;
+                                            return match new.as_str() {
+                                                "int" | "str" | "float" | "bool" | "date"
+                                                | "time" | "datetime" => Some(new == old),
+                                                _ => None,
+                                            };
+                                        }
+                                    }
+                                    hint = Some(&pair.value);
+                                    break;
+                                }
+                            }
+                        }
+                        _ => return None,
+                    }
+                    hint.map_or(implicit_string, |value| self.path_scalar(value))
+                });
             };
             if supported != Some(true) {
                 self.report("HUG-ROUTE-004", if supported.is_none() {"unresolved"} else {"error"},
@@ -483,7 +609,8 @@ impl<'a> Checks<'a> {
         let ty = super::annotation(hint)?;
         match ty.as_str() {
             "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" => Some(true),
-            "bytes" | "None" | "list[str]" => Some(false),
+            "bytes" | "None" => Some(false),
+            sequence if super::scalar_sequence(sequence) => Some(false),
             other if other.ends_with(" | None") => Some(false),
             _ => None,
         }

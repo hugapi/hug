@@ -23,17 +23,47 @@ class InputError(ValueError):
         self.message = message
 
 
+def _safe_message(message):
+    return (
+        type(message) is str
+        and 0 < len(message) <= 512
+        and message.isprintable()
+        and bool(message.strip())
+    )
+
+
 def public_correction(error: ValueError) -> tuple[str, str] | None:
     """Return only an explicitly addressed, single-line correction."""
     if type(error) is not InputError or len(error.args) != 2:
         return None
     field, message = error.args
-    if (
-        type(field) is str
-        and type(message) is str
-        and 0 < len(message) <= 512
-        and message.isprintable()
-        and message.strip()
-    ):
+    if type(field) is str and _safe_message(message):
         return field, message
     return None
+
+
+class _Corrections(InputError):
+    """Independent wire conversion failures from a single invocation."""
+
+    def __init__(self, first, *others):
+        # Cleanup hooks see the same leading correction as on a single failure.
+        super().__init__(first.field, first.message)
+        self.errors = (first, *others)
+
+    def __reduce__(self):
+        # args describes the first correction for cleanup hooks. Rebuild
+        # from all original corrections when copying across a boundary.
+        return type(self), self.errors, self.__dict__
+
+
+def public_corrections(error: ValueError) -> list[tuple[str, str]] | None:
+    errors = error.errors if type(error) is _Corrections else (error,)
+    if not 1 <= len(errors) <= 512:
+        return None
+    messages = {}
+    for item in errors:
+        correction = public_correction(item)
+        if correction is None or correction[0] in messages:
+            return None
+        messages[correction[0]] = correction[1]
+    return list(messages.items())

@@ -1,6 +1,6 @@
 # Convert a spreadsheet export
 
-With the native extra installed, run `hug ui spreadsheet_to_csv` from this
+With the Flutter app extra installed, run `hug ui spreadsheet_to_csv` from this
 directory. For the browser, run `hug web spreadsheet_to_csv`.
 Paste a small block of spreadsheet cells into
 the eight-row text area. For example, copy these tab-separated rows.

@@ -76,7 +76,7 @@ export QT_QPA_PLATFORM=offscreen GUIBUILDER_BROWSER=chromium
 python -IB designer/research/acceptance/native_lending.py -v
 ```
 
-The [driver](native_lending.py) uses the [browser study's](test_lending.py)
+The driver (`7d29a570:designer/research/acceptance/native_lending.py`) uses the [browser study's](test_lending.py)
 expected Python for the three notice edits. It independently constructs
 the two shelf changes and menu. It replays each of the six reviewed diffs,
 checks the saved bytes, verifies an import marker stays absent and
@@ -84,7 +84,7 @@ compares the ledger bytes throughout design.
 
 The [browser helper](native_lending_web.py) runs the saved application on
 loopback. While the 320-pixel returns form is filled, another process
-runs the same application plus a [test-only Qt observer](native_lending_worker.py)
+runs the same application plus a test-only Qt observer (`7d29a570:designer/research/acceptance/native_lending_worker.py`)
 on the same SQLite file. A second launch goes through the installed editor's
 trust dialog for the selected returns page. The observer opens only the
 temporary test project. It never appears in the edited application.
@@ -107,7 +107,7 @@ CPython 3.15.2, Qt and PySide6 6.11.2 and protocol 26. Playwright
 | hug-studio 0.1.0a1 | `c3ba08150a364679aead5dbf449d2c0462abc9ef927cec535292817430ab839c` |
 
 An earlier editor refused shelf options beside a shared display section.
-The [regression check](../../tests/qt_options.py) covers the corrected
+The regression check (`7d29a570:designer/tests/qt_options.py`) covers the corrected
 public-page case. This exercise preserves polling settings. The separate
 [handover study](lending_handover.md) waits for a real poll and tests
 simultaneous submissions. Neither test measures volunteer comprehension

@@ -51,7 +51,7 @@ fn control(field: &StaticField) -> Option<Control> {
         "select" => "Fixed string choices",
         "email" => "Email validation hint",
         "textarea" => "Multiline text hint",
-        "repeatable_text" => "List of strings",
+        "repeatable_text" => "Repeated scalar values",
         "text" => "String input",
         "date" | "time" | "datetime-local" => "Date or time input",
         _ => return None,

@@ -219,6 +219,14 @@ draft HOPE are candidates for review. Approval remains in trusted Python.
 An effect rehearsal runs imports and ordinary I/O. It cannot roll back a
 successful charge. See the [interface evidence](#managed-effects-evidence).
 
+**Desktop renderer retirement.** Flutter owns desktop launches. The browser
+editor remains available separately. The old `native` extra, widget modules
+and renderer-specific drivers are removed. Prior Qt results below describe
+historical builds. Use [Flutter installation](packaging/flutter.md) and
+[Studio](designer/flutter/README.md) for current checks. Fixture, policy,
+application binding and image-mount checks remain independent of widgets.
+Project aliases retain their scoped catalog through the Flutter handoff.
+
 **Hug 2 ergonomics · partial, local review.** The [migration matrix](docs/hug2.md)
 tracks archived observations, supported spellings and gaps. The [service
 guide](docs/use.md) exercises an external scalar contract across local,
@@ -226,9 +234,53 @@ HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static
 negative calls, drift refusal before submission, no write replay and
 documented transport costs. Local, HTTP and named MCP also exercise closed
-TypedDict records against public dataclass projections. Optional model fields,
-complete version parity
-and full legacy coverage remain open. The differential suite runs 43 unchanged
+TypedDict records against public dataclass projections. Explicit Path
+contracts round-trip native paths on these three transports. A description
+alone keeps plain text. Legacy requirements
+now gate native field errors, including the archived TinyDB challenge.
+The installed managed-call tests cover bound method predicates in Python,
+CLI and HTTP, including denial before dispatch and a withheld result after
+one invocation. Local guarantees see the supplied positional and keyword
+values even when a default exists.
+Managed Python calls convert annotated variadic items individually. The
+local variadic differential records the Hug 2 positional failure and
+unchanged keyword values. The HOPE 332 rule tests cover omitted positional
+defaults and empty variadic groups in predicates and result guarantees.
+Independent wire converters report all declared field corrections together.
+The archived test for these messages passes on a fresh router. Raw exception
+text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504.
+Mounted versioned operations share their published paths with typed Local and
+HTTP clients. Version diffs retain literal version-like path segments.
+Local, HTTP and named MCP clients distinguish omitted keys from nulls,
+including on defaulted record fields. They check nullable results against
+the published schema before dispatch. An eleven-request differential checks
+versioned exception handlers, exclusions and custom missing-route responses.
+Two local oracle probes check ordinary contextual converters, Marshmallow
+loading, structured field errors, output transforms and cleanup. Installed
+tests exercise overlapping async calls, two threads validating a shared
+lazy schema, validator identity and nested HTTP validators.
+A credentialed versioned CORS preflight and GET match the pinned oracle.
+The unchanged example differs because credentials require explicit opt-in.
+Legacy request, response, class and generator hooks share native route
+metadata. A three-request differential keeps the private integer error
+difference visible. ASGI concurrency is opt-in and bounded to eight calls.
+Version selection now covers bare-only routes, numeric zero, version
+injection and import-free path alias expansion. Eight additional calls
+match the frozen oracle. Wildcard version lists require migration.
+Homogeneous scalar tuples now share bounded array validation with lists.
+Explicit Local, HTTP and named MCP client contracts reconstruct tuples.
+Flutter and terminal editors submit repeated text for native item conversion.
+PATCH body fields can preserve a Python omission sentinel independently
+of nullability. The shared binder, OpenAPI, Local and HTTP clients keep
+omission distinct from null, false, zero and empty arrays.
+Typed clients compare string Literal and Enum choices before submission.
+Local and HTTP accept explicit flat Pydantic inputs without dumping the
+model. MCP advertises the allowed return choices. Client stubs use Literal
+without importing the service. Model reconstruction remains unsupported.
+Reserved legacy routes with a leading built-in credential requirement
+challenge missing or malformed headers without invoking application code.
+The four SQLAlchemy creation denials now match, with no database writes.
+Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
@@ -409,7 +461,7 @@ revisions. Existing shells keep their previously loaded packages.
 
 The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
-The installed environment is Qt-free. Source retirement remains open.
+Desktop apps and Studio now use Flutter. The Qt adapters and native dependency extras have been removed.
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
@@ -590,7 +642,7 @@ The worker checks the source location, name and parameter list before
 using text in its local signature. Direct Python and automatic module
 eligibility stay unchanged. Trusted imports still execute project code.
 
-- Linux CPython 3.12 passed [native](tests/test_desktop_greeting.py)
+- Linux CPython 3.12 passed native (`7d29a570:tests/test_desktop_greeting.py`)
   and [browser](tests/test_web_command.py) checks for empty input,
   spaces and leading zeroes. Missing input and conditional replacement
   were refused in web tests. The [source tests](crates/hug-source/tests/selected_text.rs)
@@ -678,10 +730,10 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   expected failure. The kit predates typed links and mounted Qt images.
 - M4/309–311/326. [Page navigation](research/native-destinations.md),
   [mounted images](tests/test_desktop_image.py) and
-  [guarded bindings](tests/test_desktop_bound.py) passed installed Linux
+  guarded bindings (`7d29a570:tests/test_desktop_bound.py`) passed installed Linux
   checks on a subsequent development build. Qt offscreen on CPython
   3.15.2 and PySide6 6.11.2 ran 97 desktop cases with three skips.
-  [Protected navigation](tests/test_desktop_protected_navigation.py)
+  Protected navigation (`7d29a570:tests/test_desktop_protected_navigation.py`)
   rechecks authorization before showing retained drafts. The tests
   include revocation on Back, updated labels and a changed record ID.
 - M4–7/326. The [shipping](research/native-shipping.md) and
@@ -699,7 +751,7 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   [expected WebKit failure](research/webkit-fragments.md).
 - M4–7/326. The [shared board](research/native-coexistence.md) exercised
   simultaneous writes and independent updates on desktop and web.
-  Unix [interrupt tests](tests/test_desktop_stop.py) cover idle shutdown,
+  Unix interrupt tests (`7d29a570:tests/test_desktop_stop.py`) cover idle shutdown,
   sign-in cancellation and one completed in-flight write on Linux with
   Qt 6.11.2. Repeat with the exact paired artifacts. The
   [upgrade and rollback run](https://github.com/hugapi/hug/actions/runs/51842890871)
@@ -1909,7 +1961,7 @@ and [companion tests](crates/hug-source/tests/example_catalog.rs) cover
 stale, untrusted, conflicting and sensitive cases.
 [Runtime tests](tests/test_named_examples.py) exercise the Python decorator.
 [Installed examples](tests/test_example_inspect.py), [explicit checks](tests/test_selected_example.py),
-[adapter cases](tests/test_example_fixtures.py), [native](tests/test_desktop_examples.py)
+[adapter cases](tests/test_example_fixtures.py), native (`7d29a570:tests/test_desktop_examples.py`)
 and [web drafts](browser_tests/test_example_loading.py) check reuse.
 [OpenAPI](tests/test_openapi_example.py) and [project references](tests/test_docs_examples.py)
 require opt-in for generated examples. See [the guide](docs/fixtures.md).
@@ -1939,7 +1991,7 @@ page fixtures remain open.
 ### 328 · Using existing Python libraries
 
 [Source](crates/hug-source/src/library.rs) inspects one level at a time.
-[The SDK](docs/library-api.md) exposes the same data. [Native](tests/test_desktop_library_browser.py)
+[The SDK](docs/library-api.md) exposes the same data. Native (`7d29a570:tests/test_desktop_library_browser.py`)
 and [web](browser_tests/test_library_browser.py) let a developer inspect a
 function and select types before trusting the import. The [command tests](tests/test_library_command.py)
 check origin changes and the [parcel ledger trial](research/library-acceptance.md)
@@ -1955,9 +2007,9 @@ on both surfaces. [Moving the generated application](research/library-relocation
 exposed a new optional field after a dependency update. The saved binding
 now requires explicit types for every input. A reopened editor can call
 `check_library_binding` with a fresh catalog and a reviewed signature for
-a file-backed extension. [Cancellation](tests/test_desktop_library_browser.py)
+a file-backed extension. Cancellation (`7d29a570:tests/test_desktop_library_browser.py`)
 covers stalled native imports before a window becomes interactive.
-[Keyboard checks](tests/test_library_keyboard.py) and [browser checks](browser_tests/test_library_browser.py)
+Keyboard checks (`7d29a570:tests/test_library_keyboard.py`) and [browser checks](browser_tests/test_library_browser.py)
 cover deliberate inspection of compiled functions and a separate launch.
 Verify the reviewed selection and generated app in both studio hosts.
 Broader stub coverage and authoring from built-in modules remain open.
@@ -1967,9 +2019,9 @@ Broader stub coverage and authoring from built-in modules remain open.
 The [source model](crates/hug-source/src/adaptive.rs) selects a layout
 from public declarations. [Settings](crates/hug-source/src/adaptive/settings.rs)
 preserve unmodified TOML and review order by project-relative identity.
-[Desktop](tests/test_adaptive_desktop.py) and [browser](browser_tests/test_adaptive.py)
+Desktop (`7d29a570:tests/test_adaptive_desktop.py`) and [browser](browser_tests/test_adaptive.py)
 check independent forms and narrow displays. See the [beta checklist](PRIVATE_BETA.md).
-The [native project browser](tests/test_project_desktop.py) and
+The native project browser (`7d29a570:tests/test_project_desktop.py`) and
 [web project browser](browser_tests/test_project_browser.py) read one level
 at a time. [Authority checks](tests/test_adaptive_authority.py) cover
 authored pages and live registrations on implicit launches. Module launches

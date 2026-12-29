@@ -39,7 +39,7 @@ the site menu and the uses of `entry` are visible.
 ## Run the installed exercise
 
 Use the active environment with matching hug and hug studio wheels and Qt.
-The [offscreen driver](native_blog.py) also needs Playwright and its
+The offscreen driver (`7d29a570:designer/research/acceptance/native_blog.py`) also needs Playwright and its
 [Chromium headless shell](../../benchmarks/browser.md). The
 [browser helper](native_blog_web.py) can use a separate interpreter with
 Playwright installed. In that case set `HUG_STUDIO_BROWSER_PYTHON` to the

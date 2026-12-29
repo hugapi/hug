@@ -77,7 +77,7 @@ manual studio usability or results on macOS or Windows.
 
 The Qt stage in `.github/workflows/hug3.yml` discovers `test_desktop*.py`.
 The browser regression now lives in
-[`test_desktop_library_browser.py`](../tests/test_desktop_library_browser.py),
+`test_desktop_library_browser.py` (`7d29a570:tests/test_desktop_library_browser.py`),
 separate from the lending application. Exercise the typed field, Tab to
 trust, a failed import, and closing the browser while the trusted child
 still has an open form. Use the offscreen platform for automated checks.

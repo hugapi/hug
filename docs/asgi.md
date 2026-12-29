@@ -72,13 +72,26 @@ and admission limits. Multiple workers need shared storage for shared state.
 
 Use one instance per asyncio loop and lifespan. Wait for startup, drain
 requests and sockets, then send shutdown. HTTP outside that lifetime gets
-503. The bridge serializes ordinary API calls on one dedicated worker thread.
+503. By default the bridge serializes ordinary calls on the lifespan
+thread. Set `concurrency=2` through `concurrency=8` on `Application` to
+allow overlapping requests on a separate thread pool. The limit of eight
+outstanding calls still includes queued work. Startup and shutdown stay on
+one thread and shutdown drains outstanding requests. If the host cancels
+shutdown during that drain, Hug finishes closing resources before propagating
+cancellation. Keep the event loop running until shutdown exits. Only opt in if shared
+resources, validators, session stores and [middleware](hug2.md#request-and-response-middleware)
+can be used concurrently. Use request-scoped providers for resources
+that must be created and closed together.
 Async Hug handlers use the native client's separate asyncio loop. Keep
 ASGI loop objects and request context variables out of handlers. Use Hug
 providers for authorization and Hug return annotations for public projection.
 
 Configure the exact Host including any port. Use local HTTP and WS only.
 Exactly one Host and at most one matching HTTP Origin are accepted. HTTP can also opt into an exact origin allowlist via CORSMiddleware.
+Register each origin once. Credentials require explicit
+[`allow_credentials=True`](hug2.md) on trusted origins. Preflight checks
+the requested method against the selected version and path without calling
+the handler.
 The bridge translates those fields to the fixture's local authority after
 checking them. Routes binding either as input fail startup. Forwarded
 headers never select the authority. Configure the host server's own network,
@@ -95,11 +108,20 @@ rewrite requests, so use only trusted middleware.
   16 MiB. Two dedicated threads admit fixed-path NDJSON or SSE streams.
   Keep stream resources safe for concurrent use. The adapter waits for each
   send before reading another chunk. Disconnects cancel async producers.
-  Synchronous generators must yield or return for cleanup to proceed.
+  A disconnected synchronous producer holds its stream slot until it exits,
+  including when the same application has timed JSON routes. Synchronous
+  generators must yield or return for cleanup to proceed.
   Stream apps reject compatibility middleware and negotiation. Wrap the ASGI
   app with ordinary ASGI middleware instead. Set handler deadlines separately.
-* Ordinary provider cleanup finishes before the ASGI response. Streaming providers stay open during iteration. Shutdown queues
-  resource cleanup behind outstanding native calls.
+* Ordinary provider cleanup finishes before the ASGI response except on
+  [callback timeout](deadlines.md). A 504 may arrive while the callback is
+  still finishing. Later requests can overlap that work. No write is retried.
+  Lifespan shutdown waits for outstanding callbacks before releasing application
+  resources. Streaming providers stay open during iteration.
+* Hug compatibility middleware shares a mutable request context with the
+  callback. When installed, the bridge waits for callback cleanup before
+  running response hooks, so delivery of a 504 can be delayed. Use outer
+  ASGI middleware when the client needs an immediate timeout response.
 
 ## Opt into post-response work and WebSockets
 

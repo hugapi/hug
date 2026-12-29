@@ -215,8 +215,8 @@ offscreen Studio window with disabled weight and international fields.
 The optional installation command passed on a second extraction. No
 physical desktop, screen reader or owner usability result is implied.
 The library command in the extracted web guide returned 200 for Ada on
-the root and Book 8, and 403 for Lin on Book 8. The [installed Qt
-walkthrough](../tests/test_desktop_library.py) saved titles as both
+the root and Book 8, and 403 for Lin on Book 8. The installed Qt
+walkthrough (`7d29a570:tests/test_desktop_library.py`) saved titles as both
 fictional users in separate launches using identical application source.
 Other operating systems, minimum glibc, installation on an unprepared
 host and public distribution remain unverified.

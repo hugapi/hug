@@ -28,7 +28,7 @@ All trials used disposable files and fictional values.
 - Eleven Flutter widget tests passed. Seventeen [bridge tests](../flutter/test_runtime.py)
   passed with the installed interpreter, including import refusal, pending
   saves, origin and session requirements, hidden fields and invalid inputs.
-  Five [launcher tests](../tests/test_flutter_preview.py) checked dispatch,
+  Five launcher tests (`8f19684a:tests/test_flutter_preview.py`) checked dispatch,
   failed installation, preserved edits, shell help and completion.
 - [Chromium](../flutter/test_browser.py) ran the installed applications.
   Weight 10 returned 12.5, addition returned 20, and choosing International

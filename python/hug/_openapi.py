@@ -195,6 +195,11 @@ def _document(entries, title, version):
                     schema["properties"][name].pop("default", None)
         if managed := describe(entry.function):
             op["x-hug-effects"] = managed
+
+        if entry.version is not None:
+            op["x-hug-version"] = entry.version
+        elif entry.unversioned_only:
+            op["x-hug-unversioned-only"] = True
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:
@@ -299,11 +304,17 @@ def version_diff(app, before: int, after: int):
         for entry in bindings(app):
             if entry.version != version:
                 continue
-            prefix, _, tail = entry.name.rpartition(f"/v{version}/")
+            route = entry.version_prefix + entry.version_route
             op = doc["paths"][entry.name][entry.kind].copy()
             if not entry.operation_id:
                 op.pop("operationId", None)
-            snapshot[f"{entry.kind.upper()} {prefix}/{tail}"] = op
+            op.pop("x-hug-version", None)
+            key = f"{entry.kind.upper()} {route}"
+            if key in snapshot:
+                raise ValueError(
+                    f"Ambiguous version diff for {key}. Compare each mounted group separately."
+                )
+            snapshot[key] = op
         if not snapshot:
             raise ValueError(f"No routes for version {version}.")
         return snapshot

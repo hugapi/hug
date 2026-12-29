@@ -379,6 +379,21 @@
     ],
     "match": true
   },
+  "isolated_converter_errors": {
+    "oracle": [
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "passed"
+      ]
+    ],
+    "candidate": [
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "passed"
+      ]
+    ],
+    "match": true
+  },
   "codecs": {
     "oracle": [
       [
@@ -676,14 +691,15 @@
         }
       ],
       [
-        400,
+        401,
         {
           "errors": {
-            "job_id": "job_id is required."
+            "Authentication Required": "Please provide valid API Key Header Authentication credentials"
           }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "api_key realm=\"simple\""
         }
       ],
       [
@@ -699,7 +715,7 @@
         }
       ]
     ],
-    "match": false
+    "match": true
   },
   "force_https": {
     "oracle": {
@@ -1194,6 +1210,30 @@
           "www-authenticate": "basic realm=\"simple\""
         }
       ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Authentication header is improperly formed"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
       {
         "committed": [],
         "users": 1
@@ -1201,21 +1241,51 @@
     ],
     "candidate": [
       [
-        501,
+        401,
         {
-          "error": "This operation requires migration."
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
         }
       ],
       [
-        501,
+        401,
         {
-          "error": "This operation requires migration."
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
         },
         {
-          "content-type": "application/json; charset=utf-8"
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Authentication header is improperly formed"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
+        }
+      ],
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Error": "Unable to determine user and password with provided encoding"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "Basic realm=\"simple\""
         }
       ],
       {
@@ -1223,7 +1293,7 @@
         "users": 1
       }
     ],
-    "match": false
+    "match": true
   },
   "quick_start/first_step_1": {
     "oracle": [
@@ -1670,6 +1740,34 @@
         {
           "content-type": "application/json; charset=utf-8"
         }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Version 6",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
       ]
     ],
     "candidate": [
@@ -1683,6 +1781,34 @@
       [
         200,
         "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Version 6",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Hello world!",
         {
           "content-type": "application/json; charset=utf-8"
         }
@@ -1753,7 +1879,8 @@
         },
         {
           "content-type": "application/json; charset=utf-8",
-          "access-control-allow-origin": "https://app.example"
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true"
         }
       ]
     ],
@@ -1769,7 +1896,7 @@
         }
       ]
     ],
-    "match": true
+    "match": false
   },
   "cors_per_route": {
     "oracle": [
@@ -2077,5 +2204,784 @@
       ]
     ],
     "match": true
+  },
+  "version_inputs": {
+    "oracle": [
+      2,
+      4,
+      [
+        "200 OK",
+        [
+          "plain",
+          "bare"
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "url",
+          1,
+          1
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "query",
+          3,
+          3
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "header",
+          2,
+          2
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          null
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          2
+        ]
+      ]
+    ],
+    "candidate": [
+      2,
+      4,
+      [
+        "200 OK",
+        [
+          "plain",
+          "bare"
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "url",
+          1,
+          1
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "query",
+          3,
+          3
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          "header",
+          2,
+          2
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          null
+        ]
+      ],
+      [
+        "200 OK",
+        [
+          2
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "version_handlers": {
+    "oracle": [
+      [
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "400 Bad Request",
+          "base"
+        ],
+        [
+          "409 Conflict",
+          "common"
+        ],
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            2
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            4
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            4
+          ]
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ]
+      ],
+      [
+        "specific",
+        "base",
+        "common",
+        "specific"
+      ]
+    ],
+    "candidate": [
+      [
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "400 Bad Request",
+          "base"
+        ],
+        [
+          "409 Conflict",
+          "common"
+        ],
+        [
+          "410 Gone",
+          "specific"
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            2
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            1
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            4
+          ]
+        ],
+        [
+          "404 Not Found",
+          [
+            "missing",
+            4
+          ]
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ],
+        [
+          "404 Not Found",
+          "missing"
+        ]
+      ],
+      [
+        "specific",
+        "base",
+        "common",
+        "specific"
+      ]
+    ],
+    "match": true
+  },
+  "local_context": {
+    "oracle": [
+      7,
+      {
+        "errors": {
+          "value": "invalid literal for int() with base 10: 'bad'"
+        }
+      },
+      [
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          false
+        ],
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          true
+        ]
+      ]
+    ],
+    "candidate": [
+      7,
+      {
+        "errors": {
+          "value": "invalid literal for int() with base 10: 'bad'"
+        }
+      },
+      [
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          false
+        ],
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          true
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "local_marshmallow": {
+    "oracle": [
+      {
+        "units": 4
+      },
+      {
+        "errors": {
+          "item": {
+            "units": [
+              "Missing data for required field."
+            ]
+          }
+        }
+      },
+      {
+        "units": 5
+      },
+      [
+        [
+          "load",
+          2
+        ],
+        [
+          "dump",
+          2
+        ],
+        [
+          "finish",
+          false
+        ],
+        [
+          "finish",
+          true
+        ],
+        [
+          "load",
+          3
+        ],
+        [
+          "dump",
+          3
+        ],
+        [
+          "finish",
+          false
+        ]
+      ]
+    ],
+    "candidate": [
+      {
+        "units": 4
+      },
+      {
+        "errors": {
+          "item": {
+            "units": [
+              "Missing data for required field."
+            ]
+          }
+        }
+      },
+      {
+        "units": 5
+      },
+      [
+        [
+          "load",
+          2
+        ],
+        [
+          "dump",
+          2
+        ],
+        [
+          "finish",
+          false
+        ],
+        [
+          "finish",
+          true
+        ],
+        [
+          "load",
+          3
+        ],
+        [
+          "dump",
+          3
+        ],
+        [
+          "finish",
+          false
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "middleware": {
+    "oracle": [
+      [
+        [
+          "200 OK",
+          2,
+          "done",
+          "done"
+        ],
+        [
+          "400 Bad Request",
+          {
+            "errors": {
+              "n": "invalid literal for int() with base 10: 'bad'"
+            }
+          },
+          "done",
+          "done"
+        ],
+        [
+          "404 Not Found",
+          "missing",
+          "done",
+          "done"
+        ]
+      ],
+      [
+        [
+          "before",
+          "/item/2",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        "run",
+        [
+          "sent",
+          "200 OK",
+          true
+        ],
+        [
+          "result",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "after",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/item/bad",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "400 Bad Request",
+          true
+        ],
+        [
+          "result",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "after",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/absent",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "404 Not Found",
+          false
+        ],
+        [
+          "result",
+          "404 Not Found",
+          true,
+          false
+        ],
+        [
+          "after",
+          "404 Not Found",
+          false,
+          true
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        [
+          "200 OK",
+          2,
+          "done",
+          "done"
+        ],
+        [
+          "400 Bad Request",
+          {
+            "errors": {
+              "n": "n must be an integer."
+            }
+          },
+          "done",
+          "done"
+        ],
+        [
+          "404 Not Found",
+          "missing",
+          "done",
+          "done"
+        ]
+      ],
+      [
+        [
+          "before",
+          "/item/2",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        "run",
+        [
+          "sent",
+          "200 OK",
+          true
+        ],
+        [
+          "result",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "after",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/item/bad",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "400 Bad Request",
+          true
+        ],
+        [
+          "result",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "after",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/absent",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "404 Not Found",
+          false
+        ],
+        [
+          "result",
+          "404 Not Found",
+          true,
+          false
+        ],
+        [
+          "after",
+          "404 Not Found",
+          false,
+          true
+        ]
+      ]
+    ],
+    "match": false
+  },
+  "cors_preflight": {
+    "oracle": [
+      [
+        "200 OK",
+        null,
+        {
+          "allow": [
+            "GET",
+            "OPTIONS"
+          ],
+          "vary": "Origin",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "access-control-allow-methods": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-headers": "authorization",
+          "access-control-max-age": "30",
+          "content-type": "application/json"
+        },
+        []
+      ],
+      [
+        "200 OK",
+        7,
+        {
+          "content-type": "application/json; charset=utf-8",
+          "vary": "Origin",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true"
+        },
+        [
+          7
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        "200 OK",
+        null,
+        {
+          "content-type": "application/json",
+          "allow": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-methods": [
+            "GET",
+            "OPTIONS"
+          ],
+          "access-control-allow-headers": "authorization",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "vary": "Origin",
+          "access-control-max-age": "30"
+        },
+        []
+      ],
+      [
+        "200 OK",
+        7,
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "https://app.example",
+          "access-control-allow-credentials": "true",
+          "vary": "Origin"
+        },
+        [
+          7
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "local_variadic": {
+    "oracle": [
+      [
+        [
+          [],
+          {}
+        ],
+        "IndexError",
+        [
+          [],
+          {
+            "fee": "3"
+          }
+        ],
+        "IndexError"
+      ],
+      [
+        [
+          [],
+          {}
+        ],
+        [
+          [],
+          {
+            "fee": "3"
+          }
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        [
+          [],
+          {}
+        ],
+        [
+          [
+            1,
+            2
+          ],
+          {}
+        ],
+        [
+          [],
+          {
+            "fee": 3
+          }
+        ],
+        [
+          [
+            1
+          ],
+          {
+            "fee": 3
+          }
+        ]
+      ],
+      [
+        [
+          [],
+          {}
+        ],
+        [
+          [
+            1,
+            2
+          ],
+          {}
+        ],
+        [
+          [],
+          {
+            "fee": 3
+          }
+        ],
+        [
+          [
+            1
+          ],
+          {
+            "fee": 3
+          }
+        ]
+      ]
+    ],
+    "match": false
   }
 }

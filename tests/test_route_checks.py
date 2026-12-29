@@ -95,6 +95,51 @@ def write(): pass
         for path in ("/", "/v2.0/team-a_1/", "/.well-known"):
             self.assertEqual(self.check(f"hug.page({path!r})(home)"), [])
 
+    def test_versioned_aliases(self):
+        source = """import hug
+@hug.get("/echo", versions=False)
+def bare(): pass
+@hug.get(("/echo","/repeat"), versions=range(1, 4))
+def numbered(): pass
+"""
+        self.assertEqual(self.check(source), [])
+        (conflict,) = self.check(source + "hug.get('/v2/repeat')(other)", 1)
+        self.assertEqual(
+            (conflict["code"], conflict["related"]["line"]), ("HUG-ROUTE-001", 4)
+        )
+        (unknown,) = self.check(
+            source + "hug.get('/repeat',versions=choose())(other)", strict=False
+        )
+        self.assertEqual(unknown["severity"], "unresolved")
+
+        self.assertEqual(
+            self.check("""@hug.get(("/u/{i}", "/user/{i}"), args={"i":int})
+def read(i):return i"""),
+            [],
+        )
+        for option in ("versions=1", "versions=False", "examples='i=abc'"):
+            self.assertEqual(
+                self.check(f"@hug.get('/u/{{i}}', {option})\ndef read(i):return i"),
+                [],
+            )
+        dynamic = self.check(
+            "@hug.get('/u/{i}', versions=V)\ndef read(i):return i", strict=False
+        )
+        self.assertEqual(
+            [(d["code"], d["severity"]) for d in dynamic],
+            [("HUG-ROUTE-002", "unresolved"), ("HUG-ROUTE-004", "unresolved")],
+        )
+        for bad, code in (
+            ("bad//path", "HUG-ROUTE-003"),
+            ("/x/{missing}", "HUG-ROUTE-004"),
+        ):
+            findings = self.check(
+                f"@hug.get('{bad}',versions=choose())\ndef show():pass", 1, strict=False
+            )
+            self.assertIn(
+                (code, "error"), [(item["code"], item["severity"]) for item in findings]
+            )
+
     def test_required_route_inputs_and_matching_method_pairs(self):
         self.assertEqual(
             self.check("""

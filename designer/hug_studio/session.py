@@ -41,7 +41,7 @@ class Session:
         self._may_run = False
         self._clean_exit = False
         try:
-            # Terminal interrupts belong to Qt. Keep the pipe alive while
+            # Terminal interrupts belong to the editor. Keep the pipe alive while
             # the user decides whether to discard a draft or stop a run.
             group = {}
             if native:

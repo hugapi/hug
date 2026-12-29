@@ -438,7 +438,7 @@ def native(forms, *, publication=False):
         raise StudioError("This preview bundle has no native Flutter build.")
     if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
         raise StudioError(
-            "Start Flutter studio in a desktop session or explicitly use --web."
+            "Start Flutter studio in a desktop session or run hug design --web."
         )
     # The client owns no listener. Only this private child can send framed
     # messages, and the installed editor rechecks every write.

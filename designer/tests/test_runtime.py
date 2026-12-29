@@ -450,7 +450,7 @@ def variable(*names): pass
             launch_mode([*args, "--native", "--no-open"])
 
     @unittest.skipIf(DIRECT, "Requires installed studio package")
-    def test_native_handoff_checks_installed_engine_before_qt(self):
+    def test_native_handoff_checks_installed_engine_before_launch(self):
         import hug_studio
         from hug_studio.__main__ import check_native
 
@@ -661,7 +661,7 @@ def variable(*names): pass
         if RUNTIME != sys.executable:
             missing = self.hug("design", NAME, "--no-open", python=RUNTIME, status=2)
             self.assertIn("hug studio is optional.", missing)
-            self.assertIn("hug[native,studio]", missing)
+            self.assertIn("hug[studio]", missing)
             self.assertIn("hug[studio] for --web", missing)
             self.assertIn("hug_studio", missing)
         self.assertEqual(

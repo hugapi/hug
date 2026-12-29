@@ -297,7 +297,7 @@ async fn submit(
         (Step::Open, "/open") => {}
         _ => return Err(DENIED),
     }
-    let command = crate::library::worker(&chosen, false, true, true, &types).map_err(|_| DENIED)?;
+    let command = crate::library::worker(&chosen, true, &types).map_err(|_| DENIED)?;
     let failed=(StatusCode::UNPROCESSABLE_ENTITY,"Could not open a form. Review the live signature and scalar types, then reload the library.");
     let session = process::start(command).await.map_err(|_| failed)?;
     let url = format!("http://127.0.0.1:{}/", session.port);
@@ -757,13 +757,9 @@ async fn open_module(
         .modules
         .try_lock()
         .map_err(|_| (StatusCode::CONFLICT, "Another module is opening."))?;
-    let mut command = crate::adaptive::reviewed(
-        &data.selected.root.path,
-        &review.target,
-        &review.revision,
-        false,
-    )
-    .map_err(|_| stale)?;
+    let mut command =
+        crate::adaptive::reviewed(&data.selected.root.path, &review.target, &review.revision)
+            .map_err(|_| stale)?;
     apps.retain(|_, (_, app)| app.is_running());
     let port = if let Some((prior, app)) = apps.get(&review.target) {
         if prior != review.revision.as_str() {

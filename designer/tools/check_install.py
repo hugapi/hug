@@ -92,37 +92,8 @@ def verify_editor(wheel):
             for part in (
                 "surface",
                 "surface_history",
-                "desktop",
                 "panels",
-                "canvas",
-                "overview",
-                "overview_settings",
-                "project_tree",
-                "new_page",
-                "success_choices",
-                "sample_output",
-                "example_edit",
-                "library",
-                "layer_clipboard",
-                "home",
-                "native_checks",
-                "keyboard_help",
-                "workspace",
-                "comparison",
-                "presentation_repair",
-                "layer_settings",
-                "repair",
-                "chooser",
-                "section_edit",
-                "section_extract",
-                "sections",
-                "page_actions",
-                "site",
                 "publication",
-                "options",
-                "insert",
-                "new_function",
-                "recovery",
                 "session",
             )
         },
@@ -147,10 +118,8 @@ def verify_editor(wheel):
             or tag.interpreter != "py3"
             or tag.abi != "none"
             or tag not in sys_tags()
-            or metadata.get_all("Provides-Extra") != ["native"]
-            or metadata.get_all("Requires-Dist")
-            != project["dependencies"]
-            + ['PySide6-Essentials<7,>=6.8; extra == "native"']
+            or metadata.get_all("Provides-Extra")
+            or metadata.get_all("Requires-Dist") != project["dependencies"]
             or details.get_all("Tag") != [str(tag)]
             or details["Root-Is-Purelib"] != "false"
             or tag.platform == "any"
@@ -252,17 +221,17 @@ def install_pair(hug, editor, previous, interpreter):
             [cli, "design", NAME],
             check=False,
             cwd=project,
-            env=dict(env, HUG_PYTHON=str(both), QT_QPA_PLATFORM="offscreen"),
+            env=dict(env, HUG_PYTHON=str(both)),
             capture_output=True,
             timeout=15,
         )
         if (
             not native.returncode
-            or b"hug-studio[native]" not in native.stderr
+            or b"Flutter studio bundle" not in native.stderr
             or native.stdout
         ):
             raise RuntimeError(
-                "Native launch without Qt must give install help and stop."
+                "Native launch without Flutter must give install help and stop."
             )
         command = [cli, "design", NAME, "--no-open"]
         with server(project, *command, python=both) as url:

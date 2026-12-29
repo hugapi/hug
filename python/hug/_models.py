@@ -98,6 +98,11 @@ def _request_schema(raw, name):
                 "const",
             }
         }
+        # Pydantic emits one entry per name, including aliases of the
+        # same member. JSON Schema enumerates unique wire values.
+        values = schema.get("enum")
+        if type(values) is list and all(type(v) in (str, int) for v in values):
+            schema["enum"] = list(dict.fromkeys(values))
         if "properties" in node:
             fields = node["properties"]
             if any(k.startswith("_") or _sensitive(k) or "." in k for k in fields):
@@ -153,7 +158,11 @@ def request_model(annotation, name, kind, *, codec_context=None):
     from ._marshmallow import is_schema, request
 
     if is_schema(annotation):
-        return request(annotation, name)
+        return request(
+            annotation,
+            name,
+            codec_context=codec_context(name, schema=True) if codec_context else None,
+        )
     from pydantic import VERSION, TypeAdapter, ValidationError
 
     if not VERSION.startswith("2.") or int(VERSION.split(".")[1]) < 12:

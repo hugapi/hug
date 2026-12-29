@@ -289,7 +289,7 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
                 "<p>{}</p><p>Preview from the project source directory without importing application code or selecting a file.</p>\
                  <pre><code>hug web --preview {target}</code></pre>\
                  <p>Run the live form only with trusted code.</p>\
-                 <p>Desktop (requires <code>hug[native]</code>)</p>\
+                 <p>Desktop (requires <code>hug[app]</code>)</p>\
                  <pre><code>hug ui {target}</code></pre>\
                  <p>Browser</p>\
                  <pre><code>hug web {target}</code></pre>",

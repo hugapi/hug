@@ -64,7 +64,7 @@ Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recurs
   run        Run a command with positional arguments and named options
   mcp        Offer selected trusted functions to a local MCP client over stdio
   tui        Open an interactive terminal form or page app
-  ui         Open a native desktop form or page app (--qt for Qt Widgets)
+  ui         Open a native desktop form or page app
   web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
 
 Try this in file.py:
@@ -492,8 +492,7 @@ fn dispatch() -> Result<u8, String> {
         }
         return launch(command, args);
     }
-    let qt = action == "ui" && args.next_if(|s| s == "--qt").is_some();
-    let builtin_renderer = qt || (action == "web" && args.next_if(|s| s == "--html").is_some());
+    let builtin_renderer = (action == "web" && args.next_if(|s| s == "--html").is_some());
     if !builtin_renderer
         && matches!(action.as_str(), "ui" | "web")
         && args.next_if(|s| s == "--flutter").is_some()
@@ -620,11 +619,7 @@ fn dispatch() -> Result<u8, String> {
     let mut no_open = false;
     let mut preview_only = false;
     let ui = matches!(action.as_str(), "ui" | "web");
-    let mut native = if qt {
-        Some(true)
-    } else {
-        (action == "web").then_some(false)
-    };
+    let mut native = (action == "web").then_some(false);
     let mut project_review = None;
     let mut project_browser = false;
     let mut package = None;
@@ -884,7 +879,7 @@ fn dispatch() -> Result<u8, String> {
         {
             return Err("Use a reviewed project alias with its desktop project.".into());
         }
-        if !project_alias && !preview_only && !builtin_renderer && (desktop || action == "web") {
+        if !preview_only && !builtin_renderer && (desktop || action == "web") {
             if sign_in && !target.ends_with(".py") {
                 return Err("Use --sign-in with a local page file.".into());
             }
@@ -921,6 +916,34 @@ fn dispatch() -> Result<u8, String> {
                     true
                 };
                 if library {
+                    if project_alias {
+                        if !trust_library
+                            || !types.is_empty()
+                            || builtin
+                            || project_review.is_some()
+                        {
+                            return Err("Use the reviewed project alias without overrides.".into());
+                        }
+                        let base = library_root
+                            .as_deref()
+                            .ok_or("Choose a project root for review.")?;
+                        let selected = library::project_alias(&root, base, &target)?;
+                        let id = review.as_deref().ok_or("Review a project alias first.")?;
+                        selected.verify(id)?;
+                        // Preserve the scoped catalog for the renderer's second check.
+                        let mut options = vec![
+                            target,
+                            "--trust-library".into(),
+                            "--library-root".into(),
+                            base.to_str().ok_or("Choose a UTF-8 project root.")?.into(),
+                            "--library-review".into(),
+                            format!("project:{id}"),
+                        ];
+                        if no_open {
+                            options.push("--no-open".into());
+                        }
+                        return flutter::launch(action == "web", options.into_iter());
+                    }
                     let selection = library::select(&root, &target, library_root.as_deref());
                     // Route only unqualified browsing requests. A reviewed origin,
                     // an explicit root or a local project always retains its host.
@@ -971,7 +994,7 @@ fn dispatch() -> Result<u8, String> {
             let options = env::args().skip(2).filter(|s| s != "--native");
             return flutter::launch(action == "web", options);
         }
-        if sign_in && !(desktop && target.ends_with(".py")) {
+        if sign_in {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());
         }
         if let Some(revision) = project_review {
@@ -995,7 +1018,7 @@ fn dispatch() -> Result<u8, String> {
                 return Err("Select a project-relative module.".into());
             }
             return launch(
-                adaptive::reviewed(&root, &module, &revision, desktop)?,
+                adaptive::reviewed(&root, &module, &revision)?,
                 no_open.then(|| "--no-open".to_owned()).into_iter(),
             );
         }
@@ -1016,7 +1039,7 @@ fn dispatch() -> Result<u8, String> {
                     "Use --builtin only with --trust-library and one built-in function.".into(),
                 );
             }
-            return library::builtin(&target, desktop, no_open, &types);
+            return library::builtin(&target, no_open, &types);
         }
         if qualified || library_root.is_some() || trust_library || !types.is_empty() {
             if preview_only || sign_in || page.is_some() || !types.is_empty() && !trust_library {
@@ -1038,36 +1061,27 @@ fn dispatch() -> Result<u8, String> {
             if let Some(expected) = review {
                 selected.verify(&expected)?;
             }
-            return library::launch(selected, desktop, no_open, trust_library, &types);
+            return library::launch(selected, no_open, trust_library, &types);
         }
         if !preview_only && !sign_in && page.is_none() && (target == "." || target.ends_with(".py"))
         {
             let root = env::current_dir().map_err(|e| e.to_string())?;
-            if let Some(status) =
-                adaptive::launch(&root, &target, desktop, no_open, native.is_some())?
-            {
+            if let Some(status) = adaptive::launch(&root, &target, no_open, native.is_some())? {
                 return Ok(status);
             }
         }
-        native = Some(desktop);
-        if page.is_some() || sign_in {
+        if let Some(page) = page {
             let path = Path::new(&target)
                 .canonicalize()
                 .map_err(|e| format!("{target}: {e}"))?;
             let metadata = source::script_metadata(&path)?;
             return worker(
-                if desktop { "desktop" } else { "web-pages" },
+                "web-pages",
                 &path,
                 // A leading slash cannot be a discovered Python function name.
-                page.as_deref().unwrap_or(""),
+                &page,
                 metadata.as_ref(),
-                [
-                    sign_in.then_some("--sign-in"),
-                    no_open.then_some("--no-open"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned),
+                no_open.then(|| "--no-open".to_owned()).into_iter(),
             );
         }
     }
@@ -1298,7 +1312,7 @@ fn dispatch() -> Result<u8, String> {
                 let Ok(selected) = library::select(&root, &target, None) else {
                     return Err(error);
                 };
-                return library::launch(selected, native == Some(true), no_open, false, &types);
+                return library::launch(selected, no_open, false, &types);
             }
             Err(error) => return Err(error),
         },
@@ -1516,8 +1530,6 @@ fn dispatch() -> Result<u8, String> {
     }
     let mode = if interfaces {
         "interfaces"
-    } else if native == Some(true) {
-        "desktop"
     } else if ui {
         "ui"
     } else {
@@ -1527,11 +1539,7 @@ fn dispatch() -> Result<u8, String> {
         if s.placeholder_line.is_some() {
             return Err("Implement the function before adding a form.".into());
         }
-        if native == Some(true) {
-            "implicit-desktop"
-        } else {
-            "implicit-web"
-        }
+        "implicit-web"
     } else {
         mode
     };
@@ -1556,7 +1564,7 @@ fn dispatch() -> Result<u8, String> {
             );
         }
     }
-    if matches!(mode, "run" | "ui" | "serve" | "desktop")
+    if matches!(mode, "run" | "ui" | "serve")
         && (!s.warnings.is_empty()
             || display_symbol
                 .fields

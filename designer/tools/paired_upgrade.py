@@ -209,19 +209,7 @@ def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
 
 
 def studio_interfaces(venv, root, protocol, design, expected):
-    """These disposable installs deliberately omit the optional Qt packages."""
-    python, env, _ = venv
-    subprocess.run(
-        [
-            python,
-            "-IB",
-            "-c",
-            "from importlib.util import find_spec; assert find_spec('PySide6') is None",
-        ],
-        check=True,
-        env=env,
-        timeout=10,
-    )
+    python, _, _ = venv
     tag = f"3.0.0-alpha.2+protocol.{protocol}"
     for program in ("hug", "hug-studio"):
         if command(venv, root, "--protocol", program=program).strip() != tag:
@@ -231,7 +219,9 @@ def studio_interfaces(venv, root, protocol, design, expected):
         for op, status, package in (("design", 1, "hug-studio"), ("ui", 2, "hug")):
             message = command(venv, root, op, NAME, *mode, status=status)
             browser = "hug web" if protocol >= 27 and op == "ui" else f"hug {op} --web"
-            if f"{package}[native]" not in message or browser not in message:
+            if (
+                f"{package}[native]" not in message and "Flutter" not in message
+            ) or browser not in message:
                 raise ValueError(f"Missing desktop install help for hug {op}.")
 
     cli = python.with_name("hug" + SUFFIX)

@@ -12,7 +12,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from ._errors import Busy
+from ._errors import Busy, InputError, _Corrections, _safe_message
 from ._invariants import (
     Duration,
     PreconditionError,
@@ -360,6 +360,9 @@ def _fields(
             and wire_codec(annotation)
             and not (cli and annotation is Path)
         ):
+            from decimal import Decimal
+            from uuid import UUID
+
             from .types import schema_for, uses_context
 
             variable = (
@@ -375,11 +378,15 @@ def _fields(
                         value,
                         context.get() if context is not None else None,
                     )
-                except Exception:  # noqa: BLE001 - never expose converter failures
-                    from ._errors import InputError
+                except Exception as error:  # noqa: BLE001 - never stringify converter failures
+                    from .types import _conversion_message
 
-                    message = getattr(hint, "__hug_error_text__", None)
-                    raise InputError(key, message or "Invalid value.") from None
+                    message = _conversion_message(error)
+                    if not _safe_message(message):
+                        message = getattr(hint, "__hug_error_text__", None)
+                    if not _safe_message(message):
+                        message = "Invalid value."
+                    raise InputError(key, message) from None
 
             parse.__hug_schema__ = schema_for(annotation)
             converters[name] = parse
@@ -388,6 +395,17 @@ def _fields(
             if param.default is None:
                 nullable = True
                 param = param.replace(default=empty)
+            if annotation in (Decimal, UUID) and param.default is not empty:
+                # Only the schema needs text. Omission must leave a native
+                # Python value for the handler or dataclass constructor.
+                if type(param.default) is annotation:
+                    if annotation is Decimal and not param.default.is_finite():
+                        raise ValueError(f"{name}: expected a finite Decimal default")
+                    param = param.replace(default=str(param.default))
+                elif name not in overrides:
+                    raise ValueError(
+                        f"{name}: expected a {annotation.__name__} default"
+                    )
             if annotation is number and type(param.default) is int:
                 param = param.replace(default=str(param.default))
             if param.default is not empty and type(param.default) is not str:
@@ -402,6 +420,24 @@ def _fields(
                     raise ValueError(f"{name}: expected a Path default")
                 param = param.replace(default=str(param.default))
             annotation = str
+        # A homogeneous tuple has the same wire representation as a list.
+        # The binder validates each item before we restore the Python container.
+        if converters is not None and get_origin(annotation) is tuple:
+            items = get_args(annotation)
+            if (
+                len(items) != 2
+                or items[1] is not Ellipsis
+                or items[0] not in (int, float, bool, str)
+            ):
+                raise ValueError(
+                    f"{name}: use tuple[T, ...] with int, float, bool or str items"
+                )
+            if param.default is not empty:
+                raise ValueError(
+                    f"{name}: omit the tuple default or use a nullable tuple with default None"
+                )
+            converters[name] = tuple
+            annotation = list[items[0]]
         if get_origin(annotation) is list and get_args(annotation) in (
             (int,),
             (float,),
@@ -648,24 +684,6 @@ def main():
     return _application(filename, name, action, args, profile, proxy, source, drafts)
 
 
-def _desktop_help(name, args):
-    # Before import we cannot assume the module has a root page or that
-    # a protected destination accepts a browser's credentials.
-    if "--sign-in" in args:
-        return (
-            "Run --sign-in in a desktop session with a working display. "
-            "The browser does not provide this sign-in prompt."
-        )
-    if name.startswith("/"):
-        return f"For the same page in a browser, use hug web --page {name} FILE.py."
-    if name:
-        return "For a browser form, use hug web FILE.py:FUNCTION."
-    return (
-        'For a root @hug.page("/"), use hug web FILE.py. '
-        "For a single function, use hug web FUNCTION."
-    )
-
-
 def _application(
     filename,
     name,
@@ -680,15 +698,28 @@ def _application(
 ):
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
+    if action in (
+        "desktop",
+        "implicit-desktop",
+        "library-desktop",
+        "adaptive-desktop",
+        "project-browser",
+        "library-browser",
+    ):
+        print(
+            "This desktop worker has retired. Use hug ui with the matching hug-flutter wheel.",
+            file=sys.stderr,
+        )
+        return 2
     raw_text = os.environ.pop("HUG_INTERNAL_SELECTED_TEXT", "")
     text_review = None
-    if raw_text and action in ("ui", "desktop") and name:
+    if raw_text and action == "ui" and name:
         import json
 
         text_review = json.loads(raw_text)
-    implicit = action in ("implicit-web", "implicit-desktop")
+    implicit = action == "implicit-web"
     if implicit:
-        action = "ui" if action == "implicit-web" else "desktop"
+        action = "ui"
     marker = None
     if action in ("ui", "adaptive-web", "web-pages") and args[-2:] == [
         "--no-open",
@@ -701,16 +732,8 @@ def _application(
     pages_only = action == "web-pages"
     if pages_only:
         action = "dev"
-    project_browser = action == "project-browser"
-    browsing = action == "library-browser"
-    library = action in ("library-web", "library-desktop")
-    adaptive = action in ("adaptive-web", "adaptive-desktop")
-    desktop = (
-        project_browser
-        or browsing
-        or action in ("desktop", "library-desktop", "adaptive-desktop")
-    )
-    activate = None
+    library = action == "library-web"
+    adaptive = action == "adaptive-web"
     if library:
         import json
 
@@ -719,35 +742,6 @@ def _application(
             # Keep launch framing separate from ordinary module output.
             args.append(os.environ.pop("HUG_INTERNAL_LIBRARY_READY"))
         action = "ui"
-    if desktop:
-        try:
-            from . import _desktop
-        except (ImportError, OSError):
-            print(
-                f"Install hug[native] in this environment. {_desktop_help(name, args)}",
-                file=sys.stderr,
-            )
-            return 2
-        if (
-            sys.platform.startswith("linux")
-            and _desktop.QApplication.instance() is None
-            and not any(
-                os.getenv(key)
-                for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
-            )
-        ):
-            print(f"No desktop display. {_desktop_help(name, args)}", file=sys.stderr)
-            return 2
-        try:
-            # Keep this application alive for the full launch, including
-            # imports. A stale display variable alone cannot start Qt.
-            _app = _desktop.initialize(_desktop_help(name, args))
-        except KeyboardInterrupt:
-            return 130
-        except ValueError as error:
-            print(error, file=sys.stderr)
-            return 2
-        action = "ui"
     if profile:
         from time import perf_counter_ns
     signatures = {}
@@ -755,25 +749,9 @@ def _application(
         if profile:
             before_import = perf_counter_ns()
         file_plan = None
-        if project_browser:
-            from . import _project_desktop
-
-            return _project_desktop.launch(
-                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename)
-            )
-        if browsing:
-            from . import _library_desktop
-
-            return _library_desktop.launch(
-                Path(os.environ.pop("HUG_INTERNAL_CLI")), Path(filename), name, args[0]
-            )
         if library:
             from ._library import resolve
 
-            if desktop and os.environ.pop("HUG_INTERNAL_NATIVE_OPEN", None) == "1":
-                from ._library_desktop import reserve_launch
-
-                activate = reserve_launch()
             root = Path(filename)
             if selection["kind"] == "project":
                 _use_live_source(root)
@@ -818,72 +796,10 @@ def _application(
             if adaptive:
                 from . import _adaptive
 
-                return _adaptive.launch(
-                    Path(filename), target, args, name, desktop, marker
-                )
+                return _adaptive.launch(Path(filename), target, args, name, marker)
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)
-        if desktop and (not name or name.startswith("/")):
-            from ._registry import bindings
-
-            entries = bindings(target)
-            start = name or "/"
-            roots = [
-                item for item in entries if item.kind == "page" and item.name == start
-            ]
-            if len(roots) != 1 or roots[0].template:
-                raise ValueError(
-                    f"Native mode requires one fixed component page at {start!r}. "
-                    "Choose a registered fixed route with hug ui --page /PATH FILE.py "
-                    "or a single function with hug ui FILE.py:FUNCTION."
-                )
-            root = roots[0]
-            signature = shape(root.function)
-            sign_in = args == ["--sign-in"]
-            if sign_in:
-                from ._pages import _accepts_actor
-
-                if (
-                    set(root.provide) != {"_actor"}
-                    or set(signature.parameters) != {"_actor"}
-                    or not _accepts_actor(signature, "page")
-                ):
-                    raise ValueError(
-                        "Sign-in requires a page with an explicit _actor provider."
-                    )
-            elif root.provide or signature.parameters:
-                raise ValueError(
-                    "Use a public parameterless page or --sign-in for a page with an _actor provider."
-                )
-
-            # Lifespan hooks may initialize resources, not change the site
-            # and registrations selected for this window.
-            prepare_site(target)
-            site = vars(target).get("__hug_site__")
-            images = _native.desktop_images(
-                vars(target).get("__hug_assets__", []),
-                [item.name for item in entries if item.http],
-            )
-
-            def show_page(await_result):
-                with resources(registered(target), await_result):
-                    if sign_in:
-                        return _desktop.launch_protected(
-                            root, entries, site, await_result, images=images
-                        )
-                    return _desktop.launch_site(
-                        entries, site, await_result, images=images, start=start
-                    )
-
-            try:
-                return _async_worker(show_page)
-            except PermissionError:
-                print(
-                    "Access required. Use hug dev with an authorized page.",
-                    file=sys.stderr,
-                )
-                return 2
         if project is not None and action == "dev":
             pass
         elif pages_only:
@@ -1067,9 +983,8 @@ def _application(
             label = name if source else function.__name__
             print(f"{label}: {exc}", file=sys.stderr)
             if action == "ui":
-                command = "ui" if desktop else "web"
                 print(
-                    f"Try hug {command} --help for a typed wrapper example.",
+                    "Try hug web --help for a typed wrapper example.",
                     file=sys.stderr,
                 )
             return 2
@@ -1110,10 +1025,6 @@ def _application(
                     import json
 
                     cases = json.loads(drafts)
-                if desktop:
-                    return _desktop.launch(
-                        plan, settings, examples=cases, activate=activate
-                    )
                 if cases:
                     settings = json.dumps(dict(json.loads(settings), examples=cases))
             except ValueError as exc:
@@ -1464,7 +1375,7 @@ def _handler(
             "HTTP raise_on_invalid=True requires hug.test without providers. For serving, omit it and handle validation responses."
         )
     if binding and binding.http and getattr(await_result, "legacy_http", False):
-        from .directives import Timer, _Status, request
+        from .directives import Timer, _Status, api_version, request
 
         params = tuple(signature.parameters.values())
         if (
@@ -1525,7 +1436,12 @@ def _handler(
 
         signature = signature.replace(
             parameters=[
-                p.replace(annotation=Timer)
+                p.replace(annotation=api_version)
+                if p.name == "hug_api_version"
+                and p.annotation is p.empty
+                and p.name not in binding.inputs
+                and "{" + p.name + "}" not in binding.name.split("/")
+                else p.replace(annotation=Timer)
                 if p.name == "hug_timer"
                 and p.annotation is p.empty
                 and p.name not in binding.provide
@@ -1620,8 +1536,17 @@ def _handler(
     # Allocate once when a leaf needs context, including dataclass members.
     codec_context = None
 
-    def request_context(field):
+    def request_context(field, *, schema=False):
         nonlocal codec_context
+        if schema:
+            from ._local import http_context_owner
+
+            # A plain Marshmallow input without hooks retains its own
+            # configured context, including on context-free interfaces.
+            if not http_context_owner(
+                function, binding, getattr(await_result, "context_owner", None)
+            ):
+                return None
         if binding and binding.kind in ("stream", "page", "ui"):
             raise ValueError(
                 f"{field}: streams, pages and HTTP forms cannot supply request context to converters. "
@@ -1691,6 +1616,7 @@ def _handler(
         binding,
         injections,
         owner=getattr(await_result, "context_owner", None),
+        legacy_http=getattr(await_result, "legacy_http", False),
         codec_context=codec_context,
     )
     if respond:
@@ -1752,7 +1678,9 @@ def _adapter(
     if (
         binding
         and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
-        and (binding.examples or binding.version is not None)
+        and (
+            binding.examples or binding.version is not None or binding.unversioned_only
+        )
     ):
         signature = signature.replace(
             parameters=[
@@ -1874,15 +1802,40 @@ def _adapter(
         if p.kind == p.POSITIONAL_ONLY
     )
 
+    # Collect only independent wire conversions. Reference checks, providers,
+    # model loading and explicit exception propagation retain their short circuit.
+    collect = (
+        len(converters) > 1
+        and not getattr(binding, "raise_on_invalid", False)
+        and not getattr(binding, "provide", None)
+        and all(
+            hasattr(converter, "__hug_schema__") for converter in converters.values()
+        )
+    )
+
     def arguments(kwargs):
         if overrides:
             kwargs = {**overrides, **kwargs}
+        corrections = []
         for field, convert in converters.items():
             if kwargs.get(field) is not None:
                 if isinstance(convert, Reference):
                     convert.validate(field, kwargs[field], kwargs.get("_actor"))
                 else:
-                    kwargs[field] = convert(kwargs[field])
+                    try:
+                        kwargs[field] = convert(kwargs[field])
+                    except InputError as error:
+                        if not collect:
+                            raise
+                        corrections.append(error)
+                    if collect and _native.cancelled():
+                        from concurrent.futures import CancelledError
+
+                        raise CancelledError
+        if corrections:
+            if len(corrections) == 1:
+                raise corrections[0]
+            raise _Corrections(*corrections)
         if check:
             check(kwargs)
         if records or repeated:
@@ -1968,7 +1921,6 @@ def _adapter(
             )
 
     if getattr(binding, "raise_on_invalid", False):
-        from ._errors import InputError
         from ._marshmallow import is_schema
         from .exceptions import InvalidTypeData
 
@@ -2138,6 +2090,10 @@ def _async_worker(execute):
 
 
 def _check_transport(target, entries, *, in_process=False):
+    if not in_process and any(e.unversioned_only for e in entries):
+        raise ValueError(
+            "Use hug.asgi.Application for versions=False so header and query selectors are checked."
+        )
     namespace = vars(target)
     for ns in (
         namespace,

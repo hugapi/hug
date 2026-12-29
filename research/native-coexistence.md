@@ -30,7 +30,7 @@ installed Playwright browser. When Qt is in a separate environment,
 set `HUG_QT_PYTHON` to its absolute Python executable with the same Hug
 wheel installed. The test is opt-in because it needs both optional toolkits.
 
-Each [test](../tests/test_desktop_coexistence.py) copies the board into
+Each test (`7d29a570:tests/test_desktop_coexistence.py`) copies the board into
 a separate temporary project. The native CLI and the local web server
 run in separate processes. Qt uses its offscreen platform and the
 browser runs headless. Small files signal readiness and progress.

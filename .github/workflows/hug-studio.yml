@@ -8,7 +8,11 @@ on:
     paths:
       - .github/workflows/hug-studio.yml
       - designer/**
-      - flutter/lib/**
+      - flutter/**
+      - tools/build_flutter.sh
+      - tools/build_flutter_wheel.py
+      - tests/test_native_fixtures.py
+      - tests/test_desktop_launch.py
       - crates/hug-author/**
       - crates/hug-cli/src/designer.rs
       - crates/hug-render/**
@@ -32,7 +36,7 @@ jobs:
       group: hug-studio-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ !startsWith(matrix.os, 'macos-') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -91,11 +95,6 @@ jobs:
         run: python -I tools/check_extension_boundaries.py "designer/artifacts/source/hug_studio-*.tar.gz" "designer/wheelhouse/hug_studio-*.whl"
       - name: Verify separate offline installs, reinstall and remove the editor
         run: python -IB designer/tools/check_install.py designer/wheelhouse
-      - name: Install shared libraries required by Qt on the headless runner
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
       - name: Build the reference extension independently for panel checks
         if: runner.os == 'Linux'
         run: |
@@ -111,56 +110,19 @@ jobs:
           venv.create(root, with_pip=True)
           with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
               print(root / ("Scripts" if os.name == "nt" else "bin"), file=paths)
-      - name: Exercise Flutter editor transports before installing Qt
-        if: runner.os == 'Linux'
+      - name: Exercise installed editor sessions and native run approvals
         run: |
           python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -IB designer/tests/test_studio_session.py -v
+          python -IB designer/tests/test_native_run_runtime.py -v
+      - name: Exercise Flutter editor transports
+        if: runner.os == 'Linux'
+        run: |
           python -IB designer/flutter/test_web_host.py -v
           python -IB designer/flutter/test_page_host.py -v
       - name: Install the panel provider in the private environment
         if: runner.os == 'Linux'
         run: python -m pip install --no-index --no-deps "$RUNNER_TEMP"/studio-task-dist/*.whl
-      - name: Exercise the installed native editor with Qt Widgets
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
-          python -m pip install --only-binary=:all: "PySide6-Essentials>=6.8,<7"
-          python -IB -c "from PySide6 import QtTest, QtWidgets"
-          python -IB designer/tests/test_studio_session.py -v
-          python -IB designer/tests/qt_canvas.py -v
-          python -IB designer/tests/qt_adaptive.py -v
-          python -IB designer/tests/qt_project_tree.py -v
-          python -IB designer/tests/qt_desktop.py -v
-          python -IB designer/tests/qt_workspace.py -v
-          python -IB designer/tests/qt_native_checks.py -v
-          python -IB designer/tests/qt_keyboard_help.py -v
-          python -IB designer/tests/qt_sample_output.py -v
-          python -IB designer/tests/qt_compare.py -v
-          python -IB designer/tests/qt_create.py -v
-          python -IB designer/tests/qt_success_choices.py -v
-          python -IB designer/tests/qt_board_creation.py -v
-          python -IB designer/tests/qt_roundtrip.py -v
-          python -IB designer/tests/qt_function.py -v
-          python -IB designer/tests/qt_recovery.py -v
-          python -IB designer/tests/qt_insert.py -v
-          python -IB designer/tests/qt_options.py -v
-          python -IB designer/tests/qt_library.py -v
-          python -IB designer/tests/qt_examples.py -v
-          python -IB designer/research/acceptance/interface_selection.py -v InterfaceSelection.test_native
-          python -IB designer/tests/qt_example_repair.py -v
-          python -IB designer/tests/qt_layer_settings.py -v
-          python -IB designer/tests/qt_site.py -v
-          python -IB designer/tests/qt_sections.py -v
-          python -IB designer/tests/qt_section_edit.py -v
-          python -IB designer/tests/qt_section_extract.py -v
-          python -IB designer/tests/qt_chooser.py -v
-          python -IB designer/tests/qt_repair.py -v
-          python -IB designer/tests/qt_presentation_repair.py -v
-          python -IB designer/tests/qt_page_lifecycle.py -v
-          python -IB designer/tests/qt_lifecycle_retention.py -v
-          python -IB designer/tests/qt_page_conflict.py -v
-          python -IB designer/tests/test_native_run_runtime.py -v
       - name: Check the installed editor in Chromium
         if: runner.os == 'Linux'
         env:
@@ -193,13 +155,33 @@ jobs:
           python -IB designer/benchmarks/pages.py --nodes 20 --samples 1 > "$RUNNER_TEMP/board-smoke.json"
           python -IB designer/benchmarks/startup.py --files 3 --samples 2
           python -IB designer/benchmarks/session.py --files 3 --fields 2 --edits 2 --reloads 1 --every 2
-      - name: Maintain the native board and run the saved source with hug alone
+
+      - name: Check out Flutter 3.50.1 for Linux client tests
+        if: runner.os == 'Linux'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: flutter/flutter
+          ref: ae9b586f34a8443573f82ef57c3bf914a908cbf7
+          path: .flutter-sdk
+          persist-credentials: false
+          fetch-tags: true
+      - name: Build and exercise the Linux desktop runner and installed Flutter bridge
         if: runner.os == 'Linux'
         env:
-          QT_QPA_PLATFORM: offscreen
+          FLUTTER_SUPPRESS_ANALYTICS: "true"
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          python -m venv "$RUNNER_TEMP/board-worker"
-          export GUIBUILDER_HUG_ONLY_PYTHON="$RUNNER_TEMP/board-worker/bin/python"
-          "$GUIBUILDER_HUG_ONLY_PYTHON" -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug
-          export HUG_STUDIO_BROWSER_PYTHON="$(command -v python)"
-          python -IB designer/research/acceptance/native_maintenance.py -v
+          export PATH="$PWD/.flutter-sdk/bin:$PATH"
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb xauth
+          flutter --no-version-check precache --linux --web
+          (cd flutter && flutter --no-version-check pub get --enforce-lockfile)
+          tools/build_flutter.sh
+          python -IB tools/build_flutter_wheel.py --out "$RUNNER_TEMP/renderer"
+          python -m pip install --no-index --no-deps "$RUNNER_TEMP"/renderer/*.whl
+          python -m pip check
+          python -IB -c 'import hug_flutter.runtime'
+          python -IB -m unittest discover -s tests -p test_native_fixtures.py -v
+          python -IB -m unittest discover -s tests -p test_desktop_launch.py -v
+          python -IB designer/tests/test_studio_session.py -v
+          xvfb-run -a python -IB flutter/smoke.py --linux flutter/build/linux/x64/release/bundle/hug_flutter

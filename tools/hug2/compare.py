@@ -55,6 +55,8 @@ CASES = {
     "sqlalchemy_create": [
         ("/create_user", {"body": {}}),
         ("/create_user2", {"body": {}}),
+        ("/create_user", {"body": {}, "headers": {"Authorization": "Basic"}}),
+        ("/create_user2", {"body": {}, "headers": {"Authorization": "Basic !!!"}}),
     ],
     "quick_start/first_step_1": [],
     "quick_start/first_step_2": [("/happy_birthday", {"name": "HUG", "age": "1"})],
@@ -81,7 +83,17 @@ CASES = {
         ("/token_authenticated", {}),
         ("/token_authenticated", {"headers": {"Authorization": "invalid"}}),
     ],
-    "versioning": [("/v1/echo", {"text": "hello"}), ("/v3/echo", {"text": "hello"})],
+    "versioning": [
+        ("/v1/echo", {"text": "hello"}),
+        ("/v3/echo", {"text": "hello"}),
+        ("/echo", {"text": "hello", "headers": {"X-API-Version": "2"}}),
+        ("/echo", {"text": "hello", "api_version": "4"}),
+        (
+            "/v6/echo",
+            {"text": "hello", "api_version": "6", "headers": {"X-API-Version": "6"}},
+        ),
+        ("/unversioned", {}),
+    ],
     "file_upload_example": [
         (
             "/upload",
@@ -152,7 +164,11 @@ def probe(key, old):
                 if not n.startswith("_") and inspect.isfunction(f)
             ),
         }
-    if key in ("type_suite", "isolated_invalid_args"):
+    isolated = {
+        "isolated_invalid_args": "test_validate_route_args_negative_case",
+        "isolated_converter_errors": "test_extending_types_with_context_with_error_messages",
+    }.get(key)
+    if key == "type_suite" or isolated:
         import pytest
 
         class Observations:
@@ -169,12 +185,9 @@ def probe(key, old):
         test.write_bytes(Path("tests/test_types.py").read_bytes())
         results = Observations()
         os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-        # The full archive registers GET /hello twice. Keep that observation,
-        # then exercise its invalid input and result checks on a fresh router.
-        isolated = key == "isolated_invalid_args"
-        target = str(test) + (
-            "::test_validate_route_args_negative_case" if isolated else ""
-        )
+        # The archive repeats /hello and /check_the_types. Also run the
+        # original error assertions without the preceding registrations.
+        target = str(test) + (f"::{isolated}" if isolated else "")
         status = pytest.main(
             [
                 "-o",
@@ -213,6 +226,203 @@ def probe(key, old):
             except ValueError as exc:
                 results.append(["ValueError", str(exc)])
         return results
+    if key == "middleware":
+        events = []
+
+        @hug.request_middleware()
+        def before(request, response):
+            events.append(["before", request.path, response.status])
+            request.context["original"] = response
+            response.set_header("X-Call", "start")
+
+        @hug.response_middleware()
+        def after(request, response, resource):
+            events.append(
+                [
+                    "after",
+                    response.status,
+                    resource is not None,
+                    response is request.context["original"],
+                ]
+            )
+            response.set_header("X-After", response.get_header("X-Call"))
+            return response
+
+        @hug.middleware_class()
+        class Tracking:
+            def process_request(self, request, response):
+                events.append(["class", response.get_header("X-Call")])
+
+            def process_response(self, request, response, resource, req_succeeded):
+                events.append(
+                    ["result", response.status, req_succeeded, resource is not None]
+                )
+                response.set_header("X-Call", "done")
+
+        @hug.reqresp_middleware()
+        def around(request):
+            events.append("open")
+            response, resource = yield request
+            events.append(["sent", response.status, resource is not None])
+            yield response
+
+        @hug.get("/item/{n}")
+        def item(n: int):
+            events.append("run")
+            return n
+
+        @hug.not_found()
+        def missing():
+            return "missing"
+
+        observations = []
+        for path in ["/item/2", "/item/bad", "/absent"]:
+            response = hug.test.get(sys.modules[__name__], path)
+            observations.append(
+                [
+                    response.status,
+                    response.data,
+                    response.headers_dict["X-Call"],
+                    response.headers_dict["X-AFTER"],
+                ]
+            )
+        return [observations, events]
+    if key == "version_inputs":
+
+        @hug.local(version=2)
+        def local_version(hug_api_version):
+            return hug_api_version
+
+        @hug.get("/echo", versions=False)
+        def plain(text):
+            return ["plain", text]
+
+        @hug.get("/echo", versions=range(1, 4))
+        def numbered(text, api_version, hug_api_version):
+            return [text, api_version, hug_api_version]
+
+        @hug.get("/release", versions=(False, 2))
+        def release(hug_api_version):
+            return [hug_api_version]
+
+        results = [local_version(), local_version(4)]
+        for path, options in [
+            ("/echo", {"text": "bare"}),
+            ("/v1/echo", {"text": "url"}),
+            ("/echo", {"text": "query", "api_version": 3}),
+            ("/echo", {"text": "header", "headers": {"X-API-Version": "2"}}),
+            ("/release", {}),
+            ("/v2/release", {}),
+        ]:
+            reply = hug.test.get(sys.modules[__name__], path, **options)
+            results.append([reply.status, reply.data])
+        return results
+
+    if key == "version_handlers":
+        events = []
+
+        @hug.exception(exceptions=(LookupError, ValueError), status="409 Conflict")
+        def common(exception):
+            events.append("common")
+            return "common"
+
+        @hug.exception(Exception, versions=(1, 2), status="400 Bad Request")
+        def base(exception):
+            events.append("base")
+            return "base"
+
+        @hug.exception(
+            LookupError, versions=(1, 2), exclude=IndexError, status="410 Gone"
+        )
+        def specific(exception):
+            events.append("specific")
+            return "specific"
+
+        @hug.not_found()
+        def missing():
+            return "missing"
+
+        @hug.not_found(versions=(1, 2, 4))
+        def version_missing(api_version):
+            return ["missing", api_version]
+
+        @hug.get("/fail", versions=range(1, 4))
+        def fail(key: str):
+            if key == "index":
+                raise IndexError("private")
+            raise KeyError("private")
+
+        observations = []
+        for path, params in [
+            ("/v1/fail", {"key": "x"}),
+            ("/v2/fail", {"key": "index"}),
+            ("/v3/fail", {"key": "x"}),
+            ("/fail", {"key": "x", "api_version": 1}),
+            ("/v1/nothing", {}),
+            ("/nothing", {"api_version": 2}),
+            ("/nothing", {"headers": {"X-API-Version": "1"}}),
+            ("/fail", {"api_version": 4}),
+            ("/fail", {"headers": {"X-API-Version": "4"}}),
+            ("/v3/nothing", {}),
+            ("/nothing", {}),
+        ]:
+            response = hug.test.get(sys.modules[__name__], path, **params)
+            observations.append([response.status, response.data])
+        return [observations, events]
+    if key == "local_context":
+        events = []
+
+        @hug.context_factory()
+        def create(api_version, **kwargs):
+            return {"offset": api_version}
+
+        @hug.delete_context()
+        def finish(context, errors=None, **kwargs):
+            events.append(["finish", context["offset"], bool(errors)])
+
+        def quantity(value, *, context):
+            events.append(["convert", context["offset"]])
+            return int(value) + context["offset"]
+
+        @hug.local(version=3)
+        def count(value: quantity):
+            return value
+
+        return [count("4"), count("bad"), events]
+    if key == "local_marshmallow":
+        from marshmallow import Schema, fields, post_dump, validates_schema
+
+        events = []
+
+        @hug.context_factory()
+        def create(api_version, **kwargs):
+            return {"version": api_version}
+
+        @hug.delete_context()
+        def finish(context, errors=None, **kwargs):
+            events.append(["finish", bool(errors)])
+
+        class Item(Schema):
+            units = fields.Integer(required=True)
+
+            @validates_schema
+            def check(self, data, **kwargs):
+                events.append(["load", self.context["version"]])
+
+            @post_dump
+            def show(self, data, **kwargs):
+                events.append(["dump", self.context["version"]])
+                return data
+
+        @hug.local(version=2, on_invalid=False)
+        def echo(item: Item()) -> Item():
+            return item
+
+        @hug.local(version=3, transform=Item(), on_invalid=False)
+        def render(item: Item()):
+            return item
+
+        return [echo({"units": "4"}), echo({}), render('{"units":"5"}'), events]
     if key == "local_lifecycle":
         events = []
 
@@ -268,6 +478,70 @@ def probe(key, old):
             return number
 
         return [parse(n="x"), parse(), parse(n="1")]
+    if key == "cors_preflight":
+        api = hug.API(__name__)
+        api.http.add_middleware(
+            hug.middleware.CORSMiddleware(
+                api,
+                allow_origins=["https://app.example"],
+                max_age=30,
+                allow_credentials=True,
+            )
+        )
+        invoked = []
+
+        @hug.get("/items/{sku}", versions=2)
+        def item(sku: int):
+            invoked.append(sku)
+            return sku
+
+        replies = []
+        for send in (hug.test.options, hug.test.get):
+            headers = {"Origin": "https://app.example"}
+            if send is hug.test.options:
+                headers.update(
+                    {
+                        "Access-Control-Request-Method": "GET",
+                        "Access-Control-Request-Headers": "authorization",
+                    }
+                )
+            result = send(sys.modules[__name__], "/v2/items/7", headers=headers)
+            fields = {}
+            for name, value in result.headers_dict.items():
+                name = name.lower()
+                if name.startswith("access-control-") or name in (
+                    "allow",
+                    "vary",
+                    "content-type",
+                ):
+                    if name in ("allow", "access-control-allow-methods"):
+                        value = sorted(method.strip() for method in value.split(","))
+                    fields[name] = value
+            data = getattr(result, "data", None)
+            replies.append(
+                [result.status, None if data == b"" else data, fields, list(invoked)]
+            )
+        return replies
+    if key == "local_variadic":
+        calls = []
+
+        @hug.local()
+        def amounts(*items: int, **charges: int):
+            calls.append([items, charges])
+            return [items, charges]
+
+        replies = []
+        for args, kwargs in [
+            ((), {}),
+            (("1", "2"), {}),
+            ((), {"fee": "3"}),
+            (("1",), {"fee": "3"}),
+        ]:
+            try:
+                replies.append(amounts(*args, **kwargs))
+            except IndexError as error:
+                replies.append(type(error).__name__)
+        return [replies, calls]
     if key == "local_options":
         events = []
 
@@ -436,6 +710,7 @@ def probe(key, old):
                         in (
                             "content-type",
                             "access-control-allow-origin",
+                            "access-control-allow-credentials",
                             "www-authenticate",
                             "location",
                         )
@@ -634,9 +909,17 @@ def main():
             "exports",
             "local",
             "local_options",
+            "local_variadic",
+            "cors_preflight",
             "type_suite",
             "isolated_invalid_args",
+            "isolated_converter_errors",
             "codecs",
+            "version_inputs",
+            "version_handlers",
+            "middleware",
+            "local_context",
+            "local_marshmallow",
             "local_lifecycle",
             "local_invalid",
             *CASES,

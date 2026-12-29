@@ -27,6 +27,9 @@ pub struct Field {
     pub kind: Kind,
     pub keyword_only: bool,
     pub nullable: bool,
+    /// Python owns an omission sentinel with no public JSON default.
+    /// This never grants permission to submit null.
+    pub omit_if_missing: bool,
     pub default: Option<serde_json::Value>,
 }
 
@@ -118,9 +121,13 @@ fn email(address: &str) -> bool {
 }
 
 impl Field {
+    pub fn required(&self) -> bool {
+        self.default.is_none() && !self.omit_if_missing
+    }
+
     pub fn named(&self) -> bool {
         self.keyword_only
-            || self.default.is_some()
+            || !self.required()
             || self.nullable
             || matches!(
                 self.kind,
@@ -186,6 +193,7 @@ impl Field {
                 let item = Field {
                     name: self.name.clone(),
                     kind: *kind.clone(),
+                    omit_if_missing: false,
                     keyword_only: false,
                     nullable: false,
                     default: None,
@@ -363,7 +371,7 @@ impl Plan {
                 }
                 // A disabled placeholder is absent from browser submissions.
                 // Only the explicit form marker may select null.
-                None if field.default.is_some()
+                None if !field.required()
                     && !(source == Source::Form && field.default == Some(Value::Null)) =>
                 {
                     continue
@@ -545,6 +553,7 @@ mod tests {
             fields: vec![
                 Field {
                     name: "weight".into(),
+                    omit_if_missing: false,
                     keyword_only: false,
                     nullable: false,
                     kind: Kind::Float,
@@ -552,6 +561,7 @@ mod tests {
                 },
                 Field {
                     name: "large".into(),
+                    omit_if_missing: false,
                     keyword_only: false,
                     nullable: false,
                     kind: Kind::Boolean,
@@ -560,6 +570,23 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn omission_without_a_json_default_does_not_authorize_null_or_path_capture() {
+        let mut patch = plan();
+        let empty = Inputs::new();
+        assert!(patch.bind(&empty, Source::Json).is_err());
+        patch.fields[0].omit_if_missing = true;
+        assert!(patch.validate_route("/items/{weight}").is_err());
+        assert_eq!(patch.bind(&empty, Source::Json).unwrap(), empty);
+        let mut supplied = Inputs::from([("weight".into(), Value::Null)]);
+        assert!(patch.bind(&supplied, Source::Json).is_err());
+        supplied.insert("weight".into(), json!(0.0));
+        assert_eq!(patch.bind(&supplied, Source::Json).unwrap(), supplied);
+        patch.fields[0].nullable = true;
+        supplied.insert("weight".into(), Value::Null);
+        assert_eq!(patch.bind(&supplied, Source::Json).unwrap(), supplied);
+    }
+
     #[test]
     fn only_a_matching_bounded_file_part_can_supply_bytes() {
         let mut form = plan();

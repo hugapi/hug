@@ -1,3 +1,5 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Compare a desktop draft with disk
 
 Choose **File → Compare with disk** (Ctrl+Shift+R) when a file changes while
@@ -52,7 +54,7 @@ runs the application.
 
 ## Verification
 
-The [offscreen tests](../tests/qt_compare.py) use disposable Python and TOML
+The offscreen tests (`7d29a570:designer/tests/qt_compare.py`) use disposable Python and TOML
 files with the installed editor. They cover independent changes, conflicting
 deletions and ordering, changed controls and site settings, guarded and shared
 pages, keyboard access to long values, undo, and repeated external writes.

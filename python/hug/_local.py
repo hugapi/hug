@@ -5,11 +5,14 @@ import sys
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from functools import wraps
+from functools import partial, wraps
 
 from ._invariants import evaluate, requirements
+from ._marshmallow import UnsupportedSchema, local_dump
+from ._marshmallow import is_schema as marshmallow_schema
 from ._signatures import require_shared_args, signature
-from .types import convert
+from .exceptions import InvalidTypeData
+from .types import MarshmallowReturnSchema, _convert
 
 _protocol_target = ContextVar("protocol projection owner", default=(None, None))
 
@@ -90,6 +93,10 @@ def directive_hint(parameter):
         from .directives import Timer
 
         return Timer
+    if parameter.name == "hug_api_version" and parameter.annotation is parameter.empty:
+        from .directives import api_version
+
+        return api_version
     return parameter.annotation
 
 
@@ -142,6 +149,48 @@ def validate_call(function: Callable, /, *args, **kwargs) -> None:
             raise TypeError(f"Missing required argument {name!r}")
 
 
+def _convert_argument(
+    parameter, value, context, cache, errors, public, raise_on_invalid
+):
+    hint = parameter.annotation
+
+    def convert(item, issues, key):
+        try:
+            return _convert(hint, item, context, cache, local=True)
+        except UnsupportedSchema:
+            raise
+        except Exception as error:
+            if raise_on_invalid:
+                raise
+            if isinstance(error, InvalidTypeData):
+                issues[key] = error.reasons or str(error)
+            else:
+                issues[key] = error.args[0] if error.args else str(error)
+
+    if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+        return convert(value, errors, public)
+    if hint is parameter.empty:
+        return value
+    if len(value) > 4096:
+        message = (
+            "Expected at most 4096 entries"
+            if parameter.kind == parameter.VAR_KEYWORD
+            else "Expected at most 4096 items"
+        )
+        if raise_on_invalid:
+            raise ValueError(message)
+        errors[public] = message
+        return
+    issues = {}
+    if parameter.kind == parameter.VAR_POSITIONAL:
+        result = tuple(convert(item, issues, index) for index, item in enumerate(value))
+    else:
+        result = {key: convert(item, issues, key) for key, item in value.items()}
+    if issues:
+        errors[public] = issues
+    return result
+
+
 @contextmanager
 def _invocation(
     fn,
@@ -164,6 +213,14 @@ def _invocation(
         raise PermissionError("Use hug.use.Local for routes with providers.")
     sig = composed_signature or signature(fn)
     require_shared_args(fn, sig)
+    if directives and any(
+        p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+        and getattr(p.annotation, "directive", False)
+        for p in sig.parameters.values()
+    ):
+        raise TypeError(
+            "Declare directives on named parameters, not variadic arguments."
+        )
     result_hint = sig.return_annotation
     if (
         transform is None
@@ -174,7 +231,9 @@ def _invocation(
 
         from ._schema import is_schema
 
-        if not is_schema(result_hint) and hasattr(result_hint, "dump"):
+        if marshmallow_schema(result_hint):
+            transform = result_hint
+        elif not is_schema(result_hint) and hasattr(result_hint, "dump"):
             transform = result_hint.dump
         elif (
             result_hint is not Any
@@ -218,11 +277,12 @@ def _invocation(
                     yield None, denied, output
                     return
             errors = {}
+            converters = {}
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
-                hint = directive_hint(p) if directives else p.annotation
-                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and name not in bound.arguments:
                     continue
+                        continue
                 if getattr(hint, "directive", False):
                     if directives and name not in bound.arguments:
                         value = _supply(
@@ -236,14 +296,15 @@ def _invocation(
 
                             stack.push(cleanup)
                 elif validate and name in bound.arguments:
-                    try:
-                        bound.arguments[name] = convert(
-                            hint, bound.arguments[name], context
-                        )
-                    except Exception as error:
-                        if raise_on_invalid:
-                            raise
-                        errors[public] = error.args[0] if error.args else str(error)
+                    bound.arguments[name] = _convert_argument(
+                        p,
+                        bound.arguments[name],
+                        context,
+                        converters,
+                        errors,
+                        public,
+                        raise_on_invalid,
+                    )
                 if validate and name not in bound.arguments and p.default is p.empty:
                     errors[public] = f"Required parameter '{public}' not supplied"
             if not errors and callable(validate):
@@ -263,7 +324,9 @@ def _invocation(
                 if _strict.get():
                     raise ValueError("Invalid managed inputs")
                 invalid = {"errors": errors}
-                if on_invalid:
+                if marshmallow_schema(on_invalid):
+                    invalid = local_dump(on_invalid, context)(invalid)
+                elif on_invalid:
                     invalid = on_invalid(invalid)
                 outcome["errors"] = invalid
                 yield (
@@ -272,13 +335,27 @@ def _invocation(
                     output_invalid if output_invalid is not None else output,
                 )
                 return
-            evaluate(
-                requirements(fn),
-                lambda k: bound.arguments.get(k, sig.parameters[k].default),
-            )
+
             from ._postconditions import guarantees, postconditions
 
-            if guarantees(fn):
+            rules = requirements(fn)
+            has_guarantees = bool(guarantees(fn))
+            if rules or has_guarantees:
+                # Rules see the function's effective defaults, including () and
+                # {} for variadics. Keep the actual caller's omissions intact.
+                inputs = inspect.BoundArguments(sig, bound.arguments.copy())
+                inputs.apply_defaults()
+                evaluate(rules, inputs.arguments.__getitem__)
+
+            if type(transform) is MarshmallowReturnSchema:
+                from ._marshmallow import with_context
+
+                transform = MarshmallowReturnSchema(
+                    with_context(transform.schema, context, output=True)
+                )
+            if marshmallow_schema(transform):
+                transform = local_dump(transform, context)
+            if has_guarantees:
                 from ._projection import compile_result
 
                 ensure = postconditions(
@@ -288,7 +365,9 @@ def _invocation(
                 step = transform
 
                 def transform(value):
-                    ensure(project(value), bound.args, bound.kwargs)
+                    # BoundArguments.args also contains positional-or-keyword
+                    # values. Rules need the full name mapping even for those.
+                    ensure(project(value), inputs.args, inputs.arguments)
                     return step(value) if step else value
 
             yield bound, transform, output
@@ -322,6 +401,12 @@ def local(
     options["map_params"] = dict(map_params or {})
 
     def decorate(fn):
+        if isinstance(fn, partial):
+            raise TypeError(
+                "Apply @hug.local() before functools.partial, or use hug.call on the partial."
+            )
+        if type(fn) in (classmethod, staticmethod):
+            return type(fn)(decorate(fn.__func__))
         if raw(fn) is not fn:
             raise TypeError("Use one @hug.local() per function.")
         mapping = options["map_params"]
@@ -337,6 +422,14 @@ def local(
             ):
                 raise ValueError(
                     "Use one distinct public alias per declared parameter."
+                )
+            if any(
+                parameters[name].kind
+                in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+                for name in mapping.values()
+            ):
+                raise ValueError(
+                    "Use map_params for named parameters only. A variadic parameter cannot be renamed."
                 )
         if transform is not None and on_invalid is None:
             options["on_invalid"] = transform
@@ -430,21 +523,32 @@ def local(
 
 
 def call(fn, /, *args, **kwargs):
+    if isinstance(fn, partial):
+        if type(fn) is not partial or any(
+            name.startswith("__hug_") or name == "__signature__" for name in vars(fn)
+        ):
+            raise TypeError(
+                "Use a plain functools.partial and declare policy on its original function."
+            )
+        # Let Python combine prefilled values, overrides and placeholders.
+        # Bind and check the full signature once, on the original operation.
+        return partial(call, fn.func, *fn.args, **fn.keywords)(*args, **kwargs)
     return (local()(fn) if raw(fn) is fn else fn)(*args, **kwargs)
 
 
 class Request:
-    def __init__(self, path, headers):
+    def __init__(self, path, headers, source=None):
         self.path = path
-        self.env = {}
-        self.context = {}
+        self.context = source.context if source else {}
+        self._legacy = source._legacy if source else None
+        self.env = source.env if source else {}
         self.headers = {key.lower(): value for key, value in headers}
 
     def get_header(self, name, default=None):
         return self.headers.get(name.lower(), default)
 
 
-class _LegacyContext(dict):
+class _LegacyState:
     """Per-request metadata stays out of the application mapping."""
 
     challenge = None
@@ -476,7 +580,16 @@ def http_context_owner(fn, binding, owner):
     return None
 
 
-def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
+def guard(
+    handler,
+    fn,
+    binding,
+    injections,
+    *,
+    owner=None,
+    legacy_http=False,
+    codec_context=None,
+):
     """Apply the same requirements before any provider or handler runs."""
     checks = getattr(fn, "__hug_checks__", ())
     module = sys.modules.get(fn.__module__)
@@ -501,16 +614,23 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
 
     def checked(authorization=None, /, *args, **kwargs):
         if binding and binding.http:
-            if len(args) != 3:
-                raise PermissionError("HTTP requirements need request metadata.")
-            path, fields, context = args
+            request = http_request(args)
             args = ()
-            request = Request(path, fields)
-            request.method = binding.kind.upper()
-            if context is not None:
-                request.context = context
         else:
             request = None
+        with authorized(request) as context:
+            return execute(context, request, authorization, args, kwargs)
+
+    def http_request(args):
+        if len(args) != 3:
+            raise PermissionError("HTTP requirements need request metadata.")
+        path, fields, source = args
+        request = Request(path, fields, source)
+        request.method = binding.kind.upper()
+        return request
+
+    @contextmanager
+    def authorized(request, issues=None):
         factory = (
             vars(context_module).get("__hug_context_factory__")
             if context_module
@@ -539,15 +659,29 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
             if delete:
 
                 def release(kind, exc, tb):
-                    _supply(delete, {"exception": exc}, context)
+                    outcome = {"exception": exc}
+                    if issues is not None and exc is None:
+                        outcome["errors"] = dict(issues)
+                    _supply(delete, outcome, context)
 
                 stack.push(release)
-            return execute(context, request, authorization, args, kwargs)
+            require(context, request)
+            yield context
 
-    def execute(context, request, authorization, args, kwargs):
+    def check_active(request):
+        if request is not None:
+            from . import _native
+
+            if _native.cancelled():
+                from concurrent.futures import CancelledError
+
+                raise CancelledError
+
+    def require(context, request):
         from .authentication import _Challenge
 
-        legacy = request is not None and isinstance(request.context, _LegacyContext)
+        legacy = request is not None and request._legacy is not None
+        check_active(request)
         for check in checks:
             try:
                 denied = _supply(
@@ -561,12 +695,24 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                 )
             except _Challenge as error:
                 if legacy:
-                    request.context.challenge = error.response()
+                    request._legacy.challenge = error.response()
                 raise
+            except PermissionError:
+                raise
+            except Exception:
+                # Verifier exceptions can contain credential material. Keep
+                # tracebacks for handler errors outside the requirement phase.
+                if request is None:
+                    raise
+                raise RuntimeError("HTTP requirement failed.") from None
             if legacy and getattr(check, "scheme", None) == "basic":
-                request.context.basic_verified = True
+                request._legacy.basic_verified = True
             if denied is False or (denied and denied is not True):
                 raise PermissionError
+            check_active(request)
+
+    def execute(context, request, authorization, args, kwargs):
+        legacy = request is not None and request._legacy is not None
         with ExitStack() as directives:
             for p in injections:
                 info = {
@@ -586,6 +732,7 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                         obj.cleanup(exception=exc)
 
                     directives.push(cleanup)
+                check_active(request)
             if codec_context is not None:
                 directives.callback(codec_context.reset, codec_context.set(context))
             if raise_invalid:
@@ -597,10 +744,20 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                 try:
                     return handler(authorization, *args, **kwargs)
                 except (InputError, ProjectionError) as error:
-                    request.context.validation = getattr(error, "_hug_validation", None)
+                    request._legacy.validation = getattr(error, "_hug_validation", None)
                     raise
             return handler(authorization, *args, **kwargs)
 
+    if legacy_http and binding and binding.http and (checks or http_hooks):
+
+        def check_invalid(path, fields, context, issues):
+            # Native field rejection must still pass the same requirements.
+            # Never construct directives, providers or the handler for this path.
+            request = http_request((path, fields, context))
+            with authorized(request, issues):
+                pass
+
+        checked.__hug_check_invalid__ = check_invalid
     checked.__hug_request__ = True
     if api_key:
         checked.__hug_api_key__ = True

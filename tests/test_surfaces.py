@@ -28,6 +28,34 @@ class Surfaces(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "No "):
                         resolve(module, plan)
 
+    def test_versioned_path_aliases(self):
+        text = """import hug
+@hug.get(("/item","/item/{key}"),versions=(False,0,"2"))
+def read(key:int,hug_api_version):
+    raise AssertionError("handler invoked")
+@hug.get("/plain",versions=None)
+def plain():
+    raise AssertionError("handler invoked")
+"""
+        self.path.write_text(text + '\nraise AssertionError("imported")')
+        plan = review(self.path, "serve")
+        self.assertEqual(
+            [e.name for e in plan.entries],
+            [
+                "/item",
+                "/item/{key}",
+                "/v0/item",
+                "/v0/item/{key}",
+                "/v2/item",
+                "/v2/item/{key}",
+                "/plain",
+            ],
+        )
+        self.path.write_text(text)
+        self.assertEqual(len(resolve(_worker._load(self.path), plan)), 7)
+        self.path.write_text(text.replace("versions=None", "versions=get_versions()"))
+        self.assertTrue(review(self.path, "serve").incomplete)
+
     def test_matrix(self):
         plain = "from math import sin\ndef _hidden(): pass\ndef add(a:int,b:int): return a+b\ndef subtract(a:int,b:int): return a-b\n"
         self.table(plain, ["add", "subtract"])

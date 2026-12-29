@@ -108,6 +108,25 @@ def label(sku: int, label: str | None = hug.UNSET) -> str:
     return "clear" if label is None else label
 ```
 
+When clearing a field would be invalid, omit `None` from its type.
+For instance, an item can have zero units in stock but must have a count.
+
+```python
+@app.patch("/stock/{sku}")
+def stock(sku: int, count: int = hug.UNSET) -> str:
+    return "keep" if count is hug.UNSET else f"set {count}"
+
+client = hug.use.Local(app)
+assert client.stock(42) == "keep"
+assert client.stock(42, count=0) == "set 0"
+assert client.patch("/stock/42", count=None).status_code == 400
+```
+
+Send a JSON object, even when omitting every optional field. In this
+example `{}` leaves the count unchanged. The OpenAPI schema lists count
+as an optional integer with no JSON default. Use `hug.UNSET` only for a
+named PATCH body input. Path, query, header and cookie fields cannot use it.
+
 For typed alternatives, annotate the successful return together with the
 other response envelope, for example `Item | hug.Response[Problem]` with
 `responses={404: Problem}`. The status selects a declared body contract.
@@ -129,9 +148,10 @@ lose a business transaction.
 
 ## Choose portable fields
 
-Use a string for a UUID and parse it in the application. For a price, choose
-integer minor units or validate decimal text with an explicit scale. Direct
-UUID and Decimal annotations are unsupported as command or HTTP parameters.
+Annotate command and HTTP parameters with `uuid.UUID` and
+`decimal.Decimal`. Hug parses text into native values and publishes the
+`uuid` and `decimal` formats. Use [native defaults](hug2.md) in Python.
+Keep decimal values finite and choose an explicit scale for money.
 An optional Pydantic input model can parse these fields. Convert them to
 supported public fields before returning a result. A model serializer alone
 does not extend Hug's output projection.

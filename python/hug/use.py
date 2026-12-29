@@ -35,13 +35,18 @@ class ServiceError(Exception):
 
 class Service:
     def __init__(self, *, version=None, headers=None, raise_on=(500,)):
-        if version is not None and (type(version) is not int or version < 0):
+        from ._registry import _version_number
+
+        if version is not None and not isinstance(version, int):
             raise ValueError("Choose a nonnegative integer version.")
-        self.version = version
+        self.version = None if version is None else _version_number(version)
         self.headers = dict(headers or {})
         self.raise_on = (raise_on,) if type(raise_on) is int else tuple(raise_on)
 
     def request(self, method, url, url_params=None, headers=None, **params):
+        return self._request(method, url, url_params, headers, params, self.version)
+
+    def _request(self, method, url, url_params, headers, params, version):
         method = method.upper()
         path = "/" + url.lstrip("/")
         for key, value in (url_params or {}).items():
@@ -51,8 +56,8 @@ class Service:
             path = path.replace(marker, quote(str(value), safe=""))
         if any(c in path for c in "{}?#") or ".." in path.split("/"):
             raise ValueError("Use an operation path and separate parameters.")
-        if self.version is not None:
-            path = f"/v{self.version}" + path
+        if version is not None:
+            path = f"/v{version}" + path
         fields = {**self.headers, **(headers or {})}
         content = None
         if method in ("POST", "PATCH", "PUT"):
@@ -76,9 +81,9 @@ class Service:
         return self._submit(op.method, op.path, values)
 
     def _submit(self, method, route, values):
-        path = (
-            route if self.version is None else route.removeprefix(f"/v{self.version}")
-        )
+        # This exact path was checked against the destination description.
+        # Its version segment can follow one or more group prefixes.
+        path = route
         params = {
             key: values.pop(key) for key in tuple(values) if "{" + key + "}" in path
         }
@@ -88,7 +93,7 @@ class Service:
         ):
             raise ValueError("Invalid path parameter.")
         try:
-            return self.request(method, path, url_params=params, **values)
+            return self._request(method, path, params, None, values, None)
         except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
@@ -120,11 +125,14 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        from ._contracts import _LISTS, _matches, _wire, described_record, http_fields
+        from ._contracts import _LISTS, _matches, _wire, described_input, http_fields
+        from ._registry import UNSET
         from ._signatures import _hide_default
 
-        if self.version is not None and not path.startswith(f"/v{self.version}/"):
-            raise ValueError("Description does not match the selected version.")
+        if self.version is not None:
+            from ._contracts import check_version
+
+            check_version(path, op, self.version)
         schema = http_fields(method, path, op)
 
         def fingerprint(document):
@@ -148,7 +156,7 @@ class Service:
             ):
                 raise ValueError("Expected a described field with a supported schema.")
             if type(spec.get("type")) is list:
-                raise ValueError("Use an explicit client for nullable or union inputs.")
+                return described_input(spec)
             if not query and (
                 spec.get("type") == "object"
                 or (
@@ -156,7 +164,7 @@ class Service:
                     and spec.get("items", {}).get("type") == "object"
                 )
             ):
-                return described_record(spec)
+                return described_input(spec, model_input=True)
             if spec.get("type") == "array":
                 for option in _LISTS:
                     if _matches(option, spec, query=query):
@@ -188,14 +196,17 @@ class Service:
                     annotation=input_type(spec),
                     default=inspect.Parameter.empty
                     if key in schema["required"]
-                    else spec.get("default"),
+                    else spec.get("default", UNSET if method == "patch" else None),
                 )
             )
         sig = inspect.Signature(parameters, return_annotation=Response)
 
         def invoke(**kwargs):
             sig.bind(**kwargs)
-            for key, value in kwargs.items():
+            for key, value in list(kwargs.items()):
+                if value is UNSET and sig.parameters[key].default is UNSET:
+                    del kwargs[key]
+                    continue
                 kwargs[key] = _wire(
                     sig.parameters[key].annotation, value, key, query=query
                 )
@@ -220,7 +231,7 @@ class Local(Service):
         self._lock = RLock()
         self.client = TestClient(api)
         self._discover = interface is None
-        install(self, interface, self.version)
+        install(self, interface, self.version, http=True)
 
     def __getattr__(self, name):
         from ._registry import bindings
@@ -236,7 +247,7 @@ class Local(Service):
             raise AttributeError(name)
         with self._lock:
             if name not in vars(self):
-                install(self, self.client.app, self.version)
+                install(self, self.client.app, self.version, http=True)
         if name not in vars(self):
             raise AttributeError(name)
         return vars(self)[name]
@@ -293,7 +304,7 @@ class HTTP(Service):
             raise ValueError("Select a timeout up to 300 seconds.")
         self.timeout = timeout
         self.description = description
-        install(self, interface, self.version)
+        install(self, interface, self.version, http=True)
 
     def _describe(self):
         if isinstance(self.description, dict):
@@ -565,14 +576,20 @@ class Execution:
 
 
 def _execute(op, values, **options):
-    from ._contracts import _LISTS, _record
+    from ._contracts import _ARRAYS, _choice, _model, _nullable, _record
     from ._execution import digest, encode
 
     if (
-        _record(op.sig.return_annotation)
-        or op.sig.return_annotation in _LISTS
+        _choice(op.sig.return_annotation)
+        or _record(op.sig.return_annotation)
+        or _nullable(op.sig.return_annotation) is not None
+        or op.sig.return_annotation in _ARRAYS
         or any(
-            _record(p.annotation) or p.annotation in _LISTS
+            _choice(p.annotation)
+            or _model(p.annotation)
+            or _record(p.annotation)
+            or _nullable(p.annotation) is not None
+            or p.annotation in _ARRAYS
             for p in op.sig.parameters.values()
         )
     ):

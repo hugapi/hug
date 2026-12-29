@@ -5,10 +5,22 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
-UNSET: Any = object()
+
+class _Unset:
+    __slots__ = ()
+
+    def __repr__(self):
+        return "hug.UNSET"
+
+    def __reduce__(self):
+        return "UNSET"
+
+
+UNSET: Any = _Unset()
 
 _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
@@ -44,7 +56,7 @@ class _Operation(_StreamOptions, total=False):
     raise_on_invalid: bool
     requires: Callable | tuple[Callable, ...]
     output: Callable
-    versions: int | str | range | tuple[int, ...]
+    versions: int | str | range | tuple[int | str, ...] | list[int | str] | None
     examples: str
     deprecated: bool
     timeout_ms: int | None
@@ -91,6 +103,11 @@ class Registration:
     examples: str | None = None
     deprecated: bool = False
     version: int | None = None
+    # Original decorator path, retained through nested mounts. A literal
+    # /v2/ in the path is not the segment introduced by versions=.
+    version_route: str = ""
+    unversioned_only: bool = False
+
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     raise_on_invalid: bool = False
     command_version: str | None = None
@@ -98,6 +115,10 @@ class Registration:
         default=None, repr=False
     )
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
+
+    @property
+    def version_prefix(self):
+        return self.name.removesuffix(f"/v{self.version}{self.version_route}")
 
     @property
     def http(self):
@@ -172,21 +193,55 @@ def _selection(include):
     return tuple(include)
 
 
-def _versions(versions):
+def _route_paths(paths):
+    if (
+        not paths
+        or len(paths) > 64
+        or any(
+            type(path) is not str
+            or not path.startswith("/")
+            or any(c.isspace() for c in path)
+            for path in paths
+        )
+        or len(set(paths)) != len(paths)
+    ):
+        raise ValueError("Use one to 64 distinct route paths starting with '/'.")
+    return paths
+
+
+def _version_number(value):
+    if isinstance(value, int) and not isinstance(value, bool):
+        number = int.__int__(value)
+        if 0 <= number <= 999_999_999:
+            return number
+    if (
+        type(value) is str
+        and 1 <= len(value) <= 9
+        and value.isascii()
+        and value.isdecimal()
+    ):
+        return int(value)
+    raise ValueError("Choose nonnegative integer versions of at most nine digits.")
+
+
+def _versions(versions, *, route=False):
     if versions is not None:
         if isinstance(versions, (int, str)):
             versions = (versions,)
         if (
             not isinstance(versions, (list, tuple, range))
-            or not 1 <= len(versions) <= 100
+            or not 1 <= len(versions[:101]) <= 100
         ):
             raise ValueError("Choose 1 to 100 versions.")
-        if not all(
-            str(v).isascii() and str(v).isdecimal() and len(str(v)) <= 9
-            for v in versions
-        ):
-            raise ValueError("Choose nonnegative integer versions.")
-        versions = tuple(int(v) for v in versions)
+        if route and any(v is None for v in versions):
+            raise ValueError(
+                "None in versions is a Hug 2 wildcard. List supported versions explicitly and use False for the bare route."
+            )
+        versions = tuple(
+            None if route and v is False else _version_number(v) for v in versions
+        )
+        if route and len(set(versions)) != len(versions):
+            raise ValueError("Choose distinct route versions.")
 
     return versions
 
@@ -271,19 +326,7 @@ def _register(
     selection = _selection(include)
     paths = None
     if kind in _HTTP and type(name) is tuple:
-        paths = name
-        if (
-            not paths
-            or len(paths) > 64
-            or any(
-                type(path) is not str
-                or not path.startswith("/")
-                or any(c.isspace() for c in path)
-                for path in paths
-            )
-            or len(set(paths)) != len(paths)
-        ):
-            raise ValueError("Use one to 64 distinct route paths starting with '/'.")
+        paths = _route_paths(name)
         if len(paths) > 1 and operation_id:
             raise ValueError("Omit operation_id for multiple paths.")
         name = paths[0]
@@ -333,7 +376,7 @@ def _register(
     checks = hooks(requires)
     if not all(callable(check) for check in checks):
         raise TypeError("Use callable requirements.")
-    versions = _versions(versions)
+    versions = _versions(versions, route=kind in _HTTP)
     if versions and len(versions) > 1 and operation_id:
         raise ValueError(
             "Choose distinct operation IDs or omit operation_id for multiple versions."
@@ -344,6 +387,10 @@ def _register(
         )
 
     def attach(function: _F) -> _F:
+        if isinstance(function, partial):
+            raise TypeError(
+                "Register the original function so all inputs and policies are visible. Use functools.partial with hug.call."
+            )
         original = function
         function = raw(function)
         if getattr(function, "__hug_effect__", False):
@@ -438,7 +485,11 @@ def _register(
         )
         if versions is not None:
             entries = [
-                replace(item, name=f"/v{v}{item.name}", version=v)
+                replace(item, unversioned_only=True)
+                if v is None
+                else replace(
+                    item, name=f"/v{v}{item.name}", version=v, version_route=item.name
+                )
                 for v in versions
                 for item in entries
             ]
@@ -502,6 +553,37 @@ def route(
     return _operation(None, method, path, include, options)
 
 
+def _status_code(status):
+    if type(status) is str:
+        from http import HTTPStatus
+
+        # RFC 9110 changed several reason phrases. Keep both spellings
+        # across Python releases and Falcon versions.
+        phrases = {
+            "413": (
+                "Request Entity Too Large",
+                "Payload Too Large",
+                "Content Too Large",
+            ),
+            "414": ("Request-URI Too Long", "URI Too Long"),
+            "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
+            "418": ("I'm a Teapot", "I'm a teapot"),
+            "422": ("Unprocessable Entity", "Unprocessable Content"),
+        }
+        code, _, reason = status.partition(" ")
+        if (
+            len(code) != 3
+            or not code.isascii()
+            or not code.isdecimal()
+            or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
+        ):
+            raise ValueError(
+                "Use an integer or a standard HTTP status such as '201 Created'."
+            )
+        status = int(code)
+    return status
+
+
 def _operation(group, method, path, include, options):
     """Register one standard HTTP operation. HEAD and OPTIONS are explicit."""
     kind = method.lower()
@@ -514,34 +596,7 @@ def _operation(group, method, path, include, options):
         if "status" in options:
             raise ValueError("Choose status or status_code.")
         status = options.pop("status_code")
-        if type(status) is str:
-            from http import HTTPStatus
-
-            # RFC 9110 changed several reason phrases. Keep both spellings
-            # across Python releases and Falcon versions.
-            phrases = {
-                "413": (
-                    "Request Entity Too Large",
-                    "Payload Too Large",
-                    "Content Too Large",
-                ),
-                "414": ("Request-URI Too Long", "URI Too Long"),
-                "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
-                "418": ("I'm a Teapot", "I'm a teapot"),
-                "422": ("Unprocessable Entity", "Unprocessable Content"),
-            }
-            code, _, reason = status.partition(" ")
-            if (
-                len(code) != 3
-                or not code.isascii()
-                or not code.isdecimal()
-                or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
-            ):
-                raise ValueError(
-                    "Use an integer or a standard HTTP status such as '201 Created'."
-                )
-            status = int(code)
-        options["status"] = status
+        options["status"] = _status_code(status)
     return _register(kind, path, include=include, group=group, **options)
 
 

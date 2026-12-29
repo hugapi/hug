@@ -21,6 +21,158 @@ def is_schema(hint):
     return base is not None and any(t is base for t in type(hint).__mro__)
 
 
+def with_context(schema, context, *, output=False):
+    """Bind a private schema to this invocation, including cached nested fields."""
+    from copy import copy
+
+    from marshmallow import fields
+
+    if context is None:
+        context = dict(getattr(schema, "context", None) or {})
+    remaining = 512
+
+    def private(obj):
+        other = copy(obj)
+        if other is obj:
+            raise UnsupportedSchema(
+                "Use copyable Marshmallow schemas and fields for context."
+            )
+        return other
+
+    def bind(field, parent, root, depth, owners, active):
+        nonlocal remaining
+        if active:
+            remaining -= 1
+        if remaining < 0 or depth > 16:
+            raise UnsupportedSchema(
+                "Use up to 512 fields and 16 nested levels for context."
+            )
+        # Keep user validators, defaults and resources by identity. Only
+        # schema ownership and bound field methods belong to the invocation.
+        bound = private(field)
+        bound.parent = parent
+        bound.root = root
+        if isinstance(field, fields.Inferred):
+            # Cached fields retain their original parent and its context.
+            bound._field_cache = {}
+        if isinstance(field, fields.Nested):
+            # Resolve with an empty parent context. Marshmallow otherwise
+            # updates a shared instance returned by a factory in place.
+            if active:
+                bound._schema = clone(bound.schema, depth + 1, owners)
+            else:
+
+                def resolve():
+                    from collections.abc import MutableMapping
+
+                    if not isinstance(context, MutableMapping):
+                        raise UnsupportedSchema(
+                            "Use a dictionary context for hooks inspecting inactive nested schemas."
+                        )
+                    owner = private(root)
+                    owner.context = {}
+                    detached = private(field)
+                    detached.parent = detached.root = owner
+                    return clone(detached.schema, depth + 1, owners)
+
+                bound._schema = None
+                bound.nested = resolve
+                # The detached field already applied its selection.
+                bound.only = None
+                bound.exclude = ()
+            return bound
+        if isinstance(field, fields.Method):
+            bound._bind_to_schema(field.name, parent)
+        # Marshmallow rebinds containers when an inactive parent resolves.
+        # The detached nested field already owns the selection in that case.
+        if not active and (
+            isinstance(field, fields.List)
+            and isinstance(field.inner, fields.Nested)
+            or isinstance(field, fields.Mapping)
+            and isinstance(field.value_field, fields.Nested)
+        ):
+            bound.only = None
+            bound.exclude = ()
+        chain = {**owners, id(field): (field, bound)}
+
+        def child_field(item):
+            return bind(item, bound, root, depth + 1, chain, active)
+
+        if isinstance(field, fields.Tuple):
+            bound.tuple_fields = [child_field(item) for item in field.tuple_fields]
+        # Includes List.inner, Mapping key/value fields, Enum.field
+        # and direct fields on user-defined wrappers.
+        for name, child in vars(field).items():
+            if name in ("parent", "root", "load_default", "dump_default"):
+                continue
+            if id(child) in chain:
+                setattr(bound, name, chain[id(child)][1])
+            elif child is field.parent and child is not None:
+                setattr(bound, name, parent)
+            elif child is field.root and child is not None:
+                setattr(bound, name, root)
+            elif isinstance(child, fields.Field):
+                setattr(bound, name, child_field(child))
+            elif active and is_schema(child):
+                setattr(bound, name, clone(child, depth + 1, chain))
+        return bound
+
+    def clone(model, depth, owners):
+        result = private(model)
+        result.context = {}
+        # Lazy descendants can outlive an intermediate source schema.
+        # Hold it alongside its binding so Python cannot reuse its id.
+        owners = {**owners, id(model): (model, result)}
+        # Keep each Marshmallow map intact, even when application code
+        # edits fields independently of load_fields and dump_fields.
+        active = model.dump_fields if output else model.load_fields
+        used = {id(f) for f in active.values()}
+        copies = {}
+
+        def bound_fields(source):
+            mapping = {}
+            for name, field in source.items():
+                key = id(field)
+                if key not in copies:
+                    copies[key] = bind(
+                        field, result, result, depth, owners, key in used
+                    )
+                mapping[name] = copies[key]
+            return mapping
+
+        result.fields = bound_fields(model.fields)
+        result.load_fields = bound_fields(model.load_fields)
+        result.dump_fields = bound_fields(model.dump_fields)
+        # Excluded fields remain declared so Marshmallow skips their validators.
+        result.declared_fields = {
+            k: copies.get(id(f), f) for k, f in model.declared_fields.items()
+        }
+        result.context = context
+        return result
+
+    return clone(schema, 0, {})
+
+
+def local_dump(schema, context):
+    """Local Python can use schema hooks directly, outside public projection."""
+    from marshmallow import ValidationError
+
+    from .exceptions import InvalidTypeData
+
+    bound = with_context(schema, context, output=True)
+
+    def dump(value):
+        try:
+            return bound.dump(value)
+        except (ValidationError, ValueError) as exc:
+            raise InvalidTypeData(
+                f"Invalid {type(schema).__name__} passed in",
+                getattr(exc, "messages", [str(exc)]),
+            ) from None
+
+    return dump
+
+
 def _read_field(value, key, path):
     """Only read stored values. Never cause a lazy ORM load or call a getter."""
     from ._projection import ProjectionError, _read
@@ -191,10 +343,7 @@ def request(schema, name, *, codec_context=None):
         try:
             loader = schema
             if codec_context is not None:
-                from copy import deepcopy
-
-                loader = deepcopy(schema)
-                loader.context = codec_context.get()
+                loader = with_context(schema, codec_context.get())
             return loader.load(check(value, name), unknown=RAISE)
         except (ValidationError, ProjectionError):
             raise InputError(name, f"Check the value at {name}.") from None

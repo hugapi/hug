@@ -2,7 +2,9 @@
 
 import asyncio
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from contextvars import copy_context
 from urllib.parse import quote, unquote
 
@@ -57,13 +59,21 @@ class Application:
         default_version=None,
         negotiation=None,
         legacy_http=False,
+        concurrency=1,
     ):
+        if type(concurrency) is not int or not 1 <= concurrency <= 8:
+            raise ValueError("Choose ASGI concurrency from 1 to 8.")
+        self._concurrency = concurrency
         self._legacy_http = legacy_http
         self._negotiation = negotiation
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
         self._prefix = prefix
-        self._default_version = default_version
+        from ._registry import _version_number
+
+        self._default_version = (
+            None if default_version is None else _version_number(default_version)
+        )
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
@@ -133,6 +143,13 @@ class Application:
                 )
                 return
         self._pool = ThreadPoolExecutor(max_workers=1)
+        # Lifespan entry and exit always share one thread. Concurrent
+        # dispatch requires explicit opt-in to thread-safe shared resources.
+        self._requests = (
+            self._pool
+            if self._concurrency == 1
+            else ThreadPoolExecutor(max_workers=self._concurrency)
+        )
         self._stream_pool = ThreadPoolExecutor(max_workers=2)
         self._stream_pending = set()
         self._client = TestClient(
@@ -141,6 +158,7 @@ class Application:
             negotiation=self._negotiation,
             legacy_http=self._legacy_http,
         )
+        cancelled = None
         try:
             try:
                 await loop.run_in_executor(self._pool, self._client.__enter__)
@@ -156,18 +174,49 @@ class Application:
             await send({"type": "lifespan.startup.complete"})
             if (await receive())["type"] != "lifespan.shutdown":
                 raise RuntimeError("Expected ASGI shutdown.")
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+            raise
         finally:
             self._ready = False
-            # Queue cleanup behind any native request still in flight, on
-            # the same thread that opened the application resources.
+
+            # asyncio.wait leaves its inputs running on cancellation. A
+            # separate cleanup task could itself be cancelled by Runner.
+            shielded = False
+
+            async def drain(pending):
+                nonlocal cancelled, shielded
+                while pending:
+                    try:
+                        _, pending = await asyncio.wait(pending)
+                    except asyncio.CancelledError as exc:
+                        if cancelled is None:
+                            cancelled = exc
+                        # AnyIO cancel scopes cancel again at every await.
+                        # Shield only after observing the first cancellation.
+                        if not shielded and "anyio" in sys.modules:
+                            from anyio import CancelScope
+
+                            scopes.enter_context(CancelScope(shield=True))
+                            shielded = True
+                        pending = {f for f in pending if not f.done()}
+
             try:
-                await asyncio.gather(*self._stream_pending, return_exceptions=True)
-                await loop.run_in_executor(self._pool, self._client.close)
-                closed = True
-            except Exception:  # noqa: BLE001 - keep resource details private
-                closed = False
+                with ExitStack() as scopes:
+                    await drain(set(self._pending))
+                    close = loop.run_in_executor(self._pool, self._client.close)
+                    await drain({close})
+                try:
+                    close.result()
+                    closed = True
+                except Exception:  # noqa: BLE001 - keep resource details private
+                    closed = False
+                if cancelled is not None:
+                    raise cancelled
             finally:
                 self._stream_pool.shutdown(wait=False)
+                if self._requests is not self._pool:
+                    self._requests.shutdown(wait=False)
                 self._pool.shutdown(wait=False)
                 self._pool = None
         if closed:
@@ -332,7 +381,7 @@ class Application:
             return await _reply(send, 503)
         if streaming:
             watcher = asyncio.create_task(disconnected())
-        pool = self._stream_pool if streaming else self._pool
+        pool = self._stream_pool if streaming else self._requests
         request = pool.submit(
             copy_context().run,
             self._client.request,

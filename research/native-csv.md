@@ -27,7 +27,7 @@ Run from the checkout with an installed wheel and PySide6.
 python -IB -m unittest discover -s tests -p test_desktop_csv.py -v
 ```
 
-[The test](../tests/test_desktop_csv.py) copies the unchanged example
+The test (`7d29a570:tests/test_desktop_csv.py`) copies the unchanged example
 and sidecar into a temporary package. A timer in the package initializer
 drives the installed CLI. Clipboard operations run in the child process
 only after Qt reports its offscreen platform. The trial compares Ctrl+A,
@@ -40,7 +40,7 @@ submission hides and clears the previous result.
 On Linux with PySide6 6.11.2, the default Qt plain-text copy converted a
 nonbreaking space to an ordinary space and a CRLF record separator to LF.
 This matters when the same result contains a quoted LF inside a cell.
-[The result control](../python/hug/_desktop_result.py) keeps the original
+The result control (`7d29a570:python/hug/_desktop_result.py`) keeps the original
 text until the document changes. Copying the entire selection supplies
 that text, including the converter's CRLF separators. Copying part of a
 result uses the selected text with LF paragraph breaks. The trial selects

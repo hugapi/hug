@@ -86,6 +86,305 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_concurrent_middleware(self):
+        import sys
+
+        mod = ModuleType("concurrent_middleware")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - fixed fixture
+            """import hug,threading
+barrier=threading.Barrier(2)
+closed=[]
+@hug.request_middleware()
+def start(req,resp):
+    resp.set_header("X-Request",req.path)
+@hug.reqresp_middleware()
+def around(req):
+    try:
+        path=req.path
+        resp,resource=yield
+        assert resp.get_header("X-Request")==path
+        resp.set_header("X-Template",resource.path)
+    finally:
+        closed.append(req.path)
+@hug.get("/items/{sku}")
+def lookup(sku:int):
+    barrier.wait(5)
+    return sku
+""",
+            vars(mod),
+        )
+        for invalid in (0, 9, True, "2", 2.0):
+            with self.assertRaisesRegex(ValueError, "concurrency"):
+                Application(mod, host="testserver", concurrency=invalid)
+        server = Application(mod, host="testserver", concurrency=2)
+        await self.start(server)
+        paths = ("/items/1", "/items/2")
+        replies = await asyncio.gather(*(http(server, path=p) for p in paths))
+        for path, reply in zip(paths, replies, strict=True):
+            self.assertEqual(reply[0]["status"], 200)
+            headers = dict(reply[0]["headers"])
+            self.assertEqual(headers[b"x-request"], path.encode())
+            self.assertEqual(headers[b"x-template"], b"/items/{sku}")
+        self.assertCountEqual(mod.closed, paths)
+
+    async def test_versioned_missing_routes(self):
+        import json
+        import sys
+
+        mod = ModuleType("mounted_missing_fixture")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - fixed fixture
+            """import hug
+events=[]
+shop=hug.Group(prefix="/api")
+@shop.get("/item",versions=(1,2))
+def item():
+    events.append("live")
+    raise KeyError("private")
+hug.mount(shop)
+@hug.get("/api/unversioned", versions=False)
+def bare():
+    events.append("bare")
+    return "bare"
+@hug.get("/api/item")
+def sibling():
+    events.append("unversioned")
+    return "unversioned"
+@hug.exception(KeyError,versions=2,status=410)
+def retired():
+    return "retired"
+@hug.exception(KeyError,versions=1,status=409)
+def absent(*,exception):
+    return type(exception).__name__
+@hug.not_found(versions=range(1,4))
+def missing(api_version):
+    events.append(api_version)
+    return {"missing":api_version}
+@hug.sink("/api/item")
+def sink():
+    events.append("sink")
+    return "not a version"
+""",
+            vars(mod),
+        )
+        server = Application(mod, host="testserver", default_version=1)
+        await self.start(server)
+        for path, query, version, status, body in [
+            ("/api/unversioned", b"", None, 200, "bare"),
+            ("/api/unversioned", b"api_version=3", None, 404, {"missing": 3}),
+            ("/api/unversioned", b"", b"2", 404, {"missing": 2}),
+            ("/api/v3/item", b"", None, 404, {"missing": 3}),
+            ("/api/v2/none", b"", None, 404, {"missing": 2}),
+            ("/api/item", b"", b"3", 404, {"missing": 3}),
+            ("/api/item", b"api_version=3", None, 404, {"missing": 3}),
+            ("/api/v2/none", b"", b"1", 400, None),
+            ("/api/none", b"api_version=beta", None, 400, None),
+            ("/api/v2/item", b"", None, 410, "retired"),
+            ("/api/item", b"", None, 409, "KeyError"),
+        ]:
+            headers = (
+                (HOST,) if version is None else (HOST, (b"x-api-version", version))
+            )
+            with self.subTest(path=path, query=query, version=version):
+                reply = await http(
+                    server, path=path, query_string=query, headers=headers
+                )
+                self.assertEqual(reply[0]["status"], status)
+                if body is not None:
+                    self.assertEqual(json.loads(reply[1]["body"]), body)
+        self.assertEqual(mod.events, ["bare", 3, 2, 3, 2, 3, 3, "live", "live"])
+
+    async def test_legacy_auth_field_rejections(self):
+        app = hug.Group()
+        seen = []
+
+        def identify(key):
+            seen.append(key)
+            return "buyer" if key == "ok" else None
+
+        @app.get("/quote", requires=hug.auth.bearer(identify))
+        def quote(n: int, user: hug.directives.user) -> int:
+            seen.append(n)
+            return n
+
+        server = Application(app, host="testserver", legacy_http=True)
+        await self.start(server)
+        self.assertFalse(seen)
+        for key, query, status in [
+            (None, b"", 401),
+            ("bad", b"n=x", 401),
+            ("ok", b"n=x", 400),
+            ("ok", b"n=3", 200),
+        ]:
+            headers = (
+                (HOST,)
+                if key is None
+                else (HOST, (b"authorization", b"Bearer " + key.encode()))
+            )
+            result = await http(
+                server, path="/quote", query_string=query, headers=headers
+            )
+            self.assertEqual(result[0]["status"], status)
+            self.assertEqual(
+                b"www-authenticate" in dict(result[0]["headers"]), status == 401
+            )
+        self.assertEqual(seen, ["bad", "ok", "ok", 3])
+
+    async def test_reserved_route_challenges(self):
+        app = hug.Group(docs=False)
+        events = []
+
+        def verify(token):
+            events.append("verify")
+            return True
+
+        @app.post("/signup", versions=2, requires=hug.auth.bearer(verify))
+        def signup(password: str):
+            events.append("signup")
+
+        server = Application(app, host="testserver", legacy_http=True)
+        with self.assertWarnsRegex(RuntimeWarning, "/v2/signup unavailable"):
+            await self.start(server)
+        for auth, status in [
+            (None, 401),
+            (b"Basic invalid", 401),
+            (b"Bearer fixture", 501),
+        ]:
+            headers = (
+                HOST,
+                (b"x-api-version", b"2"),
+                (b"user-agent", b"demo\tclient"),
+                (b"content-type", b"application/json"),
+            )
+            if auth:
+                headers += ((b"authorization", auth),)
+            result = await http(
+                server,
+                {"type": "http.request", "body": b'{"password":"private"}'},
+                path="/signup",
+                method="POST",
+                headers=headers,
+            )
+            self.assertEqual(result[0]["status"], status)
+            fields = dict(result[0]["headers"])
+            self.assertEqual(fields[b"cache-control"], b"no-store")
+            self.assertEqual(b"www-authenticate" in fields, status == 401)
+            self.assertNotIn(b"private", result[-1]["body"])
+        self.assertFalse(events)
+
+    async def test_cors_preflight(self):
+        import sys
+
+        mod = ModuleType("cors_asgi")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - isolated registration fixture
+            """import hug
+events=[]
+api=hug.API(__name__)
+api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+@hug.request_middleware()
+def observe(request,response):
+    events.append(request.method)
+@hug.post("/reserved",versions=2)
+def signup(password:str):
+    events.append("signup")
+@hug.options("/reserved",versions=2)
+def options()->str:
+    events.append("custom")
+    return "custom"
+@hug.post("/items/{sku}",versions=2)
+def update(sku:int)->int:
+    events.append(sku)
+    return sku
+""",
+            vars(mod),
+        )
+        server = Application(mod, host="testserver", legacy_http=True)
+        with self.assertWarns(RuntimeWarning):
+            await self.start(server)
+        origin = (b"origin", b"https://app.example")
+        preflight = (b"access-control-request-method", b"POST")
+        for host, site, status in [
+            (HOST, origin, 200),
+            ((b"host", b"wrong"), origin, 403),
+            (HOST, (b"origin", b"https://wrong"), 403),
+        ]:
+            result = await http(
+                server,
+                method="OPTIONS",
+                path="/v2/reserved",
+                headers=(host, site, preflight),
+            )
+            self.assertEqual(result[0]["status"], status)
+            fields = dict(result[0]["headers"])
+            self.assertNotIn(b"access-control-allow-credentials", fields)
+            if status == 200:
+                self.assertEqual(fields[b"access-control-allow-origin"], origin[1])
+                self.assertEqual(
+                    fields[b"access-control-allow-methods"], b"OPTIONS, POST"
+                )
+        self.assertEqual(mod.events, [])
+        result = await http(
+            server,
+            method="OPTIONS",
+            path="/v2/items/9",
+            headers=(HOST, origin, preflight),
+        )
+        self.assertEqual(result[0]["status"], 200)
+        self.assertEqual(mod.events, ["OPTIONS"])
+        mod.events.clear()
+        result = await http(
+            server,
+            method="OPTIONS",
+            path="/v2/reserved",
+            headers=(HOST, preflight),
+        )
+        self.assertEqual(result[0]["status"], 200)
+        self.assertEqual(mod.events, ["OPTIONS", "custom"])
+        self.assertNotIn(b"access-control-allow-origin", dict(result[0]["headers"]))
+
+    async def test_patch_omission_keeps_provider_and_validation(self):
+        events = []
+        routes = hug.Group()
+
+        def actor(request):
+            events.append("check")
+            if request.authorization != "Bearer fixture":
+                raise PermissionError
+            return 7
+
+        @routes.patch("/items/{sku}", versions=2, provide={"_actor": actor})
+        async def update(sku: int, count: int = hug.UNSET, *, _actor) -> str:
+            events.append((_actor, sku, count))
+            return "keep" if count is hug.UNSET else str(count)
+
+        server = Application(routes, host="testserver")
+        await self.start(server)
+        for auth, body, status in [
+            (False, b"{}", 403),
+            (True, b'{"count":null}', 400),
+            (True, b"{}", 200),
+            (True, b'{"count":0}', 200),
+        ]:
+            headers = (HOST, (b"content-type", b"application/json"))
+            if auth:
+                headers += ((b"authorization", b"Bearer fixture"),)
+            response = await http(
+                server,
+                {"type": "http.request", "body": body},
+                method="PATCH",
+                path="/v2/items/9",
+                headers=headers,
+            )
+            self.assertEqual(response[0]["status"], status, response)
+        self.assertEqual(
+            events, ["check", "check", (7, 9, hug.UNSET), "check", (7, 9, 0)]
+        )
+
     async def test_http_args_use_route_signature(self):
         routes = hug.Group()
         calls = []
@@ -245,6 +544,258 @@ def sealed():
         self.assertEqual((await http(app, chunk, chunk))[0]["status"], 413)
         self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
         self.assertEqual(events, [])
+
+    async def test_timed_sibling_preserves_disconnected_stream_capacity(self):
+        from collections.abc import Iterator
+
+        routes = hug.Group()
+        release = threading.Event()
+        running = threading.Semaphore(0)
+        exits = []
+
+        @routes.get("/number", timeout_ms=2000)
+        def number() -> int:
+            return 7
+
+        @routes.stream("/values")
+        def values() -> Iterator[int]:
+            try:
+                yield 1
+                running.release()
+                release.wait(10)
+                yield 2
+            finally:
+                exits.append(1)
+
+        server = Application(routes, host="testserver")
+        await self.start(server)
+
+        async def disconnect():
+            queue = asyncio.Queue()
+            await queue.put({"type": "http.request"})
+
+            async def send(message):
+                if message["type"] == "http.response.body":
+                    await queue.put({"type": "http.disconnect"})
+
+            await server(
+                {"type": "http", "method": "GET", "path": "/values", "headers": [HOST]},
+                queue.get,
+                send,
+            )
+
+        tasks = [asyncio.create_task(disconnect()) for _ in range(2)]
+        try:
+            for _ in tasks:
+                self.assertTrue(await asyncio.to_thread(running.acquire, True, 4))
+            # A stopped send is polled every 200 ms. Even after that poll,
+            # each synchronous producer still holds a slot until it unwinds.
+            done, _ = await asyncio.wait(tasks, timeout=0.5)
+            self.assertFalse(done)
+            self.assertEqual((await http(server, path="/values"))[0]["status"], 503)
+            self.assertEqual((await http(server, path="/number"))[0]["status"], 200)
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*tasks), 5)
+        self.assertEqual(exits, [1, 1])
+
+    async def test_callback_deadline_and_lifespan_drain(self):
+        routes = hug.Group()
+        release = threading.Event()
+        checking = threading.Event()
+        events = []
+
+        @routes.lifespan
+        def resource():
+            events.append("open")
+            yield
+            events.append("close")
+
+        def check():
+            checking.set()
+            release.wait(10)
+            events.append("checked")
+
+        @routes.get("/slow", requires=check, timeout_ms=500)
+        def slow(n: int) -> int:
+            events.append("called")
+            return n
+
+        server = Application(routes, host="testserver")
+        messages, replies = asyncio.Queue(), asyncio.Queue()
+        lifespan = asyncio.create_task(
+            server({"type": "lifespan"}, messages.get, replies.put)
+        )
+        await messages.put({"type": "lifespan.startup"})
+        self.assertEqual(
+            (await asyncio.wait_for(replies.get(), 5))["type"],
+            "lifespan.startup.complete",
+        )
+        try:
+            result = await asyncio.wait_for(
+                http(server, path="/slow", query_string=b"n=1"), 4
+            )
+            self.assertTrue(checking.is_set())
+            self.assertEqual(result[0]["status"], 504)
+            self.assertEqual(events, ["open"])
+        finally:
+            await messages.put({"type": "lifespan.shutdown"})
+            try:
+                done, _ = await asyncio.wait([lifespan], timeout=0.05)
+                self.assertFalse(done)
+            finally:
+                release.set()
+                await asyncio.wait_for(lifespan, 5)
+        self.assertEqual((await replies.get())["type"], "lifespan.shutdown.complete")
+        self.assertEqual(events, ["open", "checked", "close"])
+
+    @unittest.skipUnless(find_spec("anyio"), "requires AnyIO")
+    async def test_cancel_scope_during_close(self):
+        import time
+        from unittest.mock import patch
+
+        import anyio
+
+        loop = asyncio.get_running_loop()
+        events = []
+        routes = hug.Group()
+
+        @routes.get("/")
+        def hello():
+            return True
+
+        @routes.lifespan
+        def lifetime():
+            yield
+            loop.call_soon_threadsafe(scope.cancel)
+            time.sleep(0.1)
+            events.append("closed")
+
+        app = Application(routes, host="testserver")
+        # Count waits rather than timing CPU use on a loaded machine.
+        with (
+            patch.object(asyncio, "wait", wraps=asyncio.wait) as wait,
+            anyio.CancelScope() as scope,
+        ):
+            await exchange(
+                app,
+                {"type": "lifespan"},
+                {"type": "lifespan.startup"},
+                {"type": "lifespan.shutdown"},
+            )
+        self.assertTrue(scope.cancelled_caught)
+        self.assertEqual(events, ["closed"])
+        self.assertLess(wait.await_count, 10)
+
+    async def test_concurrent_drain(self):
+        for cancel in (False, "shutdown", "receive"):
+            with self.subTest(cancel_shutdown=cancel):
+                await self._concurrent_drain(cancel)
+
+        # Runner cancels all live tasks together. A new cleanup task
+        # created during shutdown would also be cancelled.
+        events = []
+        routes = hug.Group()
+        entered = threading.Event()
+        release = threading.Event()
+
+        @routes.lifespan
+        def lifetime():
+            yield
+            events.append("closed")
+
+        @routes.get("/hello")
+        def hold():
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test did not release handler")
+            events.append("finished")
+            return True
+
+        async def shutdown():
+            app = Application(routes, host="testserver", concurrency=2)
+            incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+            task = asyncio.create_task(
+                app({"type": "lifespan"}, incoming.get, outgoing.put)
+            )
+            await incoming.put({"type": "lifespan.startup"})
+            self.assertEqual(
+                (await asyncio.wait_for(outgoing.get(), 5))["type"],
+                "lifespan.startup.complete",
+            )
+            request = asyncio.create_task(http(app))
+            self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+            await incoming.put({"type": "lifespan.shutdown"})
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertFalse(request.done())
+            asyncio.get_running_loop().call_later(0.05, release.set)
+
+        await asyncio.to_thread(asyncio.run, shutdown())
+        self.assertEqual(events, ["finished", "closed"])
+
+    async def _concurrent_drain(self, cancel):
+        events = []
+        routes = hug.Group()
+        release = threading.Event()
+        both = threading.Barrier(3)
+
+        @routes.lifespan
+        def lifetime():
+            events.append(("open", threading.get_ident()))
+            yield
+            events.append(("closed", threading.get_ident()))
+
+        @routes.get("/wait")
+        def hold():
+            both.wait(5)
+            if not release.wait(5):
+                raise RuntimeError("test did not release handler")
+            events.append("finished")
+            return True
+
+        app = Application(routes, host="testserver", concurrency=2)
+        incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+        lifespan = asyncio.create_task(
+            app({"type": "lifespan"}, incoming.get, outgoing.put)
+        )
+        await incoming.put({"type": "lifespan.startup"})
+        self.assertEqual(
+            (await asyncio.wait_for(outgoing.get(), 5))["type"],
+            "lifespan.startup.complete",
+        )
+        running = [asyncio.create_task(http(app, path="/wait")) for _ in range(2)]
+        try:
+            await asyncio.to_thread(both.wait, 5)
+            running[0].cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await running[0]
+            if cancel == "receive":
+                lifespan.cancel("shutdown timeout")
+            else:
+                await incoming.put({"type": "lifespan.shutdown"})
+            done, _ = await asyncio.wait([lifespan], timeout=0.05)
+            self.assertFalse(done)
+            self.assertEqual(len(events), 1)
+            if cancel:
+                lifespan.cancel("second" if cancel == "receive" else "shutdown timeout")
+                await asyncio.wait([lifespan], timeout=0.05)
+        finally:
+            release.set()
+        self.assertEqual((await running[1])[0]["status"], 200)
+        if cancel:
+            with self.assertRaisesRegex(asyncio.CancelledError, "shutdown timeout"):
+                await asyncio.wait_for(lifespan, 5)
+            self.assertTrue(outgoing.empty())
+        else:
+            await asyncio.wait_for(lifespan, 5)
+            self.assertEqual(
+                (await outgoing.get())["type"], "lifespan.shutdown.complete"
+            )
+        self.assertEqual(
+            events,
+            [("open", events[0][1]), "finished", "finished", ("closed", events[0][1])],
+        )
 
     async def test_cancel_queued_request_and_drain_running_call(self):
         events = []

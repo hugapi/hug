@@ -95,7 +95,7 @@ six passed in WebKit with one [expected keyboard failure](webkit-keyboard.md).
 
 ## One reviewed example
 
-The [instrumented fixture](../benchmarks/named_example.py) checks a
+The instrumented fixture (`7d29a570:benchmarks/named_example.py`) checks a
 step missing from the [initial startup trial](../benchmarks/native_default.md).
 Given two named examples on an ordinary shipping function, review
 `International` without importing, run just that assertion on trusted

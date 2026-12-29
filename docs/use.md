@@ -149,10 +149,62 @@ or select a named MCP service with `script="receipts.py"` and
 use `import receipts as client` in a `TYPE_CHECKING` branch as in
 `shop.py`.
 
-Declare each record before referring to it. Use required public fields,
-exact dictionaries and named JSON body arguments. Results can also be
+Declare each record before referring to it. If a server dataclass gives
+`quantity` a default, separate its input and output in the stub.
+
+```python
+from typing import NotRequired, TypedDict
+
+class Input(TypedDict):
+    name: str
+    quantity: NotRequired[int]
+
+class Output(TypedDict):
+    name: str
+    quantity: int
+
+def order(items: list[Input]) -> list[Output]: ...
+```
+
+Calling `client.order([{"name": "tea"}])` leaves the quantity to the server.
+Sending zero overrides the default. Sending `None` fails before discovery.
+You can also use `class Input(TypedDict, total=False)` and mark the name
+as `Required[str]` with `Required` imported from `typing`. These contracts
+check which fields may be omitted. They do not pin the server's default value.
+Supply a value explicitly when its exact value matters.
+
+Check the published `required` list for each object. For a required nested
+record whose fields all have defaults, send `{}` for that record even if
+the Python constructor has a factory for it. A list with
+`field(default_factory=list)` can be omitted when its schema permits it.
+Input timestamps use local wall time. An integer default on a float input
+must fit a signed 64-bit integer and be exactly representable as a float.
+Python keeps that integer on omission. Use a float literal such as `2.0`
+when the same field is projected as a strict float result.
+
+### Distinguish omission from null
+
+For a dataclass with `quantity: int | None = 2`, declare the input field
+as `quantity: NotRequired[int | None]`. If the response always includes
+the key, declare the result field as `quantity: int | None`.
+
+| Input sent to the server | Python value |
+| --- | --- |
+| `{}` | `2` from the dataclass default |
+| `{"quantity": None}` | `None` |
+| `{"quantity": 0}` | `0` |
+
+Local, HTTP and named MCP accept `T | None` or `Optional[T]` imported from
+`typing` for scalar fields and lists of scalars in JSON bodies. Keep
+input dataclasses and lists of records non-null. A result can also be
+a nullable record or a nullable list of records. A nullable list still
+requires valid items. For a defaulted
+query parameter, omit the key in a described call. Query parameters
+and path segments cannot carry JSON null.
+
+Use public fields, exact dictionaries and named JSON body arguments. Results can also be
 records or lists of records. Closed schemas must agree on required keys,
-scalar formats and supported list bounds. Optional fields, recursive types,
+scalar formats and supported list bounds. Recursive types,
 field constraints and arbitrary model construction need a separate client.
 The client accepts input record lists of up to 32 rows even when a schema
 permits 128. The result limit is 128 rows per list. Each record contract
@@ -160,6 +212,66 @@ allows 512 expanded nodes and 16 levels of nesting. A value has a traversal
 budget of 65,536 steps including list entries. Keep larger transfers paged.
 A malformed success response fails after submission. Check the effects
 before retrying. Execution sockets and AWS still require scalar operations.
+
+## Share string choices and model inputs
+
+A client with the route definitions can use the same enum members as the
+handler. Omit the argument to leave a value unchanged.
+
+```python
+from enum import Enum
+from typing import Literal
+import hug
+
+class Role(Enum):
+    VIEW = "view"
+    EDIT = "edit"
+
+routes = hug.Group()
+
+@routes.patch("/role")
+def assign(role: Role = hug.UNSET) -> Literal["keep", "view", "edit"]:
+    return "keep" if role is hug.UNSET else role.value
+
+client = hug.use.Local(routes)
+assert client.assign() == "keep"
+assert client.assign(Role.EDIT) == "edit"
+```
+
+Local, HTTP and named MCP clients compare the full set of choices before
+calling the operation. The order may differ. Contracts support 1 to 128
+distinct strings. In a POST stub, import `Literal` from `typing` and write
+`def choose(mode: Literal["low", "high"]) -> Literal["low", "high"]: ...`.
+Pass strings for literals and enum members for enum annotations. A client
+bound only to the OpenAPI document takes strings for either declaration.
+
+For a named POST or PATCH body field annotated with a Pydantic 2.12 model,
+pass an instance of that exact class to the route-based client. It copies
+explicitly supplied fields and leaves defaults to the server. It never
+calls model serializers. Use public, unaliased fields with plain str, int,
+bool, float or string choices. Exclusions, nested models, custom constraints
+and model result reconstruction need a separate contract. Use a public
+`TypedDict` for projected records. Execution sockets and AWS require their
+scalar contracts.
+
+## Pass paths as values
+
+Local, HTTP and named MCP accept an explicit path contract. For example,
+use this stub for a POST operation that changes a filename extension.
+
+```python
+from pathlib import Path
+
+def rename_copy(location: Path) -> Path: ...
+```
+
+Calling `client.rename_copy(Path("draft.txt"))` sends the spelling
+`"draft.txt"`. A result of `"draft.bak"` becomes `Path("draft.bak")`.
+Both sides must agree on platform path syntax. The client rejects NUL
+characters and results whose spelling would change during construction.
+Omit path defaults. OpenAPI describes a path as ordinary text, so clients
+built from the description alone keep strings. No file is uploaded or
+opened by this conversion. The application decides which paths it may use.
 
 ## Contracts and failures
 
@@ -169,15 +281,28 @@ before retrying. Execution sockets and AWS still require scalar operations.
   select matching named config. An execution socket without a supplied
   interface describes the requested operation on first attribute access.
 * A registered module or group supplies its explicit GET or POST signatures.
+  Local and HTTP clients also accept [PATCH signatures](first-class.md)
+  with named JSON fields. Leave a `hug.UNSET` parameter out of a call
+  or pass the sentinel to omit its key. Pass `None` only if the annotation
+  permits null. An empty array, zero and false are explicit values.
+  A described PATCH operation also uses `hug.UNSET` for optional fields
+  without JSON defaults. Raw `client.patch` calls take JSON values directly,
+  so leave unchanged keys out of those requests.
   A plain module with an explicit `__all__` or an external function
   stub maps each operation to POST /name. Stub parsing uses the AST and
   literal defaults. Arbitrary imports, executable statements, decorators,
-  overloads, variadics, optional unions and model reconstruction are unsupported.
+  overloads, variadics, unions of multiple non-null types and model reconstruction are unsupported.
   The checked return types are str, bool, finite float and signed 64-bit int.
   Local, HTTP and named MCP also support
   `from uuid import UUID` and `from decimal import Decimal` in a stub.
   They encode these values as text and reconstruct typed results after
-  checking the schema format. Local, HTTP and named MCP calls can import
+  checking the schema format. Constructor calls such as `Decimal("1.20")`
+  cannot be parameter defaults in these import-free stubs. For top-level
+  native defaults, use the registered routes as the interface, for example
+  `hug.use.HTTP(url, interface=routes)`. For defaulted fields inside a
+  record, use `NotRequired` as shown above.
+
+  Local, HTTP and named MCP calls can import
   `date`, `time` and `datetime` from `datetime` in a stub. Inputs use calendar
   dates or local wall clocks with millisecond precision. An offset or a fold
   on a clock input is rejected before dispatch. Return timezone-aware
@@ -186,6 +311,11 @@ before retrying. Execution sockets and AWS still require scalar operations.
   Local, HTTP and named MCP also accept required `list[int]`, `list[str]`,
   `list[bool]` and `list[float]` parameters and results. For example, use
   `def adjust(values: list[int]) -> list[int]: ...` in a client stub.
+  An explicit stub can also declare a homogeneous tuple of those scalars,
+  such as `def reverse(values: tuple[int, ...]) -> tuple[int, ...]: ...`.
+  Call it with `client.reverse((1, 2))` to receive `(2, 1)`. The transport
+  carries an array. A client generated from OpenAPI alone uses lists because
+  the document cannot distinguish a tuple from a list.
   The typed client accepts at most 128 entries in either direction. It copies
   inputs before discovery and checks each element. An empty JSON array is
   valid. Repeated query fields need at least one element. A result beyond
@@ -210,7 +340,7 @@ before retrying. Execution sockets and AWS still require scalar operations.
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
   parameter location. GET and DELETE accept path and query fields. POST,
-  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and required JSON records.
+  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and closed JSON records.
   Record and dynamic responses retain their projected JSON shape. A change to
   the operation or shared components requires a fresh description. A server
   without public discovery needs a trusted `HTTP(description=document)`
@@ -223,6 +353,37 @@ before retrying. Execution sockets and AWS still require scalar operations.
   server errors and malformed results as requiring an outcome check. No
   automatic write retries or redirect following. HTTP timeouts apply to socket
   operations. Execution uses its existing fixed transport limits.
+
+## Select a mounted version
+
+Keep the group prefix in the contract. Pass the server origin as the HTTP
+destination when the group itself owns the mount.
+
+```python
+import hug
+
+catalog = hug.Group(prefix="/shop")
+
+
+@catalog.get("/stock/{item}", versions=range(1, 3))
+def stock(item: int, version: hug.directives.api_version) -> int:
+    return item * version
+
+
+source = hug.use.Local(catalog, version=2)
+assert source.stock(6) == 12
+document = hug.openapi(catalog)
+read = source.operation(document, "get_shop_v2_stock_item")
+assert read(item=9).data == 18
+```
+
+When that group is served at the origin, replace the destination with
+`hug.use.HTTP(origin, interface=catalog, version=2)`. Both typed methods
+use the exact described path `/shop/v2/stock/{item}`. A selector mismatch
+stops the call before submission. Older descriptions without
+`x-hug-version` support only a leading `/vN/` selector. Raw `get` and
+`post` still prepend `/vN` to their argument. For a raw mounted request
+use a client without a version and supply the complete path.
 
 ## Measure a switch
 

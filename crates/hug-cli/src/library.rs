@@ -790,66 +790,46 @@ fn write_output(
 
 pub fn launch(
     selected: Selection,
-    desktop: bool,
     no_open: bool,
     trust: bool,
     types: &std::collections::BTreeMap<String, String>,
 ) -> Result<u8, String> {
-    if !trust && !desktop {
+    if !trust {
         return crate::library_web::show(selected, !no_open);
     }
-    let command = worker(&selected, desktop, no_open, trust, types)?;
+    let command = worker(&selected, no_open, types)?;
     crate::launch(command, std::iter::empty())
 }
 
 pub(super) fn worker(
     selected: &Selection,
-    desktop: bool,
     no_open: bool,
-    trust: bool,
     types: &std::collections::BTreeMap<String, String>,
 ) -> Result<std::process::Command, String> {
-    let mode = if !trust {
-        "library-browser"
-    } else if desktop {
-        "library-desktop"
-    } else {
-        "library-web"
-    };
     let mut command = crate::command(
         &interpreter()?,
-        mode,
+        "library-web",
         &selected.root.path,
         &selected.target,
         None,
     )?;
-    if !trust {
-        command.env(
-            "HUG_INTERNAL_CLI",
-            env::current_exe().map_err(|e| e.to_string())?,
-        );
-        command.arg(selected.kind());
-    } else {
-        let member = selected
-            .function
-            .as_ref()
-            .ok_or("Choose one qualified function before using --trust-library.")?;
-        let call = selected
-            .catalog
-            .callables
-            .iter()
-            .find(|c| &c.name == member)
-            .ok_or("The selected function is no longer available.")?;
-        if requires_own_interface(call) {
-            return Err(
-                "Use the application's own registered interfaces for this function.".into(),
-            );
-        }
-        let config = json!({"types":types,"origin":call.origin,"kind":selected.kind()});
-        command.env("HUG_INTERNAL_LIBRARY", config.to_string());
-        if no_open {
-            command.arg("--no-open");
-        }
+    let member = selected
+        .function
+        .as_ref()
+        .ok_or("Choose one qualified function before using --trust-library.")?;
+    let call = selected
+        .catalog
+        .callables
+        .iter()
+        .find(|c| &c.name == member)
+        .ok_or("The selected function is no longer available.")?;
+    if requires_own_interface(call) {
+        return Err("Use the application's own registered interfaces for this function.".into());
+    }
+    let config = json!({"types":types,"origin":call.origin,"kind":selected.kind()});
+    command.env("HUG_INTERNAL_LIBRARY", config.to_string());
+    if no_open {
+        command.arg("--no-open");
     }
     Ok(command)
 }
@@ -866,17 +846,11 @@ fn builtin_name(target: &str) -> Result<(), String> {
 
 pub fn builtin(
     target: &str,
-    desktop: bool,
     no_open: bool,
     types: &std::collections::BTreeMap<String, String>,
 ) -> Result<u8, String> {
     builtin_name(target)?;
-    let mode = if desktop {
-        "library-desktop"
-    } else {
-        "library-web"
-    };
-    let mut command = crate::command(&interpreter()?, mode, Path::new("."), target, None)?;
+    let mut command = crate::command(&interpreter()?, "library-web", Path::new("."), target, None)?;
     command.env(
         "HUG_INTERNAL_LIBRARY",
         json!({"kind":"builtin","origin":target,"types":types}).to_string(),

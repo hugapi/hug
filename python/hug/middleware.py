@@ -2,7 +2,9 @@
 
 
 class CORSMiddleware:
-    def __init__(self, api, *, allow_origins, max_age=600):
+    allow_credentials = False
+
+    def __init__(self, api, *, allow_origins, max_age=600, allow_credentials=False):
         self.api = api
         self.origins = frozenset(
             [allow_origins] if isinstance(allow_origins, str) else allow_origins
@@ -18,19 +20,27 @@ class CORSMiddleware:
             or max_age < 0
         ):
             raise ValueError("Invalid CORS policy.")
+        if type(allow_credentials) is not bool:
+            raise TypeError("Set allow_credentials to True or False.")
+        if allow_credentials and self.origins.intersection({"null", ""}):
+            raise ValueError("Credentialed CORS requires explicit, non-null origins.")
+        self.allow_credentials = allow_credentials
         self.max_age = max_age
 
     def process_response(self, request, response):
         origin = request.get_header("origin")
         if origin in self.origins:
             response.headers["access-control-allow-origin"] = origin
+            if self.allow_credentials:
+                response.headers["access-control-allow-credentials"] = "true"
             response.headers["vary"] = "Origin"
-            response.headers["access-control-max-age"] = str(self.max_age)
+            if getattr(request, "_legacy", None) is None or request.method == "OPTIONS":
+                response.headers["access-control-max-age"] = str(self.max_age)
 
 
 def allowed(app, origin):
     return any(
-        isinstance(hook, CORSMiddleware) and origin in hook.origins
+        isinstance(hook.source, CORSMiddleware) and origin in hook.source.origins
         for hook in vars(app).get("__hug_middleware__", ())
     )
 

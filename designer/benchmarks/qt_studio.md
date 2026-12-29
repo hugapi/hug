@@ -1,8 +1,10 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Time the native editor offscreen
 
 Use a virtual environment with the [matching installed wheels](../docs/runtime.md)
 and [native dependencies](../docs/native.md). From the checkout root with
-that environment active, run the [driver](qt_studio.py).
+that environment active, run the driver (`7d29a570:designer/benchmarks/qt_studio.py`).
 
 ```sh
 python -IB designer/benchmarks/qt_studio.py > qt-smoke.json
@@ -110,7 +112,7 @@ delays or setting a performance budget.
 Studio now replaces up to 16 changed groups when the shape, order, and
 surrounding form details stay the same. It reuses the other disabled
 widgets and selection buttons. Changing the order still rebuilds the form.
-The [regression test](../tests/qt_canvas.py) checks focus and accessible
+The regression test (`7d29a570:designer/tests/qt_canvas.py`) checks focus and accessible
 names across multiple labels, a hint change, reorder and reset.
 
 On the same Linux host and CPU set, five pairs alternated which build

@@ -515,6 +515,26 @@ def require_shared_args(fn, sig):
 def operation_signature(sig, entry):
     """Apply HTTP converters to this registration only, after resolving the Python signature."""
     hints = getattr(entry, "args", None)
+    if getattr(entry, "version", None) is not None or getattr(
+        entry, "unversioned_only", False
+    ):
+        from .directives import api_version
+
+        # Resolve before compiling the operation so clients and descriptions
+        # never advertise a version directive as a caller-supplied field.
+        params = dict(sig.parameters)
+        for name in ("api_version", "hug_api_version"):
+            param = params.get(name)
+            if (
+                param is not None
+                and param.annotation is sig.empty
+                and name not in (hints or {})
+                and name not in entry.inputs
+                and "{" + name + "}" not in entry.name.split("/")
+                and param.kind in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)
+            ):
+                params[name] = param.replace(annotation=api_version)
+        sig = sig.replace(parameters=params.values())
     if not hints:
         return sig
     from ._marshmallow import is_schema

@@ -145,6 +145,13 @@ impl LayoutInputs {
         settings: &BTreeSet<PathBuf>,
         mut visit: impl FnMut(Dependency) -> Result<(), String>,
     ) -> Result<[u8; 32], String> {
+        // Use the editor's discovery rules on every review, save and undo.
+        // Directory handles still supply the bytes and identity checks. Refuse
+        // a discovered module that disappeared between the two scans.
+        let mut modules: BTreeSet<_> = hug_source::adaptive::files(root)
+            .map_err(|_| "Cannot list project modules. Check pyproject.toml, .hugignore and file permissions, then reopen the project.")?
+            .into_iter()
+            .collect();
         let mut remaining = PROJECT_LIMIT;
         let mut hash = Sha256::new();
         let mut paths = vec![PathBuf::new()];
@@ -156,13 +163,25 @@ impl LayoutInputs {
             for (name, entry) in entries {
                 let path = prefix.join(name);
                 match entry {
-                    Entry::Project => paths.push(path),
+                    Entry::Project => {
+                        let folder = root.join(&path);
+                        if modules
+                            .range(folder.clone()..)
+                            .next()
+                            .is_some_and(|p| p.starts_with(&folder))
+                        {
+                            paths.push(path);
+                        }
+                    }
                     // Only the root can contain our active publication.
                     Entry::Group | Entry::Stage if !prefix.as_os_str().is_empty() => {
                         return Err(RECOVERY.into())
                     }
                     Entry::Group | Entry::Stage => (),
                     Entry::Module => {
+                        if !modules.remove(&root.join(&path)) {
+                            continue;
+                        }
                         let companion = path.with_extension("hug.toml");
                         for file in std::iter::once(path)
                             .chain(settings.contains(&companion).then_some(companion))
@@ -194,6 +213,9 @@ impl LayoutInputs {
                     }
                 }
             }
+        }
+        if !modules.is_empty() {
+            return Err(STALE.into());
         }
         Ok(hash.finalize().into())
     }
@@ -1911,6 +1933,78 @@ mod tests {
             .set_len(PROJECT_LIMIT as u64)
             .unwrap();
         assert!(layout_sources(&root).is_err());
+    }
+
+    #[test]
+    fn layout_follows_discovery_and_rechecks_ignored_modules_before_save_and_undo() {
+        for undo in [false, true] {
+            let (_dir, root) = project();
+            fs::write(root.join("_private.py"), [0xff]).unwrap();
+            fs::write(root.join("test_quote.py"), [0xff]).unwrap();
+            fs::write(root.join("extra.py"), NEW).unwrap();
+            let ignore = root.join(".hugignore");
+            fs::write(&ignore, "extra.py\n").unwrap();
+            assert_eq!(
+                layout_sources(&root).unwrap(),
+                vec![("quote.py".into(), Some(OLD.to_vec()))]
+            );
+            let review = layout(&root, Some(FIRST_LAYOUT));
+            let review = if undo {
+                review.commit().unwrap()
+            } else {
+                review
+            };
+            fs::remove_file(ignore).unwrap();
+            assert!(review.commit().is_err());
+            assert_eq!(
+                read_layout(&root).unwrap().as_deref(),
+                undo.then_some(FIRST_LAYOUT)
+            );
+        }
+    }
+
+    #[test]
+    fn layout_refuses_new_exclusions_on_save_and_undo() {
+        for undo in [false, true] {
+            for (path, rules) in [
+                (".hugignore", "pkg/extra.py"),
+                ("pkg/.hugignore", "extra.py"),
+                (
+                    "pyproject.toml",
+                    "[tool.hug.discovery]\nexclude=['pkg/extra.py']",
+                ),
+                ("pyproject.toml", "[tool.hug.discovery]\nmax_depth=0"),
+                ("pyproject.toml", "[tool.hug.discovery]\nstop=['pkg/']"),
+            ] {
+                let (_dir, root) = project();
+                fs::create_dir(root.join("pkg")).unwrap();
+                fs::write(root.join("pkg/extra.py"), NEW).unwrap();
+                fs::create_dir(root.join("pkg/sub")).unwrap();
+                fs::write(root.join("pkg/sub/deep.py"), NEW).unwrap();
+                let review = layout(&root, Some(FIRST_LAYOUT));
+                let review = if undo {
+                    review.commit().unwrap()
+                } else {
+                    review
+                };
+                fs::write(root.join(path), rules).unwrap();
+                assert!(review.commit().is_err(), "{path} {rules}");
+                assert_eq!(
+                    read_layout(&root).unwrap().as_deref(),
+                    undo.then_some(FIRST_LAYOUT)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn layout_discovery_errors_keep_configuration_private() {
+        let (_dir, root) = project();
+        fs::write(root.join("pyproject.toml"), "private_value = [").unwrap();
+        let error = layout_sources(&root).unwrap_err();
+        assert!(error.contains("Check pyproject.toml"));
+        assert!(!error.contains("private_value"));
+        assert!(!error.contains(root.to_str().unwrap()));
     }
 
     #[test]

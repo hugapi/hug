@@ -31,42 +31,12 @@ FILES = {
     "designer/hug_studio/logo.png",
     "designer/hug_studio/__init__.py",
     "designer/hug_studio/__main__.py",
-    "designer/hug_studio/desktop.py",
     "designer/hug_studio/panels.py",
-
     "designer/hug_studio/surface.py",
     "designer/hug_studio/surface_history.py",
     "designer/hug_studio/surface.html",
     "designer/hug_studio/session.py",
-    "designer/hug_studio/canvas.py",
-    "designer/hug_studio/overview.py",
-    "designer/hug_studio/overview_settings.py",
-    "designer/hug_studio/project_tree.py",
-    "designer/hug_studio/new_page.py",
-    "designer/hug_studio/success_choices.py",
-    "designer/hug_studio/sample_output.py",
-    "designer/hug_studio/example_edit.py",
-    "designer/hug_studio/library.py",
-    "designer/hug_studio/layer_clipboard.py",
-    "designer/hug_studio/home.py",
-    "designer/hug_studio/native_checks.py",
-    "designer/hug_studio/keyboard_help.py",
-    "designer/hug_studio/workspace.py",
-    "designer/hug_studio/comparison.py",
-    "designer/hug_studio/presentation_repair.py",
-    "designer/hug_studio/layer_settings.py",
-    "designer/hug_studio/repair.py",
-    "designer/hug_studio/chooser.py",
-    "designer/hug_studio/section_edit.py",
-    "designer/hug_studio/section_extract.py",
-    "designer/hug_studio/sections.py",
-    "designer/hug_studio/page_actions.py",
-    "designer/hug_studio/site.py",
     "designer/hug_studio/publication.py",
-    "designer/hug_studio/options.py",
-    "designer/hug_studio/insert.py",
-    "designer/hug_studio/new_function.py",
-    "designer/hug_studio/recovery.py",
     *(f"crates/{crate}/Cargo.toml" for crate in CRATES),
 }
 TREES = {
@@ -187,45 +157,15 @@ def inputs(commit):
         "pyproject.toml",
         "hug_studio/__init__.py",
         "hug_studio/__main__.py",
-        "hug_studio/desktop.py",
         "hug_studio/panels.py",
-
         "hug_studio/surface.py",
         "hug_studio/surface_history.py",
         "hug_studio/surface.html",
         "hug_studio/session.py",
-        "hug_studio/canvas.py",
-        "hug_studio/overview.py",
-        "hug_studio/overview_settings.py",
-        "hug_studio/project_tree.py",
-        "hug_studio/new_page.py",
-        "hug_studio/success_choices.py",
-        "hug_studio/sample_output.py",
-        "hug_studio/example_edit.py",
-        "hug_studio/library.py",
-        "hug_studio/layer_clipboard.py",
-        "hug_studio/home.py",
-        "hug_studio/native_checks.py",
-        "hug_studio/keyboard_help.py",
-        "hug_studio/workspace.py",
-        "hug_studio/comparison.py",
-        "hug_studio/presentation_repair.py",
-        "hug_studio/layer_settings.py",
-        "hug_studio/repair.py",
-        "hug_studio/chooser.py",
-        "hug_studio/section_edit.py",
-        "hug_studio/section_extract.py",
-        "hug_studio/sections.py",
-        "hug_studio/page_actions.py",
-        "hug_studio/site.py",
         "hug_studio/publication.py",
-        "hug_studio/options.py",
-        "hug_studio/insert.py",
-        "hug_studio/new_function.py",
-        "hug_studio/recovery.py",
     ):
         paths[name] = paths.pop("designer/" + name)
-    # Rust embeds the same PNGs that Qt loads from the installed package.
+    # Rust embeds the same PNGs that ship with the installed package.
     for image in ("icon.png", "logo.png"):
         paths[f"hug_studio/{image}"] = paths[f"designer/hug_studio/{image}"]
     stage_workspace(paths)
@@ -245,7 +185,7 @@ run_path(str(Path(__file__).parent / "designer/setup.py"), run_name="__main__")
 This source package contains the editor and its local Rust dependencies.
 Build from this folder using Python 3.11 or later and a stable Rust toolchain.
 Use cargo test --locked --manifest-path designer/Cargo.toml for native tests.
-Install the matching hug wheel and run hug design from your application.
+Install the matching hug wheel and run `hug design --web .` from your application directory.
 
 Source revision {commit}
 """.encode()
@@ -331,15 +271,14 @@ def inspect_archive(archive, files, *, raw=False):
         or info.get_all("Summary") != [project["description"]]
         or info["Version"] != project["version"]
         or info["Requires-Python"] != project["requires-python"]
-        or info.get_all("Provides-Extra") != ["native"]
-        or info.get_all("Requires-Dist")
-        != project["dependencies"] + ['PySide6-Essentials<7,>=6.8; extra == "native"']
+        or info.get_all("Provides-Extra")
+        or info.get_all("Requires-Dist") != project["dependencies"]
         or info["License-Expression"] != project["license"]
         or info.get_all("License-File") != project["license-files"]
         or members[egg + "PKG-INFO"] != members["PKG-INFO"]
         or members[egg + "top_level.txt"].strip() != b"hug_studio"
         or members[egg + "requires.txt"].decode().splitlines()
-        != project["dependencies"] + ["", "[native]", "PySide6-Essentials<7,>=6.8"]
+        != project["dependencies"]
         or members[egg + "dependency_links.txt"].strip()
         or members["setup.cfg"].split()
         != b"[egg_info] tag_build = tag_date = 0".split()

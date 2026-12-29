@@ -79,7 +79,7 @@ Expected output includes `select [1] 0 [0] standard` and
 
 ## Aligning the popup cursor in Hug
 
-[Hug’s choice control](../python/hug/_desktop.py) now listens for
+Hug’s choice control (`7d29a570:python/hug/_desktop.py`) now listens for
 `selectionChanged`. When the popup is visible and exactly one selected
 row differs from the current row, Hug moves **the popup cursor** using
 `model.setCurrentIndex(index, QItemSelectionModel.SelectionFlag.NoUpdate)`.
@@ -112,7 +112,7 @@ a real desktop. No external input was injected.
 | desktop32, before | `a2cf83e9b31c50d49034edef9245b4c8263ae427b0a4ae473d5ae8e8c2c47369` |
 | desktop34, after | `37ffa437deb774de2b5127ac87aa6386ed19df3c4e44113e5f229e7eb96cb076` |
 
-Run the [regressions](../tests/test_desktop_combo.py) from the checkout
+Run the regressions (`7d29a570:tests/test_desktop_combo.py`) from the checkout
 with the updated wheel and native extra installed.
 
 ```sh

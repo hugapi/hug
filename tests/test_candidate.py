@@ -35,8 +35,7 @@ class Candidate(unittest.TestCase):
             name = "hug.exe" if os.name == "nt" else "hug"
             archive.writestr(f"hug-3.0.0a2.data/scripts/{name}", b"cli")
         self.extras = [
-            self.root / f"{key}-example.whl"
-            for key in ("hug_studio", "pyside6_essentials", "shiboken6")
+            self.root / f"{key}-example.whl" for key in ("hug_studio", "hug_flutter")
         ]
         for path in self.extras:
             path.write_bytes(path.name.encode())
@@ -61,7 +60,7 @@ class Candidate(unittest.TestCase):
                     self.previous,
                     "--studio",
                     self.extras[0],
-                    "--qt",
+                    "--flutter",
                     *self.extras[1:],
                     "--output",
                     self.output,
@@ -116,7 +115,9 @@ class Candidate(unittest.TestCase):
     def test_exact_candidate_used_everywhere_and_only_explicit_provenance(self):
         self.main([*self.args, "--studio-commit", "a" * 40])
         self.assertEqual(self.run_check.call_count, 2)
-        self.pair.assert_called_once_with(self.core, self.extras[0], self.extras[1:])
+        self.pair.assert_called_once_with(
+            self.core, self.extras[0], flutter=self.extras[1]
+        )
         text = self.output.read_text()
         self.assertNotIn(self.root.name, text)
         result = json.loads(text)
@@ -131,24 +132,11 @@ class Candidate(unittest.TestCase):
         self.assertEqual(self.output.read_text(), text)
         self.assertEqual(self.run_check.call_count, 2)
 
-    def test_flutter_replaces_qt_in_the_verified_artifact_set(self):
-        renderer = self.root / "hug_flutter-example.whl"
-        renderer.write_bytes(b"app")
-        wheels = self.pair.return_value["wheels"]
-        for old in self.extras[1:]:
-            del wheels[old.name]
-        wheels[renderer.name] = self.main.__globals__["wheel"]["artifact"](renderer)[
-            "sha256"
-        ]
-        index = self.args.index("--qt")
-        self.args[index : index + 3] = ["--flutter", str(renderer)]
-        self.main(self.args)
-        self.pair.assert_called_once_with(
-            self.core, self.extras[0], [], flutter=renderer
-        )
-        self.assertEqual(
-            json.loads(self.output.read_text())["previews"]["wheels"], wheels
-        )
+    def test_retired_renderer_option_is_not_accepted(self):
+        self.args[self.args.index("--flutter")] = "--qt"
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.main(self.args)
+        self.pair.assert_not_called()
 
     def test_changed_distribution_fails_before_execution(self):
         for path in (self.core, self.source):
@@ -234,7 +222,7 @@ class Candidate(unittest.TestCase):
             with self.subTest(name=path.name):
                 data = path.read_bytes()
 
-                def change(*_, path=path, data=data):
+                def change(*_, path=path, data=data, **kwargs):
                     path.write_bytes(data + b"!")
                     return self.pair.return_value
 

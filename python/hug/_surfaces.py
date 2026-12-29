@@ -292,6 +292,8 @@ def scan(path, *, tree=None, imported=None):
             "exception",
             "request_middleware",
             "response_middleware",
+            "reqresp_middleware",
+            "middleware_class",
             "sink",
             "not_found",
             "static",
@@ -336,12 +338,17 @@ def scan(path, *, tree=None, imported=None):
             kind = "desktop"
         if label is None:
             label = "/" + name if kind in _HTTP else name
-        if not isinstance(label, str):
+        if kind in _HTTP and isinstance(label, tuple):
+            from ._registry import _route_paths
+
+            labels = _route_paths(label)
+        elif isinstance(label, str):
+            labels = (label,)
+        else:
             incomplete = True
             continue
         line = (node.decorator_list or [node])[0].lineno if node else decorator.lineno
         aliases_for_entry = tuple(opts.get("aliases") or ()) if kind == "cli" else ()
-        labels = [label]
         if kind in _HTTP and "versions" in opts:
             from ._registry import _versions
 
@@ -356,10 +363,18 @@ def scan(path, *, tree=None, imported=None):
                 and all(type(literal(arg)) is int for arg in expr.args)
             ):
                 values = range(*(literal(arg) for arg in expr.args))
-            if values is None:
+            if values is None and not (
+                isinstance(expr, ast.Constant) and expr.value is None
+            ):
                 incomplete = True
                 continue
-            labels = [f"/v{v}{label}" for v in _versions(values)]
+            versions = _versions(values, route=True)
+            if versions is not None:
+                labels = [
+                    route if v is None else f"/v{v}{route}"
+                    for v in versions
+                    for route in labels
+                ]
         for label in labels:
             if owner in groups:
                 command, prefix = groups[owner]

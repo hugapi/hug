@@ -1,3 +1,5 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Review reading order and behavior on the desktop
 
 Open **Edit → Accessibility and behavior** in the
@@ -71,7 +73,7 @@ From the checkout root with a matching installed native pair, run
 QT_QPA_PLATFORM=offscreen python -IB designer/tests/qt_native_checks.py -v
 ```
 
-The [offscreen tests](../tests/qt_native_checks.py) use disposable files
+The offscreen tests (`7d29a570:designer/tests/qt_native_checks.py`) use disposable files
 and the installed Rust editor. They exercise navigation from filtered
 and collapsed trees, accessibility names and selection, stale and failed
 preview handling, account-scoped shared controls, privacy of sample text

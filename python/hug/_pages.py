@@ -292,7 +292,7 @@ def describe(
         prepare = _native.desktop_form if desktop else _native.prepare_form
         plan = prepare((dispatch, name, doc, fields))
         if desktop:
-            # Keep the native plan authoritative. Qt also needs the input
+            # Keep the native plan authoritative. The desktop renderer also needs the input
             # descriptions that were used to compile it.
             plan = (plan, name, doc, fields)
         return plan, frozenset(field[0] for field in fields)

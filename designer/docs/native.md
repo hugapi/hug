@@ -221,21 +221,21 @@ settings. A competing write during comparison or review blocks saving.
 ## Evidence and limits
 
 Linux x86-64, CPython 3.15.2, Qt and PySide6 6.11.2, hug wheels from 3c0635de and c36c5871.
-The [installed desktop tests](../tests/qt_desktop.py) run offscreen.
+The installed desktop tests (`7d29a570:designer/tests/qt_desktop.py`) run offscreen.
 They exercise a canceled diff, label undo and redo, explicit save,
 a board heading, external conflicts, a new page and reviewed removal
 and restoration. A web editor API test reads the saved native label,
-writes another label and observes native reload. The [canvas checks](../tests/qt_canvas.py)
+writes another label and observes native reload. The canvas checks (`7d29a570:designer/tests/qt_canvas.py`)
 include long forms, wide tables, inert file inputs and opaque controls.
-The [linked board round trip](../tests/qt_roundtrip.py) creates Python in
+The linked board round trip (`7d29a570:designer/tests/qt_roundtrip.py`) creates Python in
 the native editor, changes a heading and button through the web API,
 rejects a stale save and reopens in a fresh native session. It checks
 the public columns and the writer's success connection.
-The [page dialog checks](../tests/qt_create.py) include a linked reader
+The page dialog checks (`7d29a570:designer/tests/qt_create.py`) include a linked reader
 and refusal of an account-bound writer on a public route. They also
 exercise an attached guarded route and a provider change before save.
 
-The [section checks](../tests/qt_section_edit.py) cover local and shared
+The section checks (`7d29a570:designer/tests/qt_section_edit.py`) cover local and shared
 wording, parameterization, and refusal after a dependency changes.
 The installed round trip also reviews both a guarded and a public
 placement before saving and undoing a shared change.

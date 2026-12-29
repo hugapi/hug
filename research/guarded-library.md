@@ -20,7 +20,7 @@ for engine in chromium firefox webkit; do
 done
 ```
 
-The [native test](../tests/test_desktop_guarded_library.py) uses a temporary
+The native test (`7d29a570:tests/test_desktop_guarded_library.py`) uses a temporary
 package initializer to drive Qt through the installed `hug ui --sign-in`
 command. The [browser test](../browser_tests/test_guarded_library.py) uses
 the installed `hug dev` on loopback with scripts enabled and disabled.

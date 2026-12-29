@@ -4,16 +4,7 @@ use source::adaptive::{self, Roots, Section};
 use std::fs;
 use std::process::Command;
 
-fn browse(root: &Path, desktop: bool, no_open: bool) -> Result<u8, String> {
-    if desktop {
-        let mut command =
-            super::command(&super::interpreter()?, "project-browser", root, "", None)?;
-        command.env(
-            "HUG_INTERNAL_CLI",
-            std::env::current_exe().map_err(|e| e.to_string())?,
-        );
-        return super::launch(command, std::iter::empty());
-    }
+fn browse(root: &Path, no_open: bool) -> Result<u8, String> {
     let selected = super::library::project_module(
         source::library::Root {
             path: root.to_owned(),
@@ -27,13 +18,12 @@ fn browse(root: &Path, desktop: bool, no_open: bool) -> Result<u8, String> {
 pub(super) fn launch(
     root: &Path,
     target: &str,
-    desktop: bool,
     no_open: bool,
     explicit_backend: bool,
 ) -> Result<Option<u8>, String> {
     let path = if target == "." {
         match source::adaptive::roots(root)? {
-            Roots::Multiple => return browse(root, desktop, no_open).map(Some),
+            Roots::Multiple => return browse(root, no_open).map(Some),
             Roots::Single(path) => path,
             Roots::Empty => return Ok(None),
         }
@@ -47,7 +37,6 @@ pub(super) fn launch(
     }
     let (symbols, page) = source::adaptive::module(&path)?;
     if page
-        && !desktop
         && !explicit_backend
         && target != "."
         && (symbols.len() != 1 || symbols[0].authored_surfaces.contains(&"page"))
@@ -55,24 +44,19 @@ pub(super) fn launch(
         // Preserve the legacy headless form chooser for hug ui --no-open FILE.py.
         return Ok(None);
     }
-    let Some(cmd) = application(root, &path, symbols, desktop, page, false)? else {
+    let Some(cmd) = application(root, &path, symbols, page, false)? else {
         return Ok(None);
     };
     super::launch(cmd, no_open.then(|| "--no-open".to_owned()).into_iter()).map(Some)
 }
 
-pub(super) fn reviewed(
-    root: &Path,
-    module: &str,
-    revision: &str,
-    desktop: bool,
-) -> Result<Command, String> {
+pub(super) fn reviewed(root: &Path, module: &str, revision: &str) -> Result<Command, String> {
     let chosen = source::adaptive::review(root, module)?;
     if chosen.revision != revision {
         return Err("The selected module changed. Review it again.".into());
     }
     let (symbols, page) = source::adaptive::module(&chosen.path)?;
-    let cmd = application(root, &chosen.path, symbols, desktop, page, true)?
+    let cmd = application(root, &chosen.path, symbols, page, true)?
         .ok_or("Choose an eligible module or an authored page.")?;
     if source::adaptive::review(root, module)?.revision != revision {
         return Err("The selected module changed. Review it again.".into());
@@ -84,7 +68,6 @@ fn application(
     root: &Path,
     path: &Path,
     mut symbols: Vec<source::Symbol>,
-    desktop: bool,
     page: bool,
     reviewed: bool,
 ) -> Result<Option<Command>, String> {
@@ -92,7 +75,7 @@ fn application(
         let metadata = source::script_metadata(path)?;
         return super::command(
             &super::interpreter()?,
-            if desktop { "desktop" } else { "web-pages" },
+            "web-pages",
             path,
             "",
             metadata.as_ref(),
@@ -117,11 +100,7 @@ fn application(
                 .ok_or("Choose an eligible public function.")?;
             let mut cmd = super::command(
                 &super::interpreter()?,
-                if desktop {
-                    "implicit-desktop"
-                } else {
-                    "implicit-web"
-                },
+                "implicit-web",
                 path,
                 name,
                 selected.script.as_ref(),
@@ -136,11 +115,7 @@ fn application(
     }
     let mut cmd = super::command(
         &super::interpreter()?,
-        if desktop {
-            "adaptive-desktop"
-        } else {
-            "adaptive-web"
-        },
+        "adaptive-web",
         path,
         &layout,
         symbols[0].script.as_ref(),

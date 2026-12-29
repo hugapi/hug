@@ -561,13 +561,13 @@ async fn submit(
                         None,
                     )
                 }
-                Ok(crate::Outcome::Rejected(error)) => {
-                    codes.insert(error.field.clone(), error.code);
-                    (
-                        StatusCode::BAD_REQUEST,
-                        Fields::from([(error.field, error.message)]),
-                        None,
-                    )
+                Ok(crate::Outcome::Rejected(errors)) => {
+                    let mut messages = Fields::new();
+                    for error in errors {
+                        codes.insert(error.field.clone(), error.code);
+                        messages.insert(error.field, error.message);
+                    }
+                    (StatusCode::BAD_REQUEST, messages, None)
                 }
                 Ok(crate::Outcome::Success(value)) => {
                     let output = match value {
@@ -645,6 +645,26 @@ async fn invoke<T: Send + 'static>(
     upload: Option<Upload>,
     decode: fn(&pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<T>,
 ) -> Result<crate::Outcome<T>, StatusCode> {
+    run_callback(site, method, move |py, app| {
+        app.call_with_file(
+            py,
+            args,
+            auth.authorization.as_deref(),
+            auth.request,
+            upload,
+            decode,
+        )
+    })
+    .await
+}
+
+// Both normal calls and legacy checks on rejected inputs own one slot
+// through cleanup. The synchronous tester retains its thread-affinity option.
+async fn run_callback<T: Send + 'static>(
+    site: &Shared,
+    method: &'static str,
+    callback: impl FnOnce(Python<'_>, &App) -> pyo3::PyResult<T> + Send + 'static,
+) -> Result<T, StatusCode> {
     let (permit, waiting) = site.admit(method).await?;
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
@@ -657,16 +677,7 @@ async fn invoke<T: Send + 'static>(
                 if deadline.is_some_and(|end| Instant::now() >= end) {
                     return Err(StatusCode::GATEWAY_TIMEOUT);
                 }
-                worker
-                    .app
-                    .call_with_file(
-                        py,
-                        args,
-                        auth.authorization.as_deref(),
-                        auth.request,
-                        upload,
-                        decode,
-                    )
+                callback(py, &worker.app)
                     .map_err(|e| application_error(py, e, worker.quiet_errors()))
             })
         })
@@ -949,6 +960,17 @@ async fn template(
     }
 }
 
+fn callback_failure(status: StatusCode) -> Result<Response, StatusCode> {
+    let message = match status {
+        StatusCode::GATEWAY_TIMEOUT => {
+            "Callback deadline expired. The outcome is unknown. Verify changes before retrying."
+        }
+        StatusCode::SERVICE_UNAVAILABLE => "Hug is busy. This call did not start.",
+        _ => return Err(status),
+    };
+    Ok((status, axum::Json(serde_json::json!({"error":message}))).into_response())
+}
+
 async fn json_response(
     method: &'static str,
     site: Shared,
@@ -961,36 +983,33 @@ async fn json_response(
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => {
-            let (result, schedule) =
-                match invoke(&site, args, auth, method, None, response::decode).await {
-                    Ok(crate::Outcome::IncompleteLibraryResult) => return Ok((
+            let (result, schedule) = match invoke(&site, args, auth, method, None, response::decode)
+                .await
+            {
+                Ok(crate::Outcome::IncompleteLibraryResult) => {
+                    return Ok((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(crate::incomplete_library_result()),
-                    ).into_response()),
-                    Ok(crate::Outcome::Busy) => return Ok((
+                    )
+                        .into_response())
+                }
+                Ok(crate::Outcome::Busy) => {
+                    return Ok((
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE})),
-                    ).into_response()),
-                    Ok(crate::Outcome::Success(value)) => value,
-                    Ok(crate::Outcome::Rejected(error)) => return Ok((
-                        StatusCode::BAD_REQUEST,
-                        axum::Json(serde_json::json!({"errors":[error]})),
-                    ).into_response()),
-                    Err(StatusCode::GATEWAY_TIMEOUT) => return Ok((
-                        StatusCode::GATEWAY_TIMEOUT,
-                        axum::Json(serde_json::json!({
-                            "error":"Callback deadline expired. The outcome is unknown. Verify changes before retrying."
-                        })),
-                    ).into_response()),
-                    Err(StatusCode::SERVICE_UNAVAILABLE) => return Ok((
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        axum::Json(
-                            serde_json::json!({"error":"Hug is busy. This call did not start."}),
-                        ),
                     )
-                        .into_response()),
-                    Err(status) => return Err(status),
-                };
+                        .into_response())
+                }
+                Ok(crate::Outcome::Success(value)) => value,
+                Ok(crate::Outcome::Rejected(errors)) => {
+                    return Ok((
+                        StatusCode::BAD_REQUEST,
+                        axum::Json(serde_json::json!({"errors":errors})),
+                    )
+                        .into_response())
+                }
+                Err(status) => return callback_failure(status),
+            };
             let response = site.measure(method, "serialization", || result.into_response());
             if let Some(schedule) = schedule.filter(|_| response.status().is_success()) {
                 // Never acquire the GIL on a runtime thread. A missed admission
@@ -1011,11 +1030,28 @@ async fn json_response(
             }
             Ok(response)
         }
-        Err(errors) => Ok((
-            StatusCode::BAD_REQUEST,
-            axum::Json(serde_json::json!({"errors":errors})),
-        )
-            .into_response()),
+        Err(errors) => {
+            let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
+                let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
+                match run_callback(&site, method, move |py, _| {
+                    let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
+                    check.call1(py, (path, headers, context.as_deref(), issues))?;
+                    Ok(errors)
+                })
+                .await
+                {
+                    Ok(errors) => errors,
+                    Err(status) => return callback_failure(status),
+                }
+            } else {
+                errors
+            };
+            Ok((
+                StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({"errors":errors})),
+            )
+                .into_response())
+        }
     }
 }
 

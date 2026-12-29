@@ -1,3 +1,5 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Find a component in the native editor
 
 On a saved page, select a layer and choose **Page → Insert component**
@@ -93,7 +95,7 @@ native editor.
 QT_QPA_PLATFORM=offscreen python -IB designer/tests/qt_insert.py -v
 ```
 
-The [Qt tests](../tests/qt_insert.py) exercise keyboard selection and
+The Qt tests (`7d29a570:designer/tests/qt_insert.py`) exercise keyboard selection and
 cancellation, public review and refusal, a guarded table save with
 exact Python bytes, and visible focus in a 340 × 290 insertion window.
 A separate test checks module selection among 1,000 synthetic entries

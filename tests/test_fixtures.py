@@ -144,6 +144,25 @@ def quote():
             before, {path: path.read_bytes() for path in self.root.iterdir()}
         )
 
+    def test_later_converter_correction(self):
+        self.file.write_text("""import hug
+@hug.type(error_text="Enter a number.")
+def number(value):
+    return int(value)
+def quote(account: number, age: number):
+    return account
+""")
+        self.configure(
+            {
+                "cli": ["bad", "bad"],
+                "http": {"account": "bad", "age": "bad"},
+                "error": {"field": "age", "code": "input_error"},
+            }
+        )
+        result = self.invoke("quote", "--interfaces")
+        self.assertIn("case 1 cli: PASS", result.stdout)
+        self.assertIn("case 1 http: PASS", result.stdout)
+
     def test_cli_error_requires_exact_field(self):
         self.file.write_text("def quote(account: int, age: int): return account\n")
         self.configure(

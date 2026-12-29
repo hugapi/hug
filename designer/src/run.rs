@@ -310,8 +310,7 @@ fn child_command(hug: &Path, directory: &Path, desktop: bool) -> Result<Command,
         use std::os::windows::process::CommandExt;
         let root = system_root()?;
         if desktop {
-            // PySide6 prepends its DLL directory to an existing PATH on
-            // Windows. Start from System32 only, never the project or caller.
+            // Start from System32 only, never the project or caller.
             cmd.env("PATH", root.join("System32"));
         }
         cmd.env("SystemRoot", root).creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP

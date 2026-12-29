@@ -62,11 +62,123 @@ def check_served_validation(entry):
         )
 
 
+def _preflight(app, request, operation, content):
+    """Match the most specific registered path without invoking a handler."""
+    from ._compat import _route_rank
+    from ._registry import _HTTP, bindings
+
+    asked = {
+        name.strip().lower()
+        for name in request.get_header("access-control-request-headers", "").split(",")
+        if name.strip()
+    }
+    if (
+        content
+        or request.get_header("host", "127.0.0.1:0") != "127.0.0.1:0"
+        or asked - {"content-type", "authorization", "x-api-key"}
+    ):
+        return TestResponse(403, Message(), b"")
+    # A literal path of another method can shadow a capture. Match the
+    # winning path first, then check the requested method on that path.
+    best = ()
+    methods = set()
+    for entry in bindings(app):
+        if not entry.http:
+            continue
+        rank = _route_rank(entry.name, request.path)
+        if rank is None or rank < best:
+            continue
+        if rank > best:
+            best = rank
+            methods.clear()
+        if entry.kind in _HTTP:
+            methods.add(entry.kind.upper())
+    if operation not in methods:
+        return TestResponse(403, Message(), b"")
+    if request._legacy is not None:
+        response = TestResponse(200, Message(), b"")
+        response.headers["content-type"] = "application/json"
+        response.headers["Allow"] = ", ".join(sorted(methods | {"OPTIONS"}))
+        operation = response.headers["Allow"]
+    else:
+        response = TestResponse(204, Message(), b"")
+    response.headers["Access-Control-Allow-Methods"] = operation
+    if asked:
+        response.headers["Access-Control-Allow-Headers"] = ", ".join(sorted(asked))
+    return response
+
+
+def _migration_response(app, scheme, route, pairs, preflight, content):
+    """Reject a reserved route without parsing its body or invoking user code."""
+    import re
+
+    from ._local import Request, _LegacyState
+    from ._response import _TOKEN
+    from .authentication import _Challenge, _credentials
+    from .middleware import CORSMiddleware
+
+    fields = Message()
+    fields["content-type"] = "application/json; charset=utf-8"
+    fields["cache-control"] = "no-store"
+    # This precedes native binding. Keep the ASGI budget and allow HTAB
+    # in field values, as the native parser does.
+    if (
+        len(pairs) > 100
+        or any(not isinstance(v, str) for _, v in pairs)
+        or sum(len(k) + len(v) for k, v in pairs) > 16384
+        or any(
+            not re.fullmatch(_TOKEN, k) or not re.fullmatch(r"[ -~\t]*", v)
+            for k, v in pairs
+        )
+    ):
+        return TestResponse(400, fields, b"")
+    request = Request(route[1], pairs)
+    request._legacy = _LegacyState()
+    request.method = "OPTIONS" if preflight is not None else route[0]
+    if len(request.headers) != len(pairs) or (
+        scheme == "api_key" and "authorization" in request.headers
+    ):
+        return TestResponse(400, fields, b"")
+    if request.get_header("host", "127.0.0.1:0") != "127.0.0.1:0":
+        return TestResponse(403, fields, b"")
+    # Apply only the built-in allowlist. Custom hooks and subclasses may
+    # depend on application context and cannot run for a reserved route.
+    origin = request.get_header("origin")
+    cors = [
+        hook.source
+        for hook in vars(app).get("__hug_middleware__", ())
+        if type(hook.source) is CORSMiddleware and origin in hook.source.origins
+    ]
+    if origin not in (None, "http://127.0.0.1:0") and not cors:
+        return TestResponse(403, fields, b"")
+
+    if preflight is not None:
+        if not cors:
+            return TestResponse(403, fields, b"")
+        response = _preflight(app, request, preflight, content)
+        if response.status_code == 200:
+            CORSMiddleware.process_response(cors[0], request, response)
+        return response
+
+    response = TestResponse(
+        501, fields, b'{"error":"This operation requires migration."}'
+    )
+    if scheme:
+        try:
+            _credentials(scheme, request)
+        except _Challenge as error:
+            failure, fields["www-authenticate"] = error.response()
+            response = TestResponse(401, fields, _json.dumps(failure).encode())
+    for hook in cors:
+        CORSMiddleware.process_response(hook, request, response)
+    return response
+
+
 def _unavailable(*args, **kwargs):
     raise PermissionError("Route requires migration.")
 
 
-def _routes(app, bridge):
+def _routes(app, bridge, version_inputs=None):
     from . import _worker
     from ._registry import bindings
     from ._signatures import signature
@@ -87,13 +199,36 @@ def _routes(app, bridge):
         if issue:
             if vars(app).get("__hug_docs__"):
                 raise ValueError(f"{entry.name}: {issue}")
-            bridge.issues[entry.kind.upper(), entry.name] = issue
+            from ._local import raw
+            from .authentication import _first_scheme
+
+            key = (entry.kind.upper(), entry.name)
+            bridge.issues[key] = issue
+            bridge.migration_auth[key] = _first_scheme(raw(fn))
             # Keep the path in the native router for overlap, method and
             # fallback checks. Alternative spellings cannot reach the handler.
             plan = (_unavailable, fn.__name__, "Migration required", [])
         else:
             plan = _worker._handler(
                 fn, sig, "dev", entry, bridge, destinations=destinations
+            )
+        if version_inputs is not None and entry.version is None:
+            # A name alone cannot distinguish query controls from body,
+            # path or directive inputs. Preserve the native binding source.
+            query = ("query", "api_version") in entry.inputs.values() or (
+                entry.kind in ("get", "head", "delete", "options", "stream", "page")
+                and "{api_version}" not in entry.name
+                and "api_version" not in entry.inputs
+                and any(field[0] == "api_version" for field in plan[3])
+            )
+            header = any(
+                source == "header" and key.lower() == "x-api-version"
+                for source, key in entry.inputs.values()
+            )
+            if entry.unversioned_only and (query or header):
+                raise ValueError("Keep API selectors out of versions=False operations.")
+            version_inputs[entry.kind, entry.name] = (
+                None if entry.unversioned_only else (query, header)
             )
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
@@ -174,11 +309,16 @@ class TestClient:
         self.legacy_http = legacy_http
         self.negotiation = negotiation
         self.app = application(app)
-        self.default_version = default_version
+        from ._registry import _version_number
+
+        self.default_version = (
+            None if default_version is None else _version_number(default_version)
+        )
         self.overrides = dict(overrides or {})
         self.headers = dict(headers or {})
         self._stack = None
         self._router = None
+        self._bridge = None
         self._caller_thread = False
 
     def __enter__(self):
@@ -195,6 +335,7 @@ class TestClient:
             bridge.raise_validation = self.legacy_http and self._caller_thread
             bridge.documents = set()
             bridge.issues = {}
+            bridge.migration_auth = {}
             bridge.public_cors = set()
             bridge.public_cors_allowed = (
                 not any(
@@ -215,10 +356,39 @@ class TestClient:
             bridge.provider_overrides = self.overrides.copy()
             from ._registry import bindings
 
-            self._versioned = tuple(
-                e for e in bindings(self.app) if e.version is not None
+            entries = bindings(self.app)
+            self._versioned = tuple(e for e in entries if e.version is not None)
+            self._select_versions = bool(self._versioned) or any(
+                e.unversioned_only for e in entries
             )
-            routes = _routes(self.app, bridge)
+            version_inputs = {}
+            routes = _routes(
+                self.app, bridge, version_inputs if self._select_versions else None
+            )
+            self._version_prefixes = sorted(
+                {e.version_prefix for e in self._versioned}, key=len, reverse=True
+            )
+            self._missing_router = None
+            if self._select_versions:
+                root = vars(self.app).get("__hug_fallbacks__", {}).get("/")
+                if root and root[0] == "missing":
+                    # Validate retired-version requests with the native router
+                    # without making any live endpoint eligible for dispatch.
+                    self._missing_router = _native.fixture_routes([])
+                    stack.callback(self._missing_router.close)
+                from ._registry import _METHODS
+
+                self._ordinary = {
+                    (method.lower(), e.name, version_inputs[e.kind, e.name])
+                    for e in entries
+                    if e.http and e.version is None
+                    for method in _METHODS[e.kind]
+                }
+                self._ordinary.update(
+                    ("get", name, (False, False))
+                    for kind, name, *_ in routes
+                    if kind in ("schema", "docs")
+                )
             self._documents = frozenset(bridge.documents)
             from types import MappingProxyType
 
@@ -236,14 +406,27 @@ class TestClient:
             from ._registry import prepare_site
 
             router = _native.fixture_routes(
-                routes, prepare_site(self.app), vars(self.app).get("__hug_assets__")
+                routes,
+                prepare_site(self.app),
+                vars(self.app).get("__hug_assets__"),
+                defer_cleanup=not vars(self.app).get("__hug_middleware__"),
             )
             stack.enter_context(resources(registered(self.app), bridge))
+            self._bridge = bridge
             self._router = router
             self._stack = stack.pop_all()
         return self
 
     def __exit__(self, *exc):
+        # Joining an active callback from itself would deadlock. On refusal
+        # keep ownership so the caller can still drain and release resources.
+        if self._router is not None:
+            from threading import current_thread
+
+            if current_thread() is self._bridge._thread:
+                raise RuntimeError("Close the client outside its callbacks.")
+            self._router.close()
+        self._bridge = None
         stack, self._stack = self._stack, None
         self._router = None
         if stack:
@@ -264,6 +447,14 @@ class TestClient:
         content=None,
         _emit=None,
     ):
+        with ExitStack() as cleanup:
+            return self._send(
+                method, path, params, headers, cookies, json, content, _emit, cleanup
+            )
+
+    def _send(
+        self, method, path, params, headers, cookies, json, content, _emit, cleanup
+    ):
         if not path.startswith("/") or path.startswith("//") or "#" in path:
             raise ValueError("Use a local path without a fragment.")
         if params and (query := urlencode(list(_query(params)))):
@@ -281,21 +472,66 @@ class TestClient:
                 pairs.append(("content-type", "application/json"))
         if isinstance(content, str):
             content = content.encode()
-        if self._router is None:
+        router = self._router
+        if router is None:
             self.__enter__()
+            router = self._router
         from ._compat import fallback, version_path
         from ._local import Request
         from .input_format import decode
 
+        suffix = None
+        if self.negotiation and method.upper() == "GET":
+            route, sep, query = path.partition("?")
+            base, dot, extension = route.rpartition(".")
+            if dot and extension in self.negotiation.suffixes:
+                suffix = extension
+                path = base + sep + query
+        unavailable = None
         try:
-            if self._versioned:
-                path = version_path(path, pairs, self.default_version, self._versioned)
-            if (method.upper(), path.partition("?")[0]) in self.legacy_issues:
-                fields = Message()
-                fields["content-type"] = "application/json; charset=utf-8"
-                fields["cache-control"] = "no-store"
-                return TestResponse(
-                    501, fields, b'{"error":"This operation requires migration."}'
+            preflight = None
+            if method.upper() == "OPTIONS":
+                for key, value in pairs:
+                    if key.lower() == "access-control-request-method":
+                        if preflight is not None:
+                            return TestResponse(400, Message(), b"")
+                        preflight = value
+                # A requested method alone does not make this a CORS request.
+                if not any(key.lower() == "origin" for key, _ in pairs):
+                    preflight = None
+            if self._select_versions:
+                selection = (preflight or method).lower()
+                selected = version_path(
+                    path,
+                    pairs,
+                    self.default_version,
+                    self._versioned,
+                    selection,
+                    self._ordinary,
+                )
+                if isinstance(selected, int):
+                    if (
+                        self._missing_router is None
+                        or selection != "get"
+                        or method.upper() != "GET"
+                        or content
+                    ):
+                        return TestResponse(404, Message(), b"")
+                    unavailable = selected
+                    router = self._missing_router
+                elif selected is None:
+                    return TestResponse(404, Message(), b"")
+                else:
+                    path = selected
+            route = ((preflight or method).upper(), path.partition("?")[0])
+            if unavailable is None and route in self.legacy_issues:
+                return _migration_response(
+                    self.app,
+                    self._bridge.migration_auth[route],
+                    route,
+                    pairs,
+                    preflight,
+                    content,
                 )
             content, pairs = decode(
                 content or b"",
@@ -311,10 +547,14 @@ class TestClient:
         request = Request(path.partition("?")[0], pairs)
         request.method = method.upper()
         if self.legacy_http:
-            from ._local import _LegacyContext
+            from ._local import _LegacyState
 
-            request.context = _LegacyContext()
-        public_cors = request.method == "GET" and request.path in self._public_cors
+            request._legacy = _LegacyState()
+        public_cors = (
+            unavailable is None
+            and request.method == "GET"
+            and request.path in self._public_cors
+        )
         if public_cors:
             if (
                 content
@@ -329,12 +569,6 @@ class TestClient:
             return TestResponse(400, Message(), b"")
         formatter = None
         if self.negotiation and method.upper() == "GET":
-            route, sep, query = path.partition("?")
-            base, dot, suffix = route.rpartition(".")
-            if dot and suffix in self.negotiation.suffixes:
-                path = base + sep + query
-            else:
-                suffix = None
             try:
                 formatter = self.negotiation.select(
                     request.get_header("accept", "*/*"), suffix
@@ -343,51 +577,28 @@ class TestClient:
                 return TestResponse(400, Message(), b"")
             if not formatter:
                 return TestResponse(406, Message(), b"")
-        for hook in middleware:
-            if hasattr(hook, "process_request"):
-                try:
-                    hook.process_request(request)
-                except PermissionError:
-                    return TestResponse(403, Message(), b"")
+        invocation = None
+        if middleware:
+            from ._hooks import Invocation
+
+            try:
+                invocation = Invocation(request, middleware, cleanup)
+            except PermissionError:
+                return TestResponse(403, Message(), b"")
         from .middleware import allowed
 
         origins = [v for k, v in pairs if k.lower() == "origin"]
         if len(origins) == 1 and allowed(self.app, origins[0]):
             pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
-            if request.method == "OPTIONS" and request.get_header(
-                "access-control-request-method"
-            ):
-                from ._registry import _HTTP, bindings
+            if preflight:
                 from .middleware import CORSMiddleware
 
-                operation = request.get_header("access-control-request-method")
-                asked = {
-                    name.strip().lower()
-                    for name in request.get_header(
-                        "access-control-request-headers", ""
-                    ).split(",")
-                    if name.strip()
-                }
-                if (
-                    content
-                    or asked - {"content-type", "authorization", "x-api-key"}
-                    or not any(
-                        e.name == request.path
-                        and e.kind in _HTTP
-                        and e.kind.upper() == operation
-                        for e in bindings(self.app)
-                    )
-                ):
-                    return TestResponse(403, Message(), b"")
-                response = TestResponse(204, Message(), b"")
-                response.headers["Access-Control-Allow-Methods"] = operation
-                if asked:
-                    response.headers["Access-Control-Allow-Headers"] = ", ".join(
-                        sorted(asked)
-                    )
+                response = _preflight(self.app, request, preflight, content)
+                if response.status_code == 403:
+                    return response
                 for hook in middleware:
-                    if isinstance(hook, CORSMiddleware):
-                        hook.process_response(request, response)
+                    if isinstance(hook.source, CORSMiddleware):
+                        hook.source.process_response(request, response)
                 return response
         caller_thread = self._caller_thread
         if caller_thread:
@@ -399,13 +610,13 @@ class TestClient:
                 pass
             else:
                 caller_thread = False
-        status, raw, body, missing = self._router.dispatch(
+        status, raw, body, missing, template = router.dispatch(
             method.upper(),
             path,
             pairs,
             content,
             _emit,
-            request.context,
+            request,
             caller_thread,
         )
         if missing and method.upper() == "GET" and not content:
@@ -415,7 +626,15 @@ class TestClient:
             ] not in ([], ["http://127.0.0.1:0"]):
                 return TestResponse(403, Message(), b"")
             try:
-                result = fallback(self.app, path, pairs)
+                result = fallback(
+                    self.app,
+                    path,
+                    pairs,
+                    self.default_version,
+                    self._version_prefixes,
+                    unavailable,
+                    request,
+                )
             except PermissionError:
                 return TestResponse(403, Message(), b"")
             if result:
@@ -436,9 +655,9 @@ class TestClient:
                     "Do not combine wildcard CORS with cookies or additional CORS headers."
                 )
             fields["access-control-allow-origin"] = "*"
-        if self.legacy_http and isinstance(request.context, _LegacyContext):
-            if status == 403 and request.context.challenge:
-                failure, challenge = request.context.challenge
+        if self.legacy_http and request._legacy is not None:
+            if status == 403 and request._legacy.challenge:
+                failure, challenge = request._legacy.challenge
                 status = 401
                 body = (
                     b"" if method.upper() == "HEAD" else _json.dumps(failure).encode()
@@ -449,7 +668,7 @@ class TestClient:
                 fields["www-authenticate"] = challenge
             elif (
                 200 <= status < 300
-                and request.context.basic_verified
+                and request._legacy.basic_verified
                 and "www-authenticate" not in fields
             ):
                 fields["www-authenticate"] = ""
@@ -494,9 +713,8 @@ class TestClient:
             response = TestResponse(
                 status, fields, _legacy_http(status, fields, response.content)
             )
-        for hook in reversed(middleware):
-            if hasattr(hook, "process_response"):
-                hook.process_response(request, response)
+        if invocation is not None:
+            invocation.finish(response, template)
         import re
 
         from ._response import _TOKEN
@@ -509,10 +727,11 @@ class TestClient:
         if (
             self.legacy_http
             and self._caller_thread
-            and isinstance(request.context, _LegacyContext)
-            and request.context.validation is not None
+            and status != 504
+            and request._legacy is not None
+            and request._legacy.validation is not None
         ):
-            raise request.context.validation
+            raise request._legacy.validation
         return response
 
     def get(self, path, **kwargs):

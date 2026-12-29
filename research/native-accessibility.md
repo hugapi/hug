@@ -1,6 +1,6 @@
 # Accessibility of native forms and pages
 
-The [offscreen tests](../tests/test_desktop_accessibility.py) query Qt's
+The offscreen tests (`7d29a570:tests/test_desktop_accessibility.py`) query Qt's
 QAccessible interfaces after moving between controls with the keyboard.
 They run the real [shipping function](../examples/shipping/file.py)
 and [SQLite board](../examples/board/board.py) using the installed
@@ -49,7 +49,7 @@ y723. At 320 × 190 the first answer had keyboard focus below the
 visible window. The earlier wheel had SHA-256
 `9ff380a4bd4bd43278b26eec0ca937e8f022bfa00914094f40df876d1bcb0aa6`.
 
-The [native form](../python/hug/_desktop.py) now keeps inputs and results
+The native form (`7d29a570:python/hug/_desktop.py`) now keeps inputs and results
 together at the top. When a submission moves focus, the application
 window scrolls to that control once layout settles, provided the user
 has kept focus there. On wheel SHA-256
@@ -101,8 +101,8 @@ form control avoided this but clipped the selected suffix. F4 opened
 the native popup, which could still hide middle characters at a
 400-pixel logical screen width.
 
-[Forms](../python/hug/_desktop.py) and
-[table filters](../python/hug/_desktop_page.py) now use the same native
+Forms (`7d29a570:python/hug/_desktop.py`) and
+table filters (`7d29a570:python/hug/_desktop_page.py`) now use the same native
 combo box. Qt lays out the selected caption as plain text, wrapping at
 words and splitting a single word if necessary. The style draws the
 control, including its focus state and colors. The option, submitted
@@ -118,10 +118,10 @@ visually. Prefer short, distinctive names.
 On Linux with wheel SHA-256
 `f814f42d42ba6ee1b69aa1aed1dfc8d9efe0968ea73ecc442d68a887295cba7e`,
 the 70-character filter fit at 320 pixels, in three lines with zero
-horizontal scrolling. [Keyboard checks](../tests/test_desktop_page.py)
+horizontal scrolling. Keyboard checks (`7d29a570:tests/test_desktop_page.py`)
 moved between West and East, back to All and then East again. Focus
 and a yellow-on-black application palette stayed intact. Only Apply
-caused a second read. [Disabled preview checks](../tests/test_desktop_theme.py)
+caused a second read. Disabled preview checks (`7d29a570:tests/test_desktop_theme.py`)
 covered resizing from 320 to 1,000 and back, increasing the font,
 literal markup, emoji, an unbroken token and the length limits. The
 page and theme suites passed at 2× scale under both Fusion and Qt’s

@@ -75,9 +75,9 @@ controls with programmatic focus. Physical keyboard traversal, screen
 readers, window-manager activation, startup latency and user comprehension
 remain unverified by this exercise.
 
-The [project](../tests/test_project_desktop.py),
-[adaptive](../tests/test_adaptive_desktop.py) and
-[example](../tests/test_desktop_examples.py) suites passed 33 tests
+The project (`7d29a570:tests/test_project_desktop.py`),
+adaptive (`7d29a570:tests/test_adaptive_desktop.py`) and
+example (`7d29a570:tests/test_desktop_examples.py`) suites passed 33 tests
 on the same installed wheel with the driver inactive. They cover smaller
 fixtures in CI. The large fixture, driver and traces are local evidence.
 See [discovery measurements](../benchmarks/adaptive_discovery.md) for

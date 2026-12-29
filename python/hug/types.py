@@ -1,5 +1,6 @@
 """Explicit, reusable input conversions. No implicit object serialization."""
 
+import typing
 from datetime import date, datetime, time
 from decimal import Decimal
 from functools import wraps
@@ -10,6 +11,27 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from uuid import UUID
 
 from ._schema import Schema  # noqa: F401 - public hug.types.Schema
+
+
+class _DeclaredMessage:
+    def __init__(self, message):
+        self.message = message
+
+
+def _conversion_message(error):
+    if type(error) is ValueError:
+        marker = getattr(error, "_hug_declared_message", None)
+        if type(marker) is _DeclaredMessage:
+            return marker.message
+    return None
+
+
+def _declared_error(message):
+    # Preserve the original ValueError contract for direct Python callers.
+    # Only a static declaration can supply text to a wire adapter.
+    error = ValueError(message)
+    error._hug_declared_message = _DeclaredMessage(message)
+    return error
 
 
 def create(
@@ -31,12 +53,12 @@ def create(
                 for exception, rewrite in (exception_handlers or {}).items():
                     if isinstance(exc, exception):
                         raise (
-                            ValueError(rewrite)
+                            _declared_error(rewrite)
                             if isinstance(rewrite, str)
                             else rewrite(value)
                         ) from None
                 if error_text:
-                    raise ValueError(error_text) from None
+                    raise _declared_error(error_text) from None
                 raise
 
         cast.__doc__ = doc or fn.__doc__
@@ -366,16 +388,17 @@ class MarshmallowInputSchema(Codec):
         self.__doc__ = schema.__doc__ or type(schema).__name__
 
     def __call__(self, value, context=None):
-        from copy import deepcopy
+        from ._marshmallow import with_context
 
+        return self._load(with_context(self.schema, context), value)
+
+    @staticmethod
+    def _load(schema, value):
         from marshmallow import ValidationError
 
         from .exceptions import InvalidTypeData
         from .input_format import _parse_document
 
-        schema = deepcopy(self.schema)
-        if context is not None:
-            schema.context = context
         try:
             if isinstance(value, str):
                 value = _parse_document(value.encode())[0]
@@ -436,8 +459,54 @@ def wire_codec(hint):
 
 
 def convert(hint, value, context=None):
+    return _convert(hint, value, context, {})
+
+
+_alias_type = getattr(typing, "TypeAliasType", ())
+
+
+def _local_hint(hint):
+    """Keep forwarding annotations out of the constructor path on Python calls."""
+    for _ in range(16):
+        if not isinstance(hint, _alias_type):
+            break
+        hint = hint.__value__
+    else:
+        raise ValueError("Use a nonrecursive type alias with fewer than 16 layers.")
+
+    origin = get_origin(hint)
+    if origin in (Union, UnionType):
+        args = get_args(hint)
+        # Only Optional[T] has a single converter for every non-null value.
+        if len(args) != 2 or type(None) not in args:
+            return Any
+    target = origin or hint
+    if (
+        target is type
+        or target is object
+        or target is typing.Unpack
+        or target is typing.Self
+        or target is typing.LiteralString
+        or isinstance(
+            hint, (typing.ParamSpecArgs, typing.ParamSpecKwargs, typing.TypeVar)
+        )
+        or isinstance(target, type)
+        and (
+            target.__module__ == "collections.abc"
+            or getattr(target, "_is_protocol", False)
+        )
+        or origin is tuple
+        and getattr(hint, "__unpacked__", False)
+    ):
+        return Any
+    return hint
+
+
+def _convert(hint, value, context, cache, *, local=False):
     from ._schema import as_input, is_schema
 
+    if local:
+        hint = _local_hint(hint)
     if is_schema(hint):
         return as_input(hint, value, context)
     if hint is Parameter.empty or hint is Any:
@@ -446,7 +515,7 @@ def convert(hint, value, context=None):
     if origin is Annotated:
         from ._invariants import bounds
 
-        result = convert(args[0], value, context)
+        result = _convert(args[0], value, context, cache, local=local)
         rule = bounds(args[0], args[1:], "value")
         if rule and not rule[0].accepts(result):
             raise ValueError(rule[2][1])
@@ -455,7 +524,13 @@ def convert(hint, value, context=None):
         return (
             None
             if value is None
-            else convert(next(t for t in args if t is not type(None)), value, context)
+            else _convert(
+                next(t for t in args if t is not type(None)),
+                value,
+                context,
+                cache,
+                local=local,
+            )
         )
     if origin is Literal:
         return OneOf(args)(value)
@@ -464,15 +539,21 @@ def convert(hint, value, context=None):
             raise ValueError("Expected at most 4096 items")
         if origin is tuple and args and args[-1] is not Ellipsis:
             return tuple(
-                convert(t, v, context) for t, v in zip(args, value, strict=True)
+                _convert(t, v, context, cache, local=local)
+                for t, v in zip(args, value, strict=True)
             )
-        return origin(convert(args[0] if args else Any, v, context) for v in value)
+        return origin(
+            _convert(args[0] if args else Any, v, context, cache, local=local)
+            for v in value
+        )
     if origin is dict:
         if not isinstance(value, dict) or len(value) > 4096:
             raise ValueError("Expected at most 4096 entries")
         k, v = args or (Any, Any)
         return {
-            convert(k, key, context): convert(v, item, context)
+            _convert(k, key, context, cache, local=local): _convert(
+                v, item, context, cache, local=local
+            )
             for key, item in value.items()
         }
     if isinstance(hint, type) and type(value) is hint:
@@ -489,17 +570,48 @@ def convert(hint, value, context=None):
         return result
     if hint is UUID and type(value) is UUID:
         return value
-    if getattr(hint, "__hug_codec__", False):
+    if type(hint) is MarshmallowInputSchema:
+        hint = hint.schema
+    elif getattr(hint, "__hug_codec__", False):
         return hint(value, context=context) if uses_context(hint) else hint(value)
+
+    # One schema binding or signature check per annotation within this call.
+    key = id(hint)
+    if key not in cache:
+        cache[key] = _input_handler(hint, context)
+    return cache[key](value)
+
+
+def _input_handler(hint, context):
+    from functools import partial
+
     if hasattr(hint, "from_string"):
-        return hint.from_string(value)
-    if hasattr(hint, "model_validate"):
-        return hint.model_validate(value)
-    if hasattr(hint, "deserialize"):
-        return hint.deserialize(value)
-    if hasattr(hint, "load"):
-        return hint.load(value)
-    return hint(value)
+        hint = hint.from_string
+    elif hasattr(hint, "model_validate"):
+        return hint.model_validate
+    elif hasattr(hint, "deserialize"):
+        hint = hint.deserialize
+    elif hasattr(hint, "load"):
+        from ._marshmallow import is_schema, with_context
+
+        if is_schema(hint):
+            return partial(MarshmallowInputSchema._load, with_context(hint, context))
+        return hint.load
+    if context is not None and not isinstance(hint, type):
+        from inspect import signature
+
+        try:
+            parameters = signature(hint).parameters
+        except (ValueError, TypeError):
+            parameters = {}
+        param = parameters.get("context")
+        if (
+            param
+            and param.kind in (Parameter.KEYWORD_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
+            and next(iter(parameters)) != "context"
+        ):
+            return partial(hint, context=context)
+    return hint
 
 
 def result_type(hint):

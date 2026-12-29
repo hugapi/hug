@@ -94,6 +94,7 @@ mod tests {
                 kind,
                 default,
                 nullable: false,
+                omit_if_missing: false,
                 keyword_only: false,
             })
             .collect(),

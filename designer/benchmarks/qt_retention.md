@@ -1,8 +1,10 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Native startup and periodic editing
 
 Use Linux with readable `/proc/self/smaps_rollup`, the [matching installed
 wheels](../docs/runtime.md) and [native dependencies](../docs/native.md).
-Activate that environment and run the [driver](qt_retention.py) from the
+Activate that environment and run the driver (`7d29a570:designer/benchmarks/qt_retention.py`) from the
 checkout root. It needs no display, network service or browser. The example
 keeps the JSON Lines output in a private temporary directory.
 

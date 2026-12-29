@@ -152,7 +152,7 @@ label override. The import marker was absent. The platform also exposed
 the tree’s current cell as focused while focus events went to other
 controls. **Review changes** had a dialog role without the modal state
 on this bridge. These observations limit conclusions about focus tracking
-in a reader. The [offscreen canvas tests](../../tests/qt_canvas.py) cover
+in a reader. The offscreen canvas tests (`7d29a570:designer/tests/qt_canvas.py`) cover
 pointer and keyboard behavior separately.
 
 ### Calculate, correct and retry

@@ -37,5 +37,5 @@ to drive the real widgets, and Chromium at 320 CSS pixels with scripts on.
 It did not measure physical keyboard use, a visible desktop or browser
 auto-open. Five installed tests also passed through `start python` without
 skips. They covered [plain and express shipping](../tests/test_desktop_shipping.py),
-[board editing and multiline reflow](../tests/test_desktop_page.py) and
+board editing and multiline reflow (`7d29a570:tests/test_desktop_page.py`) and
 [standalone web form submission](../tests/test_web_command.py).

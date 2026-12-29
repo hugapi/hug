@@ -51,7 +51,7 @@ def select(module, names):
     return functions
 
 
-def launch(path, module, args, layout, desktop, marker):
+def launch(path, module, args, layout, marker):
     from . import _worker
 
     if layout not in ("stack", "grid", "sidebar"):
@@ -85,10 +85,6 @@ def launch(path, module, args, layout, desktop, marker):
                 )
                 settings = _native.presentation(path, plan[1], [f[0] for f in plan[3]])
                 forms.append((plan, settings))
-        if desktop:
-            from . import _adaptive_desktop
-
-            return _adaptive_desktop.launch(forms, layout, groups=groups)
         page = _page(forms, layout, functions, groups)
         _native.dev(
             [("page", "/", page, None, None, None, None)],

@@ -506,11 +506,19 @@
     "category": "normative",
     "description": "Run predicates only at the operation boundary.",
     "source": [
-      "python/hug/_invariants.py"
+      "python/hug/_invariants.py",
+      "python/hug/_local.py",
+      "python/hug/_postconditions.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_invariants.py::Invariants.test_predicate_runs_only_at_the_operation_boundary"
+      "tests/test_invariants.py::Invariants.test_predicate_runs_only_at_the_operation_boundary",
+      "tests/test_managed.py::Managed.test_local_guarantee_uses_converted_arguments",
+      "tests/test_managed.py::Managed.test_partial_observes_original_rules_and_converts_once",
+      "tests/test_managed.py::Managed.test_variadic_defaults_and_guarantees",
+      "tests/test_managed.py::Managed.test_variadic_predicates_and_options",
+      "tests/test_managed.py::Managed.test_bound_method_contracts_across_interfaces",
+      "tests/test_managed.py::Managed.test_async_bound_class_method_contracts"
     ],
     "gap": ""
   },
@@ -573,6 +581,9 @@
     "source": [
       "python/hug/_providers.py",
       "python/hug/_local.py",
+      "python/hug/_client.py",
+      "python/hug/authentication.py",
+      "python/hug/middleware.py",
       "python/hug/_compat.py"
     ],
     "suite": "installed",
@@ -580,8 +591,24 @@
       "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup",
       "tests/test_managed.py::Managed.test_parent_policy",
       "tests/test_managed.py::Managed.test_negotiation_middleware_and_wsgi",
+      "tests/test_managed.py::Managed.test_middleware_registration_and_cleanup",
+      "tests/test_managed.py::Managed.test_middleware_signatures",
+      "tests/test_asgi.py::Bridge.test_concurrent_middleware",
+      "tests/test_managed.py::Managed.test_versioned_error_handlers",
       "tests/test_managed.py::Managed.test_legacy_context_and_challenges",
+      "tests/test_managed.py::Managed.test_legacy_requirement_before_field_errors",
+      "tests/test_asgi.py::Bridge.test_legacy_auth_field_rejections",
+      "tests/test_managed.py::Managed.test_reserved_route_challenges",
+      "tests/test_managed.py::Managed.test_reserved_and_live_challenges",
+      "tests/test_asgi.py::Bridge.test_reserved_route_challenges",
+      "tests/test_asgi.py::Bridge.test_cors_preflight",
+      "tests/test_managed.py::Managed.test_cors_preflight_selection",
+      "tests/test_managed.py::Managed.test_session_form_preflight_and_logs",
       "tests/test_managed.py::Managed.test_codec_context",
+      "tests/test_managed.py::Managed.test_local_converter_context",
+      "tests/test_managed.py::Managed.test_multiple_codec_corrections",
+      "tests/test_managed.py::Managed.test_converter_message_fallback_and_cleanup",
+      "tests/test_managed.py::Managed.test_invalid_correction_batch_is_private",
       "tests/test_managed.py::Managed.test_record_codec_context_and_errors",
       "tests/test_managed.py::Managed.test_stream_requires_explicit_context_policy",
       "tests/test_managed.py::Managed.test_page_and_form_context_denial",
@@ -663,11 +690,20 @@
     "category": "normative",
     "description": "A timed-out write retains capacity and commits only once.",
     "source": [
+      "crates/hug-python/src/web.rs",
+      "crates/hug-python/src/web/fixture.rs",
+      "python/hug/_client.py",
       "python/hug/_worker.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once"
+      "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once",
+      "tests/test_asgi.py::Bridge.test_callback_deadline_and_lifespan_drain",
+      "tests/test_asgi.py::Bridge.test_concurrent_drain",
+      "tests/test_managed.py::Managed.test_legacy_invalid_admission",
+      "tests/test_managed.py::Managed.test_nested_timed_fixture_keeps_cleanup_owner",
+      "tests/test_managed.py::Managed.test_close_during_http_callback",
+      "tests/test_asgi.py::Bridge.test_timed_sibling_preserves_disconnected_stream_capacity"
     ],
     "gap": ""
   },
@@ -4412,7 +4448,17 @@
       "tests/test_use_contracts.py::Inventory.test_socket",
       "tests/test_use_contracts.py::Inventory.test_local",
       "tests/test_use_contracts.py::Inventory.test_calendar",
+      "tests/test_use_contracts.py::Inventory.test_paths",
+      "tests/test_use_contracts.py::Inventory.test_mounted_version_contract",
       "tests/test_use_contracts.py::Inventory.test_scalar_lists",
+      "tests/test_use_contracts.py::Inventory.test_scalar_tuples",
+      "tests/test_use_contracts.py::Inventory.test_choice_stub",
+      "tests/test_use_contracts.py::Inventory.test_optional_tuple",
+      "tests/test_use_contracts.py::Inventory.test_native_defaults",
+      "tests/test_use_contracts.py::Inventory.test_nullable_records",
+      "tests/test_use_contracts.py::Inventory.test_nullable_description",
+      "tests/test_use_contracts.py::Inventory.test_optional_records",
+      "tests/test_use_contracts.py::Inventory.test_record_defaults",
       "tests/test_use_contracts.py::Inventory.test_record_contract",
       "tests/test_use_contracts.py::Inventory.test_record_scalars",
       "tests/test_use_contracts.py::Inventory.test_record_stub_restrictions"
@@ -10104,7 +10150,8 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_string_lists.py::StringListTests.test_repeated_flags_preserve_order_duplicates_and_empty_strings"
+      "tests/test_string_lists.py::StringListTests.test_repeated_flags_preserve_order_duplicates_and_empty_strings",
+      "tests/test_string_lists.py::StringListTests.test_tuple_flags_and_import_free_inspection"
     ],
     "gap": "CLI only. The handler checks both the list and element types."
   },
@@ -11340,14 +11387,25 @@
     "section": "Proposed contract",
     "area": "APIs and commands",
     "category": "normative",
-    "description": "An omitted PATCH input keeps its Python sentinel. Null clears the field.",
+    "description": "An omitted PATCH body field keeps its Python sentinel. Only nullable fields accept an explicit null.",
     "source": [
+      "crates/hug-core/src/lib.rs",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-python/src/api.rs",
       "python/hug/_worker.py",
-      "python/hug/_openapi.py"
+      "python/hug/_openapi.py",
+      "python/hug/_contracts.py",
+      "python/hug/use.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_groups.py::GroupResources.test_patch_unset"
+      "tests/test_groups.py::GroupResources.test_patch_unset",
+      "tests/test_groups.py::GroupResources.test_patch_non_nullable_omission",
+      "tests/test_groups.py::GroupResources.test_unset_stays_on_patch_body",
+      "tests/test_asgi.py::Bridge.test_patch_omission_keeps_provider_and_validation",
+      "tests/test_use_contracts.py::Inventory.test_patch_contract",
+      "tests/test_use_contracts.py::Inventory.test_patch_choices",
+      "tests/test_use_contracts.py::Inventory.test_patch_policy_before_change"
     ],
     "gap": ""
   },
@@ -11453,10 +11511,29 @@
     "source": [
       "crates/hug-python/src/web.rs",
       "crates/hug-python/src/web/paths.rs",
+      "python/hug/_client.py",
+      "python/hug/_compat.py",
+      "python/hug/_registry.py",
+      "python/hug/input_format.py",
       "python/hug/asgi.py"
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_managed.py::Managed.test_bare_and_numbered_routes",
+      "tests/test_managed.py::Managed.test_unversioned_only",
+      "tests/test_surfaces.py::Surfaces.test_versioned_path_aliases",
+      "tests/test_route_checks.py::RouteChecks.test_versioned_aliases",
+      "tests/test_managed.py::Managed.test_version_stream_and_page_query",
+      "tests/test_managed.py::Managed.test_version_head_input_precedence",
+      "tests/test_managed.py::Managed.test_version_input_locations",
+      "tests/test_managed.py::Managed.test_decoded_version_owner",
+      "tests/test_managed.py::Managed.test_reserved_mount_version",
+      "tests/test_managed.py::Managed.test_version_ownership",
+      "tests/test_managed.py::Managed.test_versioned_not_found",
+      "tests/test_asgi.py::Bridge.test_versioned_missing_routes",
+      "tests/test_managed.py::Managed.test_handler_registration",
+      "tests/test_managed.py::Managed.test_version_capture_priority",
+      "tests/test_managed.py::Managed.test_version_rewrite_preserves_owner",
       "tests/test_path_registration.py::RegisteredPaths.test_literal_wins_on_loopback_in_either_order",
       "tests/test_asgi.py::Bridge.test_encoded_literal_cannot_be_handled_as_a_capture"
     ],

@@ -24,6 +24,46 @@ this function. A rejection raised inside the function means it has already
 started. Hug cannot undo a charge, a database write or a sent message.
 A retry is a new call. Never signal an input error after a side effect.
 
+## Give each converter a safe correction
+
+A reusable converter can declare a fixed message for every failure or
+choose one by exception type.
+
+```python
+@hug.type(error_text="Enter a whole number.")
+def count(value):
+    return int(value)
+
+
+@hug.type(exception_handlers={KeyError: "Choose small or large."})
+def size(value):
+    return {"small": 1, "large": 2}[value]
+
+
+@hug.get("/boxes")
+def boxes(quantity: count, capacity: size):
+    return quantity * capacity
+```
+
+With both inputs invalid, the HTTP caller gets a 400 with one correction
+per field. Independent wire converters run once each, so keep them free of
+side effects. The handler never runs on failure. An undeclared converter
+exception gives the caller `Invalid value.` Keep private data out of
+declared strings. The same message limits apply to every correction.
+If a rewrite returns an exception or its text fails the limits, Hug uses a
+safe `error_text=` on the parameter’s outermost converter when available.
+For example, a fallback on an inner converter wrapped in `Nullable` does
+not apply to the wrapper. Without a safe outer fallback, Hug returns
+`Invalid value.` Direct calls to the converter keep the original rewrite.
+
+CLI fixtures can check any failing field. MCP names each field when several
+need correction. A directive cleanup hook can still read the first correction
+through `exception.field` and `exception.message` on `hug.InputError`.
+
+Native binding can reject a request before these converters run. Providers,
+reference checks and explicit exception propagation retain their first-error
+behavior. Direct Python calls have their own exception semantics.
+
 ## Choose a field and a message
 
 Use the public Python input name, such as `weight`, even if the screen

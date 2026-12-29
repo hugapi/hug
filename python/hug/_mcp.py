@@ -96,7 +96,7 @@ def _plan(fn, bridge):
     sig = signature(fn)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "serve", None, bridge)
-        _, _, result = _shape(sig.return_annotation, None)
+        _, _, result = _shape(sig.return_annotation, None, choices=True)
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
@@ -138,7 +138,12 @@ def _invoke(types, plan, arguments):
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
         return error(
-            " ".join(item["message"] for item in reply["errors"])
+            " ".join(
+                f"{item['field']}: {item['message']}"
+                if reply["status"] == "correction" and len(reply["errors"]) > 1
+                else item["message"]
+                for item in reply["errors"]
+            )
             or "Invalid arguments."
         )
     except (Exception, SystemExit):  # noqa: BLE001 - withhold application exception text

@@ -378,6 +378,8 @@ def evaluate(rules, read, prefix=""):
 
 
 def requirements(function):
+    if inspect.ismethod(function):
+        function = function.__func__
     return (
         vars(function).get("__hug_require__", ())
         if inspect.isfunction(function)

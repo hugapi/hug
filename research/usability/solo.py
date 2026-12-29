@@ -56,16 +56,16 @@ In Windows Command Prompt, replace the first three lines with
 `py -m venv .venv`, `.venv\\Scripts\\activate.bat` and `set HUG_PYTHON=`.
 Continue at `cd project`.
 
-For the default desktop form, use the native install step in
-`quickstart.md`. It needs two separately supplied Qt wheels and a display.
-With the included wheel alone, use `hug web` for each form or page.
+For the default desktop form, use the Flutter install step in
+`quickstart.md`. It needs a matching Flutter bundle and a display.
+With the included wheel alone, use `hug web --html` for each form or page.
 Try the clock example in a separate folder so `project` stays blank.
 
 - Start with `A.md` in `project`. Try B when you have a quote. For C, use
   the command line as your second interface.
 - For `D.md`, close the window or stop the server. From `project` run `cd ..`,
   `mkdir board` and `cd board`. For a file named `board.py`, use
-  `hug ui board.py` or `hug web board.py`. Keep it for `F.md`.
+  `hug ui board.py` or `hug web --html board.py`. Keep it for `F.md`.
 
 The manual works offline. Run `hug docs --manual` or export it with
 `hug docs --manual --build ../guide` and open `../guide/index.html`.

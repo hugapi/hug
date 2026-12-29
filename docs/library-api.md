@@ -210,7 +210,7 @@ def home():
     return hug.form(leap, button="Check leap year")
 ```
 
-Run `hug ui app.py` with the native extra and a desktop, or
+Run `hug ui app.py` with the Flutter app extra and a desktop, or
 `hug web --no-open app.py` and follow the printed local URL. Enter `2024` and submit for a
 positive result. Try `1900` for a negative one. Only the page has a route.
 The page is public here. For a restricted page, keep its provider and

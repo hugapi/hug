@@ -15,14 +15,14 @@ Use a [paired installation with Qt](../../docs/native.md) that supports
 QT_QPA_PLATFORM=offscreen python -IB designer/research/acceptance/native_expenses.py -v
 ```
 
-The [driver](native_expenses.py) uses the exact two-page Python source
+The driver (`7d29a570:designer/research/acceptance/native_expenses.py`) uses the exact two-page Python source
 asserted by the [web authoring exercise](test_expenses.py). It creates a
 disposable directory and SQLite ledger for each case. The native editor
 changes one heading. The test compares the complete file before and after
 saving and verifies that the policy and actions stay byte-for-byte intact.
 
 For the live Qt runs, a separate copy adds a test-only lifespan hook.
-The [observer](native_expense_runtime.py) uses Qt keyboard events and
+The observer (`7d29a570:designer/research/acceptance/native_expense_runtime.py`) uses Qt keyboard events and
 checks visible results, input focus, error descriptions and table cells.
 The web checks use HTTP against a fresh loopback worker. No browser
 automation or desktop session is required.

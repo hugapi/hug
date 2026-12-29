@@ -40,19 +40,29 @@ def reviewed_library(root, target, review, types):
 
     module, name = _library._selection(target)
     base = Path(root).resolve(strict=True)
-    data = _catalog(target, root=base)
-    if (
-        not review
-        or data["target"] != target
-        or data["module"] != module
-        or data["function"] != name
-        or data["kind"] not in ("project", "stdlib", "installed")
-    ):
-        raise ValueError
-    (entry,) = (c for c in data["callables"] if c["name"] == name)
+    scoped = review and review.startswith("project:")
+    if scoped:
+        if types or base != Path.cwd().resolve():
+            raise ValueError
+        data = catalog(module)
+        review = review.removeprefix("project:")
+        (entry,) = (c for c in data["callables"] if c["name"] == name)
+        if not review or entry.get("alias_form") is not True:
+            raise ValueError
+    else:
+        data = _catalog(target, root=base)
+        if (
+            not review
+            or data["target"] != target
+            or data["module"] != module
+            or data["function"] != name
+            or data["kind"] not in ("project", "stdlib", "installed")
+        ):
+            raise ValueError
+        (entry,) = (c for c in data["callables"] if c["name"] == name)
     if entry.get("review") != review:
         raise ValueError
-    if entry.get("requires_own_interface") is not False:
+    if entry.get("requires_own_interface", False if scoped else None) is not False:
         raise PermissionError
     if data["kind"] == "project":
         _worker._use_live_source(base)

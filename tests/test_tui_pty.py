@@ -228,6 +228,21 @@ def summary():
             self.expect("777")
             self.send("q")
 
+    def test_tuple_editor_submits_typed_items(self):
+        source = """import hug
+@hug.tui()
+def add(values: tuple[int, ...]) -> str:
+    assert type(values) is tuple and all(type(v) is int for v in values)
+    return f"Sum = {sum(values)}"
+"""
+        with self.launch("app.py", source):
+            self.expect("Add")
+            self.send("\t\r")
+            self.expect("Add item")
+            self.send("\r935\r\t\t\r\t\t\r")
+            self.expect("Sum = 935")
+            self.send("q")
+
     def test_market_table_and_filtered_export(self):
         market = Path(__file__).resolve().parents[1] / "examples/data_explorer"
         files = {

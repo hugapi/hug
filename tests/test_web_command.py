@@ -29,9 +29,7 @@ class WebCommand(unittest.TestCase):
         self.root = Path(
             self.enterContext(tempfile.TemporaryDirectory(prefix="hug web "))
         )
-        self.env = dict(
-            os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
-        )
+        self.env = dict(os.environ, HUG_PYTHON=sys.executable)
 
     @contextmanager
     def launch(self, *args, start="/"):

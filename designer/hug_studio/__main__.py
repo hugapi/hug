@@ -62,23 +62,9 @@ def main():
         if args[:1] == ["--surface"]:
             sys.exit("Use the Flutter Studio wheel or hug design surface.json --web.")
         check_native(binary, args)
-        try:
-            from hug.rendering import form_widget, page_widget
-
-            from .desktop import run
-        except (ImportError, OSError):
-            sys.exit(
-                'Native hug studio needs matching desktop packages. Install "hug-studio[native]" with the matching hug wheel, or select hug design --web.'
-            )
-        if not callable(form_widget) or not callable(page_widget):
-            sys.exit("Reinstall matching hug and hug-studio desktop builds.")
-        if sys.platform.startswith("linux") and not any(
-            os.getenv(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
-        ):
-            sys.exit(
-                "No desktop display found. Start hug design in a desktop session or use hug design --web."
-            )
-        sys.exit(run(binary, args))
+        sys.exit(
+            "This editor wheel supports hug design --web. Install the matching Flutter studio bundle for desktop editing."
+        )
     from .panels import snapshot
 
     # Pass a bounded snapshot through stdin, keeping project data and wheel

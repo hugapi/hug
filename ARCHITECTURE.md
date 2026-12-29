@@ -66,7 +66,7 @@ An explicit `hug test TARGET --interfaces` case runs once per named adapter
 in a fresh process. The launcher checks the requested UI runtimes before
 importing project code. Only form cases get the same bounded presentation
 snapshot beside their copy of the script. The native path submits through
-Qt and the compiled form plan. The browser path intercepts the form in a
+the Flutter runtime and the compiled form plan. The browser path intercepts the form in a
 headless browser and runs the in-memory Rust router. Neither adapter needs
 a running service. Ordinary Python may still access external resources.
 The case review binds the effective extension selection in the working
@@ -89,9 +89,9 @@ Both `--no-open` and `--preview` retain browser function selection
 when no renderer is specified. A named ordinary function needs
 neither registration nor a choice of renderer.
 
-`hug ui --native board.py` builds Qt Widgets in the project interpreter.
+`hug ui --native board.py` opens a Flutter desktop window with a private pipe to Python.
 It uses the same Python callables and Rust binding checks as the browser.
-Qt owns keyboard focus, dialogs, widget state and navigation. The desktop
+Flutter owns keyboard focus, dialogs, widget state and navigation. The desktop
 has no browser session to inherit. Protected pages require an explicit
 sign-in and fresh authorization on subsequent reads and actions. Keep
 resource arguments bound to the action and out of editable controls.
