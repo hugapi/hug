@@ -1,0 +1,238 @@
+{
+  "0": {
+    "purpose": "Give each numbered proposal one canonical entry with its type and decision status.",
+    "next": "Regenerate the index from the pinned files and check that category links add no duplicate entries."
+  },
+  "1": {
+    "purpose": "Define how contributors propose, revise and record architectural decisions.",
+    "next": "Trace one amendment through its header, index entry and related proposals, checking governance in force separately from acceptance."
+  },
+  "2": {
+    "purpose": "Keep interfaces independently testable inside one Rust workspace.",
+    "next": "Inspect the headless dependency graph and run CLI help without installing any optional renderer."
+  },
+  "3": {
+    "purpose": "Let explicit providers supply trusted dependencies outside the caller’s input fields.",
+    "next": "Try supplying a provider by keyword, then raise inside a permitted call and check that cleanup runs once."
+  },
+  "4": {
+    "purpose": "Map Python names consistently to the conventions of each external interface.",
+    "next": "Give two parameters the same external spelling and check that the adapter reports both names before dispatch."
+  },
+  "5": {
+    "purpose": "Use ordinary Python annotations to explain accepted inputs and convert submitted values.",
+    "next": "Compare generated help for an annotated integer with the value Python receives and the error for invalid text."
+  },
+  "6": {
+    "purpose": "Apply interface defaults only when the caller omits an argument.",
+    "next": "Compare omission with explicit null, false, zero and empty text through each adapter using compatible parameter types."
+  },
+  "7": {
+    "purpose": "Make example execution a deliberate test with isolated fixtures.",
+    "next": "Build docs for a function that records entry, then select one example and check that only the isolated run records a call."
+  },
+  "8": {
+    "purpose": "Keep Python and Rust changes readable using each language’s conventions.",
+    "next": "Run formatting and lint checks on a mixed change and ask a reviewer to locate the application rule in the diff."
+  },
+  "9": {
+    "purpose": "Make deadlines and retry decisions explicit when an operation may already have taken effect.",
+    "next": "Drop the response after a write and check for an unknown outcome and exactly one stored change after timeout."
+  },
+  "10": {
+    "purpose": "Make final routes visible and unambiguous even when names gain prefixes or suffixes.",
+    "next": "Compare the route snapshot with registered paths and check that duplicate final bindings prevent startup."
+  },
+  "11": {
+    "purpose": "Set standards for participation and explain how maintainers handle conduct concerns.",
+    "next": "Follow the contributor guide to the published reporting instructions and review the contact and confidentiality guidance without sending a report."
+  },
+  "20": {
+    "purpose": "Favor familiar Python and keep consequential choices visible to the reader.",
+    "next": "Ask a Python reader new to Hug to identify the inputs, output and side effects of an exported operation."
+  },
+  "257": {
+    "purpose": "Turn docstrings into useful public references without executing application code.",
+    "next": "Build documentation for a module with a private helper and an import marker, then check the search index and marker."
+  },
+  "300": {
+    "purpose": "Set Hug 3 milestones from the first ordinary function through a working application.",
+    "next": "Observe first-time users on desktop and web separately and record time to first result, corrections and the next edit."
+  },
+  "301": {
+    "purpose": "Help reviewers see which rules, permissions and effects a software change alters.",
+    "next": "Give a reviewer a generated approval change with a planted error and record which affected interfaces and private inputs they identify."
+  },
+  "302": {
+    "purpose": "Keep static tooling in Rust and give trusted Python execution an explicit lifecycle.",
+    "next": "Restart a worker during a write and check that old references expire and recovery never repeats the write automatically."
+  },
+  "303": {
+    "purpose": "Resolve a named function consistently across local tools without importing the project.",
+    "next": "Rename the source file, then add a second matching function and check for an ambiguity diagnostic with both locations and no import."
+  },
+  "304": {
+    "purpose": "Share one description of a callable’s parameters, defaults and binding rules across adapters.",
+    "next": "Change an adjacent stub and compare the refreshed form, example validation and CLI binding for the same keyword-only argument."
+  },
+  "305": {
+    "purpose": "Explain how Python type evidence becomes a control, a converted value or an input error.",
+    "next": "Compare overload choices with an inferred default in a rendered form and check that each suggestion names its source before selection."
+  },
+  "306": {
+    "purpose": "Make local discovery, inspection and invocation accessible from the native command line.",
+    "next": "Exercise help and completion without Python, then invoke a missing optional host and check stderr, exit status and recovery advice."
+  },
+  "307": {
+    "purpose": "Give a selected function a usable browser form with isolated interaction state.",
+    "next": "Open independent browser contexts, refresh one and confirm that the other cannot submit its private form state."
+  },
+  "308": {
+    "purpose": "Let site authors control URLs, semantic HTML and navigation while embedding selected tools.",
+    "next": "Visit an authored page and its assets without scripts, submit its embedded tool and check that no explorer route was published."
+  },
+  "309": {
+    "purpose": "Compose forms and tables on a page with distinct identities and bounded navigation.",
+    "next": "Page two tables independently, then submit one repeated form and check which record changed and whether both cursors survived."
+  },
+  "310": {
+    "purpose": "Refresh dependent views after a submission while preserving unrelated work.",
+    "next": "Fail the feed read after saving a post and check that refresh preserves a second draft and leaves only one post."
+  },
+  "311": {
+    "purpose": "Give fields, errors, actions and results consistent meaning and accessible defaults.",
+    "next": "Use a keyboard and screen reader in a narrow native window to follow an invalid field to its error and back through correction."
+  },
+  "312": {
+    "purpose": "Keep durable application records independent of transient interface sessions.",
+    "next": "Restart a SQLite-backed board and check that posts retain record identity while an expired session cannot authorize edits."
+  },
+  "313": {
+    "purpose": "Let authors inspect and change inferred interface choices in a safe visual preview.",
+    "next": "Preview a form with an entry marker, edit its source externally and check that preview stays inert and a stale save preserves the edit."
+  },
+  "314": {
+    "purpose": "Bring project guides and generated function references together in searchable offline documentation.",
+    "next": "Build the same guide twice, compare the search indexes and check that a broken edit leaves the last usable site intact."
+  },
+  "315": {
+    "purpose": "Separate startup, sustained capacity and the cost of changing an application in performance comparisons.",
+    "next": "On idle reference hardware, retain raw cold starts and warm throughput samples with a latency budget and result checks."
+  },
+  "316": {
+    "purpose": "Use a small message board to measure how quickly someone can build and later change an application.",
+    "next": "Time an unaided participant from a fixed brief through the first persisted post and a later edit, recording setup separately."
+  },
+  "317": {
+    "purpose": "Separate discoverable names, deliberately published operations and the fields each audience may see.",
+    "next": "Project nested records through HTTP and MCP and check that private fields and session tokens stay absent and getters never run."
+  },
+  "318": {
+    "purpose": "Report application mistakes at the earliest reliable stage with actionable source locations.",
+    "next": "Misspell a form field and compare the diagnostic ID, location and suggested fix in text and JSON with an import marker in place."
+  },
+  "319": {
+    "purpose": "Show how an edit changes the interfaces and data visible to callers.",
+    "next": "Keep the Python signature fixed, change a stub and a public projection, then review the redacted snapshot diff and strict CI result."
+  },
+  "320": {
+    "purpose": "Check one application promise across explicitly selected interfaces with isolated test data.",
+    "next": "Run a shipping case through selected adapters and record real browser, desktop and terminal keyboard interactions separately."
+  },
+  "321": {
+    "purpose": "Distribute a native core and separately installable graphical clients with compatible protocols.",
+    "next": "Install the release wheels offline without a development SDK and compare launch with matching, absent and incompatible clients."
+  },
+  "322": {
+    "purpose": "Keep a single Python file portable with optional inline dependency metadata.",
+    "next": "Copy a script to a clean directory offline and check that a missing dependency is explained without installation or import."
+  },
+  "323": {
+    "purpose": "Attribute application latency and failures to identifiable stages without exposing private values.",
+    "next": "Profile a cold launch and warm calls under overload, checking overlapping spans, refusal counts and redaction of a sentinel input."
+  },
+  "324": {
+    "purpose": "Give editors the same resolver, diagnostics and source locations as the command line.",
+    "next": "Edit an unsaved Unicode buffer, reject stale diagnostics and compare the saved location with CLI output using the experimental editor host."
+  },
+  "325": {
+    "purpose": "Connect ordinary functions to a working page whether authoring starts in code or on a canvas.",
+    "next": "Build the same calculator from both starting points, review each connection and run the saved page outside Studio."
+  },
+  "326": {
+    "purpose": "Offer native and browser applications with shared behavior and independently usable controls.",
+    "next": "Submit and correct the same invalid form in an installed native window and a browser, recording focus and accessible labels on each."
+  },
+  "327": {
+    "purpose": "Use reviewed examples as reusable inputs and independent expectations for forms, docs and tests.",
+    "next": "Change the quote calculation and check that the old expected price fails and remains unchanged until a reviewer approves an edit."
+  },
+  "328": {
+    "purpose": "Explore an existing Python library and deliberately try a selected call without writing a wrapper.",
+    "next": "Replace the selected package after inspection and check that invocation requires fresh origin review and grants no service access."
+  },
+  "329": {
+    "purpose": "Choose useful tools and layout from project contents while respecting explicit selection and visibility.",
+    "next": "Start in an empty folder, add a named tool and a hidden operation, then compare direct selection and automatic navigation after reopening."
+  },
+  "330": {
+    "purpose": "Share Flutter application and Studio rendering across screen sizes while retaining semantic HTML for sites.",
+    "next": "Resize actual desktop and browser windows around a result and check keyboard reachability, clipping and retained input in each host."
+  },
+  "331": {
+    "purpose": "Let a developer stop at a plain function and add concepts only as each change becomes useful.",
+    "next": "Run an unannotated greeting with 007, add and remove a visual customization and confirm the original one-call path still works."
+  },
+  "332": {
+    "purpose": "Express general application rules explicitly and enforce them at the declared boundary.",
+    "next": "Compare a declared weight bound with a sample value, then violate a postcondition and check that the invalid result is withheld."
+  },
+  "333": {
+    "purpose": "Keep a saved Python application editable across repeated transitions between source and Studio.",
+    "next": "Save a canvas edit, change the Python externally, exercise conflict recovery and undo, then reopen with matching Core and Studio readers."
+  },
+  "334": {
+    "purpose": "Let a local journal grow into a shared or replicated store with explicit conflict handling.",
+    "next": "Interrupt a replica upgrade with pending edits and check that recovery preserves operation IDs and exposes conflicting revisions for review."
+  },
+  "335": {
+    "purpose": "Give dataclass records stable identities and explicit relationships with scoped access.",
+    "next": "Withdraw access to a linked record between selection and commit and check atomic refusal on both memory and SQLite providers."
+  },
+  "336": {
+    "purpose": "Make ordinary functions usable as keyboard-driven terminal applications without a graphical installation.",
+    "next": "In a pseudo-terminal, type shortcut characters into search, resize during approval, cancel and check focus, revocation and shell restoration."
+  },
+  "executable-hope-verification": {
+    "purpose": "Trace a proposal requirement to a named check and a reproducible observation of specific inputs.",
+    "next": "Change a mapped source after a passing run, compare against the baseline and verify that only affected checks need fresh evidence."
+  },
+  "interactive-python-objects": {
+    "purpose": "Retain a live Python receiver for deliberate inspection, mutation and reuse within one workspace.",
+    "next": "Compare a rejected argument with a method that mutates before raising, then reset and check that old aliases cannot be reused."
+  },
+  "mcp-interfaces": {
+    "purpose": "Expose selected operations as MCP tools with explicit input, result and access boundaries.",
+    "next": "Specify how an actor-aware host rechecks membership after listing and test revocation before a listed tool is called."
+  },
+  "python-operation-export": {
+    "purpose": "Turn selected session operations and their data dependencies into editable, independent Python.",
+    "next": "Replay an exported image resize with edited dimensions in a fresh interpreter and check that a stopped write cannot enter the export."
+  },
+  "standalone-application-distribution": {
+    "purpose": "Deliver a runnable application to a recipient without a development environment.",
+    "next": "Launch offline on a clean recipient machine, interrupt an upgrade and verify recovery of both the previous launcher and saved data."
+  },
+  "shared-private-applications": {
+    "purpose": "Let several people work against one private store with individual sessions and revision checks.",
+    "next": "Have two members edit one note from the same revision and check that the stale save preserves the first correction and the second draft."
+  },
+  "time-in-applications": {
+    "purpose": "Distinguish local calendar choices from recorded instants and their presentation in a time zone.",
+    "next": "Switch display zones after a failed submission and check that the chosen local date and original event instant both survive correction."
+  },
+  "independent-execution-and-interaction": {
+    "purpose": "Choose where a calculation runs independently of the interface used to request it.",
+    "next": "Switch execution destinations with a live receiver and check that the old reference is refused without replaying the operation locally."
+  }
+}

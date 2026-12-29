@@ -89,6 +89,51 @@ class Evidence(unittest.TestCase):
     def state(self, *args, **kwargs):
         return self.check(*args, **kwargs)["requirements"][0]["state"]
 
+    def test_repository_guide_covers_canonical_proposals(self):
+        data = SCRIPT.parent / "hope"
+        inventory = json.loads((data / "inventory.json").read_text())
+        guide = json.loads((data / "guide.json").read_text())
+        self.assertEqual(guide.keys(), inventory.keys())
+        for field in ("purpose", "next"):
+            texts = {entry[field].strip() for entry in guide.values()}
+            self.assertNotIn("", texts)
+            self.assertEqual(len(texts), len(inventory))
+
+    def test_optional_guide_is_display_only(self):
+        before = self.check("--verify")
+        self.assertEqual(before.pop("guide"), {})
+        entry = {"purpose": "Explain <calls>", "next": "Compare A & B"}
+        path = self.data / "guide.json"
+        path.write_text(json.dumps({"328": entry}))
+        after = self.check("--html", "--hope", "328")
+        self.assertEqual(after.pop("guide"), {"328": entry})
+        self.assertEqual(after, before)
+        page = (self.root / "target/hope/index.html").read_text()
+        self.assertIn("Explain &lt;calls&gt;", page)
+        self.assertIn("Suggested next step</b> · Compare A &amp; B", page)
+        path.write_text(json.dumps({"328": dict(entry, next="Try again")}))
+        self.assertFalse(self.check("--changed")["requirements"])
+        self.assertEqual(self.state(), "Verified")
+        (self.data / "requirements.json").write_text("[]")
+        report = self.check("--html")
+        self.assertEqual(report["unmapped"], ["328"])
+        self.assertEqual(report["summary"], {})
+        self.assertIn("Try again", (self.root / "target/hope/index.html").read_text())
+
+    def test_guide_rejects_unknown_or_incomplete_entries(self):
+        entry = {"purpose": "Explain calls", "next": "Compare results"}
+        for key, value in [("329", entry), ("328", dict(entry, next=" "))]:
+            (self.data / "guide.json").write_text(json.dumps({key: value}))
+            result = subprocess.run(
+                [sys.executable, "-I", "tools/hope_status.py"],
+                check=False,
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(f"Invalid proposal guide entry for {key}", result.stderr)
+
     def test_failure_skip_missing_and_restoration(self):
         self.assertEqual(self.state(), "Missing evidence")
         report = self.check("--verify")
@@ -184,6 +229,21 @@ class Evidence(unittest.TestCase):
         self.assertEqual(fresh["summary"], {"Verified": 1})
         self.assertEqual(fresh["requirements"][0]["change"], "Inputs changed")
         self.assertFalse(self.check("--changed")["requirements"])
+
+    def test_receipt_identifies_verifier_at_startup(self):
+        import hashlib
+
+        script = self.root / "tools/hope_status.py"
+        original = hashlib.sha256(script.read_bytes()).hexdigest()
+        self.impl.write_text(
+            "with open('tools/hope_status.py', 'a') as script:\n"
+            "    script.write('# replacement during execution\\n')\n"
+            "def double(x): return x*2\n"
+        )
+        row = self.check("--verify")["requirements"][0]
+        self.assertEqual(row["state"], "Verified")
+        self.assertEqual(row["receipt"]["verifier_sha256"], original)
+        self.assertEqual(self.state("--changed"), "Stale evidence")
 
     def test_bad_reference(self):
         self.row["section"] = "not a heading"

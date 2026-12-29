@@ -969,9 +969,16 @@ def dashboard(report, args):
             else f'<p class="risk"><b>{escape(decision["priority"])} · Design conflict</b> {escape(decision["conflict"])} {escape(decision["decision"])}</p>'
         )
         title = escape(proposal["title"])
+        guide = report["guide"].get(key)
+        context = (
+            f"<p>{escape(guide['purpose'])}<br><b>Suggested next step</b> · {escape(guide['next'])}</p>"
+            if guide
+            else ""
+        )
         label = f"HOPE {key}" if key.isdigit() else "Draft · 9999"
         gaps = len(coverage["unmapped_sections"])
         sections.append(f"""<section data-number="{key if key.isdigit() else "9999"}"><header><h2>{label} · {title}</h2>
+{context}
 {escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapping"]} mapping · {coverage["mapped"]} mapped · {gaps} heading{"s" if gaps != 1 else ""} without mappings
 <br>{sum(v for k, v in coverage["verified_by_suite"].items() if k != "manual")} automated passes · {coverage["verified_by_suite"].get("manual", 0)} manual passes before dashboard filters
 <details><summary>Proposal source and sections without mappings</summary>
@@ -1009,7 +1016,7 @@ section{margin:2rem 0;border-top:2px solid #176569}header{padding-bottom:.7rem}s
 </style><h1>Hug · HOPE evidence</h1>"""
         + f"""
 <p>{totals["accepted"]} accepted proposals · {totals["drafts"]} working drafts · {totals["mapped"]} proposals with at least one mapping</p>
-<p>Coverage is partial. Section gaps are reading prompts. No total number of obligations is assumed.
+<p>Coverage is partial. Suggested next steps and section gaps are reading prompts. No total number of obligations is assumed.
 Verification applies to each selected behavior and its recorded environment.</p>
 <p>{counts}</p><p>{("Removed since baseline · " + (removed or "none")) if args.baseline else "Use --baseline to compare changes."}</p>
 <nav aria-label="Filter evidence"><label>Search proposals and checks<input type=search id=q placeholder="328, title or test"></label>
@@ -1117,7 +1124,11 @@ def main():
         action="store_true",
         help="Run selected tests in this trusted checkout",
     )
-    p.add_argument("--all", action="store_true", help="Show all proposals (default)")
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="Include proposal guidance with the selected checks",
+    )
     p.add_argument(
         "--changed",
         action="store_true",
@@ -1218,6 +1229,14 @@ def main():
     )
     if decisions.keys() - inventory.keys():
         p.error("Design decision references an unknown proposal")
+    # Editorial guidance stays outside requirement fingerprints and observations.
+    guide_path = DATA / "guide.json"
+    guide = read(guide_path) if guide_path.exists() else {}
+    if not isinstance(guide, dict):
+        p.error("Expected a proposal guide keyed by proposal identity")
+    for key, entry in guide.items():
+        if key not in inventory or not nonempty(entry, "purpose", "next"):
+            p.error(f"Invalid proposal guide entry for {key}")
     rows = []
     failed = False
     seen = set()
@@ -1354,6 +1373,7 @@ def main():
             "mapped": len({r["hope"] for r in mappings}),
         },
         "decisions": decisions,
+        "guide": guide,
         "coverage": coverage,
         "proposals": dict(
             sorted(
@@ -1383,6 +1403,15 @@ def main():
     if args.json:
         print(encode(report))
     else:
+        if args.hope or args.all:
+            for key, proposal in report["proposals"].items():
+                if key not in guide or (args.hope and key not in args.hope):
+                    continue
+                if coverage[key]["mapped"] and not coverage[key]["selection"]:
+                    continue
+                print(key, proposal["title"], "·", proposal["status"])
+                print("   ", guide[key]["purpose"])
+                print("    Suggested next step ·", guide[key]["next"])
         for r in rows:
             print(r["id"], r["state"], r["change"], r["description"], r["reason"])
             if r["state"] != PASS and r["gap"]:
