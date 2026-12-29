@@ -73,7 +73,7 @@ Mounting HTTP and CLI does not opt anything into MCP, AI or forms.
 | --- | --- |
 | HTTP method decorators | Use `@app.put("/items/{sku}")` or `@app.route("PUT", "/items/{sku}")`. Register HEAD and OPTIONS explicitly. An unavailable verb returns 405 with Allow. |
 | Query, header and cookie annotations | Use `inputs={"version": ("header", "X-Version"), "lang": ("cookie", "Locale"), "dry": ("query", "dry-run")}`. The Python annotations still control conversion. |
-| Body fields | POST, PUT and PATCH take a JSON object of named values. Use the path for required identifiers. Other methods take remaining values in the query. Duplicate scalar sources and invalid fields fail with 400. |
+| Body fields | POST, PUT and PATCH take a JSON object of named values. For a bare model or list use `inputs={"order": ("body", "")}` with [Pydantic](pydantic.md). Use the path for required identifiers. Other methods take remaining values in the query. Duplicate scalar sources and invalid fields fail with 400. |
 | [Response model](https://fastapi.tiangolo.com/tutorial/response-model/) | Annotate a public record. Private fields stay out of results and docs. Use `include` for narrower selection. Check the public representation in tests. |
 | Response status and headers | Declare `status=201`, `response_headers={"Location": "New item URL"}` and return `hug.Response(item, headers={"Location": url})`. Declare alternatives with `responses={404: Problem}`. See [HTTP responses](http-responses.md). |
 | Dependencies | Bind `provide={"_actor": identify}` to a private keyword-only argument. A provider can raise PermissionError. A declared security scheme only documents access. See [provider lifetimes](providers.md). |

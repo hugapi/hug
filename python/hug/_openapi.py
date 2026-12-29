@@ -172,10 +172,10 @@ def _document(entries, title, version):
         if entry.kind == "patch":
             from ._registry import UNSET
 
-            fields = op["requestBody"]["content"][_JSON]["schema"]["properties"]
             for name, param in sig.parameters.items():
                 if param.default is UNSET:
-                    fields[name].pop("default", None)
+                    schema = op["requestBody"]["content"][_JSON]["schema"]
+                    schema["properties"][name].pop("default", None)
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:
