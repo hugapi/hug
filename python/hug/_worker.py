@@ -1550,6 +1550,11 @@ def _handler(
 
     def request_context():
         nonlocal codec_context
+        if binding and binding.kind in ("stream", "page", "ui"):
+            raise ValueError(
+                "Streams, pages and HTTP forms cannot supply request context to converters. "
+                "Use a plain input type and an explicit provider."
+            )
         if codec_context is None:
             codec_context = ContextVar("hug_codec_context", default=None)
         return codec_context

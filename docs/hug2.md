@@ -81,7 +81,8 @@ the same operation share its invocation context, including converters inside
 `Chain`, `Nullable`, `multi`, delimited lists and `Annotated`. Every ordinary
 HTTP operation runs the declaring module's context hooks, even without a
 directive. Streams, pages and HTTP forms cannot share module context
-hooks. Give these routes their own module and explicit providers so that
+hooks or supply HTTP request context to converters. Give these routes
+plain inputs, their own module and explicit providers so that
 permission and cleanup cover their full lifetime. A subclass overriding
 a converter with contextual items must accept and forward `context=`.
 Local converters propagate context through list, tuple, set and dictionary

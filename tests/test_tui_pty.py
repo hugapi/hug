@@ -292,7 +292,11 @@ def quote(weight: int):
     def test_small_launcher_discards_only_the_form_after_confirmation(self):
         with self.launch("html.escape") as (process, slave):
             self.expect("Run html.escape")
-            self.send("\rTea & Cake\rwr")
+            self.send("\rTea & Cake\rw")
+            # During slow workspace startup the terminal listens for cancellation.
+            # Submit only after the workspace has rendered its actions.
+            self.expect("Operation history")
+            self.send("r")
             self.expect("Type yes")
             self.send(" yes\r")
             self.expect("Tea &amp; Cake")

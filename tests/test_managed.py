@@ -264,6 +264,37 @@ def actor(request):
                 ):
                     self.fail("Module policy must not be skipped")
 
+    def test_contextual_inputs_require_request_metadata(self):
+        for route in ("stream", "page", "ui"):
+            for annotation in ("Row", "offset"):
+                mod = ModuleType("contextual_inputs")
+                with (
+                    self.subTest(route=route, annotation=annotation),
+                    patch.dict(sys.modules, {mod.__name__: mod}),
+                ):
+                    exec(  # noqa: S102 - isolated registrations
+                        f"""import hug
+from dataclasses import dataclass
+from typing import Iterator
+@hug.type(accept_context=True)
+def offset(value,context):return value
+@dataclass
+class Row:
+    amount:offset
+@hug.{route}("/sample")
+def sample(item:{annotation}):
+    raise AssertionError
+""",
+                        vars(mod),
+                    )
+                    with (
+                        self.assertRaisesRegex(
+                            ValueError, "cannot supply request context"
+                        ),
+                        hug.TestClient(mod),
+                    ):
+                        self.fail("Reject incompatible input before dispatch")
+
     def test_converter_override(self):
         app = hug.Group()
 
