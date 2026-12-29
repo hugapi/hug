@@ -84,6 +84,7 @@ jobs:
           python -m pip install ./designer ./examples/unique/plugins playwright starlette uvicorn pexpect
           python -m playwright install --with-deps chromium
           python -I -m unittest discover -s tests -p test_surface_inference.py
+          python -I -m unittest discover -s .github/scripts -p test_surface_hosts.py
           python -I -m unittest discover -s designer/tests -p test_surface_session.py
           root=$PWD
           cd "$(mktemp -d)"
@@ -126,6 +127,11 @@ jobs:
       - name: Check desktop installer
         if: matrix.target == 'linux' || matrix.target == 'windows' || matrix.target == 'macos'
         run: python -c "from pathlib import Path; import json; root=Path('trial'); p=root/json.loads((root/'build.json').read_text())['installer']; assert p.is_file() and p.stat().st_size"
+      - name: Install Canvas, launch it, upgrade and restore the previous build
+        if: matrix.target == 'windows' || matrix.target == 'macos' || matrix.target == 'ios'
+        env:
+          HUG_HOSTED_RUNNER: ${{ runner.environment }}
+        run: python -I .github/scripts/surface_hosts.py ${{ matrix.target }}
       - name: Compile the installed Swift and Dart plugin in an unsigned iOS app
         if: matrix.target == 'ios'
         shell: bash

@@ -1,0 +1,231 @@
+"""Exercise packaged Canvas on disposable GitHub-hosted runners only."""
+
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+APP = "org.hugtrial.canvas"
+BOARD = Path("hug/canvas/trip.json")
+MARKER = b'[{"title":"Retained card","detail":"Host trial","x":22,"y":31}]'
+
+
+def run(*args, cwd=None):
+    subprocess.run(args, check=True, cwd=cwd, timeout=1200)
+
+
+def verify_document(bundle, expected):
+    assets = {
+        p.resolve()
+        for p in bundle.rglob("surface.json")
+        if p.parent.name == "flutter_assets"
+    }
+    if len(assets) != 1 or json.loads(assets.pop().read_bytes()) != expected:
+        raise RuntimeError(
+            "The installed Flutter document differs from the requested build"
+        )
+
+
+def retained(file, first=False):
+    if first:
+        # Flutter must have reached its application storage initialization.
+        # Never create the parent on its behalf or overwrite an existing record.
+        with file.open("xb") as stream:
+            stream.write(MARKER)
+    if file.read_bytes() != MARKER:
+        raise RuntimeError("The installed application changed the previous board")
+
+
+def desktop(platform, first, second):
+    windows = platform == "windows"
+    if windows:
+        home = Path(os.environ["LOCALAPPDATA"])
+        bundle = home / "Programs" / APP
+        executable = bundle / "canvas.exe"
+        locations = [home / BOARD]
+    else:
+        name = Path(json.loads((first / "build.json").read_bytes())["artifact"]).name
+        if name.lower() != "canvas.app":
+            raise RuntimeError("Unexpected application bundle")
+        bundle = Path("/Applications") / name
+        support = Path("Library/Application Support") / BOARD
+        locations = [
+            Path.home() / support,
+            Path.home() / "Library/Containers" / APP / "Data" / support,
+        ]
+    if bundle.exists() or any(path.parent.exists() for path in locations):
+        raise RuntimeError("Expected an unused Canvas installation and profile")
+
+    board = None
+    for index, root in enumerate([first, second, first]):
+        receipt = json.loads((root / "build.json").read_bytes())
+        version = 2 if index == 1 else 1
+        suffix = "exe" if windows else "pkg"
+        installer = root / f"canvas-{version}.{suffix}"
+        if (
+            receipt["installer"] != installer.name
+            or receipt["appId"] != APP
+            or receipt["platform"] != platform
+        ):
+            raise RuntimeError("Unexpected installation receipt")
+        if board is not None:
+            retained(board)
+        if windows:
+            run(
+                installer,
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                f"/DIR={bundle}",
+            )
+        else:
+            run(
+                "/usr/bin/sudo",
+                "-n",
+                "/usr/sbin/installer",
+                "-pkg",
+                installer,
+                "-target",
+                "/",
+            )
+            info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+            if info["CFBundleIdentifier"] != APP:
+                raise RuntimeError("Unexpected installed bundle identifier")
+            executable = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
+        verify_document(bundle, json.loads((root / "runner/surface.json").read_bytes()))
+        if board is not None:
+            retained(board)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV", "HUG_"))
+        }
+        env["PATH"] = ""
+        with subprocess.Popen([executable], cwd=bundle, env=env) as process:
+            try:
+                time.sleep(8)
+                if process.poll() is not None:
+                    raise RuntimeError(
+                        f"Canvas exited during launch ({process.returncode})"
+                    )
+                if not index:
+                    (board,) = [path for path in locations if path.parent.is_dir()]
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=20)
+        retained(board, first=index == 0)
+        print(
+            f"{platform} build {version} launched, packaged document and retained board verified"
+        )
+
+
+def sim(*args):
+    return subprocess.check_output(
+        ["xcrun", "simctl", *args], text=True, timeout=300
+    ).strip()
+
+
+@contextmanager
+def simulator():
+    devices = json.loads(sim("list", "devices", "available", "--json"))["devices"]
+    models = [
+        (runtime, d["deviceTypeIdentifier"])
+        for runtime, devices_for_runtime in devices.items()
+        if ".iOS-" in runtime
+        for d in devices_for_runtime
+        if "iPhone-" in d.get("deviceTypeIdentifier", "")
+    ]
+    if not models:
+        raise RuntimeError("A provisioned iPhone simulator runtime is required")
+    runtime, model = models[-1]
+    device = sim("create", "Canvas CI", model, runtime)
+    try:
+        sim("bootstatus", device, "-b")
+        yield device
+    finally:
+        try:
+            sim("shutdown", device)
+        finally:
+            sim("delete", device)
+
+
+def ios(first, second):
+    # An unsigned device .app cannot run in the simulator. Preserve it.
+    for version, root in enumerate([first, second], 1):
+        runner = root / "runner"
+        run(
+            "flutter",
+            "build",
+            "ios",
+            "--simulator",
+            "--debug",
+            "--no-pub",
+            f"--build-number={version}",
+            cwd=runner,
+        )
+    with simulator() as device:
+        for index, root in enumerate([first, second, first]):
+            (bundle,) = (root / "runner/build/ios/iphonesimulator").glob("*.app")
+            sim("install", device, str(bundle))
+            installed = Path(sim("get_app_container", device, APP, "app"))
+            verify_document(
+                installed, json.loads((root / "runner/surface.json").read_bytes())
+            )
+            # Simulator upgrades can relocate the data container.
+            board = (
+                Path(sim("get_app_container", device, APP, "data"))
+                / "Library/Application Support"
+                / BOARD
+            )
+            if index:
+                retained(board)
+            sim("launch", device, APP)
+            time.sleep(8)
+            sim("terminate", device, APP)
+            retained(board, first=index == 0)
+            print(f"Simulator installation {index + 1} launched and board verified")
+
+
+def main(platform):
+    expected = {"windows": "win32", "macos": "darwin", "ios": "darwin"}
+    if (
+        os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("HUG_HOSTED_RUNNER") != "github-hosted"
+        or sys.platform != expected[platform]
+    ):
+        raise RuntimeError(
+            "This installation trial requires a disposable hosted runner"
+        )
+    first = Path("trial").resolve(strict=True)
+    second = Path("upgrade").absolute()
+    source = Path("canvas-update")
+    shutil.copytree("examples/unique/canvas", source)
+    document = source / "surface.json"
+    model = json.loads(document.read_bytes())
+    model["title"] = "Field trip revision two"
+    document.write_text(json.dumps(model), encoding="utf-8")
+    run(
+        "hug",
+        "build",
+        source,
+        "--platform",
+        platform,
+        "--output",
+        second,
+        "--build-number",
+        "2",
+    )
+    if platform == "ios":
+        ios(first, second)
+    else:
+        desktop(platform, first, second)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

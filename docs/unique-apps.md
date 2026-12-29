@@ -73,10 +73,11 @@ installation remain open.
 Use `hug build . --platform web --output NEW_DIRECTORY` for static files.
 For native Flutter, select linux, windows, macos, android or ios on an
 appropriate build host. Native supports text, headings, rows, columns, the
-board, notebook, calculation, illustrated stories, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
+board, notebook, calculation, illustrated stories, bundled album, forms,
+registers, feeds and reviewed Dart widgets with text fallback.
 Use a cached Flutter 3.50.1 SDK, the host toolchain and an isolated HOME.
-The manual CI matrix builds Canvas, checks for output and never distributes
-it. It has not run on hosted runners. Offline pub resolution requires a
+The manual CI matrix builds Canvas and checks local artifacts without
+distributing them. It has not run on hosted runners. Offline pub resolution requires a
 previously populated cache. Builds are not byte-for-byte reproducible.
 
 Linux emits a tarball with the Flutter runtime, data, executable and
@@ -834,3 +835,30 @@ def estimate(paper: Literal["Matte", "Satin"] = "Matte"):
 Use `hug inspect quote.py:estimate --surface` for an inert review. Run
 `python -I browser_tests/unique_projection.py "$RUN/projection"` for the
 installed preview and a separately bound ASGI action.
+
+### Review and host checks after the journal upgrade
+
+Review through 56883e63 confirmed the register now checks for stale
+snapshots before posting, keeps an accepted but unsaved row visible,
+clears successful drafts and hides the balance on unreadable data.
+Build 2 upgraded over the original Ledger APK on the isolated x86-64
+emulator. Glaze remained. Adding Ribbon for $2.50 and pressing Record
+again made one request. Both rows and the $1,183.75 balance reopened
+offline. The original save confirmation lingered beside required-field
+errors. The follow-up clears feedback on validation failure or local
+history operations. It also rejects nonprintable and replacement
+characters in choice values. A confirmed but unsaved row is in memory
+only. Copy it before closing the application.
+
+The manually dispatched surface-build workflow includes an installation
+trial restricted to disposable hosted runners. On Windows and macOS it
+checks the installed document and launches the installed executable with
+an empty PATH. It seeds a fictional board in the application-created
+profile, installs a changed document, then reinstalls the first build.
+The iOS job builds separate debug simulator applications, creates a
+disposable simulator and uses the same board-retention checks. The
+unsigned device build is separate. The checks exercise file retention
+and process startup. They do not establish UI correctness, a clean OS
+without Python, production signing, or compatibility with physical phones.
+These three host trials have not run. Do not run the installers on a
+personal machine for this rehearsal.
