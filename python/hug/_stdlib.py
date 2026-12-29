@@ -395,7 +395,7 @@ def _differences(source, stub):
         yield "return"
 
 
-def _url_constructor(node, classes, cls):
+def _url_result(node, classes, cls, found):
     """Bind the bundled NamedTuple's AnyStr to its concrete URL result type."""
     if node.name not in _URL_RESULTS or len(node.bases) != 2:
         return
@@ -422,6 +422,52 @@ def _url_constructor(node, classes, cls):
     ):
         return
     _record_constructor(parent, cls, base.slice)
+
+    # Only the bundled network-location mixin supplies these read-only
+    # properties. Do not generalize this to arbitrary multiple inheritance.
+    if family == "DefragResult" or not cls["signature"] or node.name not in found:
+        return
+    bridge = classes.get(_text(mixin))
+    owner = classes.get("_NetlocResultMixinBase")
+    if (
+        not bridge
+        or not owner
+        or not owner.lineno < bridge.lineno < node.lineno
+        or any(c.decorator_list or c.keywords for c in (bridge, owner))
+        or [_text(b) for b in owner.bases] != ["Generic[AnyStr]"]
+        or [_text(b) for b in bridge.bases]
+        != [
+            f"{owner.name}[{scalar}]",
+            "_ResultMixinBytes" if binary else "_ResultMixinStr",
+        ]
+        or [_text(n) for n in bridge.body] != ["__slots__ = ()"]
+    ):
+        return
+    fields = {p["name"] for p in cls["parameters"]}
+    for fn in owner.body:
+        if (
+            not isinstance(fn, ast.FunctionDef)
+            or fn.name not in {"hostname", "port"}
+            or fn.name in fields
+            or [_text(d) for d in fn.decorator_list] != ["property"]
+            or _text(fn.args) != "self"
+            or _text(fn.returns)
+            != ("AnyStr | None" if fn.name == "hostname" else "int | None")
+        ):
+            continue
+        name = f"{node.name}.{fn.name}"
+        members, _ = _declarations([fn], "typeshed", node.name + ".")
+        symbol = members[name]
+        symbol["method_owner"] = owner.name
+        if not symbol["doc"]:
+            symbol["doc"] = (
+                "The host without the port, or None if absent. No DNS lookup is needed."
+                if fn.name == "hostname"
+                else "The explicit port, or None if absent. Reading an invalid port raises ValueError."
+            )
+        for key in ("signature", "returns"):
+            symbol[key] = symbol[key].replace("AnyStr", scalar)
+        found[name] = symbol
 
 
 def _record_constructor(parent, cls, scalar=None):
@@ -524,7 +570,7 @@ def _constructors(item, tree, found, provenance):
             continue
         if len(node.bases) > 1:
             if provenance == "typeshed" and item["name"] == "urllib.parse":
-                _url_constructor(node, classes, cls)
+                _url_result(node, classes, cls, found)
             continue
         if any(
             isinstance(n, ast.Assign | ast.AnnAssign)
