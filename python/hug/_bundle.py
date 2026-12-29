@@ -273,7 +273,12 @@ def _install(args):
     if not wheels and args.accept_wheels:
         raise ValueError("Only standalone bundles contain wheels")
     destination = args.to or Path(name)
-    destination.mkdir(mode=0o700)
+    try:
+        destination.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ValueError(
+            f"{error.filename!a} already exists. Use --to with a new directory name"
+        ) from error
     try:
         executable = (
             _standalone.install(destination, wheels) if wheels else Path(sys.executable)

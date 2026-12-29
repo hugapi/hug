@@ -156,6 +156,7 @@ executable, Flutter SDK, checkout or external network. This verifies one
 system configuration. Other wheels can depend on additional system libraries
 or fixed paths. The [wheel archive](#offline-linux-recipient) below is a
 different option for recipients with an installed Python.
+If a transfer stops, follow the [recovery steps](#recover-after-an-interruption).
 
 ### Send a function saved from an object session
 
@@ -253,6 +254,31 @@ If you already have trusted Hug, replace `./calculate_shipping.hug-installer`
 with `hug` in both install commands. Without `--accept-wheels`, installation
 stops before creating the directory. Request a source bundle if you want
 to manage the environment yourself.
+
+### Recover after an interruption
+
+1. Leave the incomplete folder alone. Keep the working version in place
+   and close the app. Back up your edits, exports and any separate app data
+   before trying the new version.
+2. Choose an unused name beside the working folder. For a **folder with
+   Python included**, unpack the whole verified delivery again under that
+   name, preserving permissions and links. For an **offline wheel archive**,
+   repeat the checks above and give the installer a fresh destination.
+   For example, with `Shipping` still working, run these commands one at a
+   time, stopping on any error.
+
+   ```sh
+   ./calculate_shipping.hug-installer install calculate_shipping.hug --accept-wheels --to Shipping-next
+   ./Shipping-next/launch run 10
+   ```
+
+3. Check a known result with the new launcher (`12.5` here). For an app
+   with records, test with a disposable copy first. Confirm data compatibility
+   before using either version with your records.
+4. Only after those checks pass, start using the new launcher
+   (`./Shipping-next/launch`). To go back, close the new app and run the
+   old launcher (`./Shipping/launch`). Recovery is manual. Hug provides no
+   automatic rollback, and switching launchers cannot undo data changes.
 
 ### Decide which dependencies to carry
 

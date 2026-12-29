@@ -132,6 +132,18 @@ class Standalone(unittest.TestCase):
             error="Offline install failed",
         )
         self.assertFalse((self.root / "greet").exists())
+        partial = self.root / "greet" / ".runtime"
+        partial.mkdir(parents=True)
+        marker = partial / "pyvenv.cfg"
+        marker.write_text("interrupted")
+        self.command(
+            "install",
+            self.bundle,
+            "--accept-wheels",
+            helper=True,
+            error="already exists. Use --to",
+        )
+        self.assertEqual(marker.read_text(), "interrupted")
 
     @unittest.skipUnless(
         os.environ.get("HUG_TEST_WHEEL"), "provide a local Linux wheel"
