@@ -484,24 +484,36 @@ def check_cancelled():
 
 
 def progress(value, message=""):
-    """Emit a fraction or wrap a sized iterable, counting completed items."""
+    """Emit a fraction or count completed items. Unsized inputs finish at exhaustion."""
     check_cancelled()
-    if isinstance(value, (float, int)):
-        if not 0 <= value <= 1 or not isinstance(message, str):
-            raise ValueError("Expected a fraction in [0, 1] and text")
+    fraction = isinstance(value, (float, int))
+    if not isinstance(message, str) or (fraction and not 0 <= value <= 1):
+        raise ValueError("Expected a fraction in [0, 1] and text")
+    if fraction:
         if sink := _sink.get():
             sink(Progress(float(value), message))
         return
 
     def iterate() -> Iterator:
+        check_cancelled()
         total = len(value) if hasattr(value, "__len__") else None
-        for index, item in enumerate(value, 1):
+        check_cancelled()
+        source = iter(value)
+        completed = 0
+        while True:
+            # Advancing a lazy source may start work before it yields an item.
+            check_cancelled()
+            try:
+                item = next(source)
+            except StopIteration:
+                if not total:
+                    progress(1, message)
+                return
             check_cancelled()
             yield item
             if total:
-                progress(index / total, message)
-        if not total:
-            progress(1, message)
+                completed += 1
+                progress(completed / total, message)
 
     return iterate()
 

@@ -14,17 +14,26 @@ def main():
     ready = Barrier(3, timeout=10)
     resume = Event()
     completed = []
+    second_reads = []
+
+    def partitions(n):
+        yield n
+        second_reads.append(n)
+        yield n
 
     @hug.task()
     @hug.meter_demo()
     def sample(n: int):
-        sample.measure(n, 4)
-        ready.wait()
-        if not resume.wait(10):
-            raise TimeoutError
-        sample.measure(4, 4)
+        total = 0
+        for index, part in enumerate(hug.progress(partitions(n))):
+            total += part
+            if index == 0:
+                sample.measure(part, 4)
+                ready.wait()
+                if not resume.wait(10):
+                    raise TimeoutError
         completed.append(n)
-        return {"public": n * 2, "private": "withheld"}
+        return {"public": total, "private": "withheld"}
 
     def submit(owner, n):
         queue = Queue.provision(f"{owner}.db", principal=owner)
@@ -67,6 +76,7 @@ def main():
             worker.result(timeout=10)
 
     assert first.status() == "cancelled" and completed == [2]
+    assert second_reads == [2], "Cancelled worker consumed another partition"
     assert south.request("south", "result", second.id) == 4
     for job, view, actor, expected in (
         (first, north, "north", [0.25]),

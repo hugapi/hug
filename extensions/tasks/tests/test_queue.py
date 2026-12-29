@@ -47,6 +47,29 @@ class Jobs(unittest.TestCase):
                     list(pool.map(lambda worker: worker.drain(), workers))
                     self.assertEqual(len(calls), expected)
 
+    def test_cancel_before_pulling_another_partition(self):
+        reads = []
+
+        def partitions():
+            for index in range(2):
+                reads.append(index)
+                yield index
+
+        @hug.task(repeatable=True, retries=2)
+        def refresh():
+            for part in hug.progress(partitions()):
+                if part == 0:
+                    future.cancel()
+
+        future = self.q.submit(refresh)
+        self.q.drain()
+        self.assertEqual(future.status(), "cancelled")
+        self.assertEqual(reads, [0])
+        self.assertEqual(
+            [event["kind"] for event in future.progress()],
+            ["queued", "running", "cancel_requested", "cancelled"],
+        )
+
     def test_stack(self):
         self.assertIs(hug.task, hug_tasks.task)
 

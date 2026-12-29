@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from concurrent.futures import CancelledError
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -108,6 +109,96 @@ class Contract(unittest.TestCase):
         self.assertEqual([e.fraction for e in events], [0.5, 1, 1])
         with self.assertRaises(ValueError):
             hug.progress(float("nan"))
+
+    def test_progress_stops_before_pulling_more_input(self):
+        reads = []
+        events = []
+
+        def partitions():
+            for index in range(2):
+                reads.append(index)
+                yield index
+
+        class Sized:
+            def __len__(self):
+                return 2
+
+            def __iter__(self):
+                return partitions()
+
+        cancelled = Event()
+
+        def report(event):
+            events.append(event.fraction)
+            cancelled.set()
+
+        for items in (partitions(), Sized()):
+            reads.clear()
+            events.clear()
+            cancelled.clear()
+            with (
+                self.subTest(items=type(items)),
+                extensions.execution(report, cancelled.is_set),
+            ):
+                stream = hug.progress(items)
+                self.assertEqual(next(stream), 0)
+                if not isinstance(items, Sized):
+                    cancelled.set()
+                with self.assertRaises(CancelledError):
+                    next(stream)
+                self.assertEqual(reads, [0])
+                self.assertEqual(events, [0.5] if isinstance(items, Sized) else [])
+
+    def test_progress_does_not_yield_an_item_cancelled_during_read(self):
+        cancelled = Event()
+        events = []
+
+        def read():
+            cancelled.set()
+            yield 1
+
+        with (
+            extensions.execution(events.append, cancelled.is_set),
+            self.assertRaises(CancelledError),
+        ):
+            next(hug.progress(read()))
+        self.assertEqual(events, [])
+
+    def test_progress_delayed_start_and_input_validation(self):
+        calls = []
+
+        class Source:
+            def __len__(self):
+                calls.append("size")
+                return 1
+
+            def __iter__(self):
+                calls.append("iterate")
+                return iter([1])
+
+        pending = hug.progress(Source())
+        with (
+            extensions.execution(lambda event: None, lambda: True),
+            self.assertRaises(CancelledError),
+        ):
+            next(pending)
+        self.assertEqual(calls, [])
+        with self.assertRaises(ValueError):
+            hug.progress(Source(), object())
+        self.assertEqual(calls, [])
+
+    def test_unsized_progress_reports_only_at_exhaustion(self):
+        events = []
+        with extensions.execution(events.append):
+            iterator = hug.progress(iter([1, 2]), "read")
+            self.assertEqual(next(iterator), 1)
+            self.assertEqual(next(iterator), 2)
+            self.assertEqual(events, [])
+            self.assertEqual(list(iterator), [])
+            self.assertEqual(list(hug.progress([])), [])
+        self.assertEqual(
+            [(e.fraction, e.message) for e in events], [(1, "read"), (1, "")]
+        )
 
     def test_bad_metadata_is_local(self):
         self.write("broken", api=(2, 3))

@@ -102,7 +102,10 @@ can be returned through a form or an HTTP operation. It is a summary.
 A subscribed [MCP client](mcp.md) can also receive increasing progress
 fractions during a call. Use `hug.progress(items)` for a sized iterable
 when each item represents one unit of work. Unsized iterables report
-completion at exhaustion. Avoid secrets in progress messages.
+completion at exhaustion. Hug checks cancellation before pulling each
+item and again before yielding it to the caller. A source already blocked
+inside `next()` must use its own timeout or check cancellation itself.
+Avoid secrets in progress messages.
 
 ## Run the same function as a task
 
