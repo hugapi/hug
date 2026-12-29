@@ -6,6 +6,7 @@ import json
 import math
 import os
 import sqlite3
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -155,17 +156,20 @@ class Queue:
         location.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if location.parent.is_symlink():
             raise ValueError("Choose a private database")
-        os.close(os.open(location, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
-        db = sqlite3.connect(location.as_uri() + "?mode=rw", uri=True)
-        try:
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                if db.execute("select 1 from sqlite_master limit 1").fetchone():
-                    raise ValueError("Expected a fresh database")
-                db.execute("create table queue_principal(principal text not null)")
-                db.execute("insert into queue_principal values(?)", (principal,))
-        finally:
-            db.close()
+        # Publish only a committed binding. A hard link on the same filesystem
+        # is atomic and cannot replace a competing creator or an older store.
+        with tempfile.TemporaryDirectory(dir=location.parent) as folder:
+            pending = Path(folder) / "pending"
+            os.close(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+            db = sqlite3.connect(pending.as_uri() + "?mode=rw", uri=True)
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("create table queue_principal(principal text not null)")
+                    db.execute("insert into queue_principal values(?)", (principal,))
+            finally:
+                db.close()
+            os.link(pending, location)
         return cls(location, principal=principal)
 
     def __init__(self, path=None, *, lease=30, actor="local", principal=None):
@@ -757,7 +761,7 @@ class Queue:
                         continue
                     lost.set()
                     return
-                except CancelledError:
+                except (CancelledError, PermissionError):
                     lost.set()
                     return
 
@@ -792,7 +796,11 @@ class Queue:
                     (row["id"], row["owner"], time.time()),
                 ).fetchone()
                 if current:
-                    self._failure(db, current, lost=not isinstance(error, Exception))
+                    self._failure(
+                        db,
+                        current,
+                        lost=lost.is_set() or not isinstance(error, Exception),
+                    )
             if not isinstance(error, Exception):
                 raise
         finally:

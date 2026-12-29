@@ -68,6 +68,13 @@ For a service, create each private database once with
 `Queue(path, principal="north")`. Use stable non-secret account names.
 The worker checks the binding in each transaction and rejects unbound stores.
 A missing file fails closed. Provisioning never claims an existing file.
+Provisioning requires a local filesystem with hard links. It publishes a
+committed binding before initializing the queue tables. After interruption,
+retry provisioning if the destination is absent. If it exists, reopen with
+the expected principal. Never relabel or delete an unrecognized file.
+Preserve it for inspection and restore a verified backup under operator
+control. A heartbeat that observes a different principal loses its lease.
+Review uncertain writes before resuming.
 Keep existing unbound projects on `Queue(path)`. The ordinary CLI opens
 unbound projects only. Stop older workers before using bound stores.
 
@@ -76,7 +83,7 @@ filesystem access. Restrict directory permissions and select both path and
 principal from trusted application state. The queue actor scopes duplicate
 submissions inside a store. The application still authorizes each caller.
 
-In a disposable copy of examples, run `python -I accounts.py` once, then
+In a disposable copy of examples, run `python -I accounts.py` to create or verify both stores, then
 `hug serve accounts.py` on loopback. [The service](examples/accounts.py)
 uses synthetic identities for two operators and an observer. Never expose
 those example credentials on a network. [The tests](tests/test_principals.py)

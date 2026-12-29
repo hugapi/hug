@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from hug_tasks import Controls, Queue
+from hug_tasks.control import format_progress
 
 import hug
 
@@ -38,4 +39,4 @@ def report(rows: int) -> str:
         progress = [e["fraction"] for e in events if e["kind"] == "progress"]
         status = view.request(owner, "inspect", job.id)["state"]
         total = view.request(owner, "result", job.id)
-        return f"{status} · {progress[-1]:.0%} · {total} rows"
+        return f"{status} · {format_progress(progress[-1])} · {total} rows"

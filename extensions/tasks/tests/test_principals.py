@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -47,6 +48,55 @@ class Principals(unittest.TestCase):
             bound.list()
         self.assertFalse(second.exists())
         self.assertEqual(Queue(self.path, principal="south").list(), [])
+
+    def test_interrupted_provision(self):
+        with (
+            patch("sqlite3.connect", side_effect=sqlite3.OperationalError),
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            Queue.provision(self.path, principal="north")
+        self.assertFalse(self.path.exists())
+        queue = Queue.provision(self.path, principal="north")
+        self.assertEqual(queue.list(), [])
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_principal_change_stops_heartbeat(self):
+        from concurrent.futures import Future
+
+        queue = Queue.provision(self.path, principal="north")
+        queue.lease = 1.5
+        other = Queue.provision(self.root / "other", principal="south")
+        saved = self.root / "saved"
+        heartbeat = Future()
+        update = queue.update
+
+        def renew(row, **changes):
+            if "expires" not in changes:
+                return update(row, **changes)
+            self.path.rename(saved)
+            other.path.rename(self.path)
+            try:
+                update(row, **changes)
+            finally:
+                self.path.rename(other.path)
+                saved.rename(self.path)
+                heartbeat.set_result(threading.current_thread())
+
+        @task()
+        def refresh():
+            heartbeat.result(3).join(3)
+            hug.progress(1)
+
+        job = queue.submit(refresh)
+        with (
+            patch.object(queue, "update", renew),
+            patch("threading.excepthook") as error,
+        ):
+            queue.run_one()
+            error.assert_not_called()
+        self.assertEqual(job.status(), "uncertain")
+        self.assertFalse(queue.run_one())
+        self.assertEqual(other.list(), [])
 
     def test_atomic_tick_after_interrupted_advance(self):
         @every(60)
@@ -164,6 +214,10 @@ class Principals(unittest.TestCase):
     def test_service(self):
         source = Path(__file__).resolve().parents[1] / "examples/accounts.py"
         shutil.copy(source, self.root)
+        subprocess.run(
+            [sys.executable, "-I", "accounts.py"], cwd=self.root, check=True, timeout=10
+        )
+        # Re-running after only one account was provisioned must be safe.
         subprocess.run(
             [sys.executable, "-I", "accounts.py"], cwd=self.root, check=True, timeout=10
         )

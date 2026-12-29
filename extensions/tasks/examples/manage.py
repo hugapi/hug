@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from hug_tasks import Controls, Queue, checkpoint
+from hug_tasks.control import format_progress
 from hug_tasks.schedule import tick
 
 import hug
@@ -83,4 +84,4 @@ def manage(action: str) -> str:
             for event in request("events")
             if event["kind"] == "progress"
         )
-        return f"{status['name']} {status['state']} · {fraction:.0%} · {request('result')} rows"
+        return f"{status['name']} {status['state']} · {format_progress(fraction)} · {request('result')} rows"

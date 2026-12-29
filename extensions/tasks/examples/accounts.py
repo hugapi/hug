@@ -85,4 +85,7 @@ def dashboard(command: str, *, _member) -> str:
 
 if __name__ == "__main__":
     for account, path in _files.items():
-        Queue.provision(path, principal=account)
+        try:
+            Queue.provision(path, principal=account)
+        except FileExistsError:
+            Queue(path, principal=account)

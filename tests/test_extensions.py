@@ -167,6 +167,25 @@ class Contract(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "demo: source too complex"):
                         action()
 
+    def test_invalid_source_identifies_distribution_without_source_text(self):
+        self.write("measure")
+        (hook,) = extensions.discover()
+        source = self.path.with_name("__init__.py")
+        with (
+            patch.object(extensions, "hook_source", return_value=source),
+            patch.object(extensions, "select", return_value=(hook,)),
+        ):
+            for invalid in ("(" * 5000, "\0", "def f(x): global x"):
+                source.write_text("private = 1\n" + invalid)
+                with self.assertRaisesRegex(
+                    ValueError, "demo: invalid Python"
+                ) as caught:
+                    extensions.check_target(hook)
+                self.assertNotIn("private", str(caught.exception))
+                if invalid != "def f(x): global x":
+                    with self.assertRaisesRegex(ValueError, "demo: invalid Python"):
+                        extensions.documentation("demo")
+
     def test_reject_raw_clients(self):
         group = hug.Group()
 

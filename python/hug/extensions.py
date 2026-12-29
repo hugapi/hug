@@ -183,6 +183,9 @@ def hook_source(hook: Hook) -> Path:
 def _source_limits(distribution: str):
     try:
         yield
+    except SyntaxError as error:
+        line = f" at line {error.lineno}" if error.lineno else ""
+        raise ValueError(f"{distribution}: invalid Python source{line}") from None
     except (MemoryError, RecursionError):
         raise ValueError(
             f"{distribution}: source too complex for static inspection"
