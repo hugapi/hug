@@ -18,16 +18,23 @@ def build(
     android_arch="android-arm64",
     *,
     trusted_widgets=None,
+    trusted_android=None,
+    unsigned=False,
 ):
     model = load(source / "surface.json")
     name = model["name"]
     output = (output or Path(f"{name}-{platform}")).absolute()
+    if unsigned and platform != "android":
+        raise ValueError("Use --unsigned only for Android APKs")
+    if trusted_android and platform != "android":
+        raise ValueError("Android bindings require an Android target")
     if platform == "web":
         web.build(source, output, trusted_modules=trusted_widgets)
         print(output / "index.html")
         return
 
     widgets = {}
+    android_tags = set()
     photos = {}
 
     def check_native(item):
@@ -35,6 +42,8 @@ def build(
             "flutter" in item["targets"] or platform in item["targets"]
         ):
             tag = item["tag"]
+            if "android" in item["targets"]:
+                android_tags.add(tag)
             if tag in (trusted_widgets or {}):
                 widgets[tag] = trusted_widgets[tag]
         if item["kind"] == "album":
@@ -57,6 +66,8 @@ def build(
     check_native(model["root"])
     if set(trusted_widgets or {}) != set(widgets):
         raise ValueError("Widget was not declared for this target")
+    if set(trusted_android or {}) - (android_tags & set(widgets)):
+        raise ValueError("Declare Android support and bind a reviewed widget first")
     host = {
         "linux": "linux",
         "windows": "win32",
@@ -102,6 +113,10 @@ def build(
     assets = Path(__file__).parent
     save(model, runner / "surface.json")
     shutil.copyfile(assets / "main.dart", runner / "lib/main.dart")
+    (runner / "test").mkdir(exist_ok=True)
+    (runner / "test/widget_test.dart").write_text(
+        (assets / "widget_test.dart").read_text().replace("APP_NAME", name)
+    )
     imports = ["import 'package:flutter/widgets.dart';"]
     entries = []
     for i, (tag, code) in enumerate(sorted(widgets.items())):
@@ -136,13 +151,29 @@ def build(
     native_icons(model, runner, platform)
     options = []
     if platform == "android":
+        gradle = runner / "android/app/build.gradle.kts"
+        development = 'signingConfig = signingConfigs.getByName("debug")'
+        if gradle.read_text().count(development) != 1:
+            raise ValueError("Unknown Android signing configuration")
+        if unsigned:
+            gradle.write_text(
+                gradle.read_text().replace(development, "signingConfig = null")
+            )
         path = runner / "android/app/src/main"
         activity = path / "kotlin" / Path(*org.split(".")) / name / "MainActivity.kt"
+        registrations = []
+        for i, (tag, code) in enumerate(sorted((trusted_android or {}).items())):
+            package = f"{org}.{name}.plugin{i}"
+            (activity.parent / f"Plugin{i}.kt").write_text(
+                code.decode("utf-8").replace("PLUGIN_PACKAGE", package)
+            )
+            registrations.append(f'{package}.register(engine, "hug.surface/{tag}")')
         activity.write_text(
             (assets / "MainActivity.kt")
             .read_text()
             .replace("APP_NAME", name)
             .replace("org.hugtrial", org)
+            .replace("// PLUGIN_BINDINGS", "\n        ".join(registrations))
         )
         manifest = path / "AndroidManifest.xml"
         if manifest.read_text().count(f'android:label="{name}"') != 1:
@@ -176,6 +207,9 @@ def build(
     if len(paths) != 1:
         raise ValueError("Flutter returned without a unique artifact")
     artifact = paths[0]
+    package = None
+    if platform in ("windows", "macos"):
+        package = desktop_installer(platform, output, artifact, model, build_number)
     if platform == "linux":
         (artifact / "icon.png").write_bytes(icon(model, 256))
         (artifact / ".surface").write_text(model["appId"] + "\n1\n")
@@ -190,7 +224,8 @@ def build(
         installer.chmod(0o755)
         import tarfile
 
-        with tarfile.open(output / f"{name}-{build_number}.tar.gz", "w:gz") as archive:
+        package = output / f"{name}-{build_number}.tar.gz"
+        with tarfile.open(package, "w:gz") as archive:
             archive.add(artifact, arcname="bundle")
             archive.add(installer, arcname="install.sh")
     receipt = {
@@ -201,8 +236,71 @@ def build(
         "dataVersion": 1,
         "runtime": "flutter",
         "widgets": sorted(widgets),
+        "androidBindings": sorted(trusted_android or {}),
         "artifact": str(artifact.relative_to(output)),
         "signing": "development" if platform == "android" else "unverified",
     }
+    if unsigned:
+        receipt["signing"] = "unsigned"
+    if package:
+        if not package.is_file() or not package.stat().st_size:
+            raise ValueError("Installer was not produced")
+        receipt["installer"] = package.name
     (output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(artifact)
+
+
+def desktop_installer(platform, output, artifact, model, build_number):
+    """Compile unsigned installers using host tools. Never touch installed apps."""
+    name = model["name"]
+    identifier = model["appId"]
+    stem = f"{name}-{build_number}"
+    if platform == "macos":
+        dest = output / (stem + ".pkg")
+        args = [
+            "pkgbuild",
+            "--component",
+            str(artifact),
+            "--install-location",
+            "/Applications",
+            "--identifier",
+            identifier,
+            "--version",
+            str(build_number),
+            str(dest),
+        ]
+    elif platform == "windows":
+        if not (artifact / f"{name}.exe").is_file():
+            raise ValueError("Missing Windows application executable")
+        dest = output / (stem + ".exe")
+        compiler = shutil.which("ISCC.exe")
+        if not compiler:
+            raise ValueError("Install Inno Setup 6 and put ISCC.exe on PATH")
+        parts = artifact.relative_to(output)
+        script = output / "install.iss"
+        script.write_text(
+            rf"""[Setup]
+AppId={identifier}
+AppName={name.title()}
+AppVersion={build_number}
+DefaultDirName={{localappdata}}\Programs\{identifier}
+PrivilegesRequired=lowest
+OutputDir=.
+OutputBaseFilename={stem}
+SetupIconFile=runner\windows\runner\resources\app_icon.ico
+UninstallDisplayIcon={{app}}\{name}.exe
+[Files]
+Source: "{parts}\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs
+[Icons]
+Name: "{{userprograms}}\{name.title()}"; Filename: "{{app}}\{name}.exe"
+""",
+            encoding="utf-8",
+        )
+        args = [compiler, str(script)]
+    else:
+        raise ValueError("Choose windows or macos")
+    try:
+        subprocess.run(args, cwd=output, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"Installer compilation failed for {platform}") from exc
+    return dest

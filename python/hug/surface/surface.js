@@ -8,6 +8,26 @@ if ("serviceWorker" in navigator)
     .catch(() => (statusLine.textContent = "Offline cache unavailable"));
 for (const [name, value] of Object.entries(model.tokens))
   document.documentElement.style.setProperty("--" + name, value);
+function accentText() {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const hex =
+    (dark && model.tokens.darkAccent) || model.tokens.accent || "#4140c9";
+  const [r, g, b] = hex
+    .slice(1)
+    .match(/../g)
+    .map((v) => parseInt(v, 16) / 255)
+    .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4));
+  document.documentElement.style.setProperty(
+    "--onAccent",
+    0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff",
+  );
+  document.documentElement.style.setProperty("--activeAccent", hex);
+}
+accentText();
+matchMedia("(prefers-color-scheme: dark)").addEventListener(
+  "change",
+  accentText,
+);
 if (model.tokens.breakpoint) {
   const query = matchMedia("(max-width:" + model.tokens.breakpoint + ")");
   const resize = () => main.classList.toggle("compact", query.matches);
@@ -73,7 +93,7 @@ function store(spec, tools, render) {
     const write = () => {
       if (stale || localStorage.getItem(key) !== revision) return conflict();
       const encoded = JSON.stringify({
-        revision: crypto.randomUUID(),
+        revision: Array.from(crypto.getRandomValues(new Uint32Array(4))),
         items: next,
       });
       localStorage.setItem(key, encoded);
@@ -110,6 +130,14 @@ function store(spec, tools, render) {
   }
   refresh();
   return {
+    canSubmit() {
+      if (!persistent) return true;
+      try {
+        return !stale && localStorage.getItem(key) === revision;
+      } catch {
+        return false;
+      }
+    },
     flushed: () => pending,
     get items() {
       return items;
@@ -394,6 +422,12 @@ function fields(spec, parent, submit) {
     send.disabled = true;
     result.textContent = "Checking…";
     const finish = submit?.(values);
+    if (finish === false) {
+      result.textContent =
+        "Local copy unavailable or stale. Reload before submitting.";
+      return;
+    }
+    let blocked = false;
     try {
       const r = await fetch(spec.action, {
         method: "POST",
@@ -421,7 +455,9 @@ function fields(spec, parent, submit) {
         )
           throw Error("Unexpected response");
         if (!(await finish({ label: row.label, cents: row.cents }))) {
-          result.textContent = "Storage unavailable. Draft retained.";
+          blocked = true;
+          result.textContent =
+            "Server accepted this entry. Local copy unsaved. Do not resubmit. Reconcile before reloading.";
           return;
         }
         result.textContent = "Recorded";
@@ -432,7 +468,7 @@ function fields(spec, parent, submit) {
       finish?.(null);
       result.textContent = "Outcome unknown. Verify before retrying.";
     } finally {
-      send.disabled = false;
+      send.disabled = blocked;
     }
   };
 }
@@ -470,6 +506,7 @@ function register(spec, parent) {
   }
   filter.oninput = draw;
   fields(spec, panel, (values) => {
+    if (!data.canSubmit()) return false;
     pending = values;
     draw();
     return (row) => {
@@ -634,7 +671,8 @@ function mount(spec, parent) {
       return story(spec, parent);
     case "extension": {
       const ctor = customElements.get(spec.tag);
-      if (!spec.targets.includes("web") || !ctor) return el("p", parent, spec.fallback);
+      if (!spec.targets.includes("web") || !ctor)
+        return el("p", parent, spec.fallback);
       const widget = new ctor();
       widget.props = structuredClone(spec.props);
       parent.append(widget);

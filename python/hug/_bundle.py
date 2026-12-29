@@ -121,9 +121,10 @@ def _build(args):
             args.build_number,
             args.android_arch,
             trusted_widgets=widgets,
+            unsigned=args.unsigned,
         )
-    if args.trusted_widget:
-        raise ValueError("Use --trusted-widget with --platform")
+    if args.trusted_widget or args.unsigned:
+        raise ValueError("Use --trusted-widget or --unsigned with --platform")
 
     from ._stubs import find_stub, provenance
 
@@ -395,6 +396,11 @@ def _build_options(commands):
         default=[],
         metavar="TAG=FILE",
         help="enable reviewed JavaScript or Dart with application privileges",
+    )
+    build.add_argument(
+        "--unsigned",
+        action="store_true",
+        help="omit the Android development signature for external signing",
     )
     build.add_argument("--build-number", type=int, default=1)
     build.add_argument(

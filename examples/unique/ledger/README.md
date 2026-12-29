@@ -1,7 +1,7 @@
 # Ledger
 
 Build site and run app.py on loopback port 8731. Filter by Paper, clear
-the filter, record 125 cents and try zero to see a rejected draft.
+the filter, enter 1.25 USD and try zero to see a rejected draft.
 POST /api/record accepts a JSON object with string label and integer cents.
 A successful response returns those fields with trimmed label. Invalid
 amounts return HTTP 400. This endpoint only validates. The fictional journal
@@ -10,7 +10,7 @@ belongs to the browser profile. It never charges a card or posts a payment.
 ## Grow the same function
 
 1. Copy the body and signature of record to a fresh app.py without the
-   decorator. Run `hug ui record` or `hug web record`. Add the supplied
+   decorator. Keep the hug import. Run `hug web --html app.py:record`. Add the supplied
    app.hug.toml and inspect with `hug inspect app.py:record --json --presentation`.
 2. Use the complete app.py to bind the same function to a POST endpoint.
    In design.py use the inferred form directly in hug.column, then compare

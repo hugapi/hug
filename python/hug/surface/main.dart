@@ -177,7 +177,7 @@ class _CollectionState extends State<Collection> {
 
   void restore(String value) {
     items = jsonDecode(value);
-    current = current.clamp(0, items.length - 1);
+    current = items.isEmpty ? 0 : current.clamp(0, items.length - 1);
     if (widget.spec['kind'] == 'notebook') select(current);
   }
 

@@ -75,6 +75,7 @@
           <option>row</option>
         </select></label
       >
+      <div id="layouts"></div>
       <div id="tokens"></div>
       <button>Review</button>
       <button type="button" id="save" disabled>Save</button>
@@ -110,6 +111,31 @@
       style = result.style;
       ticket = result.ticket;
       q("#layout").value = style.layout;
+      const layouts = q("#layouts");
+      layouts.replaceChildren();
+      for (const key of new Set([
+        ...Object.keys(result.inherited),
+        ...Object.keys(style.layouts || {}),
+      ])) {
+        const label = document.createElement("label"),
+          input = document.createElement("select");
+        label.textContent = "Layout · " + key;
+        input.dataset.key = key;
+        input.add(
+          new Option(
+            "Inherit (" +
+              (Object.hasOwn(result.inherited, key)
+                ? result.inherited[key]
+                : "missing") +
+              ")",
+            "",
+          ),
+        );
+        for (const kind of ["column", "row"]) input.add(new Option(kind, kind));
+        input.value = style.layouts?.[key] || "";
+        label.append(input);
+        layouts.append(label);
+      }
       q("#tokens").replaceChildren();
       for (const name of [
         "paper",
@@ -149,11 +175,21 @@
         fontFamily: t.font || "system-ui",
         gap: t.gap || "14px",
       });
-      for (const item of result.model.root.children) {
+      function render(item, parent) {
         const box = document.createElement("div");
         box.textContent = item.value || item.kind;
-        preview.append(box);
+        parent.append(box);
+        if (item.children.length) {
+          const group = document.createElement("div");
+          group.style.display = "flex";
+          group.style.flexDirection = item.kind;
+          group.style.flexWrap = "wrap";
+          group.style.gap = t.gap || "14px";
+          box.append(group);
+          for (const child of item.children) render(child, group);
+        }
       }
+      for (const item of result.model.root.children) render(item, preview);
       q("pre").textContent = result.diff || "No pending changes";
       undo.disabled = !result.undo;
       save.disabled = !ticket;
@@ -168,6 +204,11 @@
         style: {
           ...style,
           layout: q("#layout").value,
+          layouts: Object.fromEntries(
+            [...q("#layouts").querySelectorAll("select")]
+              .filter((e) => e.value)
+              .map((e) => [e.dataset.key, e.value]),
+          ),
           tokens: Object.fromEntries(
             [...new FormData(form)].filter(([, v]) => v),
           ),

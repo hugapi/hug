@@ -73,7 +73,7 @@ form {
 }
 form button,
 aside > button {
-  background: var(--accent);
+  background: var(--activeAccent, #4140c9);
   color: white;
 }
 form button:enabled:hover,
@@ -160,7 +160,7 @@ article > input {
 textarea {
   min-height: 24vh;
   resize: vertical;
-  background: #fff9;
+  background: transparent;
 }
 .preview {
   white-space: pre-wrap;
@@ -261,7 +261,7 @@ textarea,
 .chart i,
 .feed i {
   display: block;
-  background: var(--accent);
+  background: var(--activeAccent, #4140c9);
   height: 7px;
   border-radius: 3px;
 }
@@ -449,10 +449,21 @@ select,
 }
 form button,
 aside > button {
-  color: white;
+  color: var(--onAccent, white);
 }
 form button:enabled:hover,
 aside > button:enabled:hover {
   color: white;
   background: #272832;
+}
+
+nav button:not([aria-current="true"]) {
+  color: inherit;
+}
+nav button:not([aria-current="true"]):enabled:hover {
+  color: #202328;
+  background: #e8e6da;
+}
+.album article {
+  color: #202328;
 }

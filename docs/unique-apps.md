@@ -7,13 +7,13 @@ activate a beta, publish a package or sign with personal keys.
 
 | Gate | Required observation | Evidence |
 | --- | --- | --- |
-| Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Native keyboard coverage open. |
+| Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
-| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Nested editing and native Studio support open. |
+| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Native editor support open. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Derived values use built-in components. No general expression editor. |
-| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP binding denial tested in Python. Platform SDK plugin packaging open. |
-| Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. Installed browser, Studio, plugin and independent client checks ran separately. A continuous automated journey is open. |
+| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. iOS bridge open. |
+| Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
 | Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
 | Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
@@ -26,10 +26,10 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, plugin | — | private prefix | virtual KWin | Flutter runtime, development OS, GTK supplied by host |
+| Linux | Canvas, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
-| Android | Canvas, Pocket, Bloom | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| Android | Canvas, Pocket, Bloom, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
 | Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
 
@@ -127,8 +127,8 @@ A string default stays private. The numeric hint comes from source facts.
 For a row or column root run `hug design --web surface.json` from its
 directory with the matching Studio wheel. Studio previews inert blocks,
 saves surface.style.json after diff review and warns if the base changed.
-Undo is session-local. Empty token fields inherit. Only a root layout
-override is supported. Regenerate the base, inspect the diff and rebuild
+Undo is session-local. Empty token fields inherit. Add a key to any nested row or column to edit its direction separately.
+Missing keys are ignored and listed for review. Choose Inherit to remove one. Regenerate the base, inspect the diff and rebuild
 into a new directory. Never run untrusted design scripts or plugin builds.
 
 Use six-digit hex for paper, ink, accent, darkPaper, darkInk, darkAccent,
@@ -192,4 +192,63 @@ integration review identified private fields in builds, incorrect default
 submission, ambiguous failures and lost stale edits. The installed
 failure and offline scripts and document tests cover these cases.
 A full accessibility audit, clean OS testing, arbitrary Python bundling,
-platform installers outside Linux and unattended updates remain open.
+verification of installers outside Linux and unattended updates remain open.
+
+
+## Follow-up verification
+
+After the second independent review, local storage uses getRandomValues
+for revisions even on plaintext LAN origins. Service workers still require
+a secure context or loopback. A server-accepted submission with a failed
+local write now blocks resubmission. The failure script covers that case,
+a simulated LAN origin and dark notebook colors. The generated Flutter
+test covers an empty board and keyboard movement with undo. Run
+`flutter test --no-pub` in the generated runner. These changes postdate
+the independent review of 6c5c900b.
+
+From another empty directory with the plugin installed, run
+`python "$ROOT/browser_tests/unique_progression.py" "$ROOT/examples/unique/ledger"`.
+The script creates a new ledger directory, generates two forms, submits
+the same transaction to each, reviews a Studio diff and exercises the
+plugin and independent frontend. The browser Studio edits only the
+sidecar. The test also simulates an external source edit and checks that
+the editor refuses a stale save.
+
+Run the Linux archive check again with
+`--without-python --screenshots NEW_DIRECTORY` on a merged-usr Fedora
+host with bubblewrap, KWin and Spectacle. Only the private display is
+captured. The installer and app receive an allowlist of shell tools,
+empty home, no host network and no Python commands. Host GTK and graphics
+libraries remain available. The test checks a saved card through both
+upgrade and rollback. A separate ordinary run checks the process mappings.
+
+The Windows builder needs Inno Setup 6 with ISCC.exe on PATH. It compiles
+a per-user installer and shortcut. On macOS pkgbuild creates an unsigned
+component package. Test each on its own disposable host before distribution.
+The iOS build stops at an unsigned application. Its launch images depend on
+the Flutter template. Hosted CI and all three hosts remain unverified.
+
+For external Android signing choose `--platform android --unsigned`. Review
+the application ID, version code, permissions, runtime and any trusted
+widgets in the runner. Pass only the unsigned APK to an isolated signing
+job. Keep signing keys out of worktrees. Example commands for that job
+use an externally supplied organizational keystore and interactive prompts.
+
+```sh
+zipalign -P 16 -f 4 app-release.apk aligned.apk
+apksigner sign --ks "$ORGANIZATION_KEYSTORE" --out signed.apk aligned.apk
+apksigner verify --verbose --print-certs signed.apk
+```
+
+Compare the signing certificate with the approved upgrade identity. For
+a rollback, build the prior compatible source with a higher build number
+and the same approved identity. Rehearse retention before release. No
+production signing, notarization, store submission or deployment was run.
+
+A local rehearsal produced an unsigned x86-64 Canvas build 6, confirmed
+the missing signature, aligned a copy and signed it with a one-day test
+key. Android verified both v2 and v3. That key was discarded. The signed
+copy was never installed and has a different identity from the emulator
+upgrade tests. The Android journal trial displayed US Dollar from Kotlin
+on an AOSP 35 emulator. The server extension trial used MCP 1.30.0, a
+real stdio client, ASGI lifespan and the installed CLI.

@@ -24,13 +24,23 @@ def launch(root):
 
 
 def check(page, root):
+    path = root / "surface.json"
+    model = json.loads(path.read_text())
+    model["root"]["children"].append(
+        {
+            "kind": "column",
+            "key": "details",
+            "children": [{"kind": "text", "value": "Inherited", "children": []}],
+        }
+    )
+    path.write_text(json.dumps(model))
     with launch(root) as process:
         try:
             url = process.stdout.readline().strip()
             with socket.create_connection(("127.0.0.1", urlsplit(url).port)):
                 page.goto(url, timeout=3000)
                 page.get_by_label("gap", exact=True).wait_for(timeout=3000)
-            page.get_by_role("combobox", name="Layout").select_option("row")
+            page.get_by_role("combobox", name="Layout", exact=True).select_option("row")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_text("Review", exact=True).press("Enter")
             page.locator("pre").filter(has_text="28px").wait_for()
@@ -41,6 +51,7 @@ def check(page, root):
             page.get_by_text("Save", exact=True).click()
             page.get_by_text("Saved", exact=True).wait_for()
             assert not (root / "surface.style.json").exists()
+            page.get_by_label("Layout · details").select_option("row")
             page.get_by_label("gap", exact=True).fill("24px")
             page.get_by_text("Review", exact=True).click()
             page.get_by_text("Save", exact=True).click()
@@ -50,6 +61,8 @@ def check(page, root):
     assert "layout" not in json.loads((root / "surface.style.json").read_text())
     path = root / "surface.json"
     model = json.loads(path.read_text())
+    assert load(path)["root"]["children"][-1]["kind"] == "row"
+    model["root"]["children"].pop()
     model["root"]["kind"] = "row"
     path.write_text(json.dumps(model))
     assert load(path)["root"]["kind"] == "row"
@@ -58,6 +71,8 @@ def check(page, root):
             page.goto(process.stdout.readline().strip())
             page.get_by_label("gap", exact=True).wait_for()
             page.get_by_text("Base document changed.", exact=False).wait_for()
+            page.get_by_text("Missing layouts ignored", exact=False).wait_for()
+            page.get_by_label("Layout · details").select_option("")
             assert page.get_by_label("gap", exact=True).input_value() == "24px"
             page.get_by_label("gap", exact=True).fill("32px")
             page.get_by_text("Review", exact=True).click()

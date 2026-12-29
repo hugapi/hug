@@ -82,6 +82,13 @@ def native_icons(model, runner, platform):
             size = struct.unpack(">I", path.read_bytes()[16:20])[0]
             if 1 <= size <= 1024:
                 path.write_bytes(icon(model, size))
+        if platform == "ios":
+            launch = runner / "ios/Runner/Assets.xcassets/LaunchImage.imageset"
+            for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+                target = launch / f"LaunchImage{suffix}.png"
+                if not target.is_file():
+                    raise ValueError("Unsupported iOS launch template")
+                target.write_bytes(icon(model, 96 * scale))
     elif platform == "windows":
         data = icon(model, 256)
         (runner / "windows/runner/resources/app_icon.ico").write_bytes(

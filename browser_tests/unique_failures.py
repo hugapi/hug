@@ -52,6 +52,58 @@ def verify(page, url):
         assert page.locator(".chart div").count() == (4 if status == 200 else 3)
     saved = page.evaluate("JSON.stringify(localStorage)")
     assert "Check" in saved and "PRIVATE" not in saved
+    page.evaluate("() => { Storage.prototype.setItem=()=>{throw Error('quota')} }")
+    page.get_by_label("Description").fill("Check")
+    page.get_by_label("Amount (USD)").fill("0.30")
+    count = len(sent)
+    submit = page.get_by_text("Record entry")
+    submit.click()
+    page.get_by_text("Server accepted", exact=False).wait_for()
+    assert submit.is_disabled()
+    page.locator("form").evaluate("form=>form.requestSubmit()")
+    assert len(sent) == count + 1
+
+
+def insecure_notebook(page):
+    # Fulfill a simulated plaintext LAN origin entirely in Chromium.
+    site = Path("pocket/site")
+    build(site.parent, site)
+
+    def respond(route):
+        name = route.request.url.rsplit("/", 1)[-1] or "index.html"
+        if name == "surface.json":
+            model = json.loads((site / name).read_text())
+            model["tokens"] = {"darkPaper": "#101215", "darkInk": "#f5f5f5"}
+            route.fulfill(json=model)
+        elif name in (
+            "index.html",
+            "surface.css",
+            "surface.js",
+            "icon.png",
+            "manifest.webmanifest",
+        ):
+            route.fulfill(path=site / name)
+        else:
+            route.abort()
+
+    page.route("http://lan.test/**", respond)
+    page.emulate_media(color_scheme="dark")
+    page.goto("http://lan.test/")
+    assert not page.evaluate("isSecureContext")
+    note = page.get_by_label("Note", exact=True)
+    note.fill("Keeps a draft")
+    page.get_by_text("Saved on this device").wait_for()
+    page.reload()
+    assert note.input_value() == "Keeps a draft"
+    unselected = page.locator('nav button[aria-current="false"]').first
+    assert unselected.evaluate("e=>getComputedStyle(e).color") == "rgb(245, 245, 245)"
+    assert note.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+    assert (
+        page.locator("aside > button").evaluate(
+            "e=>getComputedStyle(e).backgroundColor"
+        )
+        == "rgb(65, 64, 201)"
+    )
 
 
 if __name__ == "__main__":
@@ -75,6 +127,7 @@ if __name__ == "__main__":
         page = pw.chromium.launch().new_page(service_workers="block")
         page.set_default_timeout(6000)
         verify(page, url)
+        insecure_notebook(page)
     print(
         "Default omission, ASGI errors, rollback, unknown outcomes and storage projection passed"
     )

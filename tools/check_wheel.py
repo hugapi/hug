@@ -216,6 +216,7 @@ def verify_installed(wheel: Path):
 SURFACE_ASSETS = (
     "MainActivity.kt",
     "main.dart",
+    "widget_test.dart",
     "surface.js",
     "offline.js",
     "surface.css",
@@ -346,6 +347,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/unique/plugins/ledger_stamp/stamp.js",
             "examples/unique/ledger/client.js",
             "examples/unique/plugins/ledger_stamp/stamp.dart",
+            "examples/unique/plugins/ledger_stamp/stamp.kt",
             "tools/check_surface_linux.py",
             "browser_tests/unique_*.py",
             "tests/**/*.py",

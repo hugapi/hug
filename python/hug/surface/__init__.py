@@ -277,12 +277,26 @@ def load(path):
     return model
 
 
+def named_layouts(model):
+    """Collect stable nested layout keys, independent of sibling order."""
+    layouts = {}
+
+    def visit(item):
+        for child in item["children"]:
+            if child["kind"] in ("row", "column") and child.get("key"):
+                layouts[child["key"]] = child
+            visit(child)
+
+    visit(model["root"])
+    return layouts
+
+
 def apply_style(model, style):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}
         <= set(style)
-        <= {"tokens", "layout", "version", "base"}
+        <= {"tokens", "layout", "version", "base", "layouts"}
         or style["version"] != VERSION
     ):
         raise ValueError("Expected versioned layout and tokens")
@@ -292,6 +306,17 @@ def apply_style(model, style):
         "row",
     ):
         raise ValueError("Choose a row or column root")
+    overrides = style.get("layouts", {})
+    if not isinstance(overrides, dict) or any(
+        not isinstance(key, str)
+        or not re.fullmatch("[a-zA-Z0-9_-]+", key)
+        or kind not in ("row", "column")
+        for key, kind in overrides.items()
+    ):
+        raise ValueError("Choose row or column for each named layout")
+    for key, item in named_layouts(model).items():
+        if key in overrides:
+            item["kind"] = overrides[key]
     model["root"]["kind"] = layout
     if not isinstance(style["tokens"], dict):
         raise TypeError("Expected design tokens")

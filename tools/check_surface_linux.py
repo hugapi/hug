@@ -13,16 +13,97 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "flutter"))
 from native_smoke import isolate, running
 
 
+def without_python(d):
+    """Isolate the installer and app on a merged-usr Fedora host."""
+    cmds = [
+        "bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--tmpfs",
+        "/usr/bin",
+        "--tmpfs",
+        "/usr/local",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--bind",
+        d,
+        d,
+        "--chdir",
+        d,
+    ]
+    for directory in (
+        "/etc/fonts",
+        "/etc/ld.so.cache",
+        "/etc/passwd",
+        "/etc/group",
+        "/etc/machine-id",
+    ):
+        cmds += ["--ro-bind", directory, directory]
+    for name in [
+        "sh",
+        "dirname",
+        "mkdir",
+        "flock",
+        "mktemp",
+        "diff",
+        "cp",
+        "mv",
+        "ln",
+        "rm",
+        "cmp",
+    ]:
+        cmds += ["--ro-bind", "/usr/bin/" + name, "/usr/bin/" + name]
+    for folder in Path("/usr").glob("lib*/python3.*"):
+        if folder.is_dir():
+            cmds += ["--tmpfs", str(folder)]
+    subprocess.run(
+        [
+            *cmds,
+            "sh",
+            "-ec",
+            "if command -v python || command -v python3; then exit 1; fi",
+        ],
+        check=True,
+    )
+    return cmds
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("archives", nargs=2, type=Path)
+    parser.add_argument(
+        "--without-python",
+        action="store_true",
+        help="restrict executable paths using bubblewrap",
+    )
+    parser.add_argument(
+        "--screenshots", type=Path, help="capture only private KWin with spectacle"
+    )
     args = parser.parse_args()
+    pictures = args.screenshots.absolute() if args.screenshots else None
+    if pictures:
+        pictures.mkdir(parents=True)
     archives = [p.resolve(strict=True) for p in args.archives]
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         scratch = Path(d)
         isolate(scratch, stack)
         os.environ["TMPDIR"] = d
         os.environ["WAYLAND_DEBUG"] = "client"
+        prefix = without_python(d) if args.without_python else []
         root = scratch / "Installed Canvas"
         data = scratch / ".local/share/hug/canvas/trip.json"
         fixture = '[{"title":"Retained","detail":"Trial","x":5,"y":10}]'
@@ -36,14 +117,25 @@ def main():
                 action = ["install"]
             else:
                 action = ["switch", "1"]
-            subprocess.run([folder / "install.sh", root, *action], check=True)
+            subprocess.run([*prefix, folder / "install.sh", root, *action], check=True)
             assert os.readlink(root / "current") == str(number)
-            with running(root / "current/canvas") as child:
+            with running(*prefix, root / "current/canvas") as child:
                 time.sleep(3)
                 assert child.poll() is None
                 assert data.parent.is_dir()
-                mapped = Path(f"/proc/{child.pid}/maps").read_text()
-                assert "libflutter_linux_gtk" in mapped and "libpython" not in mapped
+                if not prefix:
+                    mapped = Path(f"/proc/{child.pid}/maps").read_text()
+                    assert (
+                        "libflutter_linux_gtk" in mapped and "libpython" not in mapped
+                    )
+                if pictures:
+                    dest = pictures / f"canvas-{number}-{action[0]}.png"
+                    subprocess.run(
+                        ["spectacle", "-b", "-n", "-f", "-o", dest],
+                        check=True,
+                        timeout=15,
+                    )
+                    assert dest.stat().st_size > 0
             if not data.exists() and number == 1 and action == ["install"]:
                 data.write_text(fixture)
             assert data.read_text() == fixture

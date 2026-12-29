@@ -35,3 +35,23 @@ tag. The document cannot select a module by path or grant access.
 Scripts and compiled native extensions have the application's privileges.
 Review the actual package and its dependencies before granting either.
 These are local examples with synthetic data.
+
+### Installed host trials
+
+Build the wheel before these checks. The optional capability example in
+Ledger registers a read-only currency badge. With httpx, Starlette and
+hug[mcp] installed, run `python -I "$ROOT/browser_tests/unique_capabilities.py"`
+from the copied Ledger directory. It invokes the installed command, checks
+the ASGI lifespan and tests the actual MCP stdio tools list and argument
+handling. Only journal_badge is exported. No ledger records are exposed.
+
+For an Android emulator use a fresh separate directory and a disposable
+Android home. Run `python -I /path/to/plugins/native_trial.py --android-x64`.
+The Android widget uses a trusted Kotlin source file. Declare both flutter
+and android targets, bind Dart bytes in trusted_widgets and pass Kotlin
+bytes under the same tag in trusted_android. Start the Kotlin source with
+`package PLUGIN_PACKAGE` and define `fun register(engine: FlutterEngine,
+channel: String)`. The runner sets the package and passes the channel
+`hug.surface/TAG`. The journal plugin uses platform currency names and
+falls back to the code. This runs with full host privileges. The build
+does not install Gradle dependencies or request device permissions.

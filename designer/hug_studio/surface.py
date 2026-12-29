@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from hug.surface import VERSION, apply_style, validate
+from hug.surface import VERSION, apply_style, named_layouts, validate
 
 
 class Session:
@@ -58,7 +58,16 @@ class Session:
             if next_bytes is not None
             else {"version": VERSION, "tokens": {}, "layout": model["root"]["kind"]}
         )
+        inherited = {key: item["kind"] for key, item in named_layouts(model).items()}
         apply_style(model, settings)
+        stale = sorted(set(settings.get("layouts", {})) - set(inherited))
+        warnings = []
+        if settings.get("base", base) != base:
+            warnings.append("Base document changed. Review inherited settings.")
+        if stale:
+            warnings.append(
+                "Missing layouts ignored. Choose inherit to remove: " + ", ".join(stale)
+            )
         diff = "".join(
             difflib.unified_diff(
                 (old or b"").decode().splitlines(True),
@@ -76,9 +85,8 @@ class Session:
             "ticket": ticket,
             "model": model,
             "style": {**settings, "layout": model["root"]["kind"]},
-            "warning": "Base document changed. Review inherited settings."
-            if settings.get("base", base) != base
-            else "",
+            "inherited": inherited,
+            "warning": " ".join(warnings),
             "undo": bool(self.history),
         }
 

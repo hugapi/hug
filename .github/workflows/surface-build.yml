@@ -26,6 +26,13 @@ jobs:
           python-version: "3.12"
       - if: matrix.target == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev ninja-build clang cmake
+      - if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --yes --no-progress
+            Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
       - name: Prepare scratch paths
         shell: bash
         run: |
@@ -52,3 +59,10 @@ jobs:
         run: |
           hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial
           python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"
+      - name: Check generated native runner
+        if: matrix.target != 'web'
+        working-directory: trial/runner
+        run: flutter test --no-pub
+      - name: Check desktop installer
+        if: matrix.target == 'linux' || matrix.target == 'windows' || matrix.target == 'macos'
+        run: python -c "from pathlib import Path; import json; root=Path('trial'); p=root/json.loads((root/'build.json').read_text())['installer']; assert p.is_file() and p.stat().st_size"
