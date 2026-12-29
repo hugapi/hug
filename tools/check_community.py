@@ -321,6 +321,15 @@ def unlisted() -> int:
         assert json.loads(run("hug", "extensions", "docs", "meter-demo")) == {
             "meter": "Double one number."
         }
+        for action in ("ui", "web"):
+            run(
+                "hug",
+                action,
+                "--flutter",
+                "--preview",
+                "double",
+                error="Use hug web --preview",
+            )
         mcp = ["hug", "mcp", "--extension", "meter-demo", "--preview"]
         narrow = run(*mcp, "--tool", "meter_double")
         assert "meter_double" in narrow and "meter_hidden" not in narrow

@@ -42,12 +42,16 @@ else:
 "#;
 
 pub(super) fn launch(browser: bool, options: impl Iterator<Item = String>) -> Result<u8, String> {
+    let options: Vec<_> = options.collect();
+    if options.iter().any(|arg| arg == "--preview") {
+        return Err("Flutter requires a live target. Use hug web --preview TARGET.".into());
+    }
     let mut cmd = Command::new(super::interpreter()?);
     cmd.args(["-I", "-B", "-c", LAUNCH, super::PROTOCOL_TAG]);
     if browser {
         cmd.arg("--web");
     }
-    super::launch(cmd, options)
+    super::launch(cmd, options.into_iter())
 }
 
 /// Re-exports and extensions can be missing in the file-only catalog.
