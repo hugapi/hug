@@ -15,12 +15,13 @@ from playwright.sync_api import sync_playwright
 from hug.surface import load
 
 
-def launch(root):
+def launch(root, history="on"):
     return subprocess.Popen(
         ["hug", "design", "--web", "--no-open", "surface.json"],
         cwd=root,
         env={
             **os.environ,
+            "HUG_STUDIO_HISTORY": history,
             "HOME": str(root.parent / "profile"),
             "USERPROFILE": str(root.parent / "profile"),
         },
@@ -163,6 +164,18 @@ if __name__ == "__main__":
         if capture:
             capture.mkdir()
         check(page, root, capture)
+        with launch(root, "off") as process:
+            try:
+                page.goto(process.stdout.readline().strip())
+                page.get_by_label("gap", exact=True).fill("32px")
+                page.get_by_text("Review", exact=True).click()
+                page.get_by_text("Save", exact=True).click()
+                page.locator("output").filter(
+                    has_text="Saved · Undo and redo"
+                ).wait_for()
+                assert load(root / "surface.json")["tokens"]["gap"] == "32px"
+            finally:
+                process.terminate()
         browser.close()
         assert (root / "app.py").read_bytes() == code
         print(

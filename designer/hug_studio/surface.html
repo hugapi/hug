@@ -142,7 +142,10 @@
         })
       ).json();
       q("output").textContent =
-        result.error || result.warning || ("save" in command ? "Saved" : "");
+        result.error ||
+        ["save" in command ? "Saved" : "", result.warning]
+          .filter(Boolean)
+          .join(" · ");
       if (result.error) {
         discard.disabled = false;
         return;

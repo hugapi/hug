@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -119,6 +121,99 @@ class SurfaceSession(unittest.TestCase):
             self.assertFalse(self.session.review()["redo"])
             self.assertTrue(self.save_gap(25)["undo"])
             self.assertFalse(Session(root).review()["undo"])
+
+    def test_first_save_without_private_storage_still_saves_once(self):
+        path = self.session.path
+        with (
+            patch.object(Path, "mkdir", side_effect=PermissionError),
+            patch.object(self.session, "write", wraps=self.session.write) as write,
+        ):
+            result = self.save_gap(11)
+            write.assert_called_once()
+        self.assertIn("history unavailable", result["warning"])
+        self.assertTrue(result["undo"])
+        self.assertEqual(load(self.session.source)["tokens"]["gap"], "11px")
+        self.session.save(self.session.review(undo=True)["ticket"])
+        self.assertFalse(path.exists())
+
+    def test_no_home_with_or_without_explicit_opt_out(self):
+        root = self.session.path.parent
+        with patch.object(Path, "home", side_effect=RuntimeError) as home:
+            with patch.dict(os.environ, HUG_STUDIO_HISTORY="off"):
+                self.call = Session(root).request
+                home.assert_not_called()
+                self.assertTrue(self.save_gap(6)["undo"])
+            self.call = Session(root).request
+            self.assertIn("unavailable", self.save_gap(7)["warning"])
+
+    def test_refused_first_save_rolls_back_and_history_recovers(self):
+        path = self.session.path
+        with patch.object(self.session, "write", side_effect=PermissionError) as write:
+            with self.assertRaisesRegex(StudioError, "permissions"):
+                self.save_gap(5)
+            write.assert_called_once()
+        self.assertFalse(path.exists())
+        self.call = Session(path.parent).request
+        self.assertEqual(self.save_gap(6)["warning"], "")
+        self.assertTrue(Session(path.parent).review()["undo"])
+
+    def test_recover_hot_journal_after_writer_exit(self):
+        root = self.session.path.parent
+        home = Path.home()
+        # Commit a larger history than SQLite's page cache and stop between
+        # the style write and the database commit. No editor or project runs.
+        code = """
+import os,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from hug_studio.surface_history import History
+source = Path("surface.json")
+path = Path("surface.style.json")
+history = History(source, (source.read_bytes(),None))
+for i in range(8):
+    data = bytes([65+i]) * 400_000
+    history.commit(data,0,lambda: path.write_bytes(data))
+def stop():
+    path.write_bytes(b'{"version":"hug.surface/1","tokens":{}}')
+    os._exit(17)
+history.commit(b'{"version":"hug.surface/1","tokens":{}}',0,stop)
+"""
+        import hug_studio
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                "-c",
+                code,
+                str(Path(hug_studio.__file__).parents[1]),
+            ],
+            check=False,
+            cwd=root,
+            env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)},
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 17)
+        journal = Path(str(self.session.history.path) + "-journal")
+        self.assertTrue(journal.exists())
+        recovered = Session(root)
+        self.assertIn("detached", recovered.review()["warning"])
+        self.assertFalse(recovered.review()["undo"])
+        self.call = recovered.request
+        self.assertEqual(self.save_gap(8)["warning"], "")
+        reopened = Session(root)
+        self.assertTrue(reopened.review()["undo"])
+        reopened.save(reopened.review(undo=True)["ticket"])
+        self.assertEqual(
+            reopened.path.read_bytes(), b'{"version":"hug.surface/1","tokens":{}}'
+        )
+
+    def test_deleted_redo_content_is_not_in_the_history_database(self):
+        self.save_gap(5)
+        self.save_gap(789)
+        self.session.save(self.session.review(undo=True)["ticket"])
+        self.save_gap(8)
+        self.assertNotIn(b"789px", self.session.history.path.read_bytes())
 
     def test_reopen_and_inherit(self):
         first = self.call("project")["surface"]
