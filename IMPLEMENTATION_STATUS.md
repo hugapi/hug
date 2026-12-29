@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `45d5f0bb57ce97d81215162db710f1b3c7709189`. Both remain drafts.
+at HOPE revision `703eaaa856af2a54fc262b738e7168bef4dd655a`. Both remain drafts.
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
@@ -16,7 +16,11 @@ HTML, native, TUI, Flutter, Flutter web and MCP. They repeat the adapter
 checks with the extension disabled. This covers returned values. Live
 progress is checked separately through a subscribed MCP client, a Python
 execution callback and [two simultaneous jobs](tools/check_community_tasks.py)
-in private queues. An independent CLI worker records progress for replay.
+in private queues. The jobs pause after their first partition. Cancel
+one and release both. Only the other job may read the second partition.
+The [iterator tests](tests/test_extensions.py) also cover cancellation
+before delayed iteration and during a read. A blocked source must still
+cooperate. An independent CLI worker records progress for replay.
 
 Run `python -I tools/check_community.py --base-only --tasks --live DIR`
 with an extracted task sdist as DIR and the SDK installed. The
