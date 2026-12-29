@@ -709,6 +709,51 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
+/// Return the same transcript for Python entry points and the native launcher.
+/// The caller owns the streams, including redirection during in-process tests.
+#[pyfunction]
+fn run_command(
+    py: Python<'_>,
+    handler: Handler,
+    args: Vec<String>,
+    json: bool,
+) -> PyResult<(u8, String)> {
+    let app = compile(py, handler)?;
+    app.plan.check_flags().map_err(PlanError::new_err)?;
+    command_result(py, &app, &args, json)
+}
+
+fn command_result(
+    py: Python<'_>,
+    app: &App,
+    args: &[String],
+    json: bool,
+) -> PyResult<(u8, String)> {
+    let inputs = match app.plan.command(args) {
+        Ok(inputs) => inputs,
+        Err(error) => return Ok((2, format!("{}: {error}", app.plan.name))),
+    };
+    match app.call(py, inputs, None)? {
+        Outcome::IncompleteLibraryResult => Err(_IncompleteLibraryResult::new_err(())),
+        Outcome::Busy => Ok((75, BUSY_MESSAGE.to_owned())),
+        Outcome::Success(value) => Ok((
+            0,
+            if json {
+                value.to_string()
+            } else {
+                display(value)
+            },
+        )),
+        Outcome::Rejected(error) => Ok((
+            2,
+            format!(
+                "{}: {} ({}): {}",
+                app.plan.name, error.field, error.code, error.message
+            ),
+        )),
+    }
+}
+
 #[pyfunction]
 fn execute(
     py: Python<'_>,
@@ -799,39 +844,13 @@ fn execute(
                 }
                 return Ok(0);
             }
-            match app.plan.command(&args) {
-                Ok(inputs) => {
-                    let value = match app.call(py, inputs, None)? {
-                        Outcome::IncompleteLibraryResult => {
-                            return Err(_IncompleteLibraryResult::new_err(()))
-                        }
-                        Outcome::Busy => {
-                            eprintln!("{BUSY_MESSAGE}");
-                            return Ok(75);
-                        }
-                        Outcome::Success(value) => value,
-                        Outcome::Rejected(error) => {
-                            eprintln!(
-                                "{}: {} ({}): {}",
-                                app.plan.name, error.field, error.code, error.message
-                            );
-                            return Ok(2);
-                        }
-                    };
-                    println!(
-                        "{}",
-                        if json {
-                            value.to_string()
-                        } else {
-                            display(value)
-                        }
-                    );
-                }
-                Err(error) => {
-                    eprintln!("{}: {error}", app.plan.name);
-                    return Ok(2);
-                }
+            let (code, text) = command_result(py, &app, &args, json)?;
+            if code == 0 {
+                println!("{text}");
+            } else {
+                eprintln!("{text}");
             }
+            return Ok(code);
         }
         "ui" => {
             if let Err(error) = apply_presentation(&mut app, settings) {
@@ -913,5 +932,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
+    module.add_function(wrap_pyfunction!(run_command, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }
