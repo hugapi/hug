@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `480dcc1a9f032a41835d068969d4c9afe0b84a68`. Both remain drafts.
+at HOPE revision `0b5687ae484b0f6c0c104d522c6e40826b10f416`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -58,8 +58,11 @@ fractions only to subscribers. The SDK test waits for the observer before
 completing the job. The [cancellation regression](tests/test_mcp.py)
 checks that a second call can run in the same session after the first
 handler leaves its cleanup block. Successful calls also leave inherited
-contexts usable without late notifications. Cross-host scheduling and
-multi-tenant operation remain unverified. The live page samples progress.
+contexts usable without late notifications. The [account tests](extensions/tasks/tests/test_principals.py)
+exercise two private stores behind one loopback service, reject misrouted
+requests and abort timer advancement after enqueue. A replacement poller
+must observe either the entire transaction or none of it. Cross-host
+scheduling and production tenant isolation remain unverified. The live page samples progress.
 Use event replay for full history. Named service dashboards return
 snapshots on demand. These changes have local evidence only.
 

@@ -405,6 +405,18 @@ registers handlers and authorizes one job ID. An operation can return a
 claim indication without exposing arguments or results. A second claim
 can only run work still eligible under the original queue policy.
 
+The [account example](extensions/tasks/examples/accounts.py) uses
+`Queue.provision` once per private store. A worker supplies the expected
+principal on reopen. Each transaction checks that binding before reading
+jobs, writing events or processing outbox entries. The binding catches
+routing errors. File permissions and application authorization remain
+essential. An actor scopes idempotency inside a store.
+
+The foreground scheduler checks overlap, inserts the dependency graph
+and advances the timer in one SQLite write transaction. An older worker
+could leave a committed occurrence with a stale timer. The scheduler
+recognizes that occurrence across actor changes to avoid reissuing it.
+
 Use `hug mcp --extension DIST --preview` to review a distribution's MCP
 hooks. A `mcp` target names a top-level function in a wheel-owned module.
 The manifest limits the visible tools. The standard surface review must
