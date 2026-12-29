@@ -372,3 +372,56 @@ class UpdateTests(LinuxBundle):
         (self.feed / "demo-notes.tar.gz").touch()
         self.update(error="Invalid release filename")
         self.assertFalse((self.prefix / ".updates").exists())
+
+    def test_process_death_before_atomic_activation(self):
+        import selectors
+        import signal
+
+        self.publish(9)
+        self.update()
+        self.publish(10)
+        # Pause just this subprocess's mv before the launcher rename. The
+        # updater must leave a working launcher even without an EXIT trap.
+        commands = self.root / "commands"
+        commands.mkdir()
+        wrapper = commands / "mv"
+        wrapper.write_text(
+            """#!/bin/sh
+if [ "$1" = -Tf ]; then
+  printf 'before switch\\n'
+  read -r answer
+  exit 9
+fi
+exec "$REAL_MV" "$@"
+"""
+        )
+        wrapper.chmod(0o700)
+        with (
+            subprocess.Popen(
+                ["sh", self.updater, self.prefix, self.public, "apply", self.feed],
+                cwd=self.root,
+                env={
+                    **os.environ,
+                    "REAL_MV": shutil.which("mv"),
+                    "PATH": f"{commands}:{os.environ['PATH']}",
+                },
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as process,
+            selectors.DefaultSelector() as events,
+        ):
+            try:
+                events.register(process.stdout, selectors.EVENT_READ)
+                self.assertTrue(events.select(timeout=20))
+                self.assertEqual(process.stdout.readline(), b"before switch\n")
+                self.active(9)
+                self.assertTrue((self.prefix / "10/demo").exists())
+            finally:
+                process.kill()
+                process.communicate(timeout=5)
+            self.assertEqual(process.returncode, -signal.SIGKILL)
+        self.active(9)
+        self.assertTrue(list(self.prefix.glob(".hug-update-stage.*")))
+        self.update()
+        self.active(10)

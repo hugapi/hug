@@ -5,6 +5,8 @@ The [portable form trial](docs/unique-apps.md#nullable-inputs) distinguishes
 omission, an explicit None and typed values for public scalar inputs and
 choices. Projection stays import-free. The form needs an explicit route
 before submission.
+Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
+It uses a local release directory and caches verified builds for offline rollback.
 
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and

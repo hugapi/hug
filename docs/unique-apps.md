@@ -26,7 +26,7 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10 and 11 detached test signatures | private prefix | virtual KWin | Verified installs in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10–15 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
@@ -87,8 +87,9 @@ install.sh. Unpack a trusted archive into an empty directory. Run
 same directory. Launch "$HOME/MyCanvas/current/canvas". Roll back with
 `./install.sh "$HOME/MyCanvas" switch 1`. Keep applications in separate
 installation directories. Use only data-compatible builds. App files live
-under the user data directory, outside the installation. No migration
-or automatic updater is provided. The installer requires GNU utilities and flock. It compares the application ID and data version marker before switching. Use a fresh prefix for older experimental archives without markers.
+under the user data directory, outside the installation. For signed directory discovery and offline rollback,
+see [the generated updater](#updating-from-a-signed-linux-directory).
+No data migration is provided. The installer requires GNU utilities and flock. It compares the application ID and data version marker before switching. Use a fresh prefix for older experimental archives without markers.
 
 The Linux experiment built two numbered archives, installed both and
 switched back to 1. Each launch mapped the Flutter engine, had no Python
@@ -705,8 +706,7 @@ identity, version and staged bytes, and checks the detached signature
 before extracting code. It then checks application and data markers and
 invokes the existing installer. Only accept a publisher trusted to run
 code as your user. Repeat with the approved next build for upgrades or
-explicitly select an earlier signed, compatible build for rollback. No
-automatic discovery, version policy or key rotation service is implied.
+explicitly select an earlier signed, compatible build for rollback. This single-archive verifier has no release discovery or key rotation.
 The installer trusts the contents of the private install directory.
 Close running clients before switching.
 
@@ -715,6 +715,122 @@ with the additional suffix `.sig`. Run the following on a supported host.
 
 ```sh
 /usr/bin/python3 -I tools/check_pocket_linux.py pocket-10.tar.gz pocket-11.tar.gz "$TMPDIR/signed-check" --previous-build 10 --current-build 11 --verify-key "$scratch/trial.pem" --without-python
+```
+
+### Updating from a signed Linux directory
+
+`hug build . --platform linux --build-number 14` emits an app-specific
+updater beside the tarball. The `updater` field in `build.json` names the
+file. For Pocket this is `pocket-update.sh`. Give recipients a **trusted
+copy of the updater** and the publisher's public key through a trusted
+channel. A signature on an archive does not authenticate an adjacent shell
+script. The updater includes the reverse-domain application ID, launcher
+name and minimum build for discovery. Keep the original trusted updater
+when installing newer builds of the same application.
+
+Use an absolute private prefix dedicated to the application. Close the
+app before switching. Back up your user data separately. The updater
+requires the Linux installer tools, OpenSSL, GNU coreutils including
+`sync`, GNU tar, gzip, diff and flock. No Python interpreter, network
+service, background scheduler or desktop registration is needed.
+
+For each build, place `pocket-N.tar.gz` and `pocket-N.tar.gz.sig` together
+in a local release directory. The signature covers the four-line record
+described above. Publish the signature to the directory first, then rename
+the complete archive into place. Reserve `pocket-*.tar.gz` for builds
+numbered with one through eighteen decimal digits, starting at 1 without
+leading zeros. Discovery compares numbers numerically and fails on
+malformed names or an unsigned or invalid newest release. It never
+silently falls back to an older release.
+
+Here FEED initially contains only signed build 14. PREFIX is a fresh
+private folder. KEY is a trusted public PEM file. UPDATER is the trusted
+launcher produced alongside build 14.
+
+```sh
+sh "$UPDATER" "$PREFIX" "$KEY" check "$FEED"
+sh "$UPDATER" "$PREFIX" "$KEY" apply "$FEED"
+"$PREFIX/current/pocket"
+# Close Pocket. Make signed build 15 available in FEED.
+sh "$UPDATER" "$PREFIX" "$KEY" check "$FEED"
+sh "$UPDATER" "$PREFIX" "$KEY" apply "$FEED"
+# These switches also work offline with FEED removed.
+sh "$UPDATER" "$PREFIX" "$KEY" switch 14
+sh "$UPDATER" "$PREFIX" "$KEY" switch 15
+```
+
+- **Check** verifies a staged copy and reports current, held and verified
+  builds. It can create the prefix and lock file and remove abandoned
+  updater stages. It does not activate, cache or pin an update.
+- **Apply** rechecks the chosen release under the installer lock. It
+  pins the exact public key file and application identity, caches the
+  verified archive and signature in `.updates/N`, installs the bundle in
+  `N` and replaces the `current` link atomically. Keep these private files.
+  The updater never runs an installer from the feed. A repeated build
+  must match the cached signed bytes and installed files. A directory
+  older than the highest stored build is refused.
+- **Switch** rechecks a cached signature and bundle before activating an
+  explicitly chosen build. Choosing an older build puts updates on hold,
+  even when a new release arrives. Switch to the highest stored build
+  to resume. App data stays outside the prefix. Only data version 1 is
+  supported. No data migration or key rotation is performed.
+
+**Moving an existing installation.** Include the currently installed
+release and its signature in FEED alongside the newer signed release.
+The updater compares the older signed files with the installed bundle
+and saves a rollback copy before activating the new one. The old release
+can predate the discovery floor. An unsigned prior build with no matching
+signed archive cannot be adopted. Keep its original directory separate
+and use a fresh private prefix for the signed installation.
+
+**Recovery.** Retry apply after an interrupted update. A damaged cached
+pair can be replaced from a valid signed feed. If the active build directory
+is missing, switch to a verified cached build. If existing files differ,
+close the app, preserve the suspect numbered folder outside the prefix,
+then switch to that cached number to recreate it. Never move user data
+or the key pin. An unexpected application or data version requires
+investigation before any switch. The cache is retained until the owner
+removes the installation. Reserve space for the archives, unpacked
+versions and temporary copies. Do not mix manual changes or the legacy
+installer with a prefix managed this way.
+
+### Linux update evidence
+
+The first independent review through 7089f6f1 reproduced missing rollback
+coverage for earlier installations, failed recovery from a missing active
+build, incomplete cache entries and ambiguous holds. Revision e45460c9
+added adoption, missing-build recovery, staged cache repair, explicit
+holds and cleanup of interrupted stages. The test suite also killed a
+disposable updater immediately before its launcher rename. The previous
+build still ran and the retry activated the next one. This test does not
+simulate power loss.
+
+Pocket builds 14 and 15 were created by the installed e45460c9 wheel.
+Both release records used one disposable signing identity. The generated
+build-14 updater installed 14, upgraded to 15, then switched to 14 and
+back to 15 after removing the entire feed. A private KWin session in
+Bubblewrap with Python hidden preserved **Apricot** and the edit adding
+plum. The test also retained a conflicting draft and recovered a restored
+backup. This is a fresh user profile on a development host with host GTK.
+The generated command was also exercised with signed builds 12 and 13.
+
+A separate prefix used the single-archive verifier to install build 14.
+The build-15 updater adopted it, installed 15 and rolled back offline
+after moving the active directory away. Restoring 15 matched all original
+files. It rejected a truncated archive and repaired it from the signed
+feed, then refused to advance a held release without an explicit switch.
+The Canvas Linux workflow step passed locally with two clean builds and
+disposable keys. The hosted workflow has not run.
+
+Run the following with absolute paths to the two builds and both detached
+signatures beside their respective archives. Supply the corresponding
+public key, a trusted launcher and a fresh capture directory.
+
+```sh
+/usr/bin/python3 -I tools/check_pocket_linux.py "$V14/pocket-14.tar.gz" "$V15/pocket-15.tar.gz" "$TMPDIR/verified-switch" \
+  --previous-build 14 --current-build 15 --verify-key "$KEY" \
+  --updater "$V14/pocket-update.sh" --without-python
+python -I -m unittest discover -s tests -p test_surface_linux_release.py -v
 ```
 
 ### Verification record through 7c1859df
@@ -768,7 +884,7 @@ The combined checks do not establish a production release. The public
 scalar projection still covers a subset of the existing application
 contracts. Richer projects continue to use their existing interfaces.
 Native builds require supported node kinds and separate services for
-connected actions. There is no automatic updater. The platform table
+connected actions. Linux supports on-demand local discovery. No background updates run. The platform table
 distinguishes local results from hosted and physical-device checks.
 
 ### Pulse monitoring
