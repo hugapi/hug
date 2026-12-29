@@ -1,45 +1,63 @@
 diff --git a/designer/flutter/lib/main.dart b/designer/flutter/lib/main.dart
-index f1029491..ba1edeb5 100644
+index f1029491..df2972ca 100644
 --- a/designer/flutter/lib/main.dart
 +++ b/designer/flutter/lib/main.dart
-@@ -1,6 +1,7 @@
- import 'dart:async';
- import 'dart:convert';
-
-+import 'package:flutter/foundation.dart' show kIsWeb;
- import 'package:flutter/semantics.dart';
- import 'package:flutter/services.dart';
- import 'package:material_ui/material_ui.dart';
-@@ -566,14 +567,22 @@ class _EditorState extends State<Editor> {
-                 IconButton(
-                   tooltip: 'Move $name up',
-                   onPressed: busy || index == 0 ? null : () => move(index, -1),
--                  icon: const Icon(Icons.arrow_upward, size: 18),
-+                  icon: Icon(
-+                    Icons.arrow_upward,
-+                    size: 18,
-+                    semanticLabel: kIsWeb ? null : 'Move $name up',
-+                  ),
+@@ -535,6 +535,18 @@ class _EditorState extends State<Editor> {
+       ],
+     ),
+   );
++  // The icon names the button. Keep both the tooltip and its visible
++  // overlay out of the accessible name when a new field moves under the mouse.
++  Widget moveButton(String label, IconData icon, VoidCallback? onPressed) =>
++      Tooltip(
++        excludeFromSemantics: true,
++        richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
++        child: IconButton(
++          onPressed: onPressed,
++          icon: Icon(icon, size: 18, semanticLabel: label),
++        ),
++      );
++
+   Widget settings() {
+     final names = orderOf(doc!, draft);
+     final explanations = {
+@@ -563,17 +575,17 @@ class _EditorState extends State<Editor> {
+                     ),
+                   ),
                  ),
-                 IconButton(
-                   tooltip: 'Move $name down',
-                   onPressed: busy || index == names.length - 1
+-                IconButton(
+-                  tooltip: 'Move $name up',
+-                  onPressed: busy || index == 0 ? null : () => move(index, -1),
+-                  icon: const Icon(Icons.arrow_upward, size: 18),
++                moveButton(
++                  'Move $name up',
++                  Icons.arrow_upward,
++                  busy || index == 0 ? null : () => move(index, -1),
+                 ),
+-                IconButton(
+-                  tooltip: 'Move $name down',
+-                  onPressed: busy || index == names.length - 1
++                moveButton(
++                  'Move $name down',
++                  Icons.arrow_downward,
++                  busy || index == names.length - 1
                        ? null
                        : () => move(index, 1),
 -                  icon: const Icon(Icons.arrow_downward, size: 18),
-+                  icon: Icon(
-+                    Icons.arrow_downward,
-+                    size: 18,
-+                    semanticLabel: kIsWeb ? null : 'Move $name down',
-+                  ),
                  ),
                ],
              ),
 diff --git a/designer/flutter/test/editor_test.dart b/designer/flutter/test/editor_test.dart
-index aaf658be..d430f5e7 100644
+index aaf658be..b01ada2d 100644
 --- a/designer/flutter/test/editor_test.dart
 +++ b/designer/flutter/test/editor_test.dart
-@@ -127,6 +127,38 @@ Future<void> _review(WidgetTester tester) async {
+@@ -1,4 +1,5 @@
+ import 'dart:convert';
++import 'dart:ui' show PointerDeviceKind;
+
+ import 'package:flutter/services.dart';
+ import 'package:flutter_test/flutter_test.dart';
+@@ -127,6 +128,48 @@ Future<void> _review(WidgetTester tester) async {
  }
 
  void main() {
@@ -56,7 +74,7 @@ index aaf658be..d430f5e7 100644
 +          ('Move $last down', false),
 +        ]) {
 +          expect(
-+            tester.getSemantics(find.byTooltip(label)),
++            tester.getSemantics(find.bySemanticsLabel(label)),
 +            isSemantics(
 +              label: label,
 +              isButton: true,
@@ -68,8 +86,18 @@ index aaf658be..d430f5e7 100644
 +      }
 +
 +      checkOrder('weight', 'express');
-+      await tester.tap(find.bySemanticsLabel('Move weight down'));
++      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
++      addTearDown(mouse.removePointer);
++      final position = tester.getCenter(
++        find.bySemanticsLabel('Move weight down'),
++      );
++      await mouse.addPointer(location: position);
++      await mouse.down(position);
++      await mouse.up();
 +      await tester.pumpAndSettle();
++      await tester.pump(const Duration(seconds: 1));
++      await tester.pumpAndSettle();
++      expect(find.text('Move express down'), findsOneWidget);
 +      checkOrder('express', 'weight');
 +      expect(session.operations, ['project', 'open']);
 +    },

@@ -23,8 +23,10 @@ The script reads committed files only. It stages the pinned editor with
 the legacy HTML, membership and adjacent type patches, plus Core's form checker.
 The confirmation patch makes the rehearsal wait for the enabled Save button
 after checking the review box. It changes only the Playwright driver.
-The ordering patch gives native screen readers the field name and direction
-for each arrow, including disabled moves at the ends of the list.
+The ordering patch gives each arrow one accessible name on both hosts,
+including disabled moves at the ends of the list. The icon names the field
+and direction. The visible tooltip stays out of the accessibility tree so
+hovering a replacement arrow after a move does not repeat its name.
 The defaults patch shows public field defaults in the inert Flutter preview.
 Missing or unsupported declarations still use labeled sample values.
 The [structured example guide](structured.md) explains how to keep an
