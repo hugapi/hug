@@ -25,6 +25,7 @@ Use --ui for native Flutter, --tui for keyboard editing, or enter examples at th
 Review scalar examples or named interface cases with structured results.
 Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview] [--explicit]
+Use hug mcp --extension DIST [--tool NAME] [--preview] for installed extension tools.
 Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
 instead of --preview. Installed packages also require --trust-library.
 Serve trusted local tools over stdio with hug[mcp]. FILE.py and each module under DIRECTORY

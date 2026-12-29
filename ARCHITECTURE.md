@@ -369,9 +369,9 @@ imports remain ordinary trusted Python. Metadata is never a sandbox.
 
 Core owns source discovery, signatures, binding, validation, providers,
 effects, progress and cancellation. HTTP, CLI, TUI and optional MCP stay
-first-class consumers of those contracts. Only selected commands and
-aliases have automatic runtime integration today. Other hook kinds are
-available for explicit resolution. Studio and Flutter retain their build
+first-class consumers of those contracts. Commands, aliases, MCP tools, service backends, contract groups,
+configuration validators, documentation and inspection notes have hosts.
+Other hook kinds are available for explicit resolution. Studio and Flutter retain their build
 roots and use the public rendering capability list. A renderer may
 request data, never decide whether a protected operation should run.
 
@@ -397,3 +397,19 @@ The application authenticates the caller, selects its private database,
 registers handlers and authorizes one job ID. An operation can return a
 claim indication without exposing arguments or results. A second claim
 can only run work still eligible under the original queue policy.
+
+Use `hug mcp --extension DIST --preview` to review a distribution's MCP
+hooks. A `mcp` target names a top-level function in a wheel-owned module.
+The manifest limits the visible tools. The standard surface review must
+select the definition too. The normal MCP server reconciles registration,
+signature and policy and owns lifespans. The hook name is the client-facing
+name. `--tool` narrows that set, and `--explicit` requires an authored
+registration. Running the server deliberately trusts the selected package.
+Disabling a distribution blocks the selection.
+
+Use `hug extensions docs DIST` to read static function docstrings declared
+by `docs` hooks. An `inspect` hook targets a decorator in its own manifest.
+Its description accompanies matching declarations in
+`hug extensions inspect DIST --source FILE` and command previews. Static
+commands inspect data without importing extension code. See the executable
+[community package](tools/check_community.py) and [service guide](docs/use.md).

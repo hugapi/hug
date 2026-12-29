@@ -5,7 +5,9 @@ import json
 import os
 import sys
 from contextlib import redirect_stdout
+from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 
 from . import _native, _worker
 from ._async import AsyncBridge
@@ -40,6 +42,43 @@ def _selection(target, tools, explicit=False):
     path = path.resolve()
     plan = review(path, "mcp", explicit)
     return path, plan.narrow([name] if name is not None else tools)
+
+
+class ExtensionTools:
+    """Bind the reviewed subset through the normal project MCP planner."""
+
+    def __init__(self, distribution, names, explicit):
+        from .extensions import Kind, hook_source, select
+
+        self.tools = []
+        for hook in select(Kind.MCP, distribution, tuple(names or ())):
+            path = hook_source(hook)
+            plan = review(path, "mcp", explicit)
+            _, attr = hook.target.split(":")
+            matches = [entry for entry in plan.entries if entry.source == attr]
+            if len(matches) != 1 or matches[0].origin:
+                raise ValueError(f"{hook.name}: select a single local MCP definition")
+            self.tools.append((hook, plan.narrow([matches[0].name])))
+
+    def show(self):
+        for hook, plan in self.tools:
+            print(f"  tool {hook.name} <- {hook.target} (line {plan.entries[0].line})")
+
+    def bind(self, surface):
+        project = ModuleType("hug_extension")
+        lifespans = []
+        selected = []
+        for hook, plan in self.tools:
+            module = import_module(hook.target.split(":")[0])
+            if Path(module.__file__).resolve() != plan.path:
+                raise ValueError("Extension module does not match its distribution")
+            ((fn, _),) = resolve(module, plan)
+            selected.append((hook.name, fn))
+            for handler in _worker.registered(module, http=False):
+                if handler not in lifespans:
+                    lifespans.append(handler)
+        vars(project)["__hug_module_hooks__"] = lifespans
+        return project, selected
 
 
 def _plan(fn, bridge):
@@ -191,8 +230,14 @@ def _serve(path, selected, *, library=None, project=None):
 
 def main():
     parser = argparse.ArgumentParser(prog="hug mcp", description=__doc__)
-    parser.add_argument(
-        "target", help="NAME, FILE.py:NAME, FILE.py or directory with tools.py"
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument(
+        "--extension", help="select MCP tools from a trusted distribution"
+    )
+    target.add_argument(
+        "target",
+        nargs="?",
+        help="NAME, FILE.py:NAME, FILE.py or directory with tools.py",
     )
     parser.add_argument(
         "--tool", action="append", help="select a function (repeatable)"
@@ -205,6 +250,13 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.extension is not None:
+            project = ExtensionTools(args.extension, args.tool, args.explicit)
+            if args.preview:
+                project.show()
+            else:
+                _serve(Path(args.extension), None, project=project)
+            return 0
         path, selected = _selection(args.target, args.tool, args.explicit)
         if args.preview and not selected.entries:
             with redirect_stdout(sys.stderr):

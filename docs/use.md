@@ -194,3 +194,32 @@ fixture. The 30-byte JSON request took about 2.7 microseconds to encode
 and decode in isolation. This tiny sample includes SQLite writes, discovery
 and process startup where applicable. It does not estimate cloud latency
 or predict sustained throughput.
+
+## Select an installed backend
+
+A trusted service table can select named hooks from a distribution.
+The [community wheel exercise](../tools/check_community.py) runs this example.
+
+```toml
+[services.test]
+transport = "extension"
+distribution = "meter-demo"
+backend = "meter"
+contract = "meter"
+config_hook = "meter"
+
+[services.test.options]
+factor = 3
+```
+
+Call `hug.use("test", config="services.toml").scale(14)` to get 42.
+The distribution declares a backend factory, an interface hook targeting a
+Hug group, and a config hook. The optional config hook accepts the options
+as keyword arguments and returns keyword arguments for the factory. The
+factory returns a Hug service client, such as `hug.use.Local(routes)`.
+Only the selected contract's operations are installed on the public client.
+Alternatively supply a reviewed `interface` stub path in place of `contract`.
+Hug validates calls and responses through the existing client contract.
+Header forwarding is unavailable for extension destinations. The service
+selection imports trusted package code. Missing or disabled hooks fail
+without choosing another destination.

@@ -622,6 +622,56 @@ class AWS:
         )
 
 
+class _ExtensionClient:
+    """Expose only the reviewed service operations, through ordinary Hug clients."""
+
+    def __init__(self, interface, settings):
+        from .extensions import Kind, select
+
+        distribution = settings.pop("distribution", None)
+        backend = settings.pop("backend", None)
+        contract = settings.pop("contract", None)
+        validator = settings.pop("config_hook", None)
+        options = settings.pop("options", {})
+        if (
+            settings
+            or not isinstance(distribution, str)
+            or not isinstance(backend, str)
+            or not isinstance(options, dict)
+            or contract is not None
+            and not isinstance(contract, str)
+            or validator is not None
+            and not isinstance(validator, str)
+            or (interface is None) == (contract is None)
+        ):
+            raise ValueError(
+                "Select a distribution, backend and exactly one interface or contract"
+            )
+
+        # Resolve all names before importing any extension. Never fall back to
+        # project code or forward ambient HTTP credentials.
+        (factory,) = select(Kind.BACKEND, distribution, (backend,))
+        schema = (
+            select(Kind.CONFIG, distribution, (validator,))[0]
+            if validator is not None
+            else None
+        )
+        if contract is not None:
+            interface = select(Kind.INTERFACE, distribution, (contract,))[0].load()
+        install(self, interface)
+        if schema is not None:
+            options = schema.load()(**options)
+            if not isinstance(options, dict):
+                raise TypeError("A service config hook must return keyword options")
+        client = factory.load()(**options)
+        if not isinstance(client, (Service, Socket, MCP, AWS)):
+            raise TypeError("A backend must return a Hug service client")
+        self._client = client
+
+    def _invoke(self, op, values):
+        return self._client._invoke(op, values)
+
+
 def connect(name, *, config=None, interface=None, headers=None):
     """Read a trusted named service. Never infer or retry another transport."""
     settings = _settings(name, config)
@@ -635,6 +685,8 @@ def connect(name, *, config=None, interface=None, headers=None):
     contract = settings.pop("interface", None)
     if interface is None:
         interface = contract
+    if transport == "extension":
+        return _ExtensionClient(interface, settings)
     if transport == "local":
         from importlib import import_module
 

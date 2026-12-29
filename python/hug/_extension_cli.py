@@ -7,10 +7,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .extensions import (
+    Kind,
     _normalize,
     _settings,
     aliases,
     discover,
+    documentation,
     inspect_source,
     inventory,
     namespace,
@@ -65,16 +67,40 @@ def main(action, *args):
                 module, attr = target.split(":")
                 print(f"from {module} import {attr} as {name}")
             return
+        if verb == "docs" and len(rest) == 1:
+            print(json.dumps(documentation(rest[0]), indent=2))
+            return
+        if verb == "inspect" and len(rest) == 3 and rest[1] == "--source":
+            if not any(
+                _normalize(h.distribution) == _normalize(rest[0]) for h in discover()
+            ):
+                raise ValueError(f"Missing or disabled {rest[0]}")
+            print(json.dumps(list(inspect_source(Path(rest[2]), rest[0])), indent=2))
+            return
         if verb == "new" and len(rest) == 1:
             return scaffold(rest[0])
         if (verb == "inspect" and len(rest) != 1) or (
             verb != "inspect" and (rest or verb not in ("list", "check"))
         ):
             raise ValueError(
-                "Use hug extensions [list | check | stubs | inspect DIST | new PACKAGE]"
+                "Use hug extensions [list | check | stubs | inspect DIST [--source FILE] | docs DIST | new PACKAGE]"
             )
         if verb == "check":
-            discover()
+            hooks = discover()
+            for dist in {h.distribution for h in hooks if h.kind == Kind.DOCS}:
+                documentation(dist)
+            for dist in {h.distribution for h in hooks if h.kind == Kind.MCP}:
+                from ._mcp import ExtensionTools
+
+                ExtensionTools(dist, (), False)
+            for h in hooks:
+                if h.kind == Kind.INSPECT and not any(
+                    d.distribution == h.distribution
+                    and d.kind == Kind.DECORATOR
+                    and d.target == h.target
+                    for d in hooks
+                ):
+                    raise ValueError(f"Expected a matching decorator for {h.name}")
             return
         hooks, issues = inventory()
         for issue in issues:

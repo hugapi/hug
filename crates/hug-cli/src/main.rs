@@ -545,8 +545,19 @@ fn dispatch() -> Result<u8, String> {
         "inspect" | "docs" | "run" | "ui" | "web" | "serve" | "test" | "dev" | "profile"
         | "start" => {}
         _ => {
-            let mut command = Command::new(interpreter()?);
-            command.args(["-I", "-B", "-m", "hug._extension_cli", &action]);
+            let python = interpreter()?;
+            let mut command = if action == "extensions"
+                || env::args()
+                    .skip(2)
+                    .any(|s| matches!(s.as_str(), "--preview" | "--dry-run"))
+            {
+                catalog(&python, "hug._extension_cli")
+            } else {
+                let mut runtime = Command::new(python);
+                runtime.args(["-I", "-B", "-m", "hug._extension_cli"]);
+                runtime
+            };
+            command.arg(&action);
             return launch(command, args);
         }
     }

@@ -105,12 +105,7 @@ def _settings():
     return names("enabled"), names("disabled")
 
 
-def _read(ep):
-    dist = ep.dist
-    package = ep.value
-    if not package.isidentifier() or _normalize(ep.name) != _normalize(dist.name):
-        raise ValueError(f"Invalid extension identity for {dist.name}")
-    path = f"{package}/hug-extension.json"
+def _installed_file(dist, path: str) -> Path:
     location = dist.locate_file(path)
     if path not in map(str, dist.files or ()):
         # A PEP 660 install records its source directory instead of package files.
@@ -127,6 +122,62 @@ def _read(ep):
         location = Path(unquote(url.path)) / path
         if not location.is_file():
             location = Path(unquote(url.path)) / "src" / path
+    return Path(location)
+
+
+def hook_source(hook: Hook) -> Path:
+    """Locate a wheel-owned Python source without executing the package loader."""
+    module = hook.target.split(":")[0]
+    package = module.split(".")[0]
+    if not all(part.isidentifier() for part in module.split(".")):
+        raise ValueError("Expected a dotted Python module")
+    dist = metadata.distribution(hook.distribution)
+    base = module.replace(".", "/")
+    paths = [base + "/__init__.py"]
+    if module != package:
+        paths.append(base + ".py")
+    candidates = []
+    for name in paths:
+        try:
+            source = _installed_file(dist, name)
+        except ValueError:
+            continue
+        if source.is_file() and not source.is_symlink():
+            candidates.append(source.resolve())
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one installed Python source for {hook.target}")
+    return candidates[0]
+
+
+def select(
+    kind: Kind, distribution: str, names: tuple[str, ...] = ()
+) -> tuple[Hook, ...]:
+    """Select declarative hooks by distribution and optional public names."""
+    if len(set(names)) != len(names):
+        raise ValueError("Select each hook once")
+    available = {
+        hook.name: hook
+        for hook in discover()
+        if hook.kind == kind
+        and _normalize(hook.distribution) == _normalize(distribution)
+    }
+    if not available:
+        raise ValueError(
+            f"No {kind} hooks for {distribution}. Check hug extensions list."
+        )
+    missing = set(names) - available.keys()
+    if missing:
+        raise ValueError(f"Unknown {kind} hooks: {', '.join(sorted(missing))}")
+    return tuple(available[name] for name in (names or sorted(available)))
+
+
+def _read(ep):
+    dist = ep.dist
+    package = ep.value
+    if not package.isidentifier() or _normalize(ep.name) != _normalize(dist.name):
+        raise ValueError(f"Invalid extension identity for {dist.name}")
+    path = f"{package}/hug-extension.json"
+    location = _installed_file(dist, path)
     data = json.loads(location.read_bytes())
     if (
         not isinstance(data, dict)
@@ -351,18 +402,41 @@ def before_effect(guard):
         yield
 
 
+def documentation(distribution: str) -> dict[str, str]:
+    """Read declared documentation from literal function docstrings only."""
+    pages = {}
+    for hook in select(Kind.DOCS, distribution):
+        path = hook_source(hook)
+        attr = hook.target.split(":")[1]
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+        matches = [
+            node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == attr
+        ]
+        if len(matches) != 1 or not (doc := ast.get_docstring(matches[0])):
+            raise ValueError(f"Expected a documented function at {hook.target}")
+        pages[hook.name] = doc
+    return pages
+
+
 def inspect_source(path: Path, distribution: str):
     """Project literal decorator locations and dependency names, omitting values."""
-    hooks = inventory()[0]
-    selected = {
-        h.name
-        for h in hooks
-        if h.distribution == distribution and h.kind == Kind.DECORATOR
-    }
+    hooks = [
+        h
+        for h in inventory()[0]
+        if _normalize(h.distribution) == _normalize(distribution)
+    ]
+    selected = {h.name for h in hooks if h.kind == Kind.DECORATOR}
     qualified = {
-        h.target.replace(":", "."): h.name
+        h.target.replace(":", "."): h.name for h in hooks if h.kind == Kind.DECORATOR
+    }
+    notes = {h.target: h.description for h in hooks if h.kind == Kind.INSPECT}
+    explanations = {
+        h.name: notes[h.target]
         for h in hooks
-        if h.distribution == distribution and h.kind == Kind.DECORATOR
+        if h.kind == Kind.DECORATOR and h.target in notes
     }
     tree = ast.parse(path.read_bytes(), filename=str(path))
     imports = {}
@@ -393,6 +467,11 @@ def inspect_source(path: Path, distribution: str):
                         {
                             "name": name,
                             "line": call.lineno,
+                            **(
+                                {"description": explanations[name]}
+                                if name in explanations
+                                else {}
+                            ),
                             "references": [
                                 a.id for a in call.args if isinstance(a, ast.Name)
                             ],

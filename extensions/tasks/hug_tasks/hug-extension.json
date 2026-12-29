@@ -48,6 +48,22 @@
       "kind": "group",
       "name": "tasks",
       "target": "hug_tasks.cli:tasks"
+    },
+    {
+      "kind": "mcp",
+      "name": "task_plan",
+      "target": "hug_tasks.plans:task_plan"
+    },
+    {
+      "kind": "docs",
+      "name": "task_plan",
+      "target": "hug_tasks.plans:task_plan"
+    },
+    {
+      "kind": "inspect",
+      "name": "task",
+      "target": "hug_tasks:task",
+      "description": "Queued only on submission. Review repeatability before enabling retries."
     }
   ]
 }

@@ -1,6 +1,7 @@
 """Run only in a disposable installed Hug environment with pip and fixture extras."""
 
 import argparse
+import asyncio
 import importlib.metadata
 import json
 import subprocess
@@ -17,6 +18,30 @@ def run(*args, ok=True):
         raise RuntimeError(result.stdout + result.stderr)
     print(result.stdout.strip())
     return result.stdout
+
+
+async def check_mcp():
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    server = StdioServerParameters(
+        command=str(Path(sys.executable).with_name("hug")),
+        args=["mcp", "--extension", "meter-demo", "--tool", "meter_double"],
+        cwd=root,
+    )
+    async with (
+        asyncio.timeout(20),
+        stdio_client(server) as streams,
+        ClientSession(*streams) as client,
+    ):
+        await client.initialize()
+        assert [tool.name for tool in (await client.list_tools()).tools] == [
+            "meter_double"
+        ]
+        response = await client.call_tool("meter_double", {"number": 21})
+        assert response.structuredContent == {"result": 42}
+        assert (await client.call_tool("meter_double", {"number": "bad"})).isError
+        assert (await client.call_tool("meter_hidden", {})).isError
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -48,7 +73,74 @@ def decorate():
         return function
     return mark
 """)
+    manifest = package / "hug-extension.json"
+    data = json.loads(manifest.read_text())
+    data["hooks"].extend(
+        [
+            {
+                "kind": "inspect",
+                "name": "measure",
+                "target": "meter_demo:decorate",
+                "description": "Records progress",
+            },
+            {"kind": "docs", "name": "meter", "target": "meter_demo.tools:double"},
+            {
+                "kind": "mcp",
+                "name": "meter_double",
+                "target": "meter_demo.tools:double",
+            },
+            {
+                "kind": "mcp",
+                "name": "meter_hidden",
+                "target": "meter_demo.tools:hidden",
+            },
+        ]
+    )
+    for kind, symbol in (
+        ("backend", "connect"),
+        ("config", "validate"),
+        ("interface", "contract"),
+    ):
+        data["hooks"].append(
+            {"kind": kind, "name": "meter", "target": f"meter_demo.service:{symbol}"}
+        )
+    manifest.write_text(json.dumps(data))
+    (package / "service.py").write_text("""
+import hug
+contract = hug.Group()
+
+@contract.post("/scale")
+def scale(value: int) -> int: ...
+
+def validate(*, factor: int):
+    if type(factor) is not int or factor < 1:
+        raise ValueError("Choose a positive factor")
+    return {"multiplier":factor}
+
+def connect(*, multiplier):
+    app = hug.Group()
+    @app.post("/scale")
+    def scale(value: int) -> int:
+        return value * multiplier
+    @app.post("/internal")
+    def internal() -> int:
+        return 9
+    return hug.use.Local(app)
+""")
+    (package / "tools.py").write_text("""
+def double(number: int) -> int:
+    'Double one number.'
+    return number * 2
+
+def hidden() -> int:
+    return 7
+
+def unlisted() -> int:
+    return 13
+""")
     run(sys.executable, "-m", "build", "--no-isolation", str(project))
+    root = root / "application"
+    root.mkdir()
     pip = [sys.executable, "-m", "pip"]
     run(*pip, "install", "--no-deps", str(next((project / "dist").glob("*.whl"))))
     try:
@@ -78,15 +170,62 @@ def double(number: int) -> int:
                 }
             )
         )
+        assert "Records progress" in run(
+            "hug", "extensions", "inspect", "meter-demo", "--source", "app.py"
+        )
+        assert json.loads(run("hug", "extensions", "docs", "meter-demo")) == {
+            "meter": "Double one number."
+        }
+        mcp = ["hug", "mcp", "--extension", "meter-demo", "--preview"]
+        narrow = run(*mcp, "--tool", "meter_double")
+        assert "meter_double" in narrow and "meter_hidden" not in narrow
+        run(*mcp, "--tool", "unlisted", ok=False)
+        run(*mcp, "--tool", "meter_double", "--tool", "meter_double", ok=False)
+        run(*mcp, "--explicit", ok=False)
         command = ["hug", "test", "double", "--interfaces"]
         run(*command, "--plan")
         assert not marker.exists()
+        config = root / "services.toml"
+        settings = """[services.test]
+transport="extension"
+distribution="meter-demo"
+backend="meter"
+contract="meter"
+config_hook="meter"
+[services.test.options]
+factor=3
+"""
+        client = [
+            sys.executable,
+            "-I",
+            "-c",
+            "import hug; client=hug.use('test',config='services.toml'); assert client.scale(14)==42 and not hasattr(client,'internal')",
+        ]
+        config.write_text(settings.replace('contract="meter"', 'contract="absent"'))
+        run(*client, ok=False)
+        assert not marker.exists()
+        config.write_text(settings.replace("factor=3", "factor=-1"))
+        run(*client, ok=False)
+        assert marker.exists()
+        marker.unlink()
+        config.write_text(settings)
+        run(*client)
+        assert marker.exists()
+        marker.unlink()
+        if "mcp" in adapters:
+            asyncio.run(check_mcp())
+            assert marker.exists()
+            marker.unlink()
         run(*command)
         assert marker.exists()
+        marker.unlink()
         (root / "pyproject.toml").write_text(
             '[tool.hug.extensions]\ndisabled=["meter-demo"]'
         )
         run("hug", "extensions", "inspect", "meter-demo", ok=False)
+        run(*mcp, ok=False)
+        run(*client, ok=False)
+        assert not marker.exists()
     finally:
         run(*pip, "uninstall", "-y", "meter-demo")
     (root / "pyproject.toml").unlink()

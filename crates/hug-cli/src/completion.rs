@@ -222,7 +222,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
     if action == "extensions" && target.is_none() {
-        add("list inspect check new stubs");
+        add("list inspect check new stubs docs");
         return out;
     }
     if action == "run"
@@ -420,6 +420,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             add("--tui");
             add("--ui");
         }
+        ("mcp", None) if prefix.starts_with('-') => add("--extension --preview --explicit"),
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
         ("adapt", Some(_)) => {
             let args = &context[2..];

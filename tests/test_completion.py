@@ -29,6 +29,11 @@ class LaunchCompletion(unittest.TestCase):
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
+    def test_extension_review_options(self):
+        self.assertIn("docs", self.complete("extensions", ""))
+        self.assertIn("--extension", self.complete("mcp", "--"))
+        self.assertFalse((self.root / "imported").exists())
+
     def test_destination_flags_need_no_interpreter_or_account(self):
         name = "calculate_shipping"
         commands = self.complete("")

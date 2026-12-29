@@ -174,3 +174,20 @@ submit `resume PUBLISH_ID` and exit. The second worker runs publication
 once. You can use the same command field in `hug web --flutter --no-open
 board.py:board` or the board tool in `hug mcp board.py`. Every request
 reopens the same durable queue. The worker stays separate from these clients.
+
+## Review a project from an MCP client
+
+Install the matching `hug[mcp]` and `hug-tasks` wheels. Review the tool
+before starting the stdio server from the trusted project directory.
+
+```sh
+hug extensions docs hug-tasks
+hug extensions inspect hug-tasks --source app.py
+hug mcp --extension hug-tasks --explicit --preview
+hug mcp --extension hug-tasks --explicit --tool task_plan
+```
+
+Call `task_plan` with `{"name":"publish"}` for the project plan above.
+This exposes plan names, dependency order and argument counts to the
+local client. It cannot submit, cancel or read jobs. Use the separate
+application-owned dashboard when the operator has those permissions.
