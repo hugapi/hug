@@ -37,6 +37,7 @@ task needs layout or interaction. A minimal local page in the same module is
 ```python
 import hug
 
+
 @hug.page("/")
 def home():
     return hug.column(hug.heading("Walk"), hug.form(distance))
