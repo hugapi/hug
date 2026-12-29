@@ -83,6 +83,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
     String? hint,
     String? id,
   }) => TextFormField(
+    autofillHints: null,
     key: ValueKey(id ?? label),
     initialValue: initial,
     enabled: !busy,

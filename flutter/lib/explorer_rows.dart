@@ -129,6 +129,7 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
         children: [
           Expanded(
             child: TextFormField(
+              autofillHints: null,
               key: member.field,
               focusNode: member.focus,
               autofocus: index == 0,

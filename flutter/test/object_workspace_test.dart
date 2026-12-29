@@ -217,6 +217,48 @@ void main() {
     await tap(tester, 'Review and run');
   }
 
+  testWidgets('workspace drafts survive cancellation without autofill copies', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Cancel');
+    final fields = find.byType(TextField);
+    void checkAutofill() {
+      expect(
+        tester
+            .widgetList<TextField>(fields)
+            .map((field) => field.autofillHints),
+        everyElement(isNull),
+      );
+    }
+
+    checkAutofill();
+    await tester.enterText(fields.first, 'operator.getitem');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Load inputs');
+    checkAutofill();
+    await tester.enterText(fields.at(2), '[42]');
+    await tap(tester, 'Edit as rows');
+    checkAutofill();
+    await tap(tester, 'Cancel');
+    expect(tester.widget<TextField>(fields.at(2)).focusNode!.hasFocus, isTrue);
+
+    Future<void> reset(String decision) async {
+      await tester.tap(find.byTooltip('Manage session'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Reset workspace');
+      await tap(tester, decision);
+    }
+
+    await reset('Cancel');
+    expect(find.text('[42]'), findsOneWidget);
+    expect(requests.last['op'], 'describe');
+    await reset('Reset workspace');
+    expect(requests.last['op'], 'reset');
+    expect(fields, findsOneWidget);
+    expect(tester.widget<TextField>(fields).controller!.text, isEmpty);
+  });
+
   testWidgets('name and field suggestions only prepare an editable draft', (
     tester,
   ) async {

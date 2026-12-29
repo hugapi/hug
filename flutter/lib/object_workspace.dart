@@ -663,6 +663,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               _readable(source.isEmpty ? 'No operations yet.' : source),
               if (source.isNotEmpty && reply['digest'] != null)
                 TextFormField(
+                  autofillHints: null,
                   initialValue: filename,
                   onChanged: (value) => filename = value.trim(),
                   decoration: const InputDecoration(
@@ -972,6 +973,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 ],
               ),
             TextField(
+              autofillHints: null,
               autofocus: fields.isEmpty,
               controller: attribute,
               focusNode: attributeFocus,
@@ -1084,6 +1086,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       if (method == null) ...[
         Text('Call Python', style: Theme.of(context).textTheme.titleLarge),
         TextField(
+          autofillHints: null,
           controller: target,
           readOnly: busy,
           onSubmitted: (_) => _describe(),
@@ -1232,6 +1235,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ),
         if (raw) ...[
           TextField(
+            autofillHints: null,
             controller: args,
             maxLines: 4,
             minLines: 1,
@@ -1271,6 +1275,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               ],
             ),
           TextField(
+            autofillHints: null,
             controller: kwargs,
             maxLines: 4,
             minLines: 1,
@@ -1310,6 +1315,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             child: const Text('Find matching objects'),
           ),
         TextField(
+          autofillHints: null,
           controller: label,
           decoration: InputDecoration(
             labelText: 'Result name (optional)',
@@ -1376,6 +1382,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       spacing: 10,
       children: [
         TextField(
+          autofillHints: null,
           controller: filter,
           // Leave room for the first match below the field while typing.
           scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
@@ -1564,6 +1571,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 'This view uses up to 1,000 rows. It leaves the Python object unchanged.',
               ),
               TextFormField(
+                autofillHints: null,
                 initialValue: query,
                 decoration: const InputDecoration(labelText: 'Filter rows'),
                 onChanged: (value) => query = value,
