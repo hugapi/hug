@@ -59,6 +59,39 @@ class Contract(unittest.TestCase):
             ):
                 self.assertFalse(extensions.discover())
 
+    def test_completion_metadata(self):
+        spec = {
+            "flags": {"--format": ["json", "text"], "-q": None},
+            "positional": [["summary"]],
+        }
+        hook = {
+            "name": "report",
+            "kind": "group",
+            "target": "meter:report",
+            "completion": spec,
+        }
+
+        def read():
+            self.path.write_text(json.dumps({"api": [1, 1], "hooks": [hook]}))
+            return extensions.discover()[0]
+
+        with patch.object(extensions, "import_module", side_effect=AssertionError):
+            self.assertEqual(read().completion, extensions.Completion(**spec))
+            for bad in (
+                {**spec, "positional": [["not inert"]]},
+                {**spec, "flags": {"--format": ["a\nb"]}},
+                {**spec, "flags": {"--format": "text"}},
+                {**spec, "flags": {"format": None}},
+                {**spec, "flags": {"--format": ["$(unsafe)"]}},
+                {**spec, "extra": []},
+            ):
+                hook["completion"] = bad
+                with self.assertRaises(ValueError):
+                    read()
+            hook.update(kind="type", completion=spec)
+            with self.assertRaises(ValueError):
+                read()
+
     def test_progress(self):
         events = []
         with extensions.execution(events.append):

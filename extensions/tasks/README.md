@@ -280,3 +280,11 @@ in [the SSE test](tests/test_events.py). Access is checked before reading
 each batch and before releasing each event. No database transaction stays
 open while a reader processes events. A disconnected observer does not
 cancel work. The named service dashboard returns snapshots on demand.
+
+## Completion
+
+After enabling the distribution in a trusted project, load
+`source <(hug extensions completion bash)` for the current Bash session.
+Try `hug tasks re` followed by Tab to see retry, result, resume and
+reconcile. Completion includes public flags only. Refresh the snapshot
+after activation changes or removal.

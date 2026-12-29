@@ -37,17 +37,61 @@
     {
       "kind": "command",
       "name": "task",
-      "target": "hug_tasks.cli:task"
+      "target": "hug_tasks.cli:task",
+      "completion": {
+        "flags": {
+          "--key": [],
+          "--enqueue": null
+        },
+        "positional": []
+      }
     },
     {
       "kind": "command",
       "name": "worker",
-      "target": "hug_tasks.cli:worker"
+      "target": "hug_tasks.cli:worker",
+      "completion": {
+        "flags": {
+          "--socket": [],
+          "--service": [],
+          "--authorization-stdin": null,
+          "--job": [],
+          "--once": null,
+          "--workers": [],
+          "--lease": []
+        },
+        "positional": []
+      }
     },
     {
       "kind": "group",
       "name": "tasks",
-      "target": "hug_tasks.cli:tasks"
+      "target": "hug_tasks.cli:tasks",
+      "completion": {
+        "flags": {
+          "--service": [],
+          "--authorization-stdin": null,
+          "--ui": null,
+          "--project": [],
+          "--receipt": [],
+          "--follow": null,
+          "--after": []
+        },
+        "positional": [
+          [
+            "list",
+            "inspect",
+            "result",
+            "logs",
+            "cancel",
+            "retry",
+            "reconcile",
+            "resume",
+            "dependencies",
+            "schedule"
+          ]
+        ]
+      }
     },
     {
       "kind": "mcp",

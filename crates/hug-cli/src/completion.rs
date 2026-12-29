@@ -158,7 +158,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
     match args.split_first() {
         Some((cmd, [])) if cmd == "bash" => println!("{BASH}"),
-        Some((cmd, [])) if cmd == "--stdin" => return complete_stdin(),
+        Some((cmd, [])) if cmd == "--stdin" => return complete_stdin(false),
+        Some((cmd, [flag])) if cmd == "--stdin" && flag == "--extensions" => {
+            return complete_stdin(true)
+        }
         Some((cmd, [])) if matches!(cmd.as_str(), "zsh" | "fish" | "powershell") => {
             println!(
                 "{}",
@@ -222,7 +225,11 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     let target = context.get(1).map(String::as_str);
     let action = command.as_str();
     if action == "extensions" && target.is_none() {
-        add("list inspect check new stubs docs");
+        add("list inspect check new stubs docs completion");
+        return out;
+    }
+    if action == "extensions" && target == Some("completion") && context.len() == 2 {
+        add("bash zsh fish powershell");
         return out;
     }
     if action == "run"
@@ -693,7 +700,7 @@ struct Command {
     positional: Vec<Vec<String>>,
 }
 
-fn complete_stdin() -> Result<u8, String> {
+fn complete_stdin(extensions: bool) -> Result<u8, String> {
     use std::io::Read;
     let mut data = String::new();
     std::io::stdin()
@@ -712,7 +719,7 @@ fn complete_stdin() -> Result<u8, String> {
         return Ok(0);
     };
     let root = env::current_dir().map_err(|e| e.to_string())?;
-    let candidates = if manifest == "null" {
+    let mut candidates = if manifest == "null" || extensions {
         if let [cmd, target, .., flag] = context {
             if cmd == "run"
                 && flag.starts_with("--")
@@ -738,6 +745,11 @@ fn complete_stdin() -> Result<u8, String> {
         };
         app_words(&root, commands, context, prefix)
     };
+    if extensions {
+        if let Ok(commands) = serde_json::from_str(manifest) {
+            candidates.extend(app_words(&root, commands, context, prefix));
+        }
+    }
     for word in candidates {
         if (word.starts_with(prefix) || prefix == "=")
             && word

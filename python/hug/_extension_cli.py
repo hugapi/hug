@@ -60,9 +60,46 @@ dependencies = ["hug>=3.0.0a2,<4"]
 """)
 
 
+def _completion(shell):
+    from . import _native
+
+    enabled, _ = _settings()
+    hooks, issues = inventory()
+    for issue in issues:
+        print(issue, file=sys.stderr)
+    commands = {}
+    for hook in hooks:
+        if (
+            namespace(hook.kind) != "command"
+            or _normalize(hook.distribution) not in enabled
+        ):
+            continue
+        spec = (
+            asdict(hook.completion)
+            if hook.completion
+            else {"flags": {}, "positional": []}
+        )
+        spec["flags"].update({"--preview": None, "--dry-run": None})
+        commands[hook.name] = spec
+    for verb, kind in (("inspect", None), ("docs", Kind.DOCS)):
+        names = sorted(
+            {h.distribution for h in hooks if kind is None or h.kind == kind}
+        )
+        commands[f"extensions {verb}"] = {"flags": {}, "positional": [names]}
+    manifest = json.dumps(commands, sort_keys=True, separators=(",", ":"))
+    script = _native.completion_script(shell, "hug", manifest, extensions=True)
+    if not script or len(manifest) >= 1_048_576:
+        raise ValueError(
+            "Choose bash, zsh, fish or powershell with a valid completion catalog under 1 MiB"
+        )
+    print(script)
+
+
 def main(action, *args):
     if action == "extensions":
         verb, *rest = args or ("list",)
+        if verb == "completion" and len(rest) == 1:
+            return _completion(rest[0])
         if verb == "stubs" and not rest:
             for name, target in sorted(aliases().items()):
                 module, attr = target.split(":")
@@ -85,7 +122,7 @@ def main(action, *args):
             verb != "inspect" and (rest or verb not in ("list", "check"))
         ):
             raise ValueError(
-                "Use hug extensions [list | check | stubs | inspect DIST [--source FILE] | docs DIST | new PACKAGE]"
+                "Use hug extensions [list | check | stubs | completion SHELL | inspect DIST [--source FILE] | docs DIST | new PACKAGE]"
             )
         if verb == "check":
             hooks = discover()
@@ -141,7 +178,8 @@ def main(action, *args):
                 )
         print(json.dumps([asdict(h) for h in hooks], indent=2))
         return
-    for hook in inventory()[0]:
+    hooks, issues = inventory()
+    for hook in hooks:
         if namespace(hook.kind) == "command" and action == hook.name:
             if "--preview" in args or "--dry-run" in args:
                 selectors = [a for a in args if a.startswith("@")]
@@ -188,6 +226,8 @@ def main(action, *args):
                     f"Enable {hook.distribution} in [tool.hug.extensions].enabled"
                 )
             return hook.load()(list(args))
+    if issues:
+        raise ValueError(f'Unknown command "{action}". ' + "\n".join(issues))
     raise ValueError(f'Unknown command "{action}". Try hug --help.')
 
 

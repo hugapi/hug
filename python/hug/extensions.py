@@ -69,12 +69,41 @@ class Kind(StrEnum):
 
 
 @dataclass(frozen=True)
+class Completion:
+    """Public choices in Hug's shell manifest. None denotes a switch."""
+
+    flags: dict[str, list[str] | None]
+    positional: list[list[str]]
+
+    def __post_init__(self):
+        def choices(words):
+            return isinstance(words, list) and all(
+                isinstance(word, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", word)
+                for word in words
+            )
+
+        if (
+            not isinstance(self.flags, dict)
+            or not isinstance(self.positional, list)
+            or not all(choices(words) for words in self.positional)
+            or not all(
+                isinstance(key, str)
+                and re.fullmatch(r"--[a-z][a-z0-9-]*|-[A-Za-z]", key)
+                and (values is None or choices(values))
+                for key, values in self.flags.items()
+            )
+        ):
+            raise ValueError("Expected inert command flags and positional choices")
+
+
+@dataclass(frozen=True)
 class Hook:
     distribution: str
     kind: Kind
     name: str
     target: str
     description: str = ""
+    completion: Completion | None = None
 
     def load(self):
         module, name = self.target.split(":")
@@ -98,7 +127,11 @@ def _settings():
 
     def names(key):
         items = config.get(key, [])
-        if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        if not isinstance(items, list) or not all(
+            isinstance(i, str)
+            and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?", i)
+            for i in items
+        ):
             raise ValueError(f"Expected a list of distributions for {key}")
         return {_normalize(name) for name in items}
 
@@ -224,16 +257,28 @@ def _read(ep):
             not isinstance(item, dict)
             or not {"name", "target", "kind"}
             <= item.keys()
-            <= {"name", "target", "kind", "description"}
-            or not all(isinstance(v, str) for v in item.values())
+            <= {"name", "target", "kind", "description", "completion"}
+            or not all(isinstance(v, str) for k, v in item.items() if k != "completion")
         ):
             raise ValueError(f"Malformed hook in {dist.name}")
+        kind = Kind(item["kind"])
+        completion = None
+        if "completion" in item:
+            hints = item["completion"]
+            if (
+                kind not in (Kind.COMMAND, Kind.GROUP)
+                or not isinstance(hints, dict)
+                or set(hints) != {"flags", "positional"}
+            ):
+                raise ValueError(f"Malformed command completion in {dist.name}")
+            completion = Completion(**hints)
         hook = Hook(
             dist.name,
-            Kind(item["kind"]),
+            kind,
             item["name"],
             item["target"],
             item.get("description", ""),
+            completion,
         )
         if (
             not re.fullmatch(r"[a-z][a-z0-9_]*", hook.name)
@@ -316,9 +361,12 @@ def resolve(kind: Kind, name: str):
 
 def alias(name):
     if not name.startswith("_"):
-        for hook in inventory()[0]:
+        hooks, issues = inventory()
+        for hook in hooks:
             if namespace(hook.kind) == "alias" and hook.name == name:
                 return hook.load()
+        if issues:
+            raise AttributeError(f"No hug.{name}. " + "\n".join(issues))
     raise AttributeError(
         f"No hug.{name}. Install its extension and check hug extensions list."
     )

@@ -433,3 +433,35 @@ dialog shows plain text and the names of related hooks, including any MCP
 tool for that target. Opening it neither loads extension code nor reads
 application or queue data. Reopening refreshes discovery. This is a
 reference panel, with no project editing or executable panel callbacks.
+
+### Shell and editor completion
+
+Generate an explicit project snapshot with `hug extensions completion bash`
+or pass `zsh`, `fish` or `powershell`. For example, in Bash run
+`source <(hug extensions completion bash)` after selecting the environment
+and project. Regenerate it when changing projects, activation or wheels.
+An old snapshot can still suggest a removed name. Dispatch always reads
+current metadata. `hug extensions stubs` emits the lazy alias imports
+separately for editors.
+
+A command or group may add `completion` to its manifest entry. It uses
+the same public choices consumed by the Hug shell engine.
+
+```json
+{
+  "kind": "group",
+  "name": "meter_report",
+  "target": "meter_demo:report",
+  "completion": {
+    "flags": {"--brief": null, "--format": ["text", "json"], "--output": []},
+    "positional": [["summary", "history"]]
+  }
+}
+```
+
+A null flag takes no value. Empty lists advertise no values. Only public
+inert words belong in the snapshot. Never include a credential, private
+path or example input. The enabled commands supplement ordinary core
+suggestions. The shell sends tokens over stdin and never runs Python on
+Tab. Only generating the snapshot needs the installed interpreter. That
+step reads distribution metadata without importing the project or hooks.

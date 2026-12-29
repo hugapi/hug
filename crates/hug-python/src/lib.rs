@@ -768,9 +768,13 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
-#[pyfunction]
-fn completion_script(shell: &str, program: &str, manifest: &str) -> Option<String> {
-    hug_launch::completion::script(shell, program, manifest)
+#[pyfunction(signature = (shell, program, manifest, *, extensions=false))]
+fn completion_script(shell: &str, program: &str, manifest: &str, extensions: bool) -> Option<String> {
+    if extensions {
+        hug_launch::completion::extension_script(shell, manifest)
+    } else {
+        hug_launch::completion::script(shell, program, manifest)
+    }
 }
 
 /// Return the same transcript for Python entry points and the native launcher.

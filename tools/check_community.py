@@ -73,6 +73,11 @@ def display(*, total):
     import hug
     return hug.text("Measured " + str(total))
 
+def report(args):
+    if args != ["summary"]:
+        raise ValueError("Choose summary")
+    print("Meter summary")
+
 def decorate():
     def mark(function):
         function.measure=execution
@@ -83,6 +88,12 @@ def decorate():
     data = json.loads(manifest.read_text())
     data["hooks"].extend(
         [
+            {
+                "kind": "group",
+                "name": "meter_report",
+                "target": "meter_demo:report",
+                "completion": {"flags": {}, "positional": [["summary"]]},
+            },
             {
                 "kind": "inspect",
                 "name": "measure",
@@ -159,6 +170,17 @@ def unlisted() -> int:
     try:
         run("hug", "extensions", "check")
         run("hug", "extensions", "inspect", "meter-demo")
+        completion = ["hug", "extensions", "completion", "bash"]
+        assert "meter_report" not in run(*completion)
+        config_path = root / "pyproject.toml"
+        config_path.write_text('[tool.hug.extensions]\nenabled=["meter-demo"]')
+        snapshot = run(*completion)
+        assert "meter_report" in snapshot and "summary" in snapshot
+        assert not marker.exists()
+        assert run("hug", "meter_report", "summary").strip() == "Meter summary"
+        assert marker.exists()
+        marker.unlink()
+        config_path.unlink()
         (root / "app.py").write_text("""import hug
 @hug.example(number=2).named("Double").returns(4)
 @hug.meter_demo()
@@ -262,8 +284,21 @@ factor=3
         run(*mcp, error="No mcp hooks")
         run(*client, error="No backend hooks")
         run(*widget, "Fallback")
+        assert "meter_report" not in run(*completion)
         assert not marker.exists()
     finally:
         run(*pip, "uninstall", "-y", "meter-demo")
+    (root / "pyproject.toml").write_text(
+        '[tool.hug.extensions]\nenabled=["meter-demo"]'
+    )
+    run("hug", "meter_report", "summary", error="pip install meter-demo")
+    run(
+        sys.executable,
+        "-I",
+        "-c",
+        "import hug; hug.meter_demo",
+        error="pip install meter-demo",
+    )
+    assert "meter_report" not in run(*completion)
     (root / "pyproject.toml").unlink()
     run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
