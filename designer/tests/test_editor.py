@@ -1970,8 +1970,17 @@ def calculate_shipping(weight: int, *, _actor):
         dialog.get_by_role("button", name="Stop app").click()
         expect(p.locator("#run")).to_have_text("Run locally")
 
-    def test_run_review_replaces_approval_on_surface_switch(self):
+    def test_run_review_preserves_private_input_denial(self):
         self.source.write_bytes(TRIPWIRE)
+        self.start()
+        self.page.locator("#run").click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog.get_by_role("alert")).to_contain_text("private inputs")
+        expect(dialog.get_by_role("button", name="Trust and run")).to_have_count(0)
+        self.assertCountEqual(self.project.iterdir(), [self.source])
+
+    def test_run_review_replaces_approval_on_surface_switch(self):
+        self.source.write_bytes(TRIPWIRE.replace(b', _actor: str = "canary"', b""))
         self.start()
         p = self.page
         dialog = p.get_by_role("dialog")
