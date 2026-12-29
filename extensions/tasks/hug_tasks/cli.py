@@ -2,16 +2,19 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 
 from hug.extensions import implicit_functions, load_application, project_plan
 
 from .control import dashboard_command, follow_service, format_progress
-from .queue import Future, Queue
+from .queue import Future, Queue, _validate_follow
 from .queue import task as declare
 from .schedule import tick
 
@@ -89,13 +92,8 @@ def _options(parser, args):
     return options
 
 
-def _remote(options, operation, argument):
-    return _operation(options, operation)(argument)
-
-
-def _operation(options, operation):
+def _service(options):
     import hug
-    from hug.use import ServiceError
 
     headers = None
     if options.authorization_stdin:
@@ -109,9 +107,21 @@ def _operation(options, operation):
         ):
             raise ValueError("Expected one nonempty ASCII Authorization header")
         headers = {"Authorization": value.decode("ascii")}
+
+    # Resolve the destination once per command or interactive session. Later
+    # config edits must not redirect a retained header or change the job store.
+    @cache
+    def connect():
+        return hug.use(options.service, headers=headers)
+
+    return connect
+
+
+def _operation(connect, operation):
+    from hug.use import ServiceError
+
     try:
-        client = hug.use(options.service, headers=headers)
-        call = getattr(client, operation)
+        call = getattr(connect(), operation)
     except Exception:  # noqa: BLE001 - a backend may include credentials in errors
         raise ValueError(
             "Check the named Hug service and its reviewed interface"
@@ -180,7 +190,7 @@ def worker(args):
 
             claimed = Socket(options.socket.resolve()).run_job(job)
         else:
-            claimed = _remote(options, "run_job", job)
+            claimed = _operation(_service(options), "run_job")(job)
         if type(claimed) is not bool:
             raise ValueError("Unknown worker outcome. Inspect the job before retrying.")
         print(json.dumps(claimed))
@@ -246,9 +256,13 @@ def tasks(args):
     )
     options = _options(parser, args)
     interval = 0.2 if options.interval is None else options.interval
-    if (
-        options.follow or options.after is not None or options.interval is not None
-    ) and (
+    if options.ui and (options.action != "list" or options.id is not None):
+        parser.error("Use --ui without an action or ID")
+    if options.interval is not None:
+        if not options.follow and not options.ui:
+            parser.error("Use --interval with --follow or --ui")
+        _validate_follow(0, interval)
+    if (options.follow or options.after is not None) and (
         not options.follow or options.action != "logs" or options.ui or not options.id
     ):
         parser.error("Use logs ID --follow [--after COUNT] [--interval SECONDS]")
@@ -261,48 +275,27 @@ def tasks(args):
             parser.error("Project and reconciliation options require a local queue")
         if options.follow:
             job = _remote_job(options.id)
-            read = _operation(options, "event_lines")
+            read = _operation(_service(options), "event_lines")
             for event in follow_service(
                 read, job, offset=options.after or 0, interval=interval
             ):
                 print(json.dumps(event), flush=True)
             return
-        if options.ui and (options.action != "list" or options.authorization_stdin):
-            parser.error("Use --ui with a configured service and interactive stdin")
         command = options.action
         if command not in ("list", "activity"):
             command += " " + _remote_job(options.id)
         elif options.id is not None:
             parser.error(f"{command} does not take a task ID")
-        while True:
-            try:
-                action, job = dashboard_command(command)
-                if job is not None:
-                    command = action + " " + _remote_job(job)
-                text = _remote(options, "dashboard", command)
-                if type(text) is not str:
-                    raise ValueError(
-                        "Unexpected dashboard response. Inspect the job before retrying."
-                    )
-                print("".join(c if c.isprintable() or c == "\n" else "�" for c in text))
-            except ValueError as exc:
-                if not options.ui or not sys.stdin.isatty():
-                    raise
-                print(exc, file=sys.stderr)
-            if not options.ui or not sys.stdin.isatty():
-                return
-            command = (
-                _prompt("Dashboard command [Enter to refresh, q to quit] > ") or "list"
-            )
-            if command in ("q", "quit"):
-                return
+        connect = _service(options)
+        with _keyboard(options) as keyboard:
+            return _service_dashboard(connect, command, keyboard, interval)
     if options.action == "result":
         parser.error(
             "Use --service for a projected result or Future.result() in trusted Python"
         )
     queue = Queue(Path(options.project or ".") / ".hug-tasks/jobs.sqlite3")
     if options.ui:
-        return dashboard(queue)
+        return dashboard(queue, interval=interval)
     if options.action in ("list", "activity"):
         if options.id is not None:
             parser.error(f"{options.action} does not take a task ID")
@@ -344,15 +337,84 @@ def tasks(args):
         )
 
 
-def _prompt(message):
+def _keyboard(options):
+    if not options.ui:
+        return nullcontext(None)
+    if not options.authorization_stdin:
+        return nullcontext(sys.stdin if sys.stdin.isatty() else None)
+    # Never interpret a second line from a credential source as an action.
+    if hasattr(os, "ctermid") and sys.stdout.isatty():
+        try:
+            return open(os.ctermid(), encoding="utf-8")
+        except OSError:
+            pass
+    raise ValueError("Piped authorization with --ui requires a controlling terminal")
+
+
+def _watch_offset(words):
+    if len(words) == 2:
+        return 0
+    if len(words) == 3 and re.fullmatch("[0-9]{1,19}", words[2]):
+        return int(words[2])
+    raise ValueError("Use watch followed by a job and optional event offset")
+
+
+def _watch(events):
+    try:
+        print("Watching history. Ctrl+C returns to the dashboard.", flush=True)
+        for event in events:
+            fraction = event["fraction"]
+            progress = "" if fraction is None else " " + format_progress(fraction)
+            print(f"#{event['offset']} {event['kind']}{progress}", flush=True)
+    except KeyboardInterrupt:
+        print("\nStopped watching.")
+
+
+def _service_dashboard(connect, command, keyboard, interval):
+    while True:
+        try:
+            words = command.split()
+            if words[:1] == ["watch"]:
+                offset = _watch_offset(words)
+                job = _remote_job(words[1])
+                read = _operation(connect, "event_lines")
+                _watch(follow_service(read, job, offset=offset, interval=interval))
+            else:
+                action, job = dashboard_command(command)
+                if job is not None:
+                    command = action + " " + _remote_job(job)
+                text = _operation(connect, "dashboard")(command)
+                if type(text) is not str:
+                    raise ValueError(
+                        "Unexpected dashboard response. Inspect the job before retrying."
+                    )
+                print("".join(c if c.isprintable() or c == "\n" else "�" for c in text))
+        except ValueError as exc:
+            if keyboard is None:
+                raise
+            print(exc, file=sys.stderr)
+        if keyboard is None:
+            return
+        command = (
+            _prompt(
+                "Dashboard command [Enter to refresh, watch ID [OFFSET], q to quit] > ",
+                keyboard,
+            )
+            or "list"
+        )
+        if command in ("q", "quit"):
+            return
+
+
+def _prompt(message, keyboard):
     # Flush in Python before the blocking read so an interrupt at prompt
     # display can unwind through the extension command's normal exit path.
     print(message, end="", flush=True)
-    line = sys.stdin.readline()
+    line = keyboard.readline()
     return line.strip() if line else "q"
 
 
-def dashboard(queue):
+def dashboard(queue, *, interval=0.2):
     """Keyboard-operated local view. Never expose payloads on refresh."""
     while True:
         jobs = queue.activity()
@@ -366,21 +428,35 @@ def dashboard(queue):
             return
         try:
             command = _prompt(
-                "Refresh [Enter] | logs N | dependencies N | schedule N | cancel N | retry N | resume N | quit [q] > "
+                "Refresh [Enter] | watch N [OFFSET] | logs N | dependencies N | schedule N | cancel N | retry N | resume N | quit [q] > ",
+                sys.stdin,
             ).split()
             if command in (["q"], ["quit"]):
                 return
             if not command:
                 continue
+            if command[0] == "watch":
+                offset = _watch_offset(command)
+                command = command[:2]
             if (
                 len(command) != 2
                 or command[0]
-                not in {"logs", "cancel", "retry", "resume", "schedule", "dependencies"}
+                not in {
+                    "watch",
+                    "logs",
+                    "cancel",
+                    "retry",
+                    "resume",
+                    "schedule",
+                    "dependencies",
+                }
                 or not 1 <= int(command[1]) <= len(jobs)
             ):
                 raise ValueError("Choose a listed row")
             job = jobs[int(command[1]) - 1]["id"]
-            if command[0] == "logs":
+            if command[0] == "watch":
+                _watch(Future(queue, job).follow(offset=offset, interval=interval))
+            elif command[0] == "logs":
                 print(json.dumps(queue.events(job)))
             elif command[0] == "dependencies":
                 print(json.dumps(queue.dependencies(job)))

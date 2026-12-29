@@ -39,7 +39,14 @@ If app.py declares no tasks, the CLI uses Hug's inferred local functions.
 A declared task pins the selection. Explicit dependency parents are also
 registered. `hug task FILE.py:NAME --dry-run` lists literal declarations
 without loading handlers. Use `hug tasks --project DIR` for another queue.
-The dashboard accepts Enter to refresh, logs N, cancel N, retry N and q.
+In `hug tasks --ui`, press Enter to refresh or type `watch 1` to follow
+the first displayed job. The number selects the job ID in that snapshot.
+Events include a per-job offset, state or progress, and no private messages.
+Ctrl+C during a watch returns to the dashboard without cancelling work.
+After a refresh, check the ID again before selecting a row. For example,
+`watch 2 17` follows the second row after event 17. Use
+`hug tasks --ui --interval 5` for slower idle polling. Other commands
+include `logs N`, `cancel N`, `retry N` and `q`.
 Cancellation targets one job. Parents can have other consumers and continue
 until cancelled individually. Blocked children can resume after successful recovery.
 A policy mismatch ends the job as incompatible. After external verification
@@ -331,9 +338,19 @@ Pipe one Authorization header value from a trusted source to each command.
 Hug rejects terminal input for that flag. Use a protected transport. The
 header accompanies both contract review and the selected request. No
 HTTP credentials are required for a service with its own identity
-mechanism. In that case `hug tasks --service refresh --ui` accepts
-dashboard commands using full IDs. Result projection and every read or
-control decision belong to the application. Reconciliation stays local.
+mechanism. Result projection and every read or control decision belong
+to the application. Reconciliation stays local.
+
+Use `hug tasks --service refresh --ui` for dashboard commands with full
+IDs. On POSIX, add `--authorization-stdin` to pipe the header into an
+interactive dashboard. This requires a controlling terminal and terminal
+output. The session keeps the initial service client and header. Changes
+to the named destination require a new session. The service still checks
+each request against current permissions. Only the terminal supplies
+commands, even if the pipe contains additional lines. Exit with `q` and
+start a new session to change identity. Choose `watch ID [OFFSET]` to
+follow a job through the optional history operation. A denied request
+stops the watch and returns to the prompt. Enter refreshes the list.
 
 A claim returning true means the worker ran an attempt. It can still have
 failed. A timeout can follow a successful write. Check `inspect` and
@@ -361,7 +378,7 @@ emits a heartbeat with the last offset on each poll. This lets an HTTP
 client reconnect at the current offset and lets the server notice closed
 connections. Ignore heartbeats when counting events. They are never stored
 or sent to local future and CLI followers. A disconnected observer does not
-cancel work. The named service dashboard returns snapshots on demand.
+cancel work. Dashboard lists remain snapshots until refreshed.
 
 To follow a named service, implement the optional POST operation above
 with `controls.event_lines(actor, job, offset=offset)` as in

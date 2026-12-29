@@ -158,6 +158,39 @@ def hidden(): pass
                     if proc.poll() is None:
                         proc.kill()
 
+    @unittest.skipUnless(os.name == "posix", "needs PTY")
+    def test_watch_and_return(self):
+        from dashboard_pty import terminal
+
+        (self.root / "app.py").write_text("""import hug
+@hug.task()
+def work():
+    hug.progress(0.999, "private text")
+    return "private output"
+""")
+        job = self.cli("task", "work", "--enqueue")
+        self.cli("tasks", "--ui", "--interval", "nan", ok=False)
+        with terminal(self.root, "--interval", "0.1") as (send, read):
+            self.assertIn(job.encode(), read())
+            send("watch 1")
+            read(b"#1 queued")
+            send(b"\x03")
+            self.assertIn(b"Stopped watching", read())
+            self.assertEqual(
+                json.loads(self.cli("tasks", "inspect", job))["state"], "queued"
+            )
+            send("watch 1 -1")
+            self.assertIn(b"offset", read())
+            send("watch 1 1")
+            read(b"Watching history")
+            self.cli("worker", ".", "--once")
+            output = read()
+            self.assertNotIn(b"#1 queued", output)
+            self.assertIn(b"#2 running", output)
+            self.assertIn(b"#3 progress 99%", output)
+            self.assertIn(b"#4 done", output)
+            self.assertNotIn(b"private", output)
+
     def test_implicit(self):
         (self.root / "app.py").write_text("def double(n:int)->int: return n*2")
         self.assertEqual(self.cli("task", "double", "21"), "42")

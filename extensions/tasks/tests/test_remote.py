@@ -180,10 +180,11 @@ class NamedService(unittest.TestCase):
 
     def test_interactive_correction(self):
         from io import StringIO
-        from unittest.mock import call, patch
+        from unittest.mock import Mock, call, patch
 
         from hug_tasks import cli
 
+        remote = Mock(side_effect=["visible", ValueError("denied"), "queued"])
         answers = [
             "cancle 1",
             "cancel 1",
@@ -194,19 +195,65 @@ class NamedService(unittest.TestCase):
         with (
             patch("sys.stdin", StringIO("\n".join(answers) + "\n")),
             patch("sys.stdin.isatty", return_value=True),
-            patch.object(
-                cli, "_remote", side_effect=["visible", ValueError("denied"), "queued"]
-            ) as remote,
+            patch.object(cli, "_operation", return_value=remote),
         ):
             cli.tasks(["--service", "jobs", "--ui"])
-        options = remote.call_args.args[0]
         self.assertEqual(
             remote.call_args_list,
             [
-                call(options, "dashboard", command)
+                call(command)
                 for command in ("list", "cancel " + self.due, "inspect " + self.due)
             ],
         )
+
+    @unittest.skipUnless(os.name == "posix", "needs PTY")
+    def test_watch_in_authorized_terminal(self):
+        from dashboard_pty import terminal
+
+        self.call("tasks", "--ui", error="controlling terminal")
+        with terminal(
+            self.client,
+            "--service",
+            "jobs",
+            "--authorization-stdin",
+            "--interval",
+            "0.15",
+            env=self.env,
+            credentials=f"synthetic-operator\ncancel {self.due}\n".encode(),
+        ) as (send, read):
+            visible = read()
+            self.assertIn(self.due.encode(), visible)
+            self.assertNotIn(self.hidden.encode(), visible)
+            self.assertNotIn(b"synthetic", visible)
+            # A dashboard session must stay bound to its initial destination.
+            config = self.client / "services.toml"
+            saved = config.rename(self.client / "saved.toml")
+            send("watch " + self.hidden)
+            self.assertIn(b"denied", read())
+            send("watch " + self.due)
+            read(b"#1 queued")
+            send(b"\x03")
+            self.assertIn(b"Stopped watching", read())
+            self.assertEqual(self.queue.get(self.due)["state"], "queued")
+            saved.rename(config)  # The separate worker needs its own connection.
+            send("watch " + self.due + " 1")
+            read(b"Watching history")
+            self.call("worker", "--job", self.due)
+            page = read()
+            self.assertNotIn(b"#1 queued", page)
+            self.assertIn(b"progress 25%", page)
+            self.assertIn(b"progress 100%", page)
+            self.assertIn(b"done", page)
+            self.assertNotIn(b"private", page)
+            send("result " + self.due)
+            self.assertIn(b"42", read().splitlines())
+            send("watch " + self.slow)
+            read(b"#1 queued")
+            (self.server / "scope.json").write_text("[]")
+            self.assertIn(b"denied", read())
+            send("inspect " + self.due)
+            self.assertIn(b"denied", read())
+        self.assertEqual(self.queue.get(self.slow)["state"], "queued")
 
     def test_failed_write_cannot_be_claimed_again(self):
         (self.server / "lost").touch()
