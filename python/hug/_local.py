@@ -6,7 +6,10 @@ from contextlib import ExitStack, contextmanager
 from functools import wraps
 
 from ._invariants import evaluate, requirements
+from ._marshmallow import is_schema as marshmallow_schema
+from ._marshmallow import local_dump
 from ._signatures import require_shared_args, signature
+from .exceptions import InvalidTypeData
 from .types import convert
 
 
@@ -91,12 +94,15 @@ def _invocation(
     sig = signature(fn)
     require_shared_args(fn, sig)
     result_hint = sig.return_annotation
+
     if transform is None and result_hint is not sig.empty:
         from typing import Any, get_origin
 
         from ._schema import is_schema
 
-        if not is_schema(result_hint) and hasattr(result_hint, "dump"):
+        if marshmallow_schema(result_hint):
+            transform = result_hint
+        elif not is_schema(result_hint) and hasattr(result_hint, "dump"):
             transform = result_hint.dump
         elif (
             result_hint is not Any
@@ -173,7 +179,10 @@ def _invocation(
                     except Exception as error:
                         if raise_on_invalid:
                             raise
-                        errors[public] = error.args[0] if error.args else str(error)
+                        if isinstance(error, InvalidTypeData):
+                            errors[public] = error.reasons or str(error)
+                        else:
+                            errors[public] = error.args[0] if error.args else str(error)
                 if validate and name not in bound.arguments and p.default is p.empty:
                     errors[public] = f"Required parameter '{public}' not supplied"
             if not errors and callable(validate):
@@ -191,7 +200,9 @@ def _invocation(
                     errors = validate(bound.arguments)
             if errors:
                 invalid = {"errors": errors}
-                if on_invalid:
+                if marshmallow_schema(on_invalid):
+                    invalid = local_dump(on_invalid, context)(invalid)
+                elif on_invalid:
                     invalid = on_invalid(invalid)
                 outcome["errors"] = invalid
                 yield (
@@ -206,6 +217,8 @@ def _invocation(
             )
             from ._postconditions import guarantees, postconditions
 
+            if marshmallow_schema(transform):
+                transform = local_dump(transform, context)
             if guarantees(fn):
                 from ._projection import compile_result
 

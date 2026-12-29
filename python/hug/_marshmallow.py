@@ -21,6 +21,60 @@ def is_schema(hint):
     return base is not None and any(t is base for t in type(hint).__mro__)
 
 
+def with_context(schema, context):
+    """Bind a private schema to this invocation, including cached nested fields."""
+    from copy import deepcopy
+
+    from marshmallow import fields
+
+    # Marshmallow shallow-copies Field even under deepcopy. Rebind each
+    # field's parent, root and cached methods to the copied object graph.
+    memo = {}
+    result = deepcopy(schema, memo)
+    if context is None:
+        context = getattr(result, "context", {})
+    pending = [schema]
+    seen = set()
+    while pending:
+        source = pending.pop()
+        if id(source) in seen:
+            continue
+        seen.add(id(source))
+        target = memo.get(id(source))
+        if target is None or target is source:
+            raise UnsupportedSchema(
+                "Use copyable Marshmallow schemas and fields for context."
+            )
+
+        if is_schema(source):
+            target.context = context
+            pending.extend(source.fields.values())
+        else:
+            vars(target).update(deepcopy(vars(source), memo))
+            for child in vars(source).values():
+                if isinstance(child, fields.Field) or is_schema(child):
+                    pending.append(child)
+    return result
+
+
+def local_dump(schema, context):
+    """Local Python can use schema hooks directly, outside public projection."""
+    from marshmallow import ValidationError
+
+    from .exceptions import InvalidTypeData
+
+    def dump(value):
+        try:
+            return with_context(schema, context).dump(value)
+        except (ValidationError, ValueError) as exc:
+            raise InvalidTypeData(
+                f"Invalid {type(schema).__name__} passed in",
+                getattr(exc, "messages", [str(exc)]),
+            ) from None
+
+    return dump
+
+
 def _read_field(value, key, path):
     """Only read stored values. Never cause a lazy ORM load or call a getter."""
     from ._projection import ProjectionError, _read
@@ -191,10 +245,7 @@ def request(schema, name, *, codec_context=None):
         try:
             loader = schema
             if codec_context is not None:
-                from copy import deepcopy
-
-                loader = deepcopy(schema)
-                loader.context = codec_context.get()
+                loader = with_context(schema, codec_context.get())
             return loader.load(check(value, name), unknown=RAISE)
         except (ValidationError, ProjectionError):
             raise InputError(name, f"Check the value at {name}.") from None

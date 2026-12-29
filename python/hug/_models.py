@@ -153,7 +153,11 @@ def request_model(annotation, name, kind, *, codec_context=None):
     from ._marshmallow import is_schema, request
 
     if is_schema(annotation):
-        return request(annotation, name)
+        return request(
+            annotation,
+            name,
+            codec_context=codec_context(name, schema=True) if codec_context else None,
+        )
     from pydantic import VERSION, TypeAdapter, ValidationError
 
     if not VERSION.startswith("2.") or int(VERSION.split(".")[1]) < 12:

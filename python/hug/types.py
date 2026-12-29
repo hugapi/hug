@@ -387,16 +387,13 @@ class MarshmallowInputSchema(Codec):
         self.__doc__ = schema.__doc__ or type(schema).__name__
 
     def __call__(self, value, context=None):
-        from copy import deepcopy
-
         from marshmallow import ValidationError
 
+        from ._marshmallow import with_context
         from .exceptions import InvalidTypeData
         from .input_format import _parse_document
 
-        schema = deepcopy(self.schema)
-        if context is not None:
-            schema.context = context
+        schema = with_context(self.schema, context)
         try:
             if isinstance(value, str):
                 value = _parse_document(value.encode())[0]
@@ -508,13 +505,31 @@ def convert(hint, value, context=None):
     if getattr(hint, "__hug_codec__", False):
         return hint(value, context=context) if uses_context(hint) else hint(value)
     if hasattr(hint, "from_string"):
-        return hint.from_string(value)
-    if hasattr(hint, "model_validate"):
+        hint = hint.from_string
+    elif hasattr(hint, "model_validate"):
         return hint.model_validate(value)
-    if hasattr(hint, "deserialize"):
-        return hint.deserialize(value)
-    if hasattr(hint, "load"):
+    elif hasattr(hint, "deserialize"):
+        hint = hint.deserialize
+    elif hasattr(hint, "load"):
+        from ._marshmallow import is_schema
+
+        if is_schema(hint):
+            return MarshmallowInputSchema(hint)(value, context=context)
         return hint.load(value)
+    if context is not None and not isinstance(hint, type):
+        from inspect import signature
+
+        try:
+            parameters = signature(hint).parameters
+        except (ValueError, TypeError):
+            parameters = {}
+        param = parameters.get("context")
+        if (
+            param
+            and param.kind in (Parameter.KEYWORD_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
+            and next(iter(parameters)) != "context"
+        ):
+            return hint(value, context=context)
     return hint(value)
 
 

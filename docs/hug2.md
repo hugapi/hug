@@ -89,6 +89,11 @@ with `hug.form(action)` have a separate invocation context. Do not rely on
 HTTP context there. Instantiate converter classes in annotations, for example
 `hug.types.DelimitedList[int]()`. A subclass overriding
 a converter with contextual items must accept and forward `context=`.
+In managed Python, a plain converter such as `def quantity(value, *, context)`
+also receives that call's context. Hug calls it once, including when the
+converter raises `TypeError`. Use `@hug.type(accept_context=True)` to
+declare a contextual wire converter.
+
 Local converters propagate context through list, tuple, set and dictionary
 annotations used with `extend=` as well. HTTP dataclass fields and rows
 share that request’s context. A failed conversion names the field, for
@@ -565,6 +570,29 @@ with hug.TestClient(orders) as client:
     assert client.post("/line", json={"sku": "A", "quantity": 0}).status_code == 400
 ```
 
+For a managed Python call, use a schema instance for both directions.
+
+```python
+@hug.local(on_invalid=False)
+def normalize(line: Line()) -> Line():
+    return line
+
+assert normalize('{"sku":"A","quantity":"2"}') == {"sku": "A", "quantity": 2}
+assert "quantity" in normalize({"sku": "A"})["errors"]["line"]
+```
+
+The local adapter accepts a dictionary or bounded JSON text and retains
+Marshmallow's field errors. Use `raise_on_invalid=True` to catch
+`hug.exceptions.InvalidTypeData` and inspect `.reasons`. A schema in
+`transform=` can also format the result. Local loading and dumping run
+with copies of the schema bound to the current context. Local dump hooks
+can access the original Python result. Keep their output private.
+
+On HTTP operations with module context hooks, input validators receive
+that request's context, including validators in nested schemas. Keep
+schema instances and fields copyable. Public output still uses a separate
+projection of declared fields. Do not rely on request context in HTTP dump hooks.
+
 Omit `inputs=` to send the same object under the `line` key. The legacy
 `hug.types.MarshmallowInputSchema(Line())` and
 `hug.types.MarshmallowReturnSchema(Line())` wrappers use the same wire plan. Declare
@@ -628,7 +656,7 @@ modules and examples without an independent probe.
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-49 of 54 observations match, including four local probes, a converter
+51 of 56 observations match, including six local probes, a converter
 comparison and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 

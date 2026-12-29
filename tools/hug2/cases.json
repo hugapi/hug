@@ -2290,5 +2290,161 @@
       ]
     ],
     "match": true
+  },
+  "local_context": {
+    "oracle": [
+      7,
+      {
+        "errors": {
+          "value": "invalid literal for int() with base 10: 'bad'"
+        }
+      },
+      [
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          false
+        ],
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          true
+        ]
+      ]
+    ],
+    "candidate": [
+      7,
+      {
+        "errors": {
+          "value": "invalid literal for int() with base 10: 'bad'"
+        }
+      },
+      [
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          false
+        ],
+        [
+          "convert",
+          3
+        ],
+        [
+          "finish",
+          3,
+          true
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "local_marshmallow": {
+    "oracle": [
+      {
+        "units": 4
+      },
+      {
+        "errors": {
+          "item": {
+            "units": [
+              "Missing data for required field."
+            ]
+          }
+        }
+      },
+      {
+        "units": 5
+      },
+      [
+        [
+          "load",
+          2
+        ],
+        [
+          "dump",
+          2
+        ],
+        [
+          "finish",
+          false
+        ],
+        [
+          "finish",
+          true
+        ],
+        [
+          "load",
+          3
+        ],
+        [
+          "dump",
+          3
+        ],
+        [
+          "finish",
+          false
+        ]
+      ]
+    ],
+    "candidate": [
+      {
+        "units": 4
+      },
+      {
+        "errors": {
+          "item": {
+            "units": [
+              "Missing data for required field."
+            ]
+          }
+        }
+      },
+      {
+        "units": 5
+      },
+      [
+        [
+          "load",
+          2
+        ],
+        [
+          "dump",
+          2
+        ],
+        [
+          "finish",
+          false
+        ],
+        [
+          "finish",
+          true
+        ],
+        [
+          "load",
+          3
+        ],
+        [
+          "dump",
+          3
+        ],
+        [
+          "finish",
+          false
+        ]
+      ]
+    ],
+    "match": true
   }
 }

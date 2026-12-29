@@ -1596,8 +1596,17 @@ def _handler(
     # Allocate once when a leaf needs context, including dataclass members.
     codec_context = None
 
-    def request_context(field):
+    def request_context(field, *, schema=False):
         nonlocal codec_context
+        if schema:
+            from ._local import http_context_owner
+
+            # A plain Marshmallow input without hooks retains its own
+            # configured context, including on context-free interfaces.
+            if not http_context_owner(
+                function, binding, getattr(await_result, "context_owner", None)
+            ):
+                return None
         if binding and binding.kind in ("stream", "page", "ui"):
             raise ValueError(
                 f"{field}: streams, pages and HTTP forms cannot supply request context to converters. "

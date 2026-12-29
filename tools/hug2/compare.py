@@ -275,6 +275,60 @@ def probe(key, old):
             response = hug.test.get(sys.modules[__name__], path, **params)
             observations.append([response.status, response.data])
         return [observations, events]
+    if key == "local_context":
+        events = []
+
+        @hug.context_factory()
+        def create(api_version, **kwargs):
+            return {"offset": api_version}
+
+        @hug.delete_context()
+        def finish(context, errors=None, **kwargs):
+            events.append(["finish", context["offset"], bool(errors)])
+
+        def quantity(value, *, context):
+            events.append(["convert", context["offset"]])
+            return int(value) + context["offset"]
+
+        @hug.local(version=3)
+        def count(value: quantity):
+            return value
+
+        return [count("4"), count("bad"), events]
+    if key == "local_marshmallow":
+        from marshmallow import Schema, fields, post_dump, validates_schema
+
+        events = []
+
+        @hug.context_factory()
+        def create(api_version, **kwargs):
+            return {"version": api_version}
+
+        @hug.delete_context()
+        def finish(context, errors=None, **kwargs):
+            events.append(["finish", bool(errors)])
+
+        class Item(Schema):
+            units = fields.Integer(required=True)
+
+            @validates_schema
+            def check(self, data, **kwargs):
+                events.append(["load", self.context["version"]])
+
+            @post_dump
+            def show(self, data, **kwargs):
+                events.append(["dump", self.context["version"]])
+                return data
+
+        @hug.local(version=2, on_invalid=False)
+        def echo(item: Item()) -> Item():
+            return item
+
+        @hug.local(version=3, transform=Item(), on_invalid=False)
+        def render(item: Item()):
+            return item
+
+        return [echo({"units": "4"}), echo({}), render('{"units":"5"}'), events]
     if key == "local_lifecycle":
         events = []
 
@@ -701,6 +755,8 @@ def main():
             "isolated_converter_errors",
             "codecs",
             "version_handlers",
+            "local_context",
+            "local_marshmallow",
             "local_lifecycle",
             "local_invalid",
             *CASES,

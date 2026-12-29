@@ -585,6 +585,7 @@
       "tests/test_managed.py::Managed.test_legacy_requirement_before_field_errors",
       "tests/test_asgi.py::Bridge.test_legacy_auth_field_rejections",
       "tests/test_managed.py::Managed.test_codec_context",
+      "tests/test_managed.py::Managed.test_local_converter_context",
       "tests/test_managed.py::Managed.test_multiple_codec_corrections",
       "tests/test_managed.py::Managed.test_converter_message_fallback_and_cleanup",
       "tests/test_managed.py::Managed.test_invalid_correction_batch_is_private",

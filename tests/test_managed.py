@@ -1457,6 +1457,148 @@ def price(main:Line,others:list[Line])->int:
             self.assertEqual(command.stdout.strip(), "3", command.stderr)
             self.assertEqual(calls, ["2", "2", "2"])
 
+    def test_local_converter_context(self):
+        mod = ModuleType("local_converter_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+events=[]
+@hug.context_factory()
+def setup(api_version):
+    return {"version":api_version}
+@hug.delete_context()
+def finish(context,errors=None,exception=None):
+    events.append((context["version"], bool(errors), type(exception).__name__))
+def offset(value, *, context):
+    events.append(value)
+    if value == "bad":
+        raise TypeError("bad quantity")
+    return int(value) + context["version"]
+def ordinary(context):
+    return int(context)
+@hug.local(version=2)
+def add(x:offset, y:ordinary):
+    return x+y
+@hug.local(version=3,raise_on_invalid=True)
+def strict(x:offset):
+    return x
+""",
+                vars(mod),
+            )
+            self.assertEqual(mod.add("3", "4"), 9)
+            self.assertEqual(
+                hug.call(mod.add, "bad", "1"), {"errors": {"x": "bad quantity"}}
+            )
+            with self.assertRaisesRegex(TypeError, "bad quantity"):
+                mod.strict("bad")
+            self.assertEqual(
+                mod.events,
+                [
+                    "3",
+                    (2, False, "NoneType"),
+                    "bad",
+                    (2, True, "NoneType"),
+                    "bad",
+                    (3, False, "TypeError"),
+                ],
+            )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_managed_schema_context(self):
+        from hug.exceptions import InvalidTypeData
+
+        mod = ModuleType("managed_schema_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import asyncio, hug
+from marshmallow import Schema, fields, validates_schema, post_dump, ValidationError
+events=[]
+@hug.context_factory()
+def setup(api_version):
+    return {"version":api_version}
+@hug.delete_context()
+def finish(context,errors=None,exception=None):
+    events.append(("finish",context["version"],bool(errors),type(exception).__name__))
+class Entry(Schema):
+    units=fields.Integer(required=True)
+    @validates_schema
+    def check(self,data,**kwargs):
+        events.append(("check",self.context["version"]))
+        assert self.fields["units"].parent is self
+        assert self.fields["units"].root is self
+class Order(Schema):
+    item=fields.Nested(Entry,required=True)
+    @post_dump
+    def show(self,data,**kwargs):
+        if data["item"]["units"] < 0:
+            raise ValidationError({"units":["Negative"]})
+        data["version"]=self.context["version"]
+        return data
+schema=Order()
+nested=schema.fields["item"].schema
+@hug.local(version=2, on_invalid=False)
+async def first(order:schema)->schema:
+    await asyncio.sleep(0)
+    return order
+@hug.local(version=3, transform=schema, on_invalid=False)
+async def second(order:schema):
+    await asyncio.sleep(0)
+    return order
+@hug.local(version=4,raise_on_invalid=True)
+def strict(order:schema):
+    return order
+@hug.post("/submit",versions=5)
+def submit(order:schema)->int:
+    return order["item"]["units"]
+""",
+                vars(mod),
+            )
+            row = {"item": {"units": 2}}
+
+            async def run():
+                return await asyncio.gather(
+                    mod.first(row), hug.call(mod.second, '{"item":{"units":"2"}}')
+                )
+
+            self.assertEqual(
+                asyncio.run(run()), [dict(row, version=2), dict(row, version=3)]
+            )
+            self.assertEqual(
+                mod.events,
+                [
+                    ("check", 2),
+                    ("check", 3),
+                    ("finish", 2, False, "NoneType"),
+                    ("finish", 3, False, "NoneType"),
+                ],
+            )
+            bad = {"item": {}}
+            issue = {"item": {"units": ["Missing data for required field."]}}
+            self.assertEqual(asyncio.run(mod.first(bad)), {"errors": {"order": issue}})
+            self.assertEqual(mod.events[-1], ("finish", 2, True, "NoneType"))
+            with self.assertRaises(InvalidTypeData) as raised:
+                mod.strict(bad)
+            self.assertEqual(raised.exception.reasons, issue)
+            self.assertEqual(mod.events[-1], ("finish", 4, False, "InvalidTypeData"))
+            with hug.TestClient(mod) as client:
+                self.assertEqual(
+                    client.post("/v5/submit", json={"order": row}).json(), 2
+                )
+                self.assertEqual(
+                    mod.events[-2:], [("check", 5), ("finish", 5, False, "NoneType")]
+                )
+                self.assertEqual(
+                    client.post("/v5/submit", json={"order": bad}).status_code, 400
+                )
+            with self.assertRaises(InvalidTypeData) as invalid:
+                asyncio.run(mod.second({"item": {"units": -1}}))
+            self.assertEqual(invalid.exception.reasons, {"units": ["Negative"]})
+            self.assertEqual(mod.events[-1], ("finish", 3, False, "InvalidTypeData"))
+            self.assertFalse(getattr(mod.schema, "context", None))
+            self.assertFalse(getattr(mod.nested, "context", None))
+
     def test_local_policy(self):
         app = hug.Group()
 
