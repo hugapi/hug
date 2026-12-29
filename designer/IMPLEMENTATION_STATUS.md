@@ -1,6 +1,7 @@
 # hug studio evidence
 
 The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested keyed layouts and stale-key warnings are covered. Linux Flutter Studio also edits explicit surfaces through its private pipe.
+Both editors support [keyed sibling order](../docs/unique-apps.md#component-order-in-studio) with an older-client fallback.
 Both editors support labels, hints and text control overrides on named forms from hug inspect --surface or explicit Python.
 The shared session checks review tickets and stale files for both hosts.
 The 733b78f0 Studio pair renders nullable controls in the inert preview.

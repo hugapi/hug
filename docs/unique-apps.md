@@ -10,7 +10,7 @@ activate a beta, publish a package or sign with personal keys.
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
 | Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. AOSP upgrades 5 through 9, cold boots, search, delete, Undo and continued typing passed. |
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields, including nullable values and local dates and times. Existing interfaces still have their own representations. |
-| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
+| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits, [sibling order](#component-order-in-studio) and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
 | Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP clients exercised the installed badge. Kotlin locale channel ran on AOSP. Swift handler generated from the installed wheel. iOS compilation and runtime unverified. |
 | Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. The installed progression test kept the same record function through the generated form, Studio, Python composition, plugin and independent client. |
@@ -164,7 +164,7 @@ For a row or column root run `hug design surface.json` from its directory
 with the matching Linux Flutter Studio wheel. Ctrl+S reviews the draft.
 Choose Save to apply the reviewed change. Review undo also requires Save.
 Use `hug design --web surface.json` with either Studio package for browser editing. Studio previews inert blocks,
-saves surface.style.json after diff review and warns if the base changed.
+saves a style file after diff review and warns if the base changed.
 Review undo and Review redo preview saved revisions. Inspect the diff and
 choose Save to move through history, including after closing either editor.
 Discard draft restores the current saved view without a write. Editing and
@@ -218,7 +218,7 @@ The rehearsal runs on a private virtual compositor and session bus. It edits a
 copy, saves a nested layout and palette change, reviews and applies undo,
 saves again, reopens, retains a refused draft and rejects a stale save. It compares source bytes and a handwritten Python
 file. The preview shows structure and palette only. Save before closing the
-native window. Unsaved drafts and undo history do not survive exit.
+native window. Unsaved drafts are lost on exit. Saved undo and redo persist when local history is available and enabled.
 
 ## Repeat the evidence
 
@@ -1551,3 +1551,83 @@ unpaired environments. The installed workflows, progression and plugin,
 checks, Pocket 16–17 rollback and both installed terminal rehearsals passed.
 Two independent Dispatch build directories yielded identical first archives.
 The wheel and these results precede this evidence-only edit.
+
+
+### Component order in Studio
+
+Give two or more children of the same layout stable keys. For example,
+[Ledger](../examples/unique/ledger/design.py) keeps the inferred form key
+`record` and names its calculation `estimate`. Leave the header unkeyed to
+pin its slot. Use **Move estimate earlier** by pointer or keyboard.
+The position changes in the draft. Review to update the inert preview
+and see the file diff. Save, close Studio and build the project. Web and
+Flutter consume the same ordered child list. Order changes never rewrite
+the base JSON, Python source, action binding or persistence key.
+
+The `orders` property maps `@root` or a nested row or column key to a
+permutation of its direct keyed children. Unnamed children retain their
+indices. A child cannot move between parents in Studio. If regeneration
+changes membership, the client uses source order for the affected group
+and warns. Choose **Reset order** for that group before saving. A new
+draft with extra, missing, duplicate or foreign keys is refused. Python
+callers can use `hug.surface.child_orders(model)` to inspect the groups
+and `apply_style` to validate and apply an explicit order. A rejected
+proposal leaves the supplied document unchanged.
+
+An ordinary edit writes `surface.style.json`. The first order change
+creates `surface.style.2.json`, a complete style with the same
+`hug.surface/1` document contract. Subsequent edits stay there even
+after resetting the order. Undo back through its creation removes only
+the newer file. Keep both files with the project. Older clients see the
+unchanged fallback layout and omit all changes saved to the newer file.
+The newer file records `previousStyle`, the SHA-256 digest of the exact
+fallback bytes, or null if none existed. If an older editor changes the
+fallback, back up both files. Restore the matching fallback to keep the
+newer edits, or move the newer file aside and reopen the older layout.
+Neither editor merges conflicting revisions automatically.
+
+### Ordering evidence through 27f32e1d
+
+The installed core wheel from 7c8a1cf1 and both Studio packages from
+27f32e1d ran outside the checkout. Each passed 16 session tests including
+an interrupted save, simultaneous undo and changed fallback refusal.
+The concurrency regression also reproduced the old FileNotFoundError on
+the earlier editor. The installed 174e4ef5 trial packages opened the old
+layout with its original 19px spacing alongside an ordered layout. The new
+client detected a one-byte change to that fallback.
+
+The Ledger progression in `browser_tests/unique_progression.py` activated
+a move with Enter, retained keyboard focus and checked the reviewed
+preview. Undo and redo in a new process restored the exact fallback and
+ordered files. The independent client and installed plugin ran with the
+same Python function. The browser DOM put the calculator before the
+register. A separate reparenting trial showed the stale group warning and
+reset it. A browser save on the standalone package, undo on Flutter Studio
+and redo back on the browser package preserved both files byte for byte.
+
+Run the [native rehearsal](#native-studio-rehearsal) with the current
+Ledger fixture. On virtual KWin, AT-SPI found the move button by name
+and changed the order, layout, field label and palette. Review, save,
+reopen, undo, redo, discard, invalid input and stale-write refusal passed.
+The Linux and web Flutter build passed analysis and 485 tests. The
+installed Studio host suites passed 16 web, six page and three installed
+run tests. Rust passed 316 Studio and 752 core workspace tests. The core
+wheel passed 68 surface, 84 managed and 42 HOPE tests alongside the
+existing contract, host and browser suites. Twelve Chromium accessibility
+reports for the example apps showed no rule violations or horizontal
+overflow at the checked widths. This is automated coverage only.
+
+A separate unsigned Linux Ledger build 3 from 482fbb0b loaded the order
+with the local Python service bundled. It passed analysis and 47 widgets.
+The AT-SPI tree placed the planner before the journal. Closing at the
+optimistic balance change lost the provisional entry. Waiting for explicit
+save confirmation retained Ochre and $1,179.75 after restart. This trial
+used a disposable home without host Python. It did not upgrade a signed
+build or test a physical device.
+
+Independent review identified partial mutation on refusal, rollback
+compatibility, inaccurate file diffs and concurrent reads during undo.
+Follow-up checks covered the fixes in 482fbb0b, 7c8a1cf1 and cd3d0349.
+The last review of 27f32e1d found no blocking issue. The native check
+above separately confirmed the accessible names missing in the earlier
+Flutter build.

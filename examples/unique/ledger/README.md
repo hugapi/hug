@@ -20,8 +20,14 @@ belongs to the browser profile or native installation. It never charges a card o
    with the journal component. Its header is a slot and register adds a
    local chart, history and filter to the input contract.
 3. Run `hug design --web surface.json`. Review a row and a new gap, save,
-   review undo and reopen. Studio writes surface.style.json only. Regenerate
-   the base with `python design.py` and rebuild to apply the overrides.
+   review undo and reopen. Under **Order · Root**, activate **Move estimate
+   earlier** with Enter. Review the new order and save. The title stays
+   first. Reopen in the other editor with `hug design surface.json`.
+   Review undo and save to restore the journal above the planner. Review redo
+   and save to bring the planner back to the top. Regenerate the base
+   with `python design.py` and rebuild. Keep both `surface.style.json`
+   and `surface.style.2.json` if present. The ordered layout lives in
+   the second file. The first remains available to older clients.
 4. In a fresh copy, install the adjacent plugin with `pip install ../plugins`.
    Review its script before running `python plugin_build.py`. Start app.py.
    The journal stamp is a separately installed custom element.
