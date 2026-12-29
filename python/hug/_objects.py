@@ -14,6 +14,7 @@ import threading
 import types
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 
 from ._object_inputs import (
     SensitiveInput,
@@ -251,6 +252,34 @@ def _consequential(module, name, receiver):
             base is Path for base in type.__dict__["__mro__"].__get__(type(receiver))
         )
     return False
+
+
+def _exact_scalar(value):
+    # A live reference may have a metaclass that overrides equality.
+    return any(type(value) is cls for cls in (str, bytes, int, float, bool, type(None)))
+
+
+def _immutable_failure(receiver, name, error_type):
+    # Review alone doesn't rule out callbacks (str.encode), hidden state
+    # (datetime.tzinfo) or context changes (Decimal). Only these native
+    # operations on exact receivers with scalar inputs can fail without
+    # making later steps uncertain. Never retry the call.
+    if error_type is not ValueError and error_type is not OverflowError:
+        return False
+    return any(
+        type(method) is types.MethodDescriptorType
+        and type(receiver) is method.__objclass__
+        and name == method.__name__
+        for method in (
+            date.replace,
+            str.index,
+            str.rindex,
+            bytes.index,
+            bytes.rindex,
+            range.index,
+            int.to_bytes,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -709,6 +738,7 @@ class ObjectSession:
             asynchronous = _async_call(target)
             if asynchronous:
                 size += len("_asyncio.run()")
+            error_type = None
             try:
                 result = target(
                     *(value for value, _ in positional),
@@ -717,6 +747,7 @@ class ObjectSession:
                 if asynchronous:
                     result = asyncio.run(result)
             except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - library messages may expose inputs
+                error_type = type(error)
                 exception = _exception_name(error)
                 message = (
                     f"{operation} raised {exception}. Check argument types and values."
@@ -727,10 +758,14 @@ class ObjectSession:
             if message:
                 if self._uncertain is None and (
                     replay != "review"
-                    or token is not None
-                    or any(
-                        type(v) not in (str, bytes, int, float, bool, type(None))
-                        for v, _ in [*positional, *named.values()]
+                    or (
+                        token is not None
+                        and not _immutable_failure(
+                            self._binding(token)[0], name, error_type
+                        )
+                    )
+                    or not all(
+                        _exact_scalar(v) for v, _ in [*positional, *named.values()]
                     )
                 ):
                     self._uncertain = len(self._steps)
