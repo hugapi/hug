@@ -283,6 +283,66 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
 """)
         self.check_calendar(self.select("mcp", 'script="booking.py"'))
 
+    def test_scalar_lists(self):
+        app = hug.Group()
+        calls = []
+
+        @app.post("/adjust")
+        def adjust(values: list[int]) -> list[int]:
+            calls.append(values)
+            return [x + 1 for x in values]
+
+        @app.get("/flags")
+        def flags(values: list[bool]) -> list[bool]:
+            return values
+
+        service = Local(app)
+        self.assertEqual(service.flags([False, True]), [False, True])
+        with self.assertRaises(ValueError):
+            service.flags([])
+        self.stub.write_text("def adjust(values:list[int])->list[int]: ...")
+        client = Local(app, interface=self.stub)
+        self.assertEqual(client.adjust([]), [])
+        self.assertEqual(client.adjust([1, 2]), [2, 3])
+        for bad in ([False], [1] * 129, [1.0], ("1",), ["1"]):
+            with self.assertRaises(TypeError):
+                client.adjust(bad)
+        self.assertEqual(calls, [[], [1, 2]])
+        doc = hug.openapi(app)
+        flags_op = doc["paths"]["/flags"]["get"]
+        request = service.operation(doc, flags_op["operationId"])
+        self.assertEqual(request(values=[True, False]).data, [True, False])
+        with self.assertRaises(TypeError):
+            request(values=[1])
+        flags_op["parameters"][0]["explode"] = False
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            service.operation(doc, flags_op["operationId"])
+        body = doc["paths"]["/adjust"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]
+        body["properties"]["values"]["items"] = {"type": "string"}
+        with (
+            patch.object(client, "_describe", return_value=doc),
+            self.assertRaisesRegex(ValueError, "incompatible field"),
+        ):
+            client.adjust([2])
+        self.assertEqual(len(calls), 2)
+        with (
+            patch.object(client, "_invoke", return_value=use.Response([True], 200, {})),
+            self.assertRaisesRegex(TypeError, "Check effects"),
+        ):
+            client.adjust([2])
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_lists_mcp(self):
+        self.stub.write_text("def reorder(names:list[str])->list[str]: ...")
+        (self.root / "labels.py").write_text(
+            "def reorder(names:list[str])->list[str]: return names[::-1]"
+        )
+        self.assertEqual(
+            self.select("mcp", 'script="labels.py"').reorder(["a", "b"]), ["b", "a"]
+        )
+
     def test_auth(self):
         app = hug.Group()
         calls = []
@@ -329,6 +389,11 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
         calendar_stub.write_text(self.stub.read_text())
         self.stub.write_text(inventory_stub)
         api.routes.include(calendar)
+
+        @api.routes.post("/amounts")
+        def amounts(values: list[float]) -> list[float]:
+            return values
+
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             host, port = listener.getsockname()
@@ -348,6 +413,9 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
                 self.assertTrue(server.started)
                 url = "http://" + endpoint
                 self.check_calendar(use.HTTP(url, interface=calendar_stub))
+                self.assertEqual(
+                    use.HTTP(url, interface=api.routes).amounts([1.5, 2.0]), [1.5, 2.0]
+                )
                 self.exercise(self.select("http", f'url="{url}"'))
                 self.assertEqual(use.HTTP(url, interface=api.routes).get_product(42), 8)
                 self.assertEqual(

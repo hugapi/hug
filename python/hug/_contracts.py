@@ -1,4 +1,4 @@
-"""Conservative, import-free client contracts for public scalar operations."""
+"""Conservative, import-free client contracts for public scalar and list operations."""
 
 import ast
 import inspect
@@ -27,6 +27,7 @@ _JSON = {
     time: "string",
     datetime: "string",
 }
+_LISTS = {list[t]: t for t in _TYPES.values()}
 _FORMATS = {UUID: "uuid", Decimal: "decimal"}
 P = inspect.Parameter
 
@@ -49,14 +50,33 @@ def _calendar_input(kind):
     ]["value"]
 
 
-def _wire(kind, value, name):
+def _wire(kind, value, name, *, query=False):
+    if kind in _LISTS and type(value) is list:
+        if len(value) > 128:
+            raise TypeError(f"{name}: expected up to 128 items")
+        if query and not value:
+            raise ValueError(f"{name}: a repeated query requires at least one value")
+        value = value.copy()
     _check(kind, value, name)
     if kind in _CALENDAR:
         return local_iso(value, name)
     return str(value) if kind in _FORMATS else value
 
 
-def _matches(kind, spec, *, result=False):
+def _matches(kind, spec, *, result=False, query=False):
+    if kind in _LISTS:
+        from ._snapshot import _SCALARS
+
+        expected = {"type": "array", "items": _SCALARS[_LISTS[kind]]}
+        if not result:
+            expected["maxItems"] = 128
+            if query:
+                expected["minItems"] = 1
+        return {
+            k: v
+            for k, v in spec.items()
+            if k not in ("title", "description", "examples")
+        } == expected
     if kind in _CALENDAR:
         from ._snapshot import _SCALARS
 
@@ -84,7 +104,7 @@ class Operation:
         bound.apply_defaults()
         for key, value in bound.arguments.items():
             kind = self.sig.parameters[key].annotation
-            bound.arguments[key] = _wire(kind, value, key)
+            bound.arguments[key] = _wire(kind, value, key, query=self.method == "get")
         return bound.arguments
 
     def verify(self, schema, result):
@@ -100,7 +120,7 @@ class Operation:
                 P.empty if p.default is P.empty else _wire(p.annotation, p.default, key)
             )
             if (
-                not _matches(p.annotation, spec)
+                not _matches(p.annotation, spec, query=self.method == "get")
                 or (key in required) != (p.default is P.empty)
                 or p.default is not P.empty
                 and (
@@ -108,6 +128,7 @@ class Operation:
                     or spec["default"] != default
                 )
                 or p.annotation not in _CALENDAR
+                and p.annotation not in _LISTS
                 and set(spec)
                 - {"type", "format", "default", "description", "title", "examples"}
             ):
@@ -147,6 +168,13 @@ def http_fields(method, path, op):
         p["in"] not in ("query", "path") for p in params
     ):
         raise ValueError("Unsupported HTTP parameters.")
+    for param in params:
+        if param["schema"].get("type") == "array" and (
+            param["in"] != "query"
+            or param.get("explode") is not True
+            or param.get("style") != "form"
+        ):
+            raise ValueError("Expected repeated query parameters.")
     locations = {p["name"] for p in params if p["in"] == "path"}
     if (
         len({p["name"] for p in params}) != len(params)
@@ -175,6 +203,12 @@ def http_fields(method, path, op):
 
 
 def _check(kind, value, name):
+    if kind in _LISTS:
+        if type(value) is not list or len(value) > 128:
+            raise TypeError(f"{name}: expected a list of up to 128 items")
+        for item in value:
+            _check(_LISTS[kind], item, name)
+        return
     if (
         type(value) is not kind
         or kind is Decimal
@@ -190,6 +224,14 @@ def _check(kind, value, name):
 
 
 def _annotation(node, types):
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "list"
+        and isinstance(node.slice, ast.Name)
+        and node.slice.id in _TYPES
+    ):
+        return list[_TYPES[node.slice.id]]
     if isinstance(node, ast.Name) and node.id in types:
         return types[node.id]
     raise TypeError("Use supported scalar annotations in the client stub.")
@@ -363,14 +405,20 @@ def install(client, interface, version=None):
             or inspect.getattr_static(client, op.name, None) is not None
         ):
             raise ValueError(f"Ambiguous or reserved client operation {op.name!r}.")
-        if op.sig.return_annotation not in _JSON:
+        if (
+            op.sig.return_annotation not in _JSON
+            and op.sig.return_annotation not in _LISTS
+        ):
             raise TypeError(f"{op.name}: unsupported return contract")
         for k, p in op.sig.parameters.items():
             if (
                 k.startswith("_")
                 or _hide_default(k)
                 or k in ("url", "method", "headers", "url_params", "self")
-                or p.annotation not in _JSON
+                or (
+                    p.annotation not in _JSON
+                    and (p.annotation not in _LISTS or p.default is not P.empty)
+                )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
             ):
                 raise TypeError(f"{op.name}: unsupported parameter {k}")

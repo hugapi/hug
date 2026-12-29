@@ -143,6 +143,14 @@ retain their fixed protocol and reject pool and timeout options.
   on a clock input is rejected before dispatch. Return timezone-aware
   timestamps to identify instants. Contract comparison uses the native
   calendar input schema, so a different pattern stops a write before submission.
+  Local, HTTP and named MCP also accept required `list[int]`, `list[str]`,
+  `list[bool]` and `list[float]` parameters and results. For example, use
+  `def adjust(values: list[int]) -> list[int]: ...` in a client stub.
+  The typed client accepts at most 128 entries in either direction. It copies
+  inputs before discovery and checks each element. An empty JSON array is
+  valid. Repeated query fields need at least one element. A result beyond
+  the client limit raises after execution, so check effects before retrying.
+  Unix execution and AWS require scalar contracts.
   Ordinary Python argument binding applies before transport. Richer clients
   need explicit adapters. Use distinct Python names and avoid service method
   names such as get and request.
@@ -158,11 +166,11 @@ retain their fixed protocol and reject pool and timeout options.
   status_code and headers. Set `version=2` for /v2 paths. The typed version
   selector requires matching versioned module registrations. Other transports
   use their own generation or tool contract. For a trusted OpenAPI description
-  `service.operation(document, operation_id)` creates a keyword-only scalar
+  `service.operation(document, operation_id)` creates a keyword-only
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
   parameter location. GET and DELETE accept path and query fields. POST,
-  PUT and PATCH accept path fields and a JSON object. Inputs must be scalar.
+  PUT and PATCH accept path fields and a JSON object. Inputs support scalars and the bounded lists above.
   Record and dynamic responses retain their projected JSON shape. A change to
   the operation or shared components requires a fresh description. A server
   without public discovery needs a trusted `HTTP(description=document)`

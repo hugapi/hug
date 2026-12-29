@@ -110,7 +110,7 @@ class Service:
         return self.request("DELETE", url, **kwargs)
 
     def operation(self, description, name):
-        """Compile one scalar operation from a trusted Hug OpenAPI description."""
+        """Compile one operation from a trusted Hug OpenAPI description."""
         matches = [
             (path, method, op)
             for path, methods in description["paths"].items()
@@ -120,7 +120,7 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        from ._contracts import _check, http_fields
+        from ._contracts import _LISTS, _matches, _wire, http_fields
         from ._signatures import _hide_default
 
         if self.version is not None and not path.startswith(f"/v{self.version}/"):
@@ -140,7 +140,14 @@ class Service:
 
         expected = fingerprint(description)
 
-        def scalar(spec):
+        query = method in ("get", "delete")
+
+        def input_type(spec):
+            if spec.get("type") == "array":
+                for option in _LISTS:
+                    if _matches(option, spec, query=query):
+                        return option
+                raise ValueError("Expected a bounded list of scalar items.")
             kind = {
                 "integer": int,
                 "string": str,
@@ -164,7 +171,7 @@ class Service:
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
-                    annotation=scalar(spec),
+                    annotation=input_type(spec),
                     default=inspect.Parameter.empty
                     if key in schema["required"]
                     else spec.get("default"),
@@ -175,7 +182,9 @@ class Service:
         def invoke(**kwargs):
             sig.bind(**kwargs)
             for key, value in kwargs.items():
-                _check(sig.parameters[key].annotation, value, key)
+                kwargs[key] = _wire(
+                    sig.parameters[key].annotation, value, key, query=query
+                )
                 choices = schema["properties"][key].get("enum")
                 if choices is not None and value not in choices:
                     raise ValueError(f"Invalid choice for {key}.")
@@ -542,8 +551,13 @@ class Execution:
 
 
 def _execute(op, values, **options):
+    from ._contracts import _LISTS
     from ._execution import digest, encode
 
+    if op.sig.return_annotation in _LISTS or any(
+        p.annotation in _LISTS for p in op.sig.parameters.values()
+    ):
+        raise ValueError("Execution destinations require scalar contracts.")
     service = Execution(op.name, remote_only=True, **options)
     fields = [
         [

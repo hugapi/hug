@@ -4342,7 +4342,8 @@
       "tests/test_execution.py::Execution.test_rebound_function_cannot_replace_reviewed_definition",
       "tests/test_use_contracts.py::Inventory.test_socket",
       "tests/test_use_contracts.py::Inventory.test_local",
-      "tests/test_use_contracts.py::Inventory.test_calendar"
+      "tests/test_use_contracts.py::Inventory.test_calendar",
+      "tests/test_use_contracts.py::Inventory.test_scalar_lists"
     ],
     "gap": ""
   },
