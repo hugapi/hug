@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'collection_store.dart';
+import 'notebook.dart';
 import 'widgets.dart' as plugins;
 
 typedef Node = Map<String, dynamic>;
@@ -452,12 +453,9 @@ class Collection extends StatefulWidget {
 class _CollectionState extends State<Collection> {
   late List items;
   late String saved;
-  final past = <String>[], future = <String>[];
-  final title = TextEditingController(), body = TextEditingController();
+  final past = <(String, int, int)>[], future = <(String, int, int)>[];
   int current = 0;
-  String filter = '';
   String message = 'Stored on this device';
-  bool reading = false;
   int? raised;
   late final store = CollectionStore(widget.file);
   bool unreadable = false, conflict = false;
@@ -490,28 +488,13 @@ class _CollectionState extends State<Collection> {
 
   void showItems() {
     current = items.isEmpty ? 0 : current.clamp(0, items.length - 1);
-    if (widget.spec['kind'] == 'notebook') select(current);
   }
 
-  void select(int i) {
-    current = i;
-    reading = false;
-    title.text = items[i]['title'];
-    body.text = items[i]['body'];
-  }
-
-  @override
-  void dispose() {
-    title.dispose();
-    body.dispose();
-    super.dispose();
-  }
-
-  void save({bool history = true}) {
+  void save({bool history = true, int? previous}) {
     final next = jsonEncode(items);
     if (next == saved && !message.startsWith('Could not save')) return;
     if (history) {
-      past.add(saved);
+      past.add((saved, previous ?? current, current));
       if (past.length > 60) past.removeAt(0);
       future.clear();
     }
@@ -562,9 +545,11 @@ class _CollectionState extends State<Collection> {
     );
   }
 
-  void move(List<String> from, List<String> to) {
-    to.add(saved);
-    restore(from.removeLast());
+  void move(List<(String, int, int)> from, List<(String, int, int)> to) {
+    final (snapshot, selected, reverse) = from.removeLast();
+    to.add((saved, reverse, selected));
+    current = selected;
+    restore(snapshot);
     save(history: false);
   }
 
@@ -687,125 +672,33 @@ class _CollectionState extends State<Collection> {
     save();
   }
 
-  Widget notebook() {
-    void edit(String _) {
-      items[current] = {'title': title.text, 'body': body.text};
+  Widget notebook() => Notebook(
+    items: items,
+    index: current,
+    undo: past.isEmpty ? null : () => move(past, future),
+    redo: future.isEmpty ? null : () => move(future, past),
+    onSelect: (i) => setState(() => current = i),
+    onEdit: (title, body) {
+      items[current] = {'title': title, 'body': body};
       save();
-    }
-
-    void mark(String token) {
-      final range = body.selection;
-      if (!range.isValid) return;
-      body.value = TextEditingValue(
-        text: body.text.replaceRange(
-          range.start,
-          range.end,
-          '$token${range.textInside(body.text)}$token',
-        ),
-        selection: TextSelection.collapsed(
-          offset: range.end + token.length * 2,
-        ),
-      );
-      edit(body.text);
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          decoration: const InputDecoration(
-            labelText: 'Search notes',
-            prefixIcon: Icon(Icons.search),
-          ),
-          onChanged: (v) => setState(() => filter = v.toLowerCase()),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < items.length; i++)
-                if ('${items[i]["title"]} ${items[i]["body"]}'
-                    .toLowerCase()
-                    .contains(filter))
-                  ChoiceChip(
-                    label: Text(
-                      items[i]['title'] == '' ? 'Untitled' : items[i]['title'],
-                    ),
-                    selected: i == current,
-                    onSelected: (_) => setState(() => select(i)),
-                  ),
-            ],
-          ),
-        ),
-        TextField(
-          controller: title,
-          onChanged: edit,
-          decoration: const InputDecoration(labelText: 'Title'),
-          style: const TextStyle(fontSize: 24, fontFamily: "serif"),
-        ),
-        TextButton(
-          onPressed: () => setState(() => reading = !reading),
-          child: Text(reading ? 'Write' : 'Read'),
-        ),
-        if (!reading)
-          TextField(
-            controller: body,
-            onChanged: edit,
-            decoration: const InputDecoration(labelText: 'Note'),
-            minLines: 3,
-            maxLines: null,
-          ),
-        if (!reading)
-          Row(
-            children: [
-              TextButton(
-                onPressed: () => mark('**'),
-                child: const Text('Bold'),
-              ),
-              TextButton(
-                onPressed: () => mark('_'),
-                child: const Text('Italic'),
-              ),
-            ],
-          ),
-        if (reading)
-          Text.rich(
-            TextSpan(
-              children: body.text
-                  .splitMapJoin(
-                    RegExp(r'\*\*[^*]+\*\*|_[^_]+_'),
-                    onMatch: (m) => '\u0000${m[0]}\u0000',
-                  )
-                  .split('\u0000')
-                  .map((s) {
-                    final bold =
-                            s.length > 4 &&
-                            s.startsWith('**') &&
-                            s.endsWith('**'),
-                        italic =
-                            s.length > 2 &&
-                            s.startsWith('_') &&
-                            s.endsWith('_');
-                    final n = bold
-                        ? 2
-                        : italic
-                        ? 1
-                        : 0;
-                    return TextSpan(
-                      text: s.substring(n, s.length - n),
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: bold ? FontWeight.bold : null,
-                        fontStyle: italic ? FontStyle.italic : null,
-                      ),
-                    );
-                  })
-                  .toList(),
-            ),
-          ),
-      ],
-    );
-  }
+    },
+    onAdd: () {
+      final previous = current;
+      items = [
+        {'title': '', 'body': ''},
+        ...items,
+      ];
+      current = 0;
+      save(previous: previous);
+    },
+    onRemove: () {
+      final previous = current;
+      items = [...items]..removeAt(current);
+      if (items.isEmpty) items.add({'title': '', 'body': ''});
+      current = current.clamp(0, items.length - 1);
+      save(previous: previous);
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -831,29 +724,24 @@ class _CollectionState extends State<Collection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          children: [
-            TextButton(
-              onPressed: past.isEmpty ? null : () => move(past, future),
-              child: const Text('Undo'),
-            ),
-            TextButton(
-              onPressed: future.isEmpty ? null : () => move(future, past),
-              child: const Text('Redo'),
-            ),
-            if (!garden)
-              FilledButton(
-                onPressed: spatial
-                    ? () => editCard(null)
-                    : () {
-                        items.insert(0, {'title': '', 'body': ''});
-                        select(0);
-                        save();
-                      },
-                child: Text(spatial ? 'Add card' : 'New note'),
+        if (spatial || garden)
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: past.isEmpty ? null : () => move(past, future),
+                child: const Text('Undo'),
               ),
-          ],
-        ),
+              TextButton(
+                onPressed: future.isEmpty ? null : () => move(future, past),
+                child: const Text('Redo'),
+              ),
+              if (spatial)
+                FilledButton(
+                  onPressed: () => editCard(null),
+                  child: const Text('Add card'),
+                ),
+            ],
+          ),
         if (spatial)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),

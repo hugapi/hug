@@ -164,7 +164,7 @@ def build(
     )
     assets = Path(__file__).parent
     save(model, runner / "surface.json")
-    for module in ("main.dart", "collection_store.dart"):
+    for module in ("main.dart", "collection_store.dart", "notebook.dart"):
         shutil.copyfile(assets / module, runner / "lib" / module)
     (runner / "test").mkdir(exist_ok=True)
     (runner / "test/widget_test.dart").write_text(

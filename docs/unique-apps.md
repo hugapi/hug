@@ -585,3 +585,14 @@ host with Bubblewrap, system AT-SPI and Spectacle.
 ```sh
 /usr/bin/python3 -I tools/check_pocket_linux.py pocket-5.tar.gz pocket-6.tar.gz "$TMPDIR/pocket-check" --without-python
 ```
+
+### Native notebook controls
+
+At 760 logical pixels of available width, the note strip becomes a list
+with excerpts alongside the editor. Use Ctrl (Command on macOS) with F
+for search or N for a new note while working in the notebook. Enter in
+search selects the first result. Select body text and use Ctrl/Command+B
+or I to toggle bold or italic. Read renders simple, non-nested spans.
+Confirm deletion in the dialog. Undo and Redo in the toolbar include
+note creation and deletion and restore the affected note. This history
+lasts until close. Only the current collection is persisted.

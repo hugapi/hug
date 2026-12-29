@@ -530,9 +530,72 @@ void main() {
     }
     await waitStatus(tester, 'Saved on this device');
     expect(file.readAsStringSync(), contains('Plum'));
-    await tester.ensureVisible(find.text('Undo'));
-    await tester.tap(find.text('Undo'));
+    await tester.ensureVisible(find.byTooltip('Undo'));
+    await tester.tap(find.byTooltip('Undo'));
     await waitStatus(tester, 'Saved on this device');
     expect(CollectionStore(file).open('notebook', seed).single['body'], 'Plu');
+  });
+  testWidgets('notebook shortcuts, resizing and reversible deletion', (
+    tester,
+  ) async {
+    final file = notes()..writeAsStringSync(first);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(pocket(file));
+    Future<void> shortcut(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    final body = find.byType(TextField).last;
+    expect(find.byType(ListTile), findsOneWidget);
+    await tester.enterText(body, 'Pear tree');
+    final field = tester.widget<TextField>(body);
+    field.controller!.selection = const TextSelection(
+      baseOffset: 0,
+      extentOffset: 4,
+    );
+    await shortcut(LogicalKeyboardKey.keyB);
+    expect(field.controller!.text, '**Pear** tree');
+    expect(find.text('2 words'), findsOneWidget);
+    tester.view.physicalSize = const Size(360, 740);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChoiceChip), findsOneWidget);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await shortcut(LogicalKeyboardKey.keyB);
+    expect(field.controller!.text, 'Pear tree');
+    await shortcut(LogicalKeyboardKey.keyF);
+    final search = find.byType(TextField).first;
+    expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    await tester.enterText(search, 'plum');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching notes'), findsOneWidget);
+    await shortcut(LogicalKeyboardKey.keyN);
+    expect(find.text('2 notes'), findsOneWidget);
+    await tester.enterText(body, 'Plum');
+    await press(find.byTooltip('Delete note'));
+    await press(find.text('Cancel'));
+    expect(field.controller!.text, 'Plum');
+    await press(find.byTooltip('Delete note'));
+    await press(find.text('Delete'));
+    expect(field.controller!.text, 'Pear tree');
+    await press(find.byTooltip('Undo'));
+    expect(field.controller!.text, 'Plum');
+    await press(find.byTooltip('Redo'));
+    expect(field.controller!.text, 'Pear tree');
+    await waitStatus(tester, 'Saved on this device');
+    expect(
+      CollectionStore(file).open('notebook', seed).single['body'],
+      'Pear tree',
+    );
   });
 }

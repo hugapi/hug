@@ -217,6 +217,7 @@ SURFACE_ASSETS = (
     "MainActivity.kt",
     "main.dart",
     "collection_store.dart",
+    "notebook.dart",
     "widget_test.dart",
     "surface.js",
     "offline.js",

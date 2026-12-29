@@ -17,8 +17,9 @@ from native_smoke import controls, wait
 def check():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path, help="Pocket 5 archive")
-    parser.add_argument("current", type=Path, help="Pocket 6 archive")
+    parser.add_argument("current", type=Path, help="Newer Pocket archive")
     parser.add_argument("pictures", type=Path)
+    parser.add_argument("--current-build", type=int, default=6)
     parser.add_argument("--without-python", action="store_true")
     args = parser.parse_args()
     archives = [p.resolve(strict=True) for p in (args.previous, args.current)]
@@ -48,7 +49,8 @@ def check():
             if not folder.exists():
                 folder.mkdir()
                 subprocess.run(
-                    ["tar", "-xzf", archives[version - 5], "-C", folder], check=True
+                    ["tar", "-xzf", archives[int(version != 5)], "-C", folder],
+                    check=True,
                 )
                 action = ["install"]
             else:
@@ -70,7 +72,7 @@ def check():
             ui.enter("Note", "**Apricot**")
             wait(lambda: persisted("**Apricot**"), "Old save")
             snap("previous")
-        install(6)
+        install(args.current_build)
         with launch():
             wait(lambda: ui.value("Note") == "**Apricot**", "Upgrade lost note")
             ui.enter("Note", "**Apricot** and _plum_")
@@ -99,7 +101,7 @@ def check():
             assert path.read_bytes() == retained
             snap("rollback")
 
-        install(6)
+        install(args.current_build)
         with launch():
             wait(lambda: ui.value("Note") == "**Apricot** and _plum_", "Switch forward")
             other = json.loads(retained)
