@@ -160,14 +160,28 @@ class Application:
                 raise RuntimeError("Expected ASGI shutdown.")
         finally:
             self._ready = False
-            # Queue cleanup behind any native request still in flight, on
-            # the same thread that opened the application resources.
-            try:
+
+            async def drain():
                 await asyncio.gather(*self._pending, return_exceptions=True)
-                await loop.run_in_executor(self._pool, self._client.close)
-                closed = True
-            except Exception:  # noqa: BLE001 - keep resource details private
-                closed = False
+                try:
+                    await loop.run_in_executor(self._pool, self._client.close)
+                except Exception:  # noqa: BLE001 - keep resource details private
+                    return False
+                return True
+
+            # Cancelling gather would also cancel other requests' futures
+            # while their native calls still own application resources.
+            cleanup = asyncio.create_task(drain())
+            cancelled = False
+            try:
+                while not cleanup.done():
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                closed = cleanup.result()
+                if cancelled:
+                    raise asyncio.CancelledError
             finally:
                 self._stream_pool.shutdown(wait=False)
                 if self._requests is not self._pool:

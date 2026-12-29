@@ -76,7 +76,9 @@ requests and sockets, then send shutdown. HTTP outside that lifetime gets
 thread. Set `concurrency=2` through `concurrency=8` on `Application` to
 allow overlapping requests on a separate thread pool. The limit of eight
 outstanding calls still includes queued work. Startup and shutdown stay on
-one thread and shutdown drains outstanding requests. Only opt in if shared
+one thread and shutdown drains outstanding requests. If the host cancels
+shutdown during that drain, Hug finishes closing resources before propagating
+cancellation. Keep the event loop running until shutdown exits. Only opt in if shared
 resources, validators, session stores and [middleware](hug2.md#request-and-response-middleware)
 can be used concurrently. Use request-scoped providers for resources
 that must be created and closed together.

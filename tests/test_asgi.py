@@ -491,6 +491,11 @@ def sealed():
         self.assertEqual(events, ["open", "checked", "close"])
 
     async def test_concurrent_drain(self):
+        for cancel in (False, True):
+            with self.subTest(cancel_shutdown=cancel):
+                await self._concurrent_drain(cancel)
+
+    async def _concurrent_drain(self, cancel):
         events = []
         routes = hug.Group()
         release = threading.Event()
@@ -530,11 +535,21 @@ def sealed():
             done, _ = await asyncio.wait([lifespan], timeout=0.05)
             self.assertFalse(done)
             self.assertEqual(len(events), 1)
+            if cancel:
+                lifespan.cancel()
+                await asyncio.wait([lifespan], timeout=0.05)
         finally:
             release.set()
         self.assertEqual((await running[1])[0]["status"], 200)
-        await asyncio.wait_for(lifespan, 5)
-        self.assertEqual((await outgoing.get())["type"], "lifespan.shutdown.complete")
+        if cancel:
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(lifespan, 5)
+            self.assertTrue(outgoing.empty())
+        else:
+            await asyncio.wait_for(lifespan, 5)
+            self.assertEqual(
+                (await outgoing.get())["type"], "lifespan.shutdown.complete"
+            )
         self.assertEqual(
             events,
             [("open", events[0][1]), "finished", "finished", ("closed", events[0][1])],
