@@ -112,9 +112,10 @@ before interpreting latency.
   including stream readers lost before the end of the body. It cannot
   distinguish a client disconnect from server-side cancellation.
   `deadlines` counts [callback timeouts](deadlines.md).
-  `unknown_writes` is the sum of those two counts on POST routes. It
-  marks requests to investigate. A POST can be read-only, and losing a
-  response after Hug has returned it to the HTTP server is invisible here.
+  `unknown_writes` is the sum of those two counts on POST, PUT, PATCH
+  and DELETE routes. It marks requests to investigate. A POST can be
+  read-only, and the profiler cannot detect responses lost after Hug
+  has handed them to the HTTP server.
 - `total` measures elapsed time at the server's request boundary. Network
   delivery to the client and browser rendering are outside this measurement.
   A `callback` measures the instrumented callback boundary and can include
@@ -132,9 +133,11 @@ before interpreting latency.
 ## Scope and cost
 
 The recorder groups by the route literal from registration and by `GET`,
-`POST` or `OTHER`. Stage labels are fixed by the framework. It receives
-no incoming URI, argument values, headers or response bodies. Registered
-route names are visible in the output. Keep secrets out of those names.
+`POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` or `OPTIONS`. All other methods
+share the label `OTHER`. Stage labels are fixed by the framework.
+The recorder receives no incoming URI, argument values, headers or
+response bodies. Registered route names are visible in the output.
+Keep secrets out of those names.
 Startup measurements appear on stderr only. No collector is required.
 The profiler suppresses framework tracebacks from application callbacks.
 Python output, startup errors and application logs may still contain

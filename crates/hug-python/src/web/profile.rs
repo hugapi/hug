@@ -541,15 +541,36 @@ mod tests {
     }
 
     #[test]
+    fn unknown_writes_include_each_mutating_method() {
+        let stats = Stats {
+            abandoned: 2,
+            deadlines: 1,
+            ..Default::default()
+        };
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            assert_eq!(stats.unknown_writes(method), 3);
+        }
+        for method in ["GET", "HEAD", "OPTIONS", "OTHER"] {
+            assert_eq!(stats.unknown_writes(method), 0);
+        }
+    }
+
+    #[test]
     fn per_method_counts_never_include_arbitrary_method_names() {
         let mut route = Route::new("/quote".to_owned(), Output::default());
         route.finish("GET", 200, Duration::ZERO);
         route.finish("POST", 503, Duration::ZERO);
-        route.finish("PATCH", 405, Duration::ZERO);
+        for method in ["PATCH", "PUT", "DELETE", "OPTIONS", "HEAD"] {
+            route.finish(method, 200, Duration::ZERO);
+        }
+        route.finish("TRACE", 405, Duration::ZERO);
         route.finish("sensitive-method", 405, Duration::ZERO);
         route.sample("untrusted", "callback", Duration::from_nanos(123));
         let methods = route.methods.get_mut().unwrap();
-        assert_eq!(methods.len(), 3);
+        assert_eq!(methods.len(), 8);
+        for method in ["PATCH", "PUT", "DELETE", "OPTIONS", "HEAD"] {
+            assert_eq!(methods[method].total.count, 1);
+        }
         assert_eq!(methods["GET"].refused, 0);
         assert_eq!(methods["POST"].refused, 1);
         let line = methods
