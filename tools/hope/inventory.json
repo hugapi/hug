@@ -968,9 +968,9 @@
     "title": "Explicit API and Command Groups",
     "status": "Draft",
     "type": "Standards Track",
-    "revision": "1daa008493fa0551c2d44d22bf9d231f67e5474c",
+    "revision": "135825a886193425375f01351f36d064acf71dd1",
     "path": "drafts/HOPE-9999--Explicit-API-and-Command-Groups.md",
-    "sha256": "92a5b45975c4dc0d77072bc8063734a1779140aa54646e8042162651e048325e",
+    "sha256": "837e9fc474987a299d1ba8c0b8092da75431d1b1298706ede869db5f43c4e278",
     "sections": [
       "Motivation",
       "Proposed contract",

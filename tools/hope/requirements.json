@@ -11279,5 +11279,81 @@
       "tests/test_registration_conflicts.py::RegistrationConflicts.test_composed_conflicts_name_both_sources_without_computed_values"
     ],
     "gap": ""
+  },
+  {
+    "id": "api-ownership",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Literal paths retain their ownership after segment decoding.",
+    "source": [
+      "crates/hug-python/src/web.rs",
+      "crates/hug-python/src/web/paths.rs",
+      "python/hug/asgi.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_path_registration.py::RegisteredPaths.test_literal_wins_on_loopback_in_either_order",
+      "tests/test_asgi.py::Bridge.test_encoded_literal_cannot_be_handled_as_a_capture"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-background",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Optional post-response callbacks respect capacity, projection, failure and shutdown.",
+    "source": [
+      "python/hug/_response.py",
+      "python/hug/_async.py",
+      "crates/hug-python/src/web/response.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_http_background.py::Background.test_client_capacity_is_local_and_shutdown_waits_for_cancellation",
+      "tests/test_http_background.py::Background.test_dropped_or_invalid_responses_never_run_work",
+      "tests/test_http_background.py::Background.test_loopback_failure_and_graceful_stop"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-socket",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Native loopback sockets require explicit selection, authorization and bounded sessions.",
+    "source": [
+      "python/hug/websockets.py",
+      "crates/hug-python/src/web/websocket.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_native_websockets.py::WebSockets.test_guards_before_connect_and_denial_before_accept",
+      "tests/test_native_websockets.py::WebSockets.test_message_count_and_shared_capacity",
+      "tests/test_native_websockets.py::WebSockets.test_shutdown_cancels_before_lifespan_cleanup"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-alternates",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "An alternate response cannot widen a selected public field set.",
+    "source": [
+      "python/hug/_response.py",
+      "python/hug/_openapi.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_http_responses.py::Contracts.test_alternate_wrappers_cannot_widen_selected_record",
+      "tests/test_application_openapi.py::ApplicationOpenAPI.test_same_record_on_an_alternate_status_keeps_selection"
+    ],
+    "gap": ""
   }
 ]
