@@ -59,7 +59,15 @@ class Commands(unittest.TestCase):
         self.assertNotIn("hug-graphql", self.command("extensions", "list"))
         self.command("graphql", "schema", "inventory.py", status=1)
 
+    def test_static_duplicate(self):
+        (self.root / "duplicate.py").write_text(
+            'raise AssertionError("import")\nfrom hug_graphql import query\n@query(name="same")\ndef first()->int:return 1\n@query(name="same")\ndef second()->int:return 2\n'
+        )
+        self.command("graphql", "check", "duplicate.py", status=1)
+
     def test_project(self):
+        (self.root / ".hugignore").write_text("ignored.py\n")
+        (self.root / "ignored.py").write_text("raise AssertionError('ignored')\n")
         pkg = self.root / "shop"
         pkg.mkdir()
         (pkg / "__init__.py").touch()
@@ -67,6 +75,10 @@ class Commands(unittest.TestCase):
             "def ping():return 2\ndef write()->int:return save()\n"
         )
         (pkg / "read.pyi").write_text("def ping()->int: ...\n")
+        (pkg / "price.py").write_text(
+            'def double(price:int)->int:\n    """Quote two items."""\n    return price*2\n'
+        )
+        self.assertIn("shop_price_double", self.command("graphql", "schema", "."))
         self.assertIn("shop_read_ping", self.command("graphql", "schema", "."))
         self.assertIn("ping", self.command("graphql", "schema", "shop"))
         self.assertNotIn("ping", self.command("graphql", "schema", ".", "--explicit"))
@@ -81,6 +93,14 @@ class Commands(unittest.TestCase):
                 "graphql", "diff", "inventory.graphql", "benefit.py", status=1
             ),
         )
+
+    def test_deprecation_diff(self):
+        (self.root / "baseline.graphql").write_text("type Query { welcome: String! }")
+        (self.root / "welcome.py").write_text(
+            'from hug_graphql import query\n@query(deprecated="Use hello")\ndef welcome()->str:return "hi"\n'
+        )
+        report = self.command("graphql", "diff", "baseline.graphql", "welcome.py")
+        self.assertIn("DEPRECATED Query.welcome", report)
 
     def serve(self, *args):
         with socket.socket() as sock:

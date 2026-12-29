@@ -31,7 +31,11 @@ def main(args, *, mode="graphql"):
     if mode == "diff":
         if not words:
             parser.error("Provide a previous SDL file")
-        old = g.build_schema(Path(words.pop(0)).read_text())
+        try:
+            old = g.build_schema(Path(words.pop(0)).read_text())
+            g.assert_valid_schema(old)
+        except (TypeError, g.GraphQLError) as error:
+            raise ValueError(f"Invalid baseline schema: {error}") from None
     if len(words) > 1:
         parser.error("Select one file or project")
     target = Path(words[0] if words else ".")
@@ -51,6 +55,21 @@ def main(args, *, mode="graphql"):
         breaking = g.find_breaking_changes(old, built)
         for change in [*breaking, *g.find_dangerous_changes(old, built)]:
             print(change.type.name, change.description)
+        for name, obj in built.type_map.items():
+            previous = old.get_type(name)
+            if g.is_object_type(obj) and g.is_object_type(previous):
+                for field, declaration in obj.fields.items():
+                    prior = previous.fields.get(field)
+                    if (
+                        prior
+                        and declaration.deprecation_reason != prior.deprecation_reason
+                    ):
+                        state = (
+                            "DEPRECATED"
+                            if declaration.deprecation_reason is not None
+                            else "DEPRECATION_REMOVED"
+                        )
+                        print(state, f"{name}.{field}")
         if g.print_schema(g.lexicographic_sort_schema(old)) != g.print_schema(
             g.lexicographic_sort_schema(built)
         ):

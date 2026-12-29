@@ -48,7 +48,15 @@ def registrations(module, explicit, prefix):
         return
     plan = ext.interface_review(module.__file__)
     for fn in ext.implicit_functions(module):
-        if plan.get(fn.__name__) == "read":
+        signature = ext.interface_signature(fn)
+        if (
+            plan.get(fn.__name__) == "read"
+            and signature.return_annotation is not signature.empty
+            and all(
+                p.annotation in (int, float, str, bool)
+                for p in signature.parameters.values()
+            )
+        ):
             yield fn, Binding("query", prefix + fn.__name__, None, {}, None)
         else:
             warnings.warn(

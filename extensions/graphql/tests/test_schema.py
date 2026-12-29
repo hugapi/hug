@@ -261,3 +261,31 @@ echo=hug.cli()(hug.mcp()(hug.get("/echo")(echo)))
         self.assertEqual(module.echo("direct"), "direct")
         result = await self.request(Endpoint(schema(module)), '{echo(info:"hi")}')
         self.assertEqual(result.json(), {"data": {"echo": "hi"}})
+
+    async def test_reject_ambiguous_json_and_identity(self):
+        app = Endpoint(
+            schema(
+                self.module("""
+@query()
+def ok()->int:return 1
+""")
+            )
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://example"
+        ) as client:
+            for raw in (
+                b'{"query":"{ok}","query":"{ok}"}',
+                b'{"query":"{ok}","variables":false}',
+                b'{"query":"{ok}","variables":{"x":NaN}}',
+            ):
+                response = await client.post(
+                    "/", content=raw, headers={"content-type": "application/json"}
+                )
+                self.assertEqual(response.status_code, 400)
+            response = await client.post(
+                "/",
+                json={"query": "{ok}"},
+                headers=[("Authorization", "one"), ("Authorization", "two")],
+            )
+            self.assertEqual(response.status_code, 400)

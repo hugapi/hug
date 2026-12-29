@@ -19,4 +19,3 @@ packages = ["hug_graphql"]
 
 [tool.setuptools.package-data]
 hug_graphql = ["hug-extension.json", "py.typed"]
-

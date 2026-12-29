@@ -661,6 +661,17 @@ def inspect_source(path: Path, distribution: str):
         tree = ast.parse(path.read_bytes(), filename=str(path))
     imports: dict[str, str] = {}
 
+    def literal_name(node, default):
+        if node is None:
+            return default
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.isidentifier()
+        ):
+            return node.value
+        return None
+
     def target_of(expr):
         parts = []
         while isinstance(expr, ast.Attribute):
@@ -685,7 +696,19 @@ def inspect_source(path: Path, distribution: str):
             if method == "group" and owner in protocols:
                 for dest in node.targets:
                     if isinstance(dest, ast.Name):
-                        groups[dest.id] = protocols[owner]
+                        prefix = (
+                            node.value.args[0]
+                            if node.value.args
+                            else next(
+                                (
+                                    kw.value
+                                    for kw in node.value.keywords
+                                    if kw.arg == "prefix"
+                                ),
+                                None,
+                            )
+                        )
+                        groups[dest.id] = (protocols[owner], literal_name(prefix, ""))
         elif isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef)
         ) and not node.name.startswith("_"):
@@ -702,15 +725,27 @@ def inspect_source(path: Path, distribution: str):
                     else qualified.get(target)
                 )
                 owner, _, member = target.rpartition(".")
-                family = protocols.get(owner) or groups.get(owner)
+                family, prefix = groups.get(owner, (protocols.get(owner), ""))
+                details = {}
                 if family:
                     name = family
+                    details["member"] = member
+                    alias = next(
+                        (kw.value for kw in call.keywords if kw.arg == "name"), None
+                    )
+                    public = literal_name(alias, node.name)
+                    if (
+                        public
+                        and prefix is not None
+                        and not any(kw.arg is None for kw in call.keywords)
+                    ):
+                        details["public"] = prefix + public
                 if name in selected:
                     markers.append(
                         {
                             "name": name,
                             "line": call.lineno,
-                            **({"member": member} if family else {}),
+                            **details,
                             **(
                                 {"description": explanations[name]}
                                 if name in explanations
@@ -976,6 +1011,25 @@ async def invocation(
             yield value
 
 
+def _numeric_expression(node, params):
+    """Allow scalar arithmetic only. Calls and attribute reads need a decision."""
+    if isinstance(node, ast.Name):
+        hint = params.get(node.id)
+        return isinstance(hint, ast.Name) and hint.id in ("int", "float")
+    if isinstance(node, ast.Constant):
+        return type(node.value) in (int, float)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        return _numeric_expression(node.operand, params)
+    return (
+        isinstance(node, ast.BinOp)
+        and isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)
+        )
+        and _numeric_expression(node.left, params)
+        and _numeric_expression(node.right, params)
+    )
+
+
 def interface_review(path):
     """Conservative import-free candidates. Unknown effects need classification."""
     from ._surfaces import scan, select
@@ -988,17 +1042,17 @@ def interface_review(path):
     for entry in plan.entries:
         node = source.functions[entry.source]
         result[entry.source] = "unknown"
-        if (
-            node.decorator_list
-            or len(node.body) != 1
-            or not isinstance(node.body[0], ast.Return)
-        ):
+        body = node.body
+        if ast.get_docstring(node, clean=False) is not None:
+            body = body[1:]
+        if node.decorator_list or len(body) != 1 or not isinstance(body[0], ast.Return):
             continue
-        value = node.body[0].value
+        value = body[0].value
+        params = {p.arg: p.annotation for p in (*node.args.args, *node.args.kwonlyargs)}
         if (
-            isinstance(value, ast.Name)
-            and value.id in {p.arg for p in (*node.args.args, *node.args.kwonlyargs)}
-            or isinstance(value, ast.Constant)
+            isinstance(value, ast.Constant)
+            or (isinstance(value, ast.Name) and value.id in params)
+            or _numeric_expression(value, params)
         ):
             result[entry.source] = "read"
     return result

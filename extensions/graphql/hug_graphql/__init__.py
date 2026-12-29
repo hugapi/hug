@@ -1,13 +1,15 @@
 """Explicit, identity-preserving GraphQL registrations."""
 
 import asyncio
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import NewType
+from typing import NewType, TypeVar
 
 ID = NewType("ID", str)
-_cache = ContextVar("batch cache")
+_Function = TypeVar("_Function", bound=Callable)
+_cache: ContextVar[dict] = ContextVar("batch cache")
 
 
 @dataclass(frozen=True)
@@ -37,16 +39,16 @@ class Group:
 
         return decorate
 
-    def query(self, **options):
+    def query(self, **options) -> Callable[[_Function], _Function]:
         return self._mark("query", **options)
 
-    def mutation(self, **options):
+    def mutation(self, **options) -> Callable[[_Function], _Function]:
         return self._mark("mutation", **options)
 
-    def subscription(self, **options):
+    def subscription(self, **options) -> Callable[[_Function], _Function]:
         return self._mark("subscription", **options)
 
-    def field(self, parent, **options):
+    def field(self, parent, **options) -> Callable[[_Function], _Function]:
         return self._mark("field", parent=parent, **options)
 
 

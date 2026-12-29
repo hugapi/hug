@@ -122,8 +122,25 @@ def _protocol_review(hook, args, hooks):
             paths.append(word)
     target = paths[-1] if paths else "."
     entries = []
+    seen = {}
     for path, parts, _ in application_sources(target):
         declarations = list(inspect_source(path, hook.distribution))
+        if args and args[0] == "check":
+            for declaration in declarations:
+                for marker in declaration["decorators"]:
+                    if "public" not in marker:
+                        continue
+                    key = (
+                        marker["member"],
+                        tuple(marker["references"]),
+                        marker["public"],
+                    )
+                    here = f"{path}:{marker['line']}"
+                    if key in seen:
+                        raise ValueError(
+                            f"Duplicate {key[0]} {key[2]} at {seen[key]} and {here}"
+                        )
+                    seen[key] = here
         candidates = (
             {} if declarations or "--explicit" in args else interface_review(path)
         )

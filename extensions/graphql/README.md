@@ -72,7 +72,7 @@ app = Application(
 
 A file without registrations uses Hug's implicit local candidates, including
 literal exports and project ignores. Project module parts prefix inferred
-names with underscores. Only simple constant and parameter returns qualify.
+names with underscores. Only annotated scalar inputs with simple constant returns, parameter returns or numeric arithmetic qualify.
 Review unknown effects and explicitly classify them. One GraphQL declaration
 narrows that module. Use --explicit to suppress all inference.
 
