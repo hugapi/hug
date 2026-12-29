@@ -73,10 +73,11 @@ class Step:
         return named
 
     def correction(self, error):
-        name = self.inputs.get(error.field)
+        root, dot, path = error.field.partition(".")
+        name = self.inputs.get(root)
         if not name or name.startswith("_"):
             raise ValueError("Loader correction must address a public input.") from None
-        raise InputError(name, error.message) from None
+        raise InputError(name + dot + path, error.message) from None
 
     def accept(self, value):
         _eager(value)
@@ -251,6 +252,10 @@ class Plan:
                 if any(self.groups.get(k) == name for k in named):
                     raise TypeError(f"{name}: choose the object or its loader inputs")
                 supplied[name] = value
+        if supplied:
+            from ._postconditions import guarantees
+            if any(self.groups.get(key) in supplied for _, names in guarantees(self.function) for key in names):
+                raise ValueError("The result check needs loader inputs. Supply them instead of the existing object.")
         sig = self.signature.replace(
             parameters=[
                 p for k, p in self.fields.items() if self.groups.get(k) not in supplied
@@ -258,7 +263,7 @@ class Plan:
         )
         return sig, named, supplied
 
-    def invoke(self, values, supplied=None):
+    def invoke(self, values, supplied=None, *, bridge=None):
         supplied = supplied or {}
         root = self.steps[-1]
         skipped = tuple(root.children[k] for k in supplied)
@@ -286,23 +291,57 @@ class Plan:
             with scope():
                 for step in steps:
                     try:
-                        value = step.function(**step.arguments(values, results))
-                        if inspect.iscoroutinefunction(step.function):
-                            value = await value
+                        value = await _call_async(step.function, step.arguments(values, results))
                     except InputError as error:
                         step.correction(error)
                     results[step.path] = step.accept(value)
-                value = fn(**root.arguments(values, results))
-                return finish(await value if inspect.iscoroutinefunction(fn) else value)
+                return finish(await _call_async(fn, root.arguments(values, results)))
 
-        if self.async_call:
+        if self.async_call and bridge is None:
             return run()
+
+        def call(function, arguments):
+            if bridge is not None:
+                from . import _native
+                if _native.cancelled():
+                    from concurrent.futures import CancelledError
+                    raise CancelledError
+            value = function(**arguments)
+            if inspect.iscoroutinefunction(function):
+                return bridge(value)
+            return value
+
         with scope():
             for step in steps:
                 try:
                     results[step.path] = step.accept(
-                        step.function(**step.arguments(values, results))
+                        call(step.function, step.arguments(values, results))
                     )
                 except InputError as error:
                     step.correction(error)
-            return finish(fn(**root.arguments(values, results)))
+            return finish(call(fn, root.arguments(values, results)))
+
+
+async def _call_async(function, arguments):
+    """Keep blocking steps off the event loop without abandoning leased resources."""
+    import asyncio
+
+    task = asyncio.current_task()
+    if task.cancelling():
+        raise asyncio.CancelledError
+    if inspect.iscoroutinefunction(function):
+        return await function(**arguments)
+    work = asyncio.create_task(asyncio.to_thread(function, **arguments))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        # An executor thread cannot be cancelled. Keep providers alive until
+        # the in-flight work finishes, even on repeated disconnect signals.
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                continue
+        if not work.cancelled():
+            work.exception()
+        raise

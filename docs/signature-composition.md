@@ -138,7 +138,8 @@ with the previous client contract before replacing a deployed operation.
 Move shared policy to the consumer first. Keep Python object callers
 unchanged. No Sigy package or separate service is needed.
 
-The [draft HOPE](../../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md)
+The draft in the sibling HOPE checkout,
+`drafts/HOPE-9999--Function-Signature-Composition.md`,
 records the proposed contract. See `tests/test_composition.py`,
 `tests/test_composition_interfaces.py`, `tests/test_tui_pty.py` and
 `flutter/check_composition.py` for reproducible checks.

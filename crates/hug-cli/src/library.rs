@@ -241,7 +241,7 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                 .iter()
                 .filter(|s| {
                     s.public
-                        && s.library_bindable
+                        && (s.library_bindable || s.composition.is_some() && !s.has_private_input)
                         && s.warnings.is_empty()
                         && s.placeholder_line.is_none()
                         && s.fields.iter().any(|f| f.control == Some("file"))

@@ -1423,13 +1423,17 @@ def _handler(
             )
         if binding and binding.kind in ("page", "stream"):
             raise ValueError("Compose eager operations only.")
-        if signature.parameters.keys() != composition.fields.keys():
+        removed = composition.fields.keys() - signature.parameters.keys()
+        if (signature.parameters.keys() - composition.fields.keys() or
+            removed and (action != "form" or any(not k.startswith("_") for k in removed))):
             raise ValueError(
                 "Composition inputs changed. Review the loader declarations."
             )
 
         def composed(**kwargs):
-            return composition.invoke(kwargs)
+            # A scoped async provider already owns the current task. Otherwise
+            # keep sync steps on the callback thread beside sync resources.
+            return composition.invoke(kwargs, bridge=None if asynchronous else await_result)
     else:
         composed = function
     status_field = False

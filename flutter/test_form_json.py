@@ -114,7 +114,11 @@ class FormJson(unittest.TestCase):
     def test_only_submitted_json_and_only_this_attempt(self):
         self.assertEqual(self.submit("echo", document=""), {"result": ""})
         self.submit(document="")
-        for value in ("internal", "denied", "plain", "{}"):
+        self.assertEqual(
+            self.submit(document="denied"),
+            {"error": "Permission denied. Check earlier operations before trying again."},
+        )
+        for value in ("internal", "plain", "{}"):
             self.assertEqual(self.submit(document=value), UNKNOWN)
         self.assertEqual(
             self.submit(document="", private_token="private-canary"), UNKNOWN

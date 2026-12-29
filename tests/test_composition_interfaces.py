@@ -209,6 +209,10 @@ def read(item: str) -> str:
             with self.assertRaises(TypeError):
                 client.read(item="spoof")
 
+    def test_changed_loader_annotation_is_refused(self):
+        self.app.write_text(ARTICLE + '\nload_article.__annotations__["article_id"] = str\n')
+        self.assertIn("composition changed", self.cli("run", "app.py", "comments", "--article-id", "oops", ok=False))
+
     def test_effect_review(self):
         self.app.write_text("""import hug
 @hug.effect(kind="read")

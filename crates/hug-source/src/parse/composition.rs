@@ -86,6 +86,7 @@ pub(super) fn expand(
         review: &mut review,
         fields: vec![],
         origins: BTreeMap::new(),
+        targets: calls(f).flat_map(|call| &call.arguments.keywords).filter_map(|kw| kw.arg.as_ref().map(|id| id.to_string())).collect(),
     };
     let result = tree.visit(f, f.name.as_str(), "", &Link::default(), 0);
     if let Err(reason) = result {
@@ -124,6 +125,7 @@ struct Tree<'a, 'b> {
     review: &'a mut Composition,
     fields: Vec<StaticField>,
     origins: BTreeMap<String, String>,
+    targets: Vec<String>,
 }
 
 impl Tree<'_, '_> {
@@ -191,6 +193,9 @@ impl Tree<'_, '_> {
                 if matches.next().is_some() || loader.start() >= f.start() {
                     return Err(format!("{origin}: cycle or ambiguous loader declaration"));
                 }
+                if !matches!(loader.returns.as_deref(), Some(Expr::Name(_) | Expr::Attribute(_))) {
+                    return Err(format!("{origin}: declare a concrete loader return class"));
+                }
                 if let (Some(want), Some(actual)) = (
                     p.annotation().and_then(super::annotation),
                     loader.returns.as_deref().and_then(super::annotation),
@@ -222,6 +227,9 @@ impl Tree<'_, '_> {
                     "{prefix}{}",
                     binding.aliases.get(name).copied().unwrap_or(name)
                 );
+                if self.targets.contains(&public) {
+                    return Err(format!("{origin}: choose a distinct public name for {public}"));
+                }
                 if !crate::library::public_identifier(&public)
                     || public != name && (redaction(name).1 || redaction(&public).1)
                 {

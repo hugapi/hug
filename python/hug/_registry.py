@@ -948,6 +948,9 @@ class Group:
                 entry = replace(
                     entry,
                     grouped=True,
+                    # Loaders may be declared above this registration. Recheck
+                    # group requirements on the final expanded command plan.
+                    command_requires=entry.command_requires.union(unbound),
                     name=nested(entry.name),
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
