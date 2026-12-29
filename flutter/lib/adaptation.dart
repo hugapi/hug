@@ -301,19 +301,6 @@ class _AdaptationState extends State<_Adaptation> {
     });
   }
 
-  Future<void> _copy(String text) async {
-    String status = 'Copied to clipboard';
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (_) {
-      status = 'Clipboard unavailable. Select the text to copy it manually.';
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(status)));
-    }
-  }
-
   Widget _entry(String label, {String initial = '', String? hint}) =>
       TextFormField(
         key: ValueKey((revision, label)),
@@ -662,13 +649,14 @@ class _AdaptationState extends State<_Adaptation> {
                         children: [
                           if (showCommands) ...[
                             TextButton.icon(
-                              onPressed: () => _copy('hug design $saved'),
+                              onPressed: () =>
+                                  _copyText(context, 'hug design $saved'),
                               icon: const Icon(Icons.copy),
                               label: const Text('Copy Studio command'),
                             ),
                             if (test != null)
                               TextButton.icon(
-                                onPressed: () => _copy(test),
+                                onPressed: () => _copyText(context, test),
                                 icon: const Icon(Icons.copy),
                                 label: const Text('Copy test command'),
                               ),
@@ -689,7 +677,7 @@ class _AdaptationState extends State<_Adaptation> {
                         child: TextButton.icon(
                           onPressed: busy
                               ? null
-                              : () => _copy(preview!['source']),
+                              : () => _copyText(context, preview!['source']),
                           icon: const Icon(Icons.copy),
                           label: const Text('Copy Python'),
                         ),

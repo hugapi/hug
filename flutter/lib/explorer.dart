@@ -30,6 +30,18 @@ class LibraryExplorer extends StatefulWidget {
   State<LibraryExplorer> createState() => _LibraryExplorerState();
 }
 
+Future<void> _copyText(BuildContext context, String text) async {
+  String status = 'Copied to clipboard';
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+  } catch (_) {
+    status = 'Clipboard unavailable. Select the text to copy it manually.';
+  }
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(status)));
+  }
+}
+
 // Chromium exposes SelectableText as an empty disabled editor. Preserve
 // selection while exposing the actual content to the browser accessibility tree.
 Widget _readable(String text, {TextStyle? style, int? headingLevel}) => kIsWeb

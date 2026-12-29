@@ -147,13 +147,25 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                 'Created in the launch folder. Review the file before running it. Each call repeats the steps.',
               ),
               _readable(
-                'hug inspect $saved:$name --types\nhug ui $saved:$name\nhug design $saved:$name',
+                'hug inspect $saved:$name --types\nhug ui $saved:$name',
               ),
-              _readable(
-                example
-                    ? 'hug test $saved:$name --interfaces --examples all'
-                    : 'hug example $saved:$name --ui',
-              ),
+              for (final (label, command) in [
+                ('Copy Studio command', 'hug design $saved:$name'),
+                if (example)
+                  (
+                    'Copy test command',
+                    'hug test $saved:$name --interfaces --examples all',
+                  )
+                else
+                  ('Copy example command', 'hug example $saved:$name --ui'),
+              ]) ...[
+                _readable(command),
+                OutlinedButton.icon(
+                  onPressed: () => _copyText(context, command),
+                  icon: const Icon(Icons.copy),
+                  label: Text(label),
+                ),
+              ],
             ] else if (preview != null) ...[
               const Text(
                 'Check defaults and return format. Calling the function repeats every step and may change files or other data.',
@@ -218,8 +230,10 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                   value: requireInputs,
                   onChanged: busy || example
                       ? null
-                      : (value) =>
-                            setState(() => requireInputs = value == true),
+                      : (value) => setState(() {
+                          requireInputs = value == true;
+                          error = null;
+                        }),
                 ),
                 for (final (i, item) in inputs.indexed) ...[
                   if (item['operation'] != null &&

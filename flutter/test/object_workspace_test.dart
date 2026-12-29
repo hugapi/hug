@@ -10,6 +10,7 @@ void main() {
   late List<Data> requests;
   late List<Data> objects;
   Data? preview;
+  bool refuseDefaults = false;
   bool expired = false;
   bool failed = false;
   Future<Data> request(Data message) async {
@@ -56,6 +57,9 @@ void main() {
           },
         };
       case 'function_preview':
+        if (refuseDefaults && command['require_inputs'] != true) {
+          return {'ok': false, 'error': 'Default is too long.'};
+        }
         return {
           'ok': true,
           'source': 'def make_picture(mode): ...',
@@ -202,6 +206,7 @@ void main() {
   Future<void> start(WidgetTester tester) async {
     requests = [];
     preview = null;
+    refuseDefaults = false;
     expired = false;
     failed = false;
     objects = [];
@@ -562,6 +567,46 @@ void main() {
     });
   }
 
+  testWidgets(
+    'Changing default policy clears the last refusal without a request',
+    (tester) async {
+      await start(tester);
+      refuseDefaults = true;
+      await tap(tester, 'Run once');
+      await tap(tester, 'Save as function');
+      await tester.enterText(find.byType(TextField).last, 'mode');
+      await tap(tester, 'Preview function');
+      expect(find.text('Default is too long.'), findsOneWidget);
+      final count = requests.length;
+      await tap(tester, 'Require named inputs');
+      expect(find.text('Default is too long.'), findsNothing);
+      expect(requests, hasLength(count));
+      await tap(tester, 'Preview function');
+      await tap(tester, 'Save function');
+      expect(requests.last['parameters'], {'1': 'mode'});
+      expect(find.text('Copy test command'), findsNothing);
+      final copied = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add(call.arguments['text']);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final saved = requests.length;
+      await tap(tester, 'Copy Studio command');
+      await tap(tester, 'Copy example command');
+      expect(copied, [
+        'hug design app.py:my_workflow',
+        'hug example app.py:my_workflow --ui',
+      ]);
+      expect(requests, hasLength(saved));
+    },
+  );
+
   testWidgets('Omit named defaults from both review and save', (tester) async {
     await start(tester);
     await tap(tester, 'Run once');
@@ -615,6 +660,8 @@ void main() {
     await tap(tester, 'Preview function');
     await tap(tester, 'Save function');
     expect(requests.last['expected_json'], '9007199254740993');
+    expect(find.text('Copy test command'), findsOneWidget);
+    expect(find.text('Copy example command'), findsNothing);
     expect(find.textContaining('hug test app.py:my_workflow'), findsOneWidget);
     expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
   });
