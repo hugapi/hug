@@ -57,8 +57,9 @@ page or temporary function endpoint has its own lifecycle.
 
 A long-lived `hug.TestClient` or ASGI lifespan with timed routes keeps a
 runtime open between requests. A blocked synchronous callback keeps its
-slot after HTTP 504. Closing the client waits for it to exit before releasing
-application resources. This includes timed requirements on legacy requests
+slot after HTTP 504. Close the client from its owner outside callbacks. Closing stops new
+dispatches and waits for active dispatches and timed-out callbacks to exit
+before releasing application resources. This includes timed requirements on legacy requests
 whose fields would otherwise return 400. A requirement that finishes after
 cancellation stops before invoking the next requirement or handler.
 

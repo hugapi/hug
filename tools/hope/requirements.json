@@ -674,7 +674,10 @@
     "tests": [
       "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once",
       "tests/test_asgi.py::Bridge.test_callback_deadline_and_lifespan_drain",
-      "tests/test_managed.py::Managed.test_legacy_invalid_admission"
+      "tests/test_managed.py::Managed.test_legacy_invalid_admission",
+      "tests/test_managed.py::Managed.test_nested_timed_fixture_keeps_cleanup_owner",
+      "tests/test_managed.py::Managed.test_close_during_http_callback",
+      "tests/test_asgi.py::Bridge.test_timed_sibling_preserves_disconnected_stream_capacity"
     ],
     "gap": ""
   },

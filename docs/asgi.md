@@ -95,7 +95,9 @@ rewrite requests, so use only trusted middleware.
   16 MiB. Two dedicated threads admit fixed-path NDJSON or SSE streams.
   Keep stream resources safe for concurrent use. The adapter waits for each
   send before reading another chunk. Disconnects cancel async producers.
-  Synchronous generators must yield or return for cleanup to proceed.
+  A disconnected synchronous producer holds its stream slot until it exits,
+  including when the same application has timed JSON routes. Synchronous
+  generators must yield or return for cleanup to proceed.
   Stream apps reject compatibility middleware and negotiation. Wrap the ASGI
   app with ordinary ASGI middleware instead. Set handler deadlines separately.
 * Ordinary provider cleanup finishes before the ASGI response except on

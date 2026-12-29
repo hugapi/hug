@@ -5,6 +5,10 @@ use axum::{
     http::{response::Parts, Request},
 };
 use pyo3::prelude::*;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    RwLock,
+};
 use tokio::runtime::{Builder, Runtime};
 use tower::ServiceExt;
 
@@ -20,6 +24,15 @@ pub(super) fn caller_thread() -> bool {
     CALLER_THREAD.try_with(|flag| *flag).unwrap_or(false)
 }
 
+fn outside_fixture() -> io::Result<()> {
+    if CALLER_THREAD.try_with(|_| ()).is_ok() {
+        return Err(io::Error::other(
+            "Cannot start a second fixture on the same runtime thread. Use a separate thread for a nested client.",
+        ));
+    }
+    Ok(())
+}
+
 fn dispatch(
     router: Router,
     request: Request<Body>,
@@ -28,11 +41,7 @@ fn dispatch(
     caller_thread: bool,
     runtime: Option<&Runtime>,
 ) -> io::Result<(Parts, Bytes)> {
-    if CALLER_THREAD.try_with(|_| ()).is_ok() {
-        return Err(io::Error::other(
-            "Cannot start a second fixture on the same runtime thread. Use a separate thread for a nested client.",
-        ));
-    }
+    outside_fixture()?;
     let local;
     let runtime = match runtime {
         Some(runtime) => runtime,
@@ -184,17 +193,24 @@ impl Client {
 
 /// A complete registered application. Cookie policy and redirect handling
 /// belong to the caller. Preserve repeated headers and arbitrary body bytes.
-#[pyclass]
+#[pyclass(frozen)]
 pub struct HttpClient {
     router: Router,
-    runtime: Option<Runtime>,
+    // A read guard covers dispatch and a write guard drains all dispatches.
+    runtime: RwLock<Option<Runtime>>,
+    closing: AtomicBool,
 }
 
 impl Drop for HttpClient {
     fn drop(&mut self) {
         // Explicit close drains before lifespan teardown. A Python finalizer
         // must never wait for a callback that needs the interpreter lock.
-        if let Some(runtime) = self.runtime.take() {
+        if let Some(runtime) = self
+            .runtime
+            .get_mut()
+            .unwrap_or_else(|err| err.into_inner())
+            .take()
+        {
             runtime.shutdown_background();
         }
     }
@@ -202,6 +218,7 @@ impl Drop for HttpClient {
 
 impl HttpClient {
     pub(crate) fn new(routes: Vec<(String, String, App)>, defer_cleanup: bool) -> io::Result<Self> {
+        outside_fixture()?;
         let timed = defer_cleanup && routes.iter().any(|(_, _, app)| app.timeout.is_some());
         let router = build_router(
             routes,
@@ -224,7 +241,11 @@ impl HttpClient {
         } else {
             None
         };
-        Ok(Self { router, runtime })
+        Ok(Self {
+            router,
+            runtime: RwLock::new(runtime),
+            closing: AtomicBool::new(false),
+        })
     }
 }
 
@@ -232,10 +253,32 @@ type Headers = Vec<(String, String)>;
 
 #[pymethods]
 impl HttpClient {
-    fn close(&mut self, py: Python<'_>) {
-        if let Some(runtime) = self.runtime.take() {
-            py.detach(move || drop(runtime));
-        }
+    fn close(&self, py: Python<'_>) -> io::Result<()> {
+        outside_fixture()?;
+        py.detach(|| {
+            let busy = || io::Error::other("Close the client outside its callbacks.");
+            let current = tokio::runtime::Handle::try_current().ok();
+            // A worker must never wait for its own dispatch or join itself.
+            if let Some(current) = current {
+                let state = self.runtime.try_write().map_err(|_| busy())?;
+                if state
+                    .as_ref()
+                    .is_some_and(|rt| rt.handle().id() == current.id())
+                {
+                    return Err(busy());
+                }
+            }
+            if self.closing.swap(true, Ordering::AcqRel) {
+                return Err(io::Error::other("Client is closing."));
+            }
+            let runtime = self
+                .runtime
+                .write()
+                .unwrap_or_else(|err| err.into_inner())
+                .take();
+            drop(runtime);
+            Ok(())
+        })
     }
 
     fn request(
@@ -279,13 +322,21 @@ impl HttpClient {
         }
         let request = request.body(Body::from(body)).map_err(io::Error::other)?;
         let (parts, bytes) = py.detach(move || {
+            let closed = || io::Error::other("Client is closing.");
+            let state = self.runtime.try_read().map_err(|_| closed())?;
+            if self.closing.load(Ordering::Acquire) {
+                return Err(closed());
+            }
+            // A disconnected stream holds its ASGI pool slot until the
+            // producer exits, even if another route has a deadline.
+            let runtime = if send.is_some() { None } else { state.as_ref() };
             dispatch(
                 self.router.clone(),
                 request,
                 16 * 1024 * 1024,
                 send,
                 caller_thread,
-                self.runtime.as_ref(),
+                runtime,
             )
         })?;
         let headers = parts

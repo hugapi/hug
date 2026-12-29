@@ -472,6 +472,14 @@ def guard(
                 if legacy:
                     request.context.challenge = error.response()
                 raise
+            except PermissionError:
+                raise
+            except Exception:
+                # Verifier exceptions can contain credential material. Keep
+                # tracebacks for handler errors outside the requirement phase.
+                if request is None:
+                    raise
+                raise RuntimeError("HTTP requirement failed.") from None
             if legacy and getattr(check, "scheme", None) == "basic":
                 request.context.basic_verified = True
             if denied is False or (denied and denied is not True):

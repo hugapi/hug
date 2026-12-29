@@ -246,7 +246,9 @@ requests. The native binder collects field errors without running application
 code. Legacy mode checks the requirements once before returning these errors,
 skips directives and providers on binding failure and releases the context.
 A `delete_context` hook can accept `errors=None` to receive the native field
-messages after successful authorization. Malformed transport data, invalid
+messages after successful authorization. Unexpected HTTP verifier failures
+produce a generic requirement error to avoid logging credentials. Local handler
+tracebacks follow the usual route diagnostics. Malformed transport data, invalid
 input locations and unsupported routes can still fail earlier. Ordinary Hug 3
 keeps its validation order. See [callback deadlines](deadlines.md) for
 capacity and cleanup when a verifier blocks.

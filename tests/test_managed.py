@@ -1752,13 +1752,17 @@ def reserve(count:int,*,_db)->int:
             try:
                 task = pool.submit(client.get, "/slow")
                 self.assertTrue(entered.acquire(timeout=5))
-                self.assertEqual(task.result(timeout=5).status_code, 504)
+                timeout = task.result(timeout=5)
+                self.assertEqual(timeout.status_code, 504)
+                self.assertIn("outcome is unknown", timeout.json()["error"])
                 # The timed-out check retains its permit until it unwinds.
                 jobs = []
                 for _ in range(15):
                     jobs.append(pool.submit(client.get, "/blocked"))
                     self.assertTrue(entered.acquire(timeout=5))
-                self.assertEqual(client.get("/blocked").status_code, 503)
+                busy = client.get("/blocked")
+                self.assertEqual(busy.status_code, 503)
+                self.assertIn("did not start", busy.json()["error"])
                 self.assertEqual(seen, ["/slow"] + ["/blocked"] * 15)
             finally:
                 release.set()
@@ -1768,6 +1772,78 @@ def reserve(count:int,*,_db)->int:
                 self.assertTrue(finished.acquire(timeout=5))
             self.assertEqual(client.get("/blocked").status_code, 400)
             self.assertEqual(len(seen), 17)
+
+    def test_close_during_http_callback(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def exercise(timeout_ms):
+            routes = hug.Group()
+            started = threading.Event()
+            release = threading.Event()
+            events = []
+
+            @routes.lifespan
+            def resource():
+                events.append("open")
+                yield
+                events.append("close")
+
+            @routes.get("/job", timeout_ms=timeout_ms)
+            def job() -> int:
+                started.set()
+                release.wait(10)
+                events.append("done")
+                return 3
+
+            with (
+                ThreadPoolExecutor(max_workers=2) as pool,
+                hug.TestClient(routes) as client,
+            ):
+                call = pool.submit(client.get, "/job")
+                try:
+                    self.assertTrue(started.wait(4))
+                    closing = pool.submit(client.close)
+                    with self.assertRaises(TimeoutError):
+                        closing.result(timeout=0.1)
+                    self.assertEqual(events, ["open"])
+                finally:
+                    release.set()
+                self.assertEqual(call.result(timeout=5).json(), 3)
+                closing.result(timeout=5)
+            self.assertEqual(events, ["open", "done", "close"])
+
+        for timeout_ms in (None, 8000):
+            with self.subTest(timeout=timeout_ms):
+                exercise(timeout_ms)
+
+    def test_nested_timed_fixture_keeps_cleanup_owner(self):
+        outer = hug.Group()
+        inner = hug.Group()
+        events = []
+
+        @inner.lifespan
+        def lifetime():
+            events.append("open")
+            yield
+            events.append("closed")
+
+        @inner.get("/number", timeout_ms=1000)
+        def number() -> int:
+            return 7
+
+        @outer.get("/call")
+        def call() -> int:
+            with self.assertRaisesRegex(OSError, "second fixture"):
+                hug.test.get(inner, "/number")
+            with self.assertRaisesRegex(OSError, "second fixture"):
+                client.close()
+            return 3
+
+        with hug.TestClient(inner) as client, hug.test.Client(outer) as fixture:
+            self.assertEqual(fixture.get("/call").data, 3)
+            self.assertEqual(events, ["open"])
+            self.assertEqual(client.get("/number").json(), 7)
+        self.assertEqual(events, ["open", "closed"])
 
     def test_legacy_thread_affinity(self):
         app = hug.Group()

@@ -282,6 +282,60 @@ def sealed():
         self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
         self.assertEqual(events, [])
 
+    async def test_timed_sibling_preserves_disconnected_stream_capacity(self):
+        from collections.abc import Iterator
+
+        routes = hug.Group()
+        release = threading.Event()
+        running = threading.Semaphore(0)
+        exits = []
+
+        @routes.get("/number", timeout_ms=2000)
+        def number() -> int:
+            return 7
+
+        @routes.stream("/values")
+        def values() -> Iterator[int]:
+            try:
+                yield 1
+                running.release()
+                release.wait(10)
+                yield 2
+            finally:
+                exits.append(1)
+
+        server = Application(routes, host="testserver")
+        await self.start(server)
+
+        async def disconnect():
+            queue = asyncio.Queue()
+            await queue.put({"type": "http.request"})
+
+            async def send(message):
+                if message["type"] == "http.response.body":
+                    await queue.put({"type": "http.disconnect"})
+
+            await server(
+                {"type": "http", "method": "GET", "path": "/values", "headers": [HOST]},
+                queue.get,
+                send,
+            )
+
+        tasks = [asyncio.create_task(disconnect()) for _ in range(2)]
+        try:
+            for _ in tasks:
+                self.assertTrue(await asyncio.to_thread(running.acquire, True, 4))
+            # A stopped send is polled every 200 ms. Even after that poll,
+            # each synchronous producer still holds a slot until it unwinds.
+            done, _ = await asyncio.wait(tasks, timeout=0.5)
+            self.assertFalse(done)
+            self.assertEqual((await http(server, path="/values"))[0]["status"], 503)
+            self.assertEqual((await http(server, path="/number"))[0]["status"], 200)
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*tasks), 5)
+        self.assertEqual(exits, [1, 1])
+
     async def test_callback_deadline_and_lifespan_drain(self):
         routes = hug.Group()
         release = threading.Event()

@@ -175,6 +175,7 @@ class TestClient:
         self.headers = dict(headers or {})
         self._stack = None
         self._router = None
+        self._bridge = None
         self._caller_thread = False
 
     def __enter__(self):
@@ -235,12 +236,21 @@ class TestClient:
                 routes, defer_cleanup=not vars(self.app).get("__hug_middleware__")
             )
             stack.enter_context(resources(registered(self.app), bridge))
-            stack.callback(router.close)
+            self._bridge = bridge
             self._router = router
             self._stack = stack.pop_all()
         return self
 
     def __exit__(self, *exc):
+        # Joining an active callback from itself would deadlock. On refusal
+        # keep ownership so the caller can still drain and release resources.
+        if self._router is not None:
+            from threading import current_thread
+
+            if current_thread() is self._bridge._thread:
+                raise RuntimeError("Close the client outside its callbacks.")
+            self._router.close()
+        self._bridge = None
         stack, self._stack = self._stack, None
         self._router = None
         if stack:
@@ -278,8 +288,10 @@ class TestClient:
                 pairs.append(("content-type", "application/json"))
         if isinstance(content, str):
             content = content.encode()
-        if self._router is None:
+        router = self._router
+        if router is None:
             self.__enter__()
+            router = self._router
         from ._compat import fallback, version_path
         from ._local import Request
         from .input_format import decode
@@ -396,7 +408,7 @@ class TestClient:
                 pass
             else:
                 caller_thread = False
-        status, raw, body, missing = self._router.dispatch(
+        status, raw, body, missing = router.dispatch(
             method.upper(),
             path,
             pairs,

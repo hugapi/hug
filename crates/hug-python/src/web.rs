@@ -80,7 +80,6 @@ impl Site {
         // File decoders can put samples of the uploaded bytes in an
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
-            || self.app.http_inputs.request
             || !self.app.http_inputs.is_empty()
             || self.app.form_identity.is_some()
             || self.path.contains('{')
@@ -961,6 +960,17 @@ async fn template(
     }
 }
 
+fn callback_failure(status: StatusCode) -> Result<Response, StatusCode> {
+    let message = match status {
+        StatusCode::GATEWAY_TIMEOUT => {
+            "Callback deadline expired. The outcome is unknown. Verify changes before retrying."
+        }
+        StatusCode::SERVICE_UNAVAILABLE => "Hug is busy. This call did not start.",
+        _ => return Err(status),
+    };
+    Ok((status, axum::Json(serde_json::json!({"error":message}))).into_response())
+}
+
 async fn json_response(
     method: &'static str,
     site: Shared,
@@ -973,36 +983,33 @@ async fn json_response(
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => {
-            let (result, schedule) =
-                match invoke(&site, args, auth, method, None, response::decode).await {
-                    Ok(crate::Outcome::IncompleteLibraryResult) => return Ok((
+            let (result, schedule) = match invoke(&site, args, auth, method, None, response::decode)
+                .await
+            {
+                Ok(crate::Outcome::IncompleteLibraryResult) => {
+                    return Ok((
                         StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(crate::incomplete_library_result()),
-                    ).into_response()),
-                    Ok(crate::Outcome::Busy) => return Ok((
+                    )
+                        .into_response())
+                }
+                Ok(crate::Outcome::Busy) => {
+                    return Ok((
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE})),
-                    ).into_response()),
-                    Ok(crate::Outcome::Success(value)) => value,
-                    Ok(crate::Outcome::Rejected(error)) => return Ok((
+                    )
+                        .into_response())
+                }
+                Ok(crate::Outcome::Success(value)) => value,
+                Ok(crate::Outcome::Rejected(error)) => {
+                    return Ok((
                         StatusCode::BAD_REQUEST,
                         axum::Json(serde_json::json!({"errors":[error]})),
-                    ).into_response()),
-                    Err(StatusCode::GATEWAY_TIMEOUT) => return Ok((
-                        StatusCode::GATEWAY_TIMEOUT,
-                        axum::Json(serde_json::json!({
-                            "error":"Callback deadline expired. The outcome is unknown. Verify changes before retrying."
-                        })),
-                    ).into_response()),
-                    Err(StatusCode::SERVICE_UNAVAILABLE) => return Ok((
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        axum::Json(
-                            serde_json::json!({"error":"Hug is busy. This call did not start."}),
-                        ),
                     )
-                        .into_response()),
-                    Err(status) => return Err(status),
-                };
+                        .into_response())
+                }
+                Err(status) => return callback_failure(status),
+            };
             let response = site.measure(method, "serialization", || result.into_response());
             if let Some(schedule) = schedule.filter(|_| response.status().is_success()) {
                 // Never acquire the GIL on a runtime thread. A missed admission
@@ -1026,12 +1033,16 @@ async fn json_response(
         Err(errors) => {
             let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
                 let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
-                run_callback(&site, method, move |py, _| {
+                match run_callback(&site, method, move |py, _| {
                     let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
                     check.call1(py, (path, headers, context.as_deref(), issues))?;
                     Ok(errors)
                 })
-                .await?
+                .await
+                {
+                    Ok(errors) => errors,
+                    Err(status) => return callback_failure(status),
+                }
             } else {
                 errors
             };
