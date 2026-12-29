@@ -111,3 +111,52 @@ as UTF-8 or bytes unchanged. JSON and `+json` media types require projected
 data. Headers are explicit public strings. Use one printable ASCII value per
 name and set the media type through `media_type`. Hug controls framing,
 connection headers, cache control and the content security policy.
+
+## Schedule best-effort work for one response
+
+Pass one zero-argument async function as `background`. For example, this
+route counts successful lookups in the current worker. A missed count
+is acceptable here. Keep authorization and required writes in the handler.
+
+```python
+from collections import Counter
+
+lookups = Counter()
+
+
+@hug.get("/lookup/{sku}", responses={404: Problem})
+def lookup(sku: int) -> hug.Response[Item]:
+    if sku not in items:
+        return hug.Response(Problem("Unknown SKU"), status=404)
+
+    async def count():
+        lookups[sku] += 1
+
+    return hug.Response(items[sku], background=count)
+```
+
+Pass the function itself. Calling `lookup` directly returns the envelope
+without scheduling work. The callback never enters the public body or
+OpenAPI schema. Capture only the values you need, such as the SKU. Request
+providers have already closed when the callback runs.
+
+The native HTTP router schedules the callback at most once, after it
+constructs a successful 2xx response. Projection, result checks, provider
+cleanup and the request deadline must all succeed. The callback may start
+before the client receives any bytes. A disconnect after scheduling does
+not cancel it. This differs from the [ASGI send hook](asgi.md), which runs
+after the final body send. The ASGI bridge uses the native router
+internally, so choose one hook for a given operation.
+
+Each worker or `TestClient` accepts up to 16 outstanding callbacks across
+routes. If worker admission or callback capacity is unavailable, Hug skips
+the work. Skips, failures and timeouts produce a generic stderr diagnostic.
+They never replace the response or trigger a retry.
+
+Callbacks share the worker event loop and have a five-second cooperative
+timeout. Avoid blocking calls and detached tasks. On graceful shutdown or
+client close, Hug gives outstanding work 250 ms together, cancels the
+remainder and waits for cleanup before releasing application providers and
+lifespans. Use `with hug.TestClient(app) as client:` to exercise that
+boundary. Ignoring cancellation can delay shutdown. A forced stop can lose
+work. Use a durable outbox for guaranteed delivery.

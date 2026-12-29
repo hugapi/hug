@@ -1398,9 +1398,15 @@ def _adapter(
         binding
         and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
     ):
+        # On Python 3.11/3.12 the first threading import identifies the main
+        # thread. Do it here, before a native callback starts the lazy loop.
+        import threading  # noqa: F401
+
         from ._response import compile_response
 
-        finish = compile_response(signature.return_annotation, include, ensure, binding)
+        finish = compile_response(
+            signature.return_annotation, include, ensure, binding, await_result
+        )
     else:
         project = compile_result(
             signature.return_annotation, include=include, local_datetime=local_form

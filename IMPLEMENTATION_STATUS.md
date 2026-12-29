@@ -9,6 +9,12 @@ remain separate choices. Optional model integration and the local ASGI
 bridge have additional dependency and transport limits. Qualification is
 revision-specific. No change to the active beta.
 
+Native [HTTP responses](docs/http-responses.md) accept one best-effort async
+callback per successful result. Installed client and loopback checks in
+`tests/test_http_background.py` cover projection, failure, bounded admission
+and cancellation before application teardown. Delivery to the peer and
+durable execution remain outside this contract.
+
 **28 December 2026 · [Float example guidance](docs/fixtures.md#when-a-whole-number-should-be-a-float).**
 Saved example checks and interface plans flag explicit integers passed
 to float parameters. Direct Python still receives the original literal.

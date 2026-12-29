@@ -868,7 +868,7 @@ async fn json_response(
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => {
-            let result =
+            let (result, schedule) =
                 match invoke(&site, args, auth, method, None, response::decode).await {
                     Ok(crate::Outcome::IncompleteLibraryResult) => return Ok((
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -898,7 +898,25 @@ async fn json_response(
                         .into_response()),
                     Err(status) => return Err(status),
                 };
-            Ok(site.measure(method, "serialization", || result.into_response()))
+            let response = site.measure(method, "serialization", || result.into_response());
+            if let Some(schedule) = schedule.filter(|_| response.status().is_success()) {
+                // Never acquire the GIL on a runtime thread. A missed admission
+                // or scheduling failure cannot change a completed response.
+                let accepted = site
+                    .blocking(method, "background", move |_| {
+                        Python::attach(|py| {
+                            schedule
+                                .call0(py)
+                                .and_then(|value| value.extract::<bool>(py))
+                                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+                        })
+                    })
+                    .await;
+                if !matches!(accepted, Ok(true)) {
+                    eprintln!("Hug background callback skipped: unavailable or at capacity.");
+                }
+            }
+            Ok(response)
         }
         Err(errors) => Ok((
             StatusCode::BAD_REQUEST,

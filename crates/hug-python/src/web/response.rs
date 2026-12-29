@@ -18,7 +18,19 @@ pub(super) enum Payload {
     Empty,
 }
 
-pub(super) fn decode(value: &Bound<'_, PyAny>) -> PyResult<Output> {
+pub(super) fn decode(value: &Bound<'_, PyAny>) -> PyResult<(Output, Option<Py<PyAny>>)> {
+    // Only the HTTP adapter can emit tuples. Keep the scheduler out of
+    // serde and defer it until the request future accepts the result.
+    if let Ok(pair) = value.cast_exact::<PyTuple>() {
+        if pair.len() == 2 {
+            let (envelope, schedule): (Bound<'_, PyTuple>, Py<PyAny>) = pair.extract()?;
+            return Ok((decode_body(&envelope)?, Some(schedule)));
+        }
+    }
+    Ok((decode_body(value)?, None))
+}
+
+fn decode_body(value: &Bound<'_, PyAny>) -> PyResult<Output> {
     if !value.is_exact_instance_of::<PyTuple>() {
         return crate::projected(value).map(Output::Json);
     }

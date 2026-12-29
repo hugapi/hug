@@ -1,7 +1,7 @@
 """One lazy asyncio loop per worker generation, shared by blocking callbacks."""
 
 from _thread import allocate_lock
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from inspect import CORO_CREATED, getcoroutinestate, isawaitable, iscoroutine
 
 from . import _native
@@ -35,14 +35,81 @@ class AsyncBridge:
         self._loop = None
         self._thread = None
         self._stopping = False
+        self._background = {}
+        self._reserved = 0
+        self._draining = False
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
+        self.drain_background()
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._stop)
             self._thread.join()
+
+    def schedule_background(self, callback):
+        # Reserve before posting to the loop. Even a stalled loop cannot
+        # accumulate an unbounded queue of pending callbacks.
+        with self._lock:
+            if self._draining or self._reserved >= 16:
+                return False
+            if self._loop is None:
+                self._loop = self._start()
+            self._loop.call_soon_threadsafe(
+                self._begin_background, callback, context=Context()
+            )
+            self._reserved += 1
+            return True
+
+    def _begin_background(self, callback):
+        import asyncio
+        import sys
+
+        deadline = asyncio.timeout(5)
+
+        async def run():
+            try:
+                async with deadline:
+                    await callback()
+            except asyncio.CancelledError:
+                raise
+            except BaseException:  # noqa: BLE001 - never log application details
+                print("Hug background callback failed or timed out.", file=sys.stderr)
+
+        task = self._loop.create_task(run())
+        self._background[task] = deadline
+        task.add_done_callback(self._finished_background)
+
+    def _finished_background(self, task):
+        del self._background[task]
+        with self._lock:
+            self._reserved -= 1
+
+    def drain_background(self):
+        with self._lock:
+            self._draining = True
+            if not self._reserved:
+                return
+
+        async def drain():
+            import asyncio
+
+            # All accepted starts were posted before this coroutine.
+            if self._background:
+                _, pending = await asyncio.wait(self._background, timeout=0.25)
+                for task in pending:
+                    # Cancel once. Neither a later timeout nor shutdown
+                    # should interrupt an already running finally block.
+                    deadline = self._background[task]
+                    if not deadline.expired():
+                        deadline.reschedule(None)
+                        if not task.cancelling():
+                            task.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+
+        self.submit(drain()).result()
 
     def _stop(self):
         self._stopping = True

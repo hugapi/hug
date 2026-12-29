@@ -99,6 +99,7 @@ def resources(hooks, bridge):
         with ExitStack() as stack:
             for hook in hooks:
                 _check(stack.enter_context(contextmanager(hook)()))
+            stack.callback(bridge.drain_background)
             yield
         return
 
@@ -126,7 +127,10 @@ def resources(hooks, bridge):
         if task.done():
             task.result()
             raise RuntimeError("Worker startup ended before readiness.")
-        yield
+        try:
+            yield
+        finally:
+            bridge.drain_background()
     finally:
         if not stop.done():
             stop.set_result(None)

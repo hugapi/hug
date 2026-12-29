@@ -168,6 +168,20 @@ A callback can ignore cancellation. A synchronous write can still commit
 after a client disconnects. A process killed during development reload may
 lose cleanup. Verify the outcome before retrying a consequential operation.
 
+### Response-local background work
+
+A projected HTTP envelope may carry a separate scheduler bound to one
+worker bridge. Rust keeps it out of JSON and calls it through bounded
+blocking admission only after the request future accepts the result and
+the 2xx response is built. Starting it in the Python handler would allow
+a failed provider exit or a late result to launch work. Waiting for a
+socket acknowledgement would exclude the in-process router.
+
+The bridge reserves capacity before posting to its own loop in a fresh
+context. It drains accepted work before application teardown. This avoids
+a process-wide task registry and keeps independent clients isolated.
+See [HTTP responses](docs/http-responses.md) for limits and failure behavior.
+
 ## Page plans and feedback retention
 
 A page factory runs for each authorized request. Each factory keeps up to

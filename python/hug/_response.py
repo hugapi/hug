@@ -4,7 +4,8 @@ import inspect
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from functools import partial
 from typing import Any, Generic, TypeVar, get_args, get_origin
 from urllib.parse import quote
 
@@ -34,7 +35,7 @@ _RESERVED = frozenset(
 class Response(Generic[_T]):
     """Return a public body with HTTP metadata. Annotate as Response[Item]."""
 
-    __slots__ = ("body", "headers", "media_type", "status")
+    __slots__ = ("background", "body", "headers", "media_type", "status")
 
     def __init__(
         self,
@@ -43,7 +44,9 @@ class Response(Generic[_T]):
         status: int | None = None,
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
+        background: Callable[[], Awaitable[None]] | None = None,
     ):
+        self.background = background
         self.body = body
         self.status = status
         self.headers = {} if headers is None else dict(headers)
@@ -228,7 +231,7 @@ def _encoding(public, media, headers, *, empty, download):
     raise ProjectionError("Use a JSON media type for structured data.")
 
 
-def compile_response(annotation, include, ensure, binding):
+def compile_response(annotation, include, ensure, binding, bridge=None):
     """Compile the body contract once and check it while providers are open."""
     hint = body_annotation(annotation)
     default = binding.status if binding else 200
@@ -293,6 +296,16 @@ def compile_response(annotation, include, ensure, binding):
         encoding = _encoding(public, media, headers, empty=empty, download=download)
         # Ordinary projected tuples are lists. Only this HTTP adapter produces
         # a tuple, after validating both metadata and public data.
-        return status, headers, encoding, public
+        envelope = status, headers, encoding, public
+        if response.background is None or status >= 300:
+            return envelope
+        if not inspect.iscoroutinefunction(response.background):
+            raise ProjectionError("Use an async function for background work.")
+        try:
+            inspect.signature(response.background).bind()
+        except (TypeError, ValueError):
+            raise ProjectionError("Background work must take no arguments.") from None
+        # Rust calls only the scheduler, after cleanup, deadline and encoding.
+        return envelope, partial(bridge.schedule_background, response.background)
 
     return finish
