@@ -3380,10 +3380,21 @@ def missing(): return "missing"
                 """import hug
 @hug.get("/existing")
 def existing():return hug.Response(status=404)
+@hug.request_middleware()
+def before(request):
+    request.env = {"method":request.method}
+    request.context["started"]=request.path
+def check(request):
+    assert request.env["method"]==request.method=="GET"
+    assert request.context["started"]==request.path
 @hug.not_found()
-def missing():return {"missing":True}
+def missing(request):
+    check(request)
+    return {"missing":True}
 @hug.sink("/other")
-def other(request):return request.path
+def other(request):
+    check(request)
+    return request.path
 """,
                 vars(mod),
             )
@@ -3676,6 +3687,22 @@ def hello(request):
                 self.assertEqual(reply.headers["Bacon"], "Yumm")
                 self.assertEqual(reply.headers["Ham"], "Buu!!")
 
+            result = hug.test.get(hug.API(archived.__name__), "hello")
+            self.assertEqual(result.data, ["Bacon", "Ham"])
+            self.assertEqual(result.headers_dict["Bacon"], "Yumm")
+            self.assertEqual(result.headers_dict.get("HAM"), "Buu!!")
+            self.assertIn("HaM", result.headers_dict)
+            self.assertNotIn("Absent", result.headers_dict)
+            with self.assertRaises(KeyError):
+                result.headers_dict["Absent"]
+            snapshot = result.headers_dict.copy()
+            self.assertEqual(snapshot, {k.upper(): v for k, v in snapshot.items()})
+            snapshot["hAM"] = "changed"
+            self.assertIn("hAM", list(snapshot))
+            self.assertEqual(snapshot.pop("Ham"), "changed")
+            self.assertNotIn("ham", snapshot)
+            self.assertEqual(result.headers_dict["Ham"], "Buu!!")
+
         mod = ModuleType("middleware_signatures")
         with fixture_modules(mod):
             api = hug.API(mod.__name__)
@@ -3684,7 +3711,8 @@ def hello(request):
             @hug.request_middleware(api=api)
             def start(request, response=None):
                 seen.append(request.path)
-                request.env["checked"] = True
+                request.env = {"checked": True}
+                request.context = {"state": 1}
                 response.set_header("X-Id", "first")
 
             @hug.middleware_class(api=mod)

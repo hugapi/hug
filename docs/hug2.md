@@ -422,7 +422,10 @@ Legacy hooks share a response header view with `set_header`,
 `get_header`, read-only `status` and `status_code`. Header setters use
 Hug's normal response header restrictions. The operation's own headers
 take precedence over pending request headers. Return the body and status
-from the operation. Shorter Hug 3 hooks remain available as
+from the operation. In legacy tests, `result.headers_dict["X-Service"]`
+and `result.headers_dict["x-service"]` read the same header. This mapping
+is a mutable snapshot. Use `result.headers` to see repeated fields.
+Shorter Hug 3 hooks remain available as
 `before(request)` and `after(request, response)`. The latter gets the
 completed test response with its mutable header collection.
 

@@ -280,8 +280,8 @@ def probe(key, old):
                 [
                     response.status,
                     response.data,
-                    response.headers_dict["x-call"],
-                    response.headers_dict["x-after"],
+                    response.headers_dict["X-Call"],
+                    response.headers_dict["X-AFTER"],
                 ]
             )
         return [observations, events]

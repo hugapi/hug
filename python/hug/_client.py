@@ -413,7 +413,6 @@ class TestClient:
             from ._local import _LegacyContext
 
             request.context = _LegacyContext()
-            request.env = request.context.env
         public_cors = (
             unavailable is None
             and request.method == "GET"
@@ -505,7 +504,7 @@ class TestClient:
             pairs,
             content,
             _emit,
-            request.context,
+            request,
             caller_thread,
         )
         if missing and method.upper() == "GET" and not content:
@@ -522,6 +521,7 @@ class TestClient:
                     self.default_version,
                     self._version_prefixes,
                     unavailable,
+                    request,
                 )
             except PermissionError:
                 return TestResponse(403, Message(), b"")

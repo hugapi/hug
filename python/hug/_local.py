@@ -333,23 +333,17 @@ def call(fn, /, *args, **kwargs):
 
 
 class Request:
-    def __init__(self, path, headers):
+    def __init__(self, path, headers, source=None):
         self.path = path
-        self.context = _RequestContext()
-        self.env = self.context.env
+        self.context = source.context if source else {}
+        self.env = source.env if source else {}
         self.headers = {key.lower(): value for key, value in headers}
 
     def get_header(self, name, default=None):
         return self.headers.get(name.lower(), default)
 
 
-class _RequestContext(dict):
-    def __init__(self):
-        super().__init__()
-        self.env = {}
-
-
-class _LegacyContext(_RequestContext):
+class _LegacyContext(dict):
     """Per-request metadata stays out of the application mapping."""
 
     challenge = None
@@ -425,13 +419,9 @@ def guard(
     def http_request(args):
         if len(args) != 3:
             raise PermissionError("HTTP requirements need request metadata.")
-        path, fields, context = args
-        request = Request(path, fields)
+        path, fields, source = args
+        request = Request(path, fields, source)
         request.method = binding.kind.upper()
-        if context is not None:
-            request.context = context
-            if isinstance(context, _RequestContext):
-                request.env = context.env
         return request
 
     @contextmanager

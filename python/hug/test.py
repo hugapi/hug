@@ -1,11 +1,45 @@
 """Legacy HTTP test spelling, backed by the real in-process router."""
 
+from collections.abc import Mapping, MutableMapping
 from contextlib import nullcontext
 from functools import partial
 from http import HTTPStatus
 from types import SimpleNamespace
 
 from ._client import TestClient
+
+
+class _Headers(MutableMapping):
+    """A standalone, case-insensitive snapshot for the legacy test API."""
+
+    def __init__(self, headers):
+        self._fields = {}
+        self.update(headers)
+
+    def __getitem__(self, key):
+        return self._fields[key.lower()][1]
+
+    def __setitem__(self, key, value):
+        self._fields[key.lower()] = (key, value)
+
+    def __delitem__(self, key):
+        del self._fields[key.lower()]
+
+    def __iter__(self):
+        return (key for key, _ in self._fields.values())
+
+    def __len__(self):
+        return len(self._fields)
+
+    def __eq__(self, other):
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        return {k: pair[1] for k, pair in self._fields.items()} == {
+            k.lower(): v for k, v in other.items()
+        }
+
+    def copy(self):
+        return _Headers(self.items())
 
 
 class Client:
@@ -76,7 +110,7 @@ def call(
         status=f"{code} {phrase}".strip(),
         status_code=code,
         data=data,
-        headers_dict={k.lower(): v for k, v in response.headers.items()},
+        headers_dict=_Headers((k.lower(), v) for k, v in response.headers.items()),
         headers=list(response.headers.items()),
         content_type=media,
     )

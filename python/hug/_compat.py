@@ -173,7 +173,7 @@ def static(prefix):
     return _route("static", prefix.rstrip("/") or "/")
 
 
-def fallback(app, path, pairs, default_version, prefixes, unavailable):
+def fallback(app, path, pairs, default_version, prefixes, unavailable, source):
 
     routes = vars(app).get("__hug_fallbacks__", {})
     target = path
@@ -236,7 +236,11 @@ def fallback(app, path, pairs, default_version, prefixes, unavailable):
             if fn is None:
                 return None
         params = inspect.signature(fn).parameters
-        inputs = {"request": Request(path, pairs)} if "request" in params else {}
+        inputs = {}
+        if "request" in params:
+            request = Request(path, pairs, source)
+            request.method = "GET"
+            inputs["request"] = request
         if kind == "missing" and "api_version" in params:
             inputs["api_version"] = version
         value = call(fn, **inputs)
