@@ -8078,12 +8078,15 @@
     "source": [
       "designer/compat/rehearse_owned.py",
       "python/hug/_workflow_function.py",
-      "designer/tools/check_form.py"
+      "designer/tools/check_form.py",
+      "tests/owned_image.py",
+      "python/hug/_workspace.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "The paired browser rehearsal is a separate driver. Verify the generated source, conflict recovery, structured expectation and independent run on the same candidate before accepting this journey.",
-    "state": "Implemented but unverified"
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_owned_image_refuses_stale_save_and_reopens_hand_edit"
+    ],
+    "gap": "Installed Studio protocol and independent Core invocation. Verify the rendered editor and a recipient environment without Studio separately."
   },
   {
     "id": "304-retained-controls",
@@ -8275,13 +8278,13 @@
     "description": "Preserve a structured expectation through Core review and reopen, refusing a stale save after an adjacent stub edit.",
     "source": [
       "designer/compat/653a1b15-structured.patch",
-      "designer/compat/test_structured.py",
       "python/hug/_example_flutter.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "The paired compatibility test is outside the installed selector roots. Check Studio guidance on both hosts separately from Core plan and save behavior.",
-    "state": "Implemented but unverified"
+    "suite": "installed",
+    "tests": [
+      "tests/test_structured_handoff.py::StructuredReturn.test_preserve_assertion_across_stub_drift"
+    ],
+    "gap": "Core review, persistence, reopening and planning only. Verify the handoff guidance in the paired Studio hosts separately."
   },
   {
     "id": "interactive-python-objects-visible-columns",

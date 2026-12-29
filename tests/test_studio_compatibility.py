@@ -147,6 +147,49 @@ class StudioCompatibility(unittest.TestCase):
         self.assertFalse(Path("imported").exists())
         self.assertFalse(Path("called").exists())
 
+    @unittest.skipUnless(find_spec("PIL"), "requires the Pillow fixture")
+    def test_owned_image_refuses_stale_save_and_reopens_hand_edit(self):
+        runpy.run_path(str(Path(__file__).with_name("owned_image.py")))["generate"]()
+        target = "app.py:resize_sample"
+        source = Path("app.py")
+        settings = Path("app.hug.toml")
+        self.assertEqual(
+            json.loads(self.cli("run", target, "--width", "37")),
+            ["RGB", [37, 120], [65, 105, 225]],
+        )
+        with self.open_form(target) as (call, _, opened):
+            draft = {
+                "target": 0,
+                "revision": opened["revision"],
+                "overrides": {"button": "Resize"},
+            }
+            review = call("review", **draft)
+            edited = (
+                source.read_text()
+                .replace("width: int = 160)", "width: int = 160, height: int = 96)")
+                .replace("[width, 120]", "[width, height]")
+            )
+            source.write_text(edited)
+            with self.assertRaises(self.tools["StudioError"]):
+                call("save", digest=review["digest"], **draft)
+            self.assertFalse(settings.exists())
+        with self.open_form(target) as (call, project, opened):
+            self.assertEqual(project["targets"][0]["fields"], ["width", "height"])
+            draft = {
+                "target": 0,
+                "revision": opened["revision"],
+                "overrides": {"fields": {"height": {"label": "Print height"}}},
+            }
+            review = call("review", **draft)
+            self.assertIn("Print height", review["diff"])
+            call("save", digest=review["digest"], **draft)
+        self.assertEqual(source.read_text(), edited)
+        self.assertIn("Print height", settings.read_text())
+        self.assertEqual(
+            json.loads(self.cli("run", target, "--width", "37", "--height", "53")),
+            ["RGB", [37, 53], [65, 105, 225]],
+        )
+
     def test_shared_workshop_titles_and_examples(self):
         examples = CHECK.parents[2] / "examples"
         for folder, name, function, title in (

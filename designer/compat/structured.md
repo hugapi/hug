@@ -47,7 +47,7 @@ Run the paired Flutter widget tests and, using the installed environment
 from the [pair rehearsal](README.md), run the following from the checkout.
 
 ```sh
-"$studio" python -IB designer/compat/test_structured.py -v
+"$studio" python -IB tests/test_structured_handoff.py -v
 ```
 
 The test saves and reopens a nested assertion through Core's native editor

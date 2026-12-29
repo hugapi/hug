@@ -11,59 +11,17 @@ run from Core with a new destination outside the checkout and the paired helpers
 import argparse
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
 from contextlib import chdir
 from pathlib import Path
 
-from hug._workspace import Workspace
 from playwright.sync_api import expect, sync_playwright
 
 PORTRAIT = "RGB 37x53 [65, 105, 225]"
 TARGET = "app.py:resize_sample"
-
-
-def generate():
-    workspace = Workspace()
-
-    def request(op, **fields):
-        response = workspace.request(dict(op=op, **fields))
-        assert response["ok"], response
-        return response
-
-    try:
-        image = request(
-            "call",
-            module="PIL.Image",
-            name="new",
-            args=["RGB", [640, 480], "royalblue"],
-            approval="once",
-        )["result"]
-        resized = request(
-            "invoke",
-            token=image["token"],
-            name="resize",
-            args=[[160, 120]],
-            approval="once",
-        )["result"]
-        options = request("function_options")["options"]
-        (width,) = [
-            i["id"]
-            for i in options["inputs"]
-            if i["label"] == f"{resized['label']} · argument 1[0]"
-        ]
-        spec = {
-            "name": "resize_sample",
-            "result": resized["label"],
-            "projection": "image",
-            "parameters": {width: "width"},
-            "revision": options["revision"],
-        }
-        draft = request("function_preview", **spec)
-        request("save_function", **spec, digest=draft["digest"], filename="app.py")
-    finally:
-        workspace.close()
 
 
 def trial(browser, root, app, evidence):
@@ -98,7 +56,9 @@ def trial(browser, root, app, evidence):
         "-c",
         "from importlib.util import find_spec; assert find_spec('hug_studio') is None",
     )
-    generate()
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / "tests/owned_image.py"))[
+        "generate"
+    ]()
     baseline = json.loads(run("hug", "run", TARGET, "--width", "37"))
     assert baseline == ["RGB", [37, 120], [65, 105, 225]], baseline
     print("Generated", baseline)
