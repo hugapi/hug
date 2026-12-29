@@ -80,10 +80,14 @@ Use `hug.types.accept(converter)` for an existing callable. With
 the same operation share its invocation context, including converters inside
 `Chain`, `Nullable`, `multi`, delimited lists and `Annotated`. Every ordinary
 HTTP operation runs the declaring module's context hooks, even without a
-directive. Streams, pages and HTTP forms cannot share module context
-hooks or supply HTTP request context to converters. Give these routes
-plain inputs, their own module and explicit providers so that
-permission and cleanup cover their full lifetime. A subclass overriding
+directive. Streams, pages and registered HTTP forms reject module context
+hooks and converters that require request context at startup. This also
+applies to protected forms whose converters previously received `None`.
+Use a plain input or a context-independent converter. Keep identity checks
+in a provider. A provider does not supply converter context. Actions embedded
+with `hug.form(action)` have a separate invocation context. Do not rely on
+HTTP context there. Instantiate converter classes in annotations, for example
+`hug.types.DelimitedList[int]()`. A subclass overriding
 a converter with contextual items must accept and forward `context=`.
 Local converters propagate context through list, tuple, set and dictionary
 annotations used with `extend=` as well. HTTP dataclass fields and rows
