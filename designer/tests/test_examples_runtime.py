@@ -647,6 +647,7 @@ class Interfaces(Project):
             set(plan),
             {"approval", "review", "cases", "docs", "doctest", "presentation"},
         )
+        self.assertIn("Typed adapters bind floats", plan["review"])
         for warning in ("import", "reset", "external effects"):
             self.assertIn(warning, plan["review"].lower())
         self.assertEqual(

@@ -22,6 +22,17 @@ struct Case {
     adapters: Vec<String>,
     expectation: String,
 }
+// Only this framework-authored note can cross the review boundary.
+const INT_TO_FLOAT: &str = "Direct Python calls preserve this int. Typed adapters bind a float. Use a float literal such as 10.0 if you want float behavior across interfaces.";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindingNote {
+    case: usize,
+    parameter: usize,
+    message: String,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -36,6 +47,8 @@ struct Plan {
     docs: bool,
     presentation: bool,
     cases: Vec<Case>,
+    #[serde(default)]
+    notes: Vec<BindingNote>,
 }
 impl Plan {
     fn parse(bytes: &[u8]) -> Result<Self, String> {
@@ -52,6 +65,15 @@ impl Plan {
                 .bytes()
                 .all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
             || plan.cases.is_empty()
+            || plan.notes.iter().any(|note| {
+                note.message != INT_TO_FLOAT
+                    || note.parameter == 0
+                    || note.case == 0
+                    || !plan
+                        .cases
+                        .get(note.case - 1)
+                        .is_some_and(|case| case.source == "example")
+            })
             || !plan.cases.iter().enumerate().all(|(i, c)| {
                 c.index == i + 1
                     && matches!(c.source.as_str(), "example" | "explicit")
@@ -119,7 +141,11 @@ impl Runner {
         if Inputs::read(&review)? != inputs {
             return Err(STALE.into());
         }
-        let result = json!({"approval":review.approval,"review":review.test_notice(REVIEW),"cases":plan.cases,
+        let mut notice = review.test_notice(REVIEW);
+        if !plan.notes.is_empty() {
+            notice.push_str(" Some examples supply integers for float parameters. Direct Python calls preserve integers. Typed adapters bind floats.");
+        }
+        let result = json!({"approval":review.approval,"review":notice,"cases":plan.cases,
             "docs":plan.docs,"doctest":plan.doctest,"presentation":plan.presentation});
         review.issued = Instant::now();
         self.interfaces = Some(Approval {
@@ -229,6 +255,33 @@ fn verdict(status: i32, bytes: &[u8], index: usize, adapter: &str) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn binding_notes_are_limited_to_known_example_diagnostics() {
+        let mut plan = json!({
+            "version": 1, "revision": "a".repeat(64), "executed": false,
+            "requires_trust": true, "external_effects": "unknown",
+            "reset": "fresh_process_and_directory_per_check", "runtime_checked": false,
+            "doctest": false, "docs": false, "presentation": false,
+            "cases": [{"index": 1, "source": "example", "adapters": ["python"], "expectation": "returns"}],
+            "notes": [{"case": 1, "parameter": 1, "message": INT_TO_FLOAT}]
+        });
+        let valid = |value: &Value| Plan::parse(&serde_json::to_vec(value).unwrap()).is_ok();
+        assert!(valid(&plan));
+        for (key, value) in [
+            ("parameter", json!(0)),
+            ("case", json!(0)),
+            ("case", json!(2)),
+            ("message", json!("private")),
+            ("extra", json!("private")),
+        ] {
+            let mut invalid = plan.clone();
+            invalid["notes"][0][key] = value;
+            assert!(!valid(&invalid));
+        }
+        plan["cases"][0]["source"] = json!("explicit");
+        assert!(!valid(&plan));
+    }
+
     #[test]
     fn require_exact_selected_pair_and_exit_status() {
         let reply = br#"{"version":1,"case":2,"adapter":"http","passed":false}"#;
