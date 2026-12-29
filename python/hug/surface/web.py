@@ -97,7 +97,7 @@ def build(source, output, *, trusted_modules=None):
             hashlib.sha256(data).digest()
         ).decode("ascii")
     # Include the worker itself and the filename-to-content mapping in the
-    # revision. A failed installation must never share the active cache.
+    # revision. A rollback to identical content can reuse the active cache.
     worker = (root / "offline.js").read_text()
     revision = hashlib.sha256(
         (worker + json.dumps(integrity, sort_keys=True)).encode()

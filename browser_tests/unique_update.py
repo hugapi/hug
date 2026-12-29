@@ -83,9 +83,14 @@ def exercise(browser, server, root, output, first, second, mixed):
         }""")
 
     open_app("A")
-    # Another registration can have a path underneath our cache prefix.
-    sibling = app + "surface/surface/" + "a" * 64
-    page.evaluate("async name => {await caches.open(name)}", sibling)
+    # A real nested registration shares our cache prefix, but owns its assets.
+    neighbor = context.new_page()
+    neighbor.goto(app + "surface/")
+    expect(neighbor.locator("h1")).to_have_text("Pocket Neighbor")
+    neighbor.wait_for_function(
+        "navigator.serviceWorker.controller?.scriptURL.endsWith('/surface/offline.js')"
+    )
+    neighbor.close()
     edit("Before update")
     state = update(mixed)
     print("Mixed release", state, flush=True)
@@ -99,6 +104,21 @@ def exercise(browser, server, root, output, first, second, mixed):
     context.set_offline(False)
     assert update(second) == "installed"
     edit("While waiting")
+    # The browser compares this worker to waiting B. An attempted reinstall
+    # of A must not drop A's still-active cache when the assets are mixed.
+    reverting = root / "reverting"
+    shutil.copytree(first, reverting)
+    shutil.copyfile(second / "pocket/surface.json", reverting / "pocket/surface.json")
+    state = update(reverting)
+    print("Mixed rollback while B waits", state, flush=True)
+    assert state == "redundant"
+    assert page.evaluate("navigator.serviceWorker.ready.then(reg => !!reg.waiting)")
+    context.set_offline(True)
+    open_app("A")
+    expect(note).to_have_value("While waiting")
+    page.screenshot(path=output / "waiting.png", full_page=True)
+    context.set_offline(False)
+    server.directory = second
     activate()
     open_app("B")
     expect(note).to_have_value("While waiting")
@@ -109,7 +129,7 @@ def exercise(browser, server, root, output, first, second, mixed):
     open_app("A")
     expect(note).to_have_value("Preserved across rollback")
     remaining = page.evaluate("caches.keys()")
-    assert sibling in remaining, remaining
+    assert any(key.startswith(app + "surface/surface/") for key in remaining), remaining
     assert len(remaining) == 2, remaining
     context.close()
     server.shutdown()
@@ -121,6 +141,8 @@ def exercise(browser, server, root, output, first, second, mixed):
         "Preserved across rollback"
     )
     page.screenshot(path=output / "rollback.png", full_page=True)
+    page.goto(app + "surface/")
+    expect(page.locator("h1")).to_have_text("Pocket Neighbor")
     context.close()
     print(browser.name, "verified upgrade, rollback and offline restart passed")
 
@@ -138,6 +160,9 @@ def main():
         root = Path(work)
         first = release(root, args.source, "A")
         second = release(root, args.source, "B")
+        neighbor = release(root, args.source, "Neighbor")
+        for directory in (first, second):
+            shutil.copytree(neighbor / "pocket", directory / "pocket/surface")
         mixed = root / "mixed"
         shutil.copytree(second, mixed)
         shutil.copyfile(first / "pocket/surface.json", mixed / "pocket/surface.json")

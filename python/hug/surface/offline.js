@@ -12,13 +12,16 @@ const urls = requests.map((request) => request.url);
 self.oninstall = (e) =>
   e.waitUntil(
     (async () => {
+      // If A is active and B is waiting, the next worker can be A again.
+      // A failed atomic addAll leaves the existing cache intact.
+      const existing = await caches.has(cache);
       const next = await caches.open(cache);
       try {
         // addAll commits the public assets as one batch. Each response
         // must match this build, even while a publisher replaces files.
         await next.addAll(requests);
       } catch (error) {
-        await caches.delete(cache);
+        if (!existing) await caches.delete(cache);
         throw error;
       }
     })(),
