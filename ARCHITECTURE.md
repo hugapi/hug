@@ -421,6 +421,14 @@ binding before reading jobs, writing events or processing outbox entries. The bi
 routing errors. File permissions and application authorization remain
 essential. An actor scopes idempotency inside a store.
 
+Local futures, CLI followers and authorized HTTP streams read the same
+per-job event history. A [named service](extensions/tasks/tests/test_remote.py)
+can expose one page at a time through an ordinary typed Hug operation.
+The service authenticates each request and checks access before releasing
+a page. The observer validates every line before displaying the first.
+Resume from the last complete event. Heartbeats leave that offset unchanged.
+Stopping observation never authorizes job cancellation or another attempt.
+
 The foreground scheduler checks overlap, inserts the dependency graph
 and advances the timer in one SQLite write transaction. An older worker
 could leave a committed occurrence with a stale timer. The scheduler

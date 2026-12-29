@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `2c4993f92a76c264f9e480c57c738232f13822c6`. Both remain drafts.
+at HOPE revision `1c5cd78c38f23ef79931d2d8ca01f8797dc57b21`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -71,7 +71,11 @@ checks cancellation during a loader whose cleanup returns a value.
 Cross-host scheduling and production tenant isolation remain unverified.
 The live page samples progress.
 Use event replay for full history. Named service dashboards return
-snapshots on demand. These changes have local evidence only.
+snapshots on demand. The optional service operation for
+`hug tasks logs ID --follow --after COUNT` resumes across pages and
+stops after a denial. Tests withhold an entire malformed page, revoke
+access while a worker runs and cancel a remote follower via MCP without
+cancelling the job. These changes have local evidence only.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
 
