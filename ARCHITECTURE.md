@@ -413,3 +413,23 @@ Its description accompanies matching declarations in
 `hug extensions inspect DIST --source FILE` and command previews. Static
 commands inspect data without importing extension code. See the executable
 [community package](tools/check_community.py) and [service guide](docs/use.md).
+
+### Renderer contributions
+
+A page can place `hug.extensions.Widget("meter-demo", "meter_count",
+"3 measured", {"total": 3})`. The application must authorize and project
+the values and fallback text first. A live Flutter or terminal session
+selects the corresponding `flutter` or `tui` hook by distribution and name.
+The trusted function receives those keywords under the managed read guard.
+It returns ordinary text, headings, rows or columns. Forms, links, images,
+tables and nested extension requests are rejected. This is a presentation
+constraint. Python code still runs with process privileges. Missing,
+disabled or ambiguous hooks use the plain fallback. Other page hosts
+use that fallback too. A broken selected function fails the render.
+
+Native Studio offers an inert panel browser under File → Extension panels
+(F8). A `studio` hook pairs with exactly one `docs` hook by target. The
+dialog shows plain text and the names of related hooks, including any MCP
+tool for that target. Opening it neither loads extension code nor reads
+application or queue data. Reopening refreshes discovery. This is a
+reference panel, with no project editing or executable panel callbacks.

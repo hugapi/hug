@@ -29,6 +29,14 @@ def exercise(cli, root):
             expect(
                 page.locator("flt-semantics").get_by_text("Retry queued")
             ).to_be_visible()
+        with session(
+            browser, [cli, "web", "--flutter"], root, "overview.py", width=900
+        ) as (page, _):
+            semantics = page.locator("flt-semantics")
+            expect(semantics.get_by_text("Task status")).to_be_visible()
+            expect(semantics.get_by_text("Queued 1")).to_be_visible()
+            expect(semantics.get_by_text("Blocked 1")).to_be_visible()
+            print("Flutter task widget showed queued and blocked counts")
         browser.close()
     run(cli, "worker", "jobs.py", "--once")
     before = run(cli, "run", "board.py:board", "list")
@@ -84,6 +92,6 @@ if __name__ == "__main__":
                 Path(__file__).resolve().parents[1]
                 / "extensions/tasks/examples/dashboard"
             )
-            for name in ("jobs.py", "board.py", "pyproject.toml"):
+            for name in ("jobs.py", "board.py", "overview.py", "pyproject.toml"):
                 shutil.copyfile(source / name, root / name)
             exercise(args.cli.resolve(), root)

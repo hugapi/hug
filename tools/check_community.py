@@ -69,6 +69,10 @@ with tempfile.TemporaryDirectory() as directory:
 from pathlib import Path
 from hug.extensions import execution
 Path({str(marker)!r}).touch()
+def display(*, total):
+    import hug
+    return hug.text("Measured " + str(total))
+
 def decorate():
     def mark(function):
         function.measure=execution
@@ -86,6 +90,13 @@ def decorate():
                 "description": "Records progress",
             },
             {"kind": "docs", "name": "meter", "target": "meter_demo.tools:double"},
+            {
+                "kind": "studio",
+                "name": "meter_panel",
+                "target": "meter_demo.tools:double",
+            },
+            {"kind": "flutter", "name": "meter_count", "target": "meter_demo:display"},
+            {"kind": "tui", "name": "meter_count", "target": "meter_demo:display"},
             {
                 "kind": "mcp",
                 "name": "meter_double",
@@ -194,6 +205,22 @@ def double(number: int) -> int:
         command = ["hug", "test", "double", "--interfaces"]
         run(*command, "--plan")
         assert not marker.exists()
+        widget = [
+            sys.executable,
+            "-I",
+            "-c",
+            """import sys
+from hug import rendering
+from hug.extensions import Widget
+def page():
+    return Widget("meter-demo","meter_count","Fallback", {"total":3})
+for host in ("flutter","tui"):
+    assert rendering.describe(page,None,None,widget_host=host)() == ("text",sys.argv[1])
+""",
+        ]
+        run(*widget, "Measured 3")
+        assert marker.exists()
+        marker.unlink()
         config = root / "services.toml"
         settings = """[services.test]
 transport="extension"
@@ -234,6 +261,7 @@ factor=3
         run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
         run(*mcp, error="No mcp hooks")
         run(*client, error="No backend hooks")
+        run(*widget, "Fallback")
         assert not marker.exists()
     finally:
         run(*pip, "uninstall", "-y", "meter-demo")

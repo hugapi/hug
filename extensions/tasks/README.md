@@ -191,3 +191,13 @@ Call `task_plan` with `{"name":"publish"}` for the project plan above.
 This exposes plan names, dependency order and argument counts to the
 local client. It cannot submit, cancel or read jobs. Use the separate
 application-owned dashboard when the operator has those permissions.
+
+## Display authorized counts
+
+The dashboard's `overview.py` calls `Controls.list("observer")` before
+counting states. The `task_counts` widget receives those counts only.
+After running `jobs.py` once in a fresh copy of the dashboard directory,
+open `hug tui overview.py` for a compact summary or
+`hug web --flutter --no-open overview.py` for a headed list. Reopen to
+refresh. Native Studio's F8 dialog explains the installed task plan tool
+without executing it. The panel does not read the job database.

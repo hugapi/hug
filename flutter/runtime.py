@@ -120,8 +120,15 @@ class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
     def __init__(
-        self, *, images=None, shared=False, preview_images=False, preview_tables=False
+        self,
+        *,
+        images=None,
+        shared=False,
+        preview_images=False,
+        preview_tables=False,
+        widget_host=None,
     ):
+        self.widget_host = widget_host
         self.preview_tables = preview_tables
         self.preview_images = preview_images
         self.images = images
@@ -506,6 +513,7 @@ class Session:
             rendering.handler,
             desktop=True,
             session=guard,
+            widget_host=self.widget_host,
             destinations=self.destinations,
             row_edits=True,
         )
@@ -2224,7 +2232,13 @@ def _numeric_root(session, module, binding, argument, entries, aw):
     ):
         raise Unsupported("The page ID must be one required public integer.")
     build = rendering.describe(
-        fn, aw, rendering.handler, desktop=True, destinations=entries, row_edits=True
+        fn,
+        aw,
+        rendering.handler,
+        desktop=True,
+        destinations=entries,
+        row_edits=True,
+        widget_host=session.widget_host,
     )
     session.root = session.component(build(**{parameter: value}))
     if expected:
@@ -2287,6 +2301,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         navigation = Navigation(
             lambda images=session.images: Session(
                 images=images,
+                widget_host=session.widget_host,
                 preview_images=session.preview_images,
                 preview_tables=session.preview_tables,
             ),
@@ -2645,7 +2660,11 @@ class _WebAccounts:
             if message.get("action") == "sign_in":
                 if len(self.clients) >= self.MAX_CLIENTS:
                     return self.template._authorize(message, full=True)
-                session = Session(images=self.template.images, shared=True)
+                session = Session(
+                    images=self.template.images,
+                    shared=True,
+                    widget_host=self.template.widget_host,
+                )
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 session.appearance = self.template.appearance
@@ -3209,6 +3228,7 @@ def main(*, terminal=None, project=None):
                     )
                 )
                 session = Session(
+                    widget_host="tui" if terminal else "flutter",
                     preview_images=terminal is None and hasattr(hug, "preview_image"),
                     preview_tables=hasattr(hug, "preview_table"),
                 )

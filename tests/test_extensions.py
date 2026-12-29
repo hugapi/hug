@@ -164,3 +164,31 @@ class Contract(unittest.TestCase):
             ):
                 tools.bind("mcp")
             self.assertNotIn("private", str(error.exception))
+
+    def test_widget_is_inert_until_live_rendering(self):
+        from hug import rendering
+
+        widget = extensions.Widget("demo", "measure", "Fallback", {"total": 12})
+        hook = extensions.Hook(
+            "demo", extensions.Kind.FLUTTER, "measure", "meter:report"
+        )
+
+        def build(host):
+            return rendering.describe(
+                lambda: hug.column(widget), None, None, widget_host=host
+            )()
+
+        with (
+            patch.object(extensions, "inventory", return_value=((hook,), [])),
+            patch.object(extensions.Hook, "load") as load,
+        ):
+            for host in (None, "tui", "studio"):
+                self.assertEqual(build(host), ("column", [("text", "Fallback")]))
+            load.assert_not_called()
+            load.return_value = lambda total: hug.text(f"Count {total}")
+            self.assertEqual(build("flutter"), ("column", [("text", "Count 12")]))
+            load.return_value = lambda total: hug.link("Run", "/run")
+            with self.assertRaisesRegex(ValueError, "only display"):
+                build("flutter")
+        with self.assertRaisesRegex(ValueError, "public values"):
+            extensions.Widget("demo", "measure", "Fallback", {"_actor": "guest"})

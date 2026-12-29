@@ -501,6 +501,8 @@ def flatten(tree) -> tuple:
 
 def flatten_with_events(tree) -> tuple:
     """Resolve success events to placement keys while validating the page."""
+    from .extensions import Widget
+
     paths = set()
     handlers = {}
     events = {}
@@ -524,6 +526,8 @@ def flatten_with_events(tree) -> tuple:
         return path
 
     def visit(node, parent):
+        if type(node) is Widget:
+            return ("widget", node)
         if isinstance(node, str):
             return ("text", node)
         if isinstance(node, _Image):

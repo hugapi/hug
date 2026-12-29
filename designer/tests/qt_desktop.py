@@ -374,6 +374,34 @@ class Desktop(unittest.TestCase):
             self.wait(lambda: not w.runner.busy)
             self.assertFalse((root / "imported").exists())
 
+    def test_installed_extension_panels(self):
+        from hug.extensions import Kind, inventory
+
+        panels = sorted(
+            (h for h in inventory()[0] if h.kind == Kind.PANEL),
+            key=lambda h: (h.distribution, h.name),
+        )
+        if not panels:
+            self.skipTest("Install a distribution declaring a Studio panel")
+        w = self.open("shipping/file.py", "calculate_shipping")
+        before = set(sys.modules)
+        w.panels_action.trigger()
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        dialog = self.app.activeModalWidget()
+        from PySide6.QtWidgets import QComboBox
+
+        choice = dialog.findChild(QComboBox)
+        self.assertEqual(choice.count(), len(panels))
+        for index, hook in enumerate(panels):
+            choice.setCurrentIndex(index)
+            content = dialog.findChild(QPlainTextEdit).toPlainText()
+            self.assertTrue(content)
+            self.assertNotIn("Panel unavailable", content)
+            self.assertIn(hook.description, content)
+            self.assertNotIn(hook.target.split(":")[0], set(sys.modules) - before)
+        dialog.reject()
+        self.assertFalse(self.path.with_name("imported").exists())
+
     def test_extension_panel(self):
         from unittest.mock import patch
 

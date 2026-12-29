@@ -72,6 +72,28 @@ class Terminal(unittest.TestCase):
     @unittest.skipUnless(
         importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
     )
+    def test_task_widget(self):
+        source = """import hug
+from hug.extensions import Widget
+
+@hug.page("/")
+def summary():
+    return hug.column(hug.heading("Overview"), Widget("hug-tasks", "task_counts", "Plain count", {"states":{"running":2}}))
+"""
+        with self.launch("app.py", source):
+            self.expect("Running 2")
+            self.send("q")
+        with self.launch(
+            "app.py",
+            source,
+            files={"pyproject.toml": '[tool.hug.extensions]\ndisabled=["hug-tasks"]'},
+        ):
+            self.expect("Plain count")
+            self.send("q")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
+    )
     def test_task_board(self):
         sample = (
             Path(__file__).resolve().parents[1] / "extensions/tasks/examples/dashboard"

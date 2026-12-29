@@ -54,6 +54,7 @@ class Navigation:
             destinations=self.entries,
             row_edits=True,
             success_paths=page.success_paths,
+            widget_host=getattr(page, "widget_host", None),
         )
         page.root = page.component(build())
         for destination in page.success_paths.values():

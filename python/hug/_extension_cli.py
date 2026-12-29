@@ -107,6 +107,19 @@ def main(action, *args):
                         file=sys.stderr,
                     )
             for h in hooks:
+                if (
+                    h.kind == Kind.PANEL
+                    and sum(
+                        d.distribution == h.distribution
+                        and d.kind == Kind.DOCS
+                        and d.target == h.target
+                        for d in hooks
+                    )
+                    != 1
+                ):
+                    raise ValueError(
+                        f"Expected one matching docs hook for panel {h.name}"
+                    )
                 if h.kind == Kind.INSPECT and not any(
                     d.distribution == h.distribution
                     and d.kind == Kind.DECORATOR

@@ -324,6 +324,65 @@ def alias(name):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Widget:
+    """A read-only presentation of application-projected values."""
+
+    distribution: str
+    name: str
+    fallback: str
+    values: dict[str, object]
+
+    def __post_init__(self):
+        if (
+            not all(
+                type(s) is str and s.strip()
+                for s in (self.distribution, self.name, self.fallback)
+            )
+            or type(self.values) is not dict
+            or not all(
+                type(key) is str and key.isidentifier() and not key.startswith("_")
+                for key in self.values
+            )
+        ):
+            raise ValueError(
+                "Supply a distribution, widget name, text fallback and public values"
+            )
+
+    def _render(self, host):
+        from ._components import flatten
+        from ._effects import reading
+
+        if host not in ("flutter", "tui"):
+            return ("text", self.fallback)
+        hook = next(
+            (
+                item
+                for item in inventory()[0]
+                if item.kind == host
+                and item.name == self.name
+                and _normalize(item.distribution) == _normalize(self.distribution)
+            ),
+            None,
+        )
+        if hook is None:
+            return ("text", self.fallback)
+
+        def validate(node):
+            if node[0] in ("column", "row"):
+                for child in node[1]:
+                    validate(child)
+            elif node[0] not in ("heading", "text"):
+                raise ValueError(
+                    "Widgets can only display text, headings, rows and columns"
+                )
+
+        with reading():
+            node = flatten(hook.load()(**self.values))
+            validate(node)
+            return node
+
+
 @dataclass(frozen=True)
 class Progress:
     fraction: float

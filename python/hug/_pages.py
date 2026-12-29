@@ -228,6 +228,7 @@ def describe(
     destinations=(),
     row_edits=False,
     success_paths=None,
+    widget_host=None,
 ):
     def call(function, /, **kwargs):
         value = function(**kwargs)
@@ -328,6 +329,8 @@ def describe(
 
         def adapt(node):
             kind = node[0]
+            if kind == "widget":
+                return node[1]._render(widget_host)
             if kind == "page_link":
                 arguments = dict(node[3])
                 entry, address = _destination(node[2], destinations, arguments)

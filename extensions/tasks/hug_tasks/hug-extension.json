@@ -64,6 +64,22 @@
       "name": "task",
       "target": "hug_tasks:task",
       "description": "Queued only on submission. Review repeatability before enabling retries."
+    },
+    {
+      "kind": "flutter",
+      "name": "task_counts",
+      "target": "hug_tasks.widgets:graphical"
+    },
+    {
+      "kind": "tui",
+      "name": "task_counts",
+      "target": "hug_tasks.widgets:terminal"
+    },
+    {
+      "kind": "studio",
+      "name": "task_plans",
+      "target": "hug_tasks.plans:task_plan",
+      "description": "Inspect project dependencies before submitting a workflow."
     }
   ]
 }
