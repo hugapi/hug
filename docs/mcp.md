@@ -27,7 +27,7 @@ def helper():
 ```
 
 Review the selection without importing the application. The preview lists
-source locations only. Use `inspect` for the signature. Neither needs the SDK.
+sources, mode and exclusions. Use `inspect` for the signature. Neither needs the SDK.
 
 ```sh
 hug mcp . --preview
@@ -68,11 +68,11 @@ hug mcp tools.py
 hug mcp .
 ```
 
-A directory selects only its `tools.py`. A collection requires a literal
-list or tuple of names in `__all__`, or repeat `--tool NAME` to choose
-individual functions. An existing `__all__` limits either selection.
-Review exports before sharing a collection. Adding a name to that list can
-expose another tool on restart. Select a named function to keep the list fixed.
+A directory selects only its `tools.py`. A plain file now infers eligible
+public functions. New helpers can become callable on restart. Limit inference
+with a literal `__all__` or replace it with `@hug.mcp()` registrations.
+Use `--explicit` to require registrations and repeat `--tool NAME` to narrow
+that set. See the [migration guide](six-interfaces.md).
 
 ## What a client can see and do
 
@@ -80,10 +80,9 @@ expose another tool on restart. Select a named function to keep the list fixed.
   runtime annotations. Discovery never runs handlers or example assertions.
   Review imports, docstrings, public defaults, example inputs and output fields.
   Application stdout goes to stderr and clients may log it.
-- Choose ordinary top-level functions with ASCII public names. Private inputs
-  with defaults remain internal. Imported functions, registered handlers,
-  registered providers in the module and modules with lifespan hooks are
-  refused. A protected HTTP route cannot be converted into a tool by dropping
+- Choose ordinary top-level functions with public names. Private inputs
+  with defaults remain internal. Inference excludes imports, registered handlers,
+  providers, callbacks and lifespan hooks. Module lifespans surround the session. A protected HTTP route cannot be converted into a tool by dropping
   its authorization. Keep any authority and access checks in the application.
 - Hug uses its live signature resolver, JSON binder and result projection.
   An adjacent `tools.pyi` can supply compatible missing annotations.

@@ -329,6 +329,26 @@ impl<'a> Checks<'a> {
         let path = call
             .arguments
             .find_argument_value(if mount { "prefix" } else { "path" }, offset);
+        if kind == "get" && path.is_none() {
+            if let Some(function) = target {
+                self.claim_route(
+                    owner,
+                    &format!("/{}", function.name),
+                    range,
+                    methods,
+                    false,
+                    kind,
+                );
+                return;
+            }
+        }
+        if kind == "ui"
+            && call.arguments.find_keyword("path").is_none()
+            && (path.is_none()
+                || matches!(path,Some(Expr::StringLiteral(v)) if !v.value.to_str().starts_with('/')))
+        {
+            return;
+        }
         let Some(Expr::StringLiteral(path)) = path else {
             self.report(
                 "HUG-ROUTE-002",
@@ -1063,7 +1083,7 @@ fn analyze(
                 };
                 if checks.groups.contains_key(owner)
                     && (surfaces::group_method(kind)
-                        || owner == "hug" && matches!(kind, "ui" | "page"))
+                        || owner == "hug" && matches!(kind, "ui" | "page" | "mcp" | "web" | "tui"))
                 {
                     checks.report(
                         "HUG-BINDING-001",

@@ -67,6 +67,16 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    def test_file_calculator_both_operations(self):
+        source = Path(__file__).resolve().parents[1] / "examples/six_interfaces/app.py"
+        with self.launch("app.py", source.read_text()):
+            self.expect("Subtract")
+            self.send("\t\r912\r\r23\r\r")
+            self.expect("935")
+            self.send("\t\r800\r\r23\r\r")
+            self.expect("777")
+            self.send("q")
+
     def test_market_table_and_filtered_export(self):
         market = Path(__file__).resolve().parents[1] / "examples/data_explorer"
         files = {

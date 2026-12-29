@@ -13,7 +13,10 @@ _F = TypeVar("_F", bound=Callable)
 
 def lifespan(function: _F) -> _F:
     """Register a generator that yields once between startup and shutdown."""
-    return register(function, sys._getframe(1).f_globals)
+    namespace = sys._getframe(1).f_globals
+    register(function, namespace)
+    namespace.setdefault("__hug_module_hooks__", []).append(function)
+    return function
 
 
 def register(function, namespace):
@@ -38,8 +41,11 @@ def include(namespace, group):
             hooks.append(hook)
 
 
-def registered(module):
-    return tuple(vars(module).get("__hug_lifespans__", ()))
+def registered(module, *, http=True):
+    # Group lifespans belong to HTTP mounts only. Module hooks surround
+    # file applications across the six adapters.
+    key = "__hug_lifespans__" if http else "__hug_module_hooks__"
+    return tuple(vars(module).get(key, ()))
 
 
 def _check(value):

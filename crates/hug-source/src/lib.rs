@@ -64,9 +64,9 @@ pub fn valid_component_key(key: &str) -> bool {
 }
 
 /// Direct Hug registrations recognized in source inspection snapshots.
-pub const AUTHORED_SURFACES: [&str; 12] = [
+pub const AUTHORED_SURFACES: [&str; 16] = [
     "cli", "ui", "get", "post", "put", "patch", "delete", "head", "options", "stream", "page",
-    "route",
+    "route", "desktop", "web", "tui", "mcp",
 ];
 
 /// A required private parameter does not establish how the app checks access.

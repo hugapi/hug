@@ -164,14 +164,17 @@ class LifespanTests(unittest.TestCase):
             self.assertEqual(api_request(host, "/")[0], 200)
         self.assertFalse(self.events.exists())
 
-    def test_check_inspect_and_command_never_enter_hooks(self):
+    def test_only_file_execution_enters_hooks(self):
         self.cli("check", "--runtime", "app.py")
         description = self.cli("inspect", "--runtime", "app.py").stdout
         self.assertIn("Worker lifespans: 3", description)
         snapshot = self.cli("inspect", "--runtime", "app.py", "--json").stdout
         self.assertEqual(json.loads(snapshot)["lifespans"], 3)
-        self.assertEqual(self.cli("run", "app.py", "command").stdout, "42\n")
+        self.cli("run", "app.py")
+        self.cli("run", "app.py", "command", "--help")
         self.assertFalse(self.events.exists())
+        self.assertEqual(self.cli("run", "app.py", "command").stdout, "42\n")
+        self.assertEqual(self.events.read_text().splitlines(), OPEN + CLOSE)
 
     def test_rate_table_guide(self):
         guide = (Path(__file__).resolve().parents[1] / "docs/lifespan.md").read_text(

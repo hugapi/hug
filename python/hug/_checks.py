@@ -73,7 +73,11 @@ def _validate(path, load, handler):
             and (source := local_source(path, exc.filename))
             and (previous := local_source(path, exc.previous_file))
         ):
-            if exc.method == "CLI":
+            if exc.method in ("MCP", "DESKTOP", "WEB", "TUI"):
+                code = "HUG-TOOL-001"
+                reason = f"Two {exc.method} tools use the same name."
+                correction = "Give each tool a distinct name."
+            elif exc.method == "CLI":
                 code = "HUG-CLI-001"
                 reason = "Two commands use the same name."
                 correction = "Give each command a distinct name."
@@ -162,7 +166,7 @@ def _validate(path, load, handler):
             plan = handler(
                 entry.function,
                 signature,
-                "command" if entry.kind == "cli" else "dev",
+                entry.action,
                 entry,
                 None,
             )

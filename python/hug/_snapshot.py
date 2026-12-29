@@ -215,9 +215,7 @@ def _inputs(fields, sensitive):
 
 def _describe(fn, entry, handler, sensitive):
     signature = resolved_signature(fn)
-    _, _, _, fields = handler(
-        fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
-    )
+    _, _, _, fields = handler(fn, signature, entry.action, entry, None)
     inputs = _inputs(fields, sensitive)
     if entry.kind == "patch":
         from ._registry import UNSET

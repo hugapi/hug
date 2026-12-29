@@ -105,7 +105,7 @@ hug.{second}("{name}")(f)
         with self.assertRaises(ValueError):
             hug.cli(output="unknown")
         with self.assertRaises(ValueError):
-            hug.ui("relative")
+            hug.ui(path="relative")
 
 
 if __name__ == "__main__":

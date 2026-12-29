@@ -12,6 +12,20 @@ import unicodedata
 from contextlib import suppress
 from decimal import Decimal, InvalidOperation
 from functools import partial
+from types import ModuleType
+
+
+class _TerminalModule(ModuleType):
+    """Keep hug.tui.Application available alongside the registration decorator."""
+
+    def __call__(self, name=None):
+        from ._registry import tui
+
+        return tui(name)
+
+
+if __name__ == "hug.tui":
+    sys.modules[__name__].__class__ = _TerminalModule
 
 
 def clean(value):
@@ -1602,6 +1616,7 @@ def main():
 
     _worker._handshake(sys.argv.pop(1))
     parser = argparse.ArgumentParser(prog="hug tui", allow_abbrev=False)
+    parser.add_argument("--explicit", action="store_true")
     parser.add_argument("--page")
     parser.add_argument("--sign-in", action="store_true")
     parser.add_argument("--project-review")

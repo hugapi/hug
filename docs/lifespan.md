@@ -55,8 +55,8 @@ tracks local Python imports and ignores JSON data. Treat shared data as read-onl
   current user or per-request data in a shared worker resource.
 - `hug inspect --runtime app.py` reports the number of registered scopes.
   It imports the app, as does `hug check --runtime app.py`. Neither
-  enters a scope. Standalone function commands and CLI invocations do not
-  enter application lifespans. Keep ordinary Python calls independent
+  enters a scope. Standalone function targets remain independent. File commands enter
+  module lifespans for execution. Listing and help skip them. Keep ordinary Python calls independent
   of the server, passing explicit arguments when needed.
 
 A crash or a forced stop can interrupt cleanup. On reload, the development

@@ -301,7 +301,7 @@ impl Binding {
                 literal_route(&self.name)
                     && (self.providers == 0 || (self.providers == 1 && self.actor != Some(false)))
             }
-            "cli" => command_name(&self.name),
+            "cli" | "desktop" | "web" | "tui" | "mcp" => command_name(&self.name),
             _ => false,
         };
         if !target
@@ -719,7 +719,7 @@ fn mounts<'a>(snapshot: &'a Value, bindings: &Bindings) -> Result<Option<Mounts<
     };
     if mounts.keys().any(|path| overlaps(path))
         || bindings.keys().any(|(kind, path)| {
-            kind != "cli"
+            !matches!(kind.as_str(), "cli" | "desktop" | "web" | "tui" | "mcp")
                 && if path.contains('{') {
                     mounts
                         .keys()

@@ -1,5 +1,7 @@
 # Hug 3 delivery plan
 
+Review the [draft file-selection changes](docs/six-interfaces.md#draft-proposal-changes) across M1–M4 before updating proposal status.
+
 ## Priority · first-class APIs and commands
 
 Exercise the [inventory migration](docs/first-class.md) with an installed

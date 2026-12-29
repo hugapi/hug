@@ -18,7 +18,7 @@ from typing import Annotated, get_args, get_origin
 
 from . import _native
 from ._async import AsyncBridge
-from ._lifespan import resources
+from ._lifespan import registered, resources
 from ._signatures import _hide_default, shape, signature
 
 
@@ -445,12 +445,12 @@ def _select(paths, args, prog, flags):
     return paths[prefix], args[len(prefix) :]
 
 
-def _dispatch(group, args, overrides, simulated, sig):
+def _dispatch(group, args, overrides, simulated, sig, inferred):
     from ._registry import Group, bindings
     from ._worker import _print_command
 
     paths = {}
-    for entry in bindings(group):
+    for entry in (inferred,) if inferred else bindings(group):
         if entry.kind == "cli":
             for path in (entry.name, *entry.aliases):
                 parts = tuple(path.split())
@@ -488,6 +488,9 @@ def _dispatch(group, args, overrides, simulated, sig):
                 not entry.callbacks or entry.callbacks[0] is not callback
             ):
                 raise _Usage("Set the root callback before registering commands.")
+            from ._surfaces import check_policy
+
+            check_policy(group, entry.function, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
         plan, options, shorts = _command_plan(entry, bridge, sig)
@@ -528,7 +531,7 @@ def _dispatch(group, args, overrides, simulated, sig):
 
         def call(authorization, /, **kwargs):
             nonlocal silent
-            with resources((), bridge):
+            with resources(registered(group, http=False), bridge):
                 callbacks = entry.callbacks
                 if root_plan:
                     root_plan[0](**bound)
@@ -547,7 +550,7 @@ def _dispatch(group, args, overrides, simulated, sig):
     return _print_command(bridge, code, text, silent)
 
 
-def _run(group, args, overrides, simulated, sig=None):
+def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
     args = list(args)
     diagnostic = False
     while args and args[0] in ("--traceback", "--no-input"):
@@ -556,7 +559,7 @@ def _run(group, args, overrides, simulated, sig=None):
         else:
             simulated = None
     try:
-        return _dispatch(group, args, overrides, simulated, sig), None
+        return _dispatch(group, args, overrides, simulated, sig, inferred), None
     except (_Usage, _native.PlanError) as exc:
         print(f"{exc} Try --help.", file=sys.stderr)
         return 2, exc

@@ -40,7 +40,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
   start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
-  serve      Serve a local JSON POST endpoint or a private --socket PATH
+  serve      Serve file routes, a local JSON POST endpoint or a private --socket PATH
   deploy     Prepare or deploy one private Lambda operation (--aws --help)
   status     Inspect a private Lambda deployment
   rollback   Restore the previous Lambda version
@@ -254,6 +254,27 @@ fn library_candidate(root: &Path, target: &str) -> bool {
             })
 }
 
+fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String> {
+    let adjacent = env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "python"
+        });
+    let python = if adjacent.is_file() {
+        adjacent
+    } else {
+        interpreter()?
+    };
+    let mut cmd = catalog(&python, "hug._surfaces");
+    cmd.args([surface, file]);
+    if explicit {
+        cmd.arg("--explicit");
+    }
+    launch(cmd, std::iter::empty())
+}
+
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
@@ -317,9 +338,58 @@ fn dispatch() -> Result<u8, String> {
             return Err("A local module shadows this library. Use an empty directory.".into());
         }
     }
+    // File switches end at the command selector. Never consume user arguments
+    // or redirect a library, remote deployment or single-function preview.
+    if matches!(action.as_str(), "run" | "serve" | "ui" | "web" | "tui") {
+        let mut words = env::args().skip(2).peekable();
+        let mut file = None;
+        let mut preview = false;
+        let mut explicit = false;
+        let mut no_open = false;
+        while let Some(word) = words.peek() {
+            match word.as_str() {
+                "--preview" if !preview => preview = true,
+                "--explicit" if !explicit => explicit = true,
+                "--no-open" if action == "web" && !no_open => no_open = true,
+                name if file.is_none() && name.ends_with(".py") && !name.starts_with('-') => {
+                    file = Some(word.clone())
+                }
+                _ => break,
+            }
+            words.next();
+        }
+        if let Some(file) = file {
+            if preview && words.peek().is_none() {
+                return describe_file(&action, &file, explicit);
+            }
+            if !preview
+                && explicit
+                && matches!(action.as_str(), "ui" | "web")
+                && words.peek().is_none()
+            {
+                return flutter::launch(action == "web", args);
+            }
+            if !preview && action == "serve" && words.peek().is_none() {
+                let path = Path::new(&file)
+                    .canonicalize()
+                    .map_err(|e| format!("{file}: {e}"))?;
+                let metadata = source::script_metadata(&path)?;
+                let mode = if explicit {
+                    "explicit-serve"
+                } else {
+                    "file-serve"
+                };
+                return worker(mode, &path, "", metadata.as_ref(), words);
+            }
+        }
+    }
     if action == "mcp" {
         let mut command = Command::new(interpreter()?);
-        command.args(["-I", "-B", "-m", "hug._mcp"]);
+        if env::args().skip(2).any(|arg| arg == "--preview") {
+            command = catalog(&interpreter()?, "hug._mcp");
+        } else {
+            command.args(["-I", "-B", "-m", "hug._mcp"]);
+        }
         return launch(command, args);
     }
     // A bare launch keeps project discovery when there is a project.
@@ -545,6 +615,7 @@ fn dispatch() -> Result<u8, String> {
     }
     // Prefix grants apply exclusively to a missing-local library selection.
     // Never forward a grant as a parameter or discard it on a local match.
+    let explicit_run = action == "run" && args.next_if(|s| s == "--explicit").is_some();
     let mut library_options = Vec::new();
     if action == "run" {
         while let Some(flag) =
@@ -564,6 +635,9 @@ fn dispatch() -> Result<u8, String> {
     if target == "--help" || target == "-h" {
         println!("{}", help::command(&action));
         return Ok(0);
+    }
+    if explicit_run && !target.ends_with(".py") {
+        return Err("Use --explicit with a local application file ending in .py.".into());
     }
     if !library_options.is_empty()
         && (!target.contains('.')
@@ -956,10 +1030,13 @@ fn dispatch() -> Result<u8, String> {
                 std::iter::empty(),
             );
         }
-        let selector = args
-            .next()
-            .ok_or("Select a command. Try hug inspect --runtime FILE.py")?;
-        return worker("command", &path, &selector, metadata.as_ref(), args);
+        let mode = if explicit_run || args.next_if(|s| s == "--explicit").is_some() {
+            "explicit-command"
+        } else {
+            "command"
+        };
+        let selector = args.next().unwrap_or_default();
+        return worker(mode, &path, &selector, metadata.as_ref(), args);
     }
     let mut json = false;
     let mut against = None;
@@ -1043,7 +1120,12 @@ fn dispatch() -> Result<u8, String> {
             let (symbols, storage) = source::inspect_data(&root, Path::new(&target))?;
             return data::inspect(&symbols, &storage, false, json);
         }
-        return static_tools::list(&root, &target, json, form_drafts);
+        let code = static_tools::list(&root, &target, json, form_drafts)?;
+        if !json && target.ends_with(".py") && code == 0 {
+            io::stdout().flush().map_err(|e| e.to_string())?;
+            return describe_file("inspect", &target, false);
+        }
+        return Ok(code);
     }
     let s = match action.as_str() {
         "ui" | "web" => match pick(&root, &target, preview_only) {

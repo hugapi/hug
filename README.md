@@ -4,6 +4,109 @@
 
 **Write useful Python. Decide how to use it later.**
 
+## One file, six interfaces
+
+Save this calculator as `app.py` in an
+empty directory. Type hints tell Hug how to read the numbers.
+
+```python
+def add(a: int, b: int) -> int:
+    return a + b
+
+
+def subtract(a: int, b: int) -> int:
+    return a - b
+```
+
+After [installing Hug](docs/installation.md), try the commands below.
+Use the app wheel for desktop and browser, and the MCP extra for stdio.
+
+```sh
+hug inspect app.py
+hug run app.py
+hug run app.py add 1 2
+hug serve app.py
+hug ui app.py
+hug web app.py
+hug tui app.py
+hug mcp app.py
+```
+
+The command prints `3`. POST `{"a":1,"b":2}` to `/add` at the printed
+loopback address or read `/openapi.json`. Stop the server with Ctrl+C.
+In each interactive client enter 9 and 2, then choose **Add** for 11 or
+**Subtract** for 7. Use the last command in a [local MCP client](docs/mcp.md).
+It waits for protocol messages on stdin.
+
+**New public helpers can become callable on restart.** Review each file
+command with `--preview` before running trusted code. Add `--explicit` to
+a pinned launch to require registrations.
+
+### Give one function several names
+
+Replace the file contents. Keep the same launch commands. Normal Python
+calls such as `add(1, 2)` still work.
+
+```python
+import hug
+
+
+@hug.get()
+@hug.cli("sum")
+@hug.ui("desktop_add")
+@hug.web("browser_add")
+@hug.tui("terminal_add")
+@hug.mcp("total")
+def add(a: int, b: int) -> int:
+    return a + b
+```
+
+Try `hug run app.py sum 1 2` and GET `/add?a=1&b=2`. Omit the names to
+use `add` everywhere. The first registration replaces inference for
+that interface alone.
+
+### Split the entry points
+
+Replace the same file again. The CLI command and MCP tool can share a
+public name with an HTTP handler and choose different results.
+
+```python
+import hug
+
+
+@hug.get("/my_endpoint")
+def my_endpoint():
+    return "result"
+
+
+@hug.cli("my_endpoint")
+def my_cli_endpoint():
+    return f"cli {my_endpoint()}"
+
+
+@hug.mcp("my_endpoint")
+def my_tool():
+    return f"tool {my_endpoint()}"
+```
+
+GET `/my_endpoint` returns `"result"`, GET `/my_cli_endpoint` returns 404
+and `hug run app.py my_endpoint` prints `cli result`. The MCP tool returns
+`tool result`. The interactive clients have no eligible functions.
+
+### Share a core
+
+Add `def core(): return "result"` to that file. Change the body of
+`my_endpoint` to `return core()` and call `core()` inside both f-strings.
+The three registered interfaces keep their results. The desktop, browser
+and terminal now offer only `core`. Use `_core` to keep it private.
+Direct Python calls skip adapter checks. Keep domain rules in Python and
+declare authority on every exposed entry point.
+
+See [migration and selection](docs/six-interfaces.md) for groups, pages,
+providers and the exact scope of inference.
+
+## Explore existing Python
+
 Building an API or installing a command? [Try the five-minute inventory walkthrough](docs/first-class.md) for typed HTTP routes, interactive documentation and a nested console command.
 
 Start with the Python already on your computer. After [installing Hug 3](docs/installation.md),
