@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hug-graphql"
+version = "0.1.0a1"
+requires-python = ">=3.11"
+description = "GraphQL interfaces for ordinary Hug functions"
+readme = "README.md"
+dependencies = ["hug>=3.0.0a2,<4", "graphql-core>=3.2.6,<3.3", "uvicorn>=0.30,<1", "httpx>=0.27,<1"]
+license = "MIT"
+
+[project.entry-points."hug.extensions"]
+hug-graphql = "hug_graphql"
+
+[tool.setuptools.package-data]
+hug_graphql = ["hug-extension.json", "py.typed"]
+

@@ -292,6 +292,14 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "dev" | "serve") && args.peek().is_some_and(|a| a == "--interface")
+    {
+        args.next();
+        let name = args.next().ok_or("Expected --interface NAME")?;
+        let mut command = catalog(&interpreter()?, "hug._extension_cli");
+        command.args(["--interface", &name, &action]);
+        return launch(command, args);
+    }
     if let Some(result) = project::dispatch(&action, &env::args().skip(2).collect::<Vec<_>>()) {
         return result;
     }

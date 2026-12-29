@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from urllib.parse import quote, unquote
 
+from . import _native
 from ._client import TestClient, application, check_served_validation
 from ._registry import _HTTP, bindings
 
@@ -50,6 +51,7 @@ class Application:
         *,
         host: str,
         websockets=None,
+        protocols=None,
         after_response=None,
         prefix="",
         default_version=None,
@@ -66,6 +68,16 @@ class Application:
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
         self._app = application(app)
+        self._protocols = dict(protocols or {})
+        for path, protocol in self._protocols.items():
+            if not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", path) or not callable(protocol):
+                raise ValueError("Map exact HTTP paths to ASGI applications.")
+            if any(
+                route.http
+                and _native.route_conflict(path, route.kind, route.name, route.kind)
+                for route in bindings(self._app)
+            ):
+                raise ValueError(f"Duplicate protocol path {path}")
         self._sockets = dict(websockets or {})
         for path, connect in self._sockets.items():
             if (
@@ -243,6 +255,8 @@ class Application:
         try:
             if socket:
                 await self._websocket(scope, receive, send)
+            elif protocol := self._protocols.get(target.partition("?")[0]):
+                await protocol(scope, receive, send)
             else:
                 await self._http(scope, receive, send, target, headers)
         finally:

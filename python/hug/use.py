@@ -749,3 +749,22 @@ class _Services(ModuleType):
 
 
 sys.modules[__name__].__class__ = _Services
+
+
+def bind_contract(client, interface, send):
+    """Attach validated module or stub methods to a single-attempt transport."""
+    if not callable(send) or interface is None:
+        raise TypeError("Supply a transport callback and a public contract")
+    client._invoke = send
+    install(client, interface)
+
+
+def __getattr__(name):
+    if name and name[0].isupper():
+        from .extensions import Kind, resolve
+
+        try:
+            return resolve(Kind.TRANSPORT, name)
+        except LookupError as error:
+            raise AttributeError(str(error)) from None
+    raise AttributeError(name)

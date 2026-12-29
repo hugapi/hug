@@ -475,6 +475,11 @@ def convert(hint, value, context=None):
             convert(k, key, context): convert(v, item, context)
             for key, item in value.items()
         }
+    if isinstance(hint, type) and type(value) is hint:
+        from dataclasses import is_dataclass
+
+        if is_dataclass(hint):
+            return value
     if hint in (date, time, datetime):
         return value if type(value) is hint else hint.fromisoformat(value)
     if hint is Decimal:

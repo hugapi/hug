@@ -1,0 +1,17 @@
+type Product {
+  id: ID!
+  name: String!
+  reviews: [Review!]!
+}
+
+type Query {
+  products(after: Int! = 0, first: Int! = 25): [Product!]!
+}
+
+type Review {
+  stars: Int!
+}
+
+type Subscription {
+  stock: Int!
+}

@@ -1,6 +1,7 @@
 """Public extension contract. Discovery only reads installed distribution data."""
 
 import ast
+import asyncio
 import json
 import keyword
 import re
@@ -8,9 +9,9 @@ import sys
 import tomllib
 from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import import_module, metadata
 from pathlib import Path
@@ -57,6 +58,8 @@ class Kind(StrEnum):
     GROUP = "group"
     TYPE = "type"
     INTERFACE = "interface"
+    PROTOCOL = "protocol"
+    TRANSPORT = "transport"
     CONFIG = "config"
     BACKEND = "backend"
     PANEL = "studio"
@@ -302,7 +305,10 @@ def _read(ep):
             completion,
         )
         if (
-            not re.fullmatch(r"[a-z][a-z0-9_]*", hook.name)
+            not re.fullmatch(
+                r"[A-Z][a-zA-Z0-9]*" if kind == Kind.TRANSPORT else r"[a-z][a-z0-9_]*",
+                hook.name,
+            )
             or keyword.iskeyword(hook.name)
             or not re.fullmatch(
                 package + r"(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*", hook.target
@@ -354,6 +360,11 @@ def inventory(*, include_disabled=False):
                 or key in conflicts
                 or (space == "alias" and hook.name in reserved)
                 or (space == "command" and hook.name in _COMMANDS)
+                or (
+                    space == "transport"
+                    and hook.name
+                    in vars(sys.modules.get("hug.use") or import_module("hug.use"))
+                )
             ):
                 conflicts.add(key)
                 hooks.pop(key, None)
@@ -633,6 +644,13 @@ def inspect_source(path: Path, distribution: str):
         if hook.kind == Kind.TYPE:
             types[f"hug.{hook.name}"] = hook.name
             types[hook.target.replace(":", ".")] = hook.name
+    protocols = {
+        h.target.split(":")[0].split(".")[0]: h.name
+        for h in hooks
+        if h.kind == Kind.PROTOCOL
+    }
+    protocols.update({"hug." + name: name for name in tuple(protocols.values())})
+    groups = {}
     notes = {h.target: h.description for h in hooks if h.kind == Kind.INSPECT}
     explanations = {
         h.name: notes[h.target]
@@ -662,6 +680,12 @@ def inspect_source(path: Path, distribution: str):
             prefix = "." * node.level + (f"{node.module}." if node.module else "")
             for entry in node.names:
                 imports[entry.asname or entry.name] = prefix + entry.name
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            owner, _, method = (target_of(node.value.func) or "").rpartition(".")
+            if method == "group" and owner in protocols:
+                for dest in node.targets:
+                    if isinstance(dest, ast.Name):
+                        groups[dest.id] = protocols[owner]
         elif isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef)
         ) and not node.name.startswith("_"):
@@ -677,11 +701,16 @@ def inspect_source(path: Path, distribution: str):
                     if target.startswith("hug.")
                     else qualified.get(target)
                 )
+                owner, _, member = target.rpartition(".")
+                family = protocols.get(owner) or groups.get(owner)
+                if family:
+                    name = family
                 if name in selected:
                     markers.append(
                         {
                             "name": name,
                             "line": call.lineno,
+                            **({"member": member} if family else {}),
                             **(
                                 {"description": explanations[name]}
                                 if name in explanations
@@ -803,3 +832,190 @@ def project_plan(
 
     visit(name)
     return tuple(plan.values())
+
+
+def interface_signature(function):
+    """Resolve stubs and composed public inputs without invoking a loader."""
+    from ._signatures import signature
+
+    return signature(function)
+
+
+def record_fields(record):
+    """Declared public fields only. Never evaluate private annotations."""
+    from ._projection import _plain_fields, _public_hints
+
+    hints = dict(_public_hints(record, record.__name__, None))
+    _plain_fields(record, hints)
+    return hints
+
+
+def read_field(value, name):
+    from ._projection import _read
+
+    if name not in record_fields(type(value)):
+        raise ValueError("Expected a public record field")
+    return _read(value, name, name)
+
+
+def declared_effects(function):
+    from ._effects import describe
+
+    return describe(function)
+
+
+def application_sources(target):
+    """Return paths, project namespaces and deferred trusted imports."""
+    from functools import partial
+    from types import SimpleNamespace
+
+    from ._project import Project
+
+    path = Path(target)
+    if path.is_file():
+        yield path, (), partial(load_application, path)
+        return
+    project = Project(
+        SimpleNamespace(root=path, exclude=[], depth=None, tool=[], explicit=False), ()
+    )
+    for file, parts in project.inventory["modules"].items():
+        yield project.root / file, tuple(parts), partial(project.load, file)
+
+
+@dataclass
+class _RequestScope:
+    request: object
+    resources: AsyncExitStack
+    values: dict = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+_request = ContextVar("extension request", default=None)
+
+
+@asynccontextmanager
+async def protocol_request(authorization=None, *, read_only=True):
+    """Share request providers across concurrent calls within one operation."""
+    from ._effects import reading
+    from ._providers import Request
+
+    with reading() if read_only else nullcontext():
+        async with AsyncExitStack() as stack:
+            state = _RequestScope(Request(authorization), stack)
+            token = _request.set(state)
+            try:
+                yield
+            finally:
+                _request.reset(token)
+
+
+def _shared(step):
+    return getattr(step.function, "__hug_provider__", ("invocation",))[0] == "request"
+
+
+@asynccontextmanager
+async def invocation(
+    function, values, *, provide=None, authorization=None, read_only=True
+):
+    """Hold private dependencies and effect bounds through stream consumption."""
+    import inspect
+    from types import SimpleNamespace
+
+    from ._effects import reading
+    from ._local import raw
+    from ._providers import Request, plan
+    from ._surfaces import check_policy
+
+    fn = raw(function)
+    check_policy(sys.modules[fn.__module__], fn, None)
+    providers = provide or {}
+    if any(not key.startswith("_") for key in providers) or any(
+        k.startswith("_") for k in values
+    ):
+        raise ValueError("Supply private inputs through provide= only")
+    bridge = SimpleNamespace()
+    roots, blocking, asynchronous = plan(providers, bridge, async_route=True)
+    if getattr(bridge, "application_providers", None):
+        raise ValueError("Use request or invocation providers for this adapter")
+    acquired = {}
+    scope = _request.get()
+    request = scope.request if scope else Request(authorization)
+    if scope and authorization is not None and request.authorization != authorization:
+        raise PermissionError("Cannot change principal within a request")
+    with reading() if read_only else nullcontext():
+        async with AsyncExitStack() as resources:
+            for step in (*blocking, *asynchronous):
+                shared = scope and _shared(step)
+                if shared and not all(
+                    _shared(dep) for dep in step.dependencies.values()
+                ):
+                    raise ValueError(
+                        "Request providers need request-scoped dependencies"
+                    )
+                async with scope.lock if shared else nullcontext():
+                    key = id(step.function)
+                    if shared and key in scope.values:
+                        acquired[step] = scope.values[key]
+                        continue
+                    stack = scope.resources if shared else resources
+                    if step.asynchronous:
+                        await step.acquire_async(stack, acquired, request)
+                    else:
+                        step.acquire(stack, acquired, request)
+                    if asyncio.current_task().cancelling():
+                        raise asyncio.CancelledError
+                    if shared:
+                        scope.values[key] = acquired[step]
+            private = {key: acquired[step] for key, step in roots.items()}
+            value = invoke(function, **values, **private)
+            if inspect.isawaitable(value):
+                value = await value
+            if hasattr(value, "aclose"):
+                resources.push_async_callback(value.aclose)
+            yield value
+
+
+def interface_review(path):
+    """Conservative import-free candidates. Unknown effects need classification."""
+    from ._surfaces import scan, select
+
+    source = scan(Path(path).resolve())
+    plan = select(source, "run")
+    if plan.mode != "inferred":
+        return {}
+    result = {}
+    for entry in plan.entries:
+        node = source.functions[entry.source]
+        result[entry.source] = "unknown"
+        if (
+            node.decorator_list
+            or len(node.body) != 1
+            or not isinstance(node.body[0], ast.Return)
+        ):
+            continue
+        value = node.body[0].value
+        if (
+            isinstance(value, ast.Name)
+            and value.id in {p.arg for p in (*node.args.args, *node.args.kwonlyargs)}
+            or isinstance(value, ast.Constant)
+        ):
+            result[entry.source] = "read"
+    return result
+
+
+def http_application(target, modules):
+    """Reconcile explicit REST registrations alongside a protocol mount."""
+    from types import ModuleType, SimpleNamespace
+
+    from ._project import Project
+
+    path = Path(target)
+    if path.is_file():
+        return modules[0]
+    project = Project(
+        SimpleNamespace(root=path, exclude=[], depth=None, tool=[], explicit=True),
+        ("serve",),
+    )
+    if not any(plans["serve"].entries for plans in project.plans.values()):
+        return ModuleType("protocol_application")
+    return project.bind("serve")[0]

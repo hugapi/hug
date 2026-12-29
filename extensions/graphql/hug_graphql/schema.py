@@ -1,0 +1,202 @@
+import dataclasses
+import enum
+import inspect
+import types
+import typing as t
+import warnings
+from collections import abc
+
+import graphql as g
+
+from hug import extensions as ext
+
+from . import ID, Binding
+
+
+def registrations(module, explicit, prefix):
+    entries = [
+        (fn, binding)
+        for fn in vars(module).values()
+        if inspect.isfunction(fn) and fn.__module__ == module.__name__
+        for binding in getattr(fn, "graphql_fields", ())
+    ]
+    if entries or explicit:
+        yield from entries
+        return
+    plan = ext.interface_review(module.__file__)
+    for fn in ext.implicit_functions(module):
+        if plan.get(fn.__name__) == "read":
+            yield fn, Binding("query", prefix + fn.__name__, None, {}, None)
+        else:
+            warnings.warn(
+                f"{fn.__name__}: unknown effects, declare query or mutation",
+                stacklevel=2,
+            )
+
+
+def schema(*modules, explicit=False, scalars=None, prefixes=None):
+    roots = {"query": {}, "mutation": {}, "subscription": {}}
+    nested = {}
+    cache = {
+        str: g.GraphQLString,
+        int: g.GraphQLInt,
+        bool: g.GraphQLBoolean,
+        float: g.GraphQLFloat,
+        ID: g.GraphQLID,
+        **(scalars or {}),
+    }
+
+    def project(hint, input=False, required=True):
+        origin, args = t.get_origin(hint), t.get_args(hint)
+        if origin is t.Annotated:
+            return project(args[0], input, required)
+        if (
+            origin in (types.UnionType, t.Union)
+            and len(args) == 2
+            and type(None) in args
+        ):
+            return project(next(a for a in args if a is not type(None)), input, False)
+        if required:
+            return g.GraphQLNonNull(project(hint, input, False))
+        if hint in cache:
+            return cache[hint]
+        if origin in (list, abc.Sequence, set, tuple) and (
+            len(args) == 1 or args[1:] == (Ellipsis,)
+        ):
+            return g.GraphQLList(project(args[0], input))
+        if inspect.isclass(hint) and issubclass(hint, enum.Enum):
+            cache[hint] = g.GraphQLEnumType(hint.__name__, {v.name: v for v in hint})
+            return cache[hint]
+        if not dataclasses.is_dataclass(hint):
+            raise TypeError(f"Unsupported GraphQL annotation {hint!r}")
+        key = (hint, input)
+        if key not in cache:
+
+            def fields():
+                public = ext.record_fields(hint)
+                if input:
+                    defaults = {f.name: f for f in dataclasses.fields(hint)}
+                    return {
+                        k: g.GraphQLInputField(
+                            project(v, True),
+                            default_value=defaults[k].default
+                            if defaults[k].default is not dataclasses.MISSING
+                            else g.Undefined,
+                        )
+                        for k, v in public.items()
+                    }
+
+                def read(obj, info):
+                    if type(obj) is not hint:
+                        raise TypeError("Unexpected record type")
+                    return ext.read_field(obj, info.field_name)
+
+                extra = nested.get(hint, {})
+                if public.keys() & extra.keys():
+                    raise ValueError(f"Duplicate field on {hint.__name__}")
+                return {
+                    k: g.GraphQLField(project(v), resolve=read)
+                    for k, v in public.items()
+                } | extra
+
+            cache[key] = (
+                g.GraphQLInputObjectType(
+                    hint.__name__ + "Input",
+                    fields,
+                    out_type=lambda values: hint(**values),
+                )
+                if input
+                else g.GraphQLObjectType(hint.__name__, fields)
+            )
+        return cache[key]
+
+    def operation(fn, entry):
+        sig = ext.interface_signature(fn)
+        params = dict(sig.parameters)
+        parent = next(iter(params)) if entry.parent else None
+        if parent:
+            parameter = params.pop(parent)
+            if parameter.annotation not in (entry.parent, parameter.empty):
+                raise TypeError(
+                    f"{entry.name}: expected {entry.parent.__name__} as first argument"
+                )
+        if any(
+            p.kind in (p.POSITIONAL_ONLY, p.VAR_POSITIONAL, p.VAR_KEYWORD)
+            for p in params.values()
+        ):
+            raise TypeError(f"{entry.name}: supply named parameters")
+        if {name for name in params if name.startswith("_")} != entry.provide.keys():
+            raise ValueError(f"{fn.__name__}: bind private parameters with provide=")
+        if entry.kind != "mutation" and any(
+            e["kind"] != "read" for e in ext.declared_effects(fn)
+        ):
+            raise ValueError(f"{entry.name}: declare managed writes as mutations")
+        args = {
+            k: g.GraphQLArgument(
+                project(p.annotation, True),
+                default_value=g.Undefined if p.default is p.empty else p.default,
+            )
+            for k, p in params.items()
+            if k not in entry.provide
+        }
+
+        def call(obj, info, values):
+            if parent:
+                values[parent] = obj
+            return ext.invocation(
+                fn,
+                values,
+                provide=entry.provide,
+                authorization=(info.context or {}).get("authorization"),
+                read_only=entry.kind != "mutation",
+            )
+
+        async def resolve(obj, info, **values):
+            async with call(obj, info, values) as result:
+                return result
+
+        async def subscribe(obj, info, **values):
+            async with call(obj, info, values) as events:
+                async for event in events:
+                    yield event
+
+        result = sig.return_annotation
+        options = {"resolve": resolve}
+        if entry.kind == "subscription":
+            if t.get_origin(result) not in (abc.AsyncIterator, abc.AsyncGenerator):
+                raise TypeError("Annotate subscriptions with AsyncIterator[T]")
+            result = t.get_args(result)[0]
+            options = {
+                "subscribe": subscribe,
+                "resolve": lambda event, info, **kw: event,
+            }
+        return g.GraphQLField(
+            project(result),
+            args,
+            description=inspect.getdoc(fn),
+            deprecation_reason=entry.deprecated,
+            **options,
+        )
+
+    for module, prefix in zip(modules, prefixes or [""] * len(modules), strict=True):
+        for fn, entry in registrations(module, explicit, prefix):
+            target = (
+                nested.setdefault(entry.parent, {})
+                if entry.parent
+                else roots[entry.kind]
+            )
+            if entry.name in target or entry.name.startswith("_"):
+                raise ValueError(f"Duplicate or private GraphQL field {entry.name}")
+            target[entry.name] = operation(fn, entry)
+    result = g.GraphQLSchema(
+        **{
+            kind: g.GraphQLObjectType(kind.title(), fields)
+            for kind, fields in roots.items()
+            if fields
+        }
+    )
+    for parent in nested:
+        if (parent, False) not in cache:
+            raise ValueError(f"Unreachable parent {parent.__name__}")
+    g.assert_valid_schema(result)
+    return result

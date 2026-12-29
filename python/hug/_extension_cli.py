@@ -11,10 +11,12 @@ from .extensions import (
     _normalize,
     _settings,
     aliases,
+    application_sources,
     check_target,
     discover,
     documentation,
     inspect_source,
+    interface_review,
     inventory,
     namespace,
     project_plan,
@@ -179,8 +181,49 @@ def main(action, *args):
         print(json.dumps([asdict(h) for h in hooks], indent=2))
         return
     hooks, issues = inventory()
+    interface = action == "--interface"
+    if interface:
+        action, mode, *args = args
     for hook in hooks:
-        if namespace(hook.kind) == "command" and action == hook.name:
+        if (
+            namespace(hook.kind) == ("protocol" if interface else "command")
+            and action == hook.name
+        ):
+            protocol = any(
+                h.kind == Kind.PROTOCOL
+                and h.distribution == hook.distribution
+                and h.name == action
+                for h in hooks
+            )
+            if protocol and (
+                "--preview" in args
+                or "--dry-run" in args
+                or args
+                and args[0] in ("inspect", "check", "docs")
+            ):
+                if args and args[0] == "docs":
+                    print(documentation(hook.distribution)[action])
+                    return
+                words = args[1:] if args and args[0] in ("inspect", "check") else args
+                target = next((w for w in words if not w.startswith("-")), ".")
+                entries = []
+                for path, parts, _ in application_sources(target):
+                    declarations = list(inspect_source(path, hook.distribution))
+                    candidates = (
+                        {}
+                        if declarations or "--explicit" in args
+                        else interface_review(path)
+                    )
+                    entries.append(
+                        {
+                            "path": str(path),
+                            "prefix": parts,
+                            "declarations": declarations,
+                            "candidates": candidates,
+                        }
+                    )
+                print(json.dumps({"executed": False, "modules": entries}, indent=2))
+                return
             if "--preview" in args or "--dry-run" in args:
                 selectors = [a for a in args if a.startswith("@")]
                 if len(selectors) > 1:
@@ -225,7 +268,11 @@ def main(action, *args):
                 raise ValueError(
                     f"Enable {hook.distribution} in [tool.hug.extensions].enabled"
                 )
-            return hook.load()(list(args))
+            return (
+                hook.load()(list(args), mode=mode)
+                if interface
+                else hook.load()(list(args))
+            )
     if issues:
         raise ValueError(f'Unknown command "{action}". ' + "\n".join(issues))
     raise ValueError(f'Unknown command "{action}". Try hug --help.')
