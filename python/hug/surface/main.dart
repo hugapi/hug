@@ -286,6 +286,15 @@ FormReply? _formStatus(int code) {
 Future<FormReply> postEntry(Uri endpoint, Node values) async {
   if (endpoint.scheme == 'hug-local') {
     final reply = await localService.request(endpoint, values);
+    if (reply.code == -1 || reply.code == 0) {
+      return (
+        code: 503,
+        data: null,
+        message: reply.code == -1
+            ? 'Local service busy. Entry not sent. Try again.'
+            : 'Local service failed to start. Reopen the app.',
+      );
+    }
     return _formStatus(reply.code) ??
         (message: null, data: reply.data, code: reply.code);
   }

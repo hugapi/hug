@@ -51,6 +51,7 @@ def dispatch(client, method, path, values):
 def serve(folder, reader, writer):
     grants = json.loads((folder / "routes.json").read_bytes())
     client = None
+    failed = False
     with ExitStack() as stack:
         while raw := reader.readline(MAX_FRAME + 1):
             if len(raw) > MAX_FRAME or not raw.endswith(b"\n"):
@@ -67,10 +68,24 @@ def serve(folder, reader, writer):
                     or (method == "GET" and values is not None)
                 ):
                     result = [403, None]
+                elif failed:
+                    result = [0, None]
                 else:
                     if client is None:
-                        client, paths = start(folder, grants["group"], stack)
-                    if (method, path) not in paths:
+                        # A feed can retry transport loss. It must not automatically
+                        # run a partially completed module or lifespan hook again.
+                        writer.write(b"starting\n")
+                        writer.flush()
+                        try:
+                            client, paths = start(folder, grants["group"], stack)
+                        except BaseException:  # noqa: BLE001 - includes SystemExit at import
+                            failed = True
+                        else:
+                            writer.write(b"ready\n")
+                            writer.flush()
+                    if failed:
+                        result = [0, None]
+                    elif (method, path) not in paths:
                         result = [404, None]
                     else:
                         result = dispatch(client, method, path, values)

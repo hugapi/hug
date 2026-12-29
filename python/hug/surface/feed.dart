@@ -47,6 +47,9 @@ void _checkStatus(int code) {
 Future<Reading> fetchReading(Uri endpoint, HttpClient client) async {
   if (endpoint.scheme == 'hug-local') {
     final reply = await localService.request(endpoint);
+    if (reply.code == 0) {
+      throw const FeedStopped('Local service failed to start. Reopen the app.');
+    }
     _checkStatus(reply.code);
     return decodeReading(jsonEncode(reply.data));
   }

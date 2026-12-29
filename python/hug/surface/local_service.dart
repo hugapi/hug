@@ -12,6 +12,8 @@ class LocalService {
   Process? _worker;
   StreamIterator<String>? _replies;
   bool _busy = false;
+  // Keep an interrupted initialization latched until explicit app restart.
+  bool _startupBlocked = false;
 
   void _discardReplies() {
     unawaited(_replies?.cancel());
@@ -36,7 +38,8 @@ class LocalService {
     );
     if (frame.length > 262144) return (code: 400, data: null);
     // Never queue writes behind a timed-out or paused operation.
-    if (_busy) return (code: post ? 409 : 503, data: null);
+    if (_busy) return (code: post ? -1 : 503, data: null);
+    if (_startupBlocked) return (code: 0, data: null);
     _busy = true;
     var expired = false;
     Future<LocalReply> exchange() async {
@@ -82,8 +85,18 @@ class LocalService {
       final replies = _replies!;
       worker.stdin.add(frame);
       await worker.stdin.flush();
-      if (!await replies.moveNext()) {
-        throw const ProcessException('python', [], 'Service closed');
+      while (true) {
+        if (!await replies.moveNext()) {
+          throw const ProcessException('python', [], 'Service closed');
+        }
+        if (expired) throw TimeoutException('Service expired');
+        if (replies.current == 'starting') {
+          _startupBlocked = true;
+        } else if (replies.current == 'ready') {
+          _startupBlocked = false;
+        } else {
+          break;
+        }
       }
       final result = jsonDecode(replies.current);
       if (result is! List || result.length != 2 || result.first is! int) {

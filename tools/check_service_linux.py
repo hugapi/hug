@@ -82,8 +82,11 @@ def main():
                 submit("2.50")
                 see("Outcome unknown")
                 picture("unavailable")
+                # Leave the instrumented handler in place long enough to catch
+                # an automatic replay before allowing explicit recovery.
+                time.sleep(2.2)
+                assert (state / "receipts").read_text() == "I"
                 restore()
-                time.sleep(1.2)
                 assert ui.value("Description") == "Ink" and visible("$1,178.75")
                 ui.tap("button", "I checked the outcome")
                 wait(lambda: not visible("I checked the outcome"), "Enable submit")
@@ -95,6 +98,7 @@ def main():
             see("Clay")
             if stage != "install":
                 see("Ink")
+                assert (state / "receipts").read_text() == "I"
 
         def pulse(stage, restore):
             if stage == "upgrade":
@@ -139,7 +143,7 @@ def main():
             if path:
                 shutil.rmtree(feed)
             assert os.readlink(install / "current") == str(n)
-            binary = install / str(n) / "hug-service/runtime/bin/python"
+            binary = install / str(n) / "hug-service/app.py"
             if name == "pulse":
                 # Python starts, then closes the pipe before a reply.
                 binary = install / str(n) / "hug-service/worker.py"
@@ -151,6 +155,25 @@ def main():
 
             if stage == "upgrade":
                 binary.rename(hidden)
+                if name == "ledger":
+                    # Inject a crash after a durable effect into this private
+                    # installation only. Restore the signed source before retry.
+                    source = hidden.read_text()
+                    line = '    return {"label":'
+                    assert source.count(line) == 1
+                    binary.write_text(
+                        source.replace(
+                            line,
+                            """    import os
+    with open("receipts", "a") as record_file:
+        record_file.write("I")
+        record_file.flush()
+        os.fsync(record_file.fileno())
+    os._exit(1)
+"""
+                            + line,
+                        )
+                    )
             try:
                 with running(*prefix, install / "current" / name):
                     try:

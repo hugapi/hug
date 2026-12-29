@@ -13,6 +13,27 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  test('a pending local feed does not create an edit conflict', () async {
+    if (!Platform.isLinux) return;
+    // The test runner has no sibling service. The first read remains pending
+    // until Process.start fails asynchronously.
+    final client = HttpClient();
+    try {
+      final read = expectLater(
+        fetchReading(Uri.parse('hug-local:/api/sample'), client),
+        throwsA(isA<ProcessException>()),
+      );
+      final reply = await postEntry(Uri.parse('hug-local:/api/record'), {
+        'cents': 33,
+      });
+      expect(reply.message, contains('Entry not sent'));
+      expect(reply.code, 503);
+      await read;
+    } finally {
+      client.close(force: true);
+    }
+  });
+
   test(
     'calendar and clock fields validate local values without normalization',
     () {

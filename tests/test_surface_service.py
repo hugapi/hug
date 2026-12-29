@@ -130,7 +130,19 @@ class LocalRoutes(unittest.TestCase):
         )
         self.assertEqual(result.stderr, b"")
         self.assertNotIn(b"sensitive", result.stdout)
-        return [json.loads(line) for line in result.stdout.splitlines()]
+        lines = result.stdout.splitlines()
+        self.events = [line for line in lines if line in (b"starting", b"ready")]
+        return [json.loads(line) for line in lines if line not in self.events]
+
+    def test_startup_failure_requires_explicit_recovery(self):
+        self.source.write_text(SOURCE + "\nraise SystemExit('sensitive')\n")
+        frames = [["GET", "/api/read", None]] * 3 + [
+            ["POST", "/api/create", {"count": 1}]
+        ]
+        self.assertEqual(self.exchange(frames), [[0, None]] * 4)
+        self.assertEqual(self.events, [b"starting"])
+        self.assertEqual((self.state / "imports").read_text(), "I")
+        self.assertFalse((self.state / "calls").exists())
 
     def test_denial_before_import(self):
         self.assertEqual(
@@ -146,6 +158,7 @@ class LocalRoutes(unittest.TestCase):
             ),
             [[403, None]] * 6,
         )
+        self.assertEqual(self.events, [])
         self.assertFalse((self.state / "imports").exists())
 
     def test_authority_errors_and_one_lifecycle(self):
@@ -179,6 +192,7 @@ class LocalRoutes(unittest.TestCase):
             ],
         )
         self.assertEqual((self.state / "imports").read_text(), "I")
+        self.assertEqual(self.events, [b"starting", b"ready"])
         self.assertEqual((self.state / "calls").read_text(), "CCCC")
         self.assertFalse((self.state / "wrong").exists())
         self.assertFalse(self.state.stat().st_mode & 0o077)
