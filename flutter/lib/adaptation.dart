@@ -53,7 +53,7 @@ class _AdaptationState extends State<_Adaptation> {
   String conversion = '';
   bool requiredOnly = false, busy = false;
   ExplorerData? preview, receipt;
-  String? error;
+  String? error, copyStatus;
   final output = GlobalKey();
   final scroll = ScrollController();
   int revision = 0;
@@ -65,7 +65,67 @@ class _AdaptationState extends State<_Adaptation> {
   String get function => widget.form['name'].split('.').last;
 
   @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_revealFocus);
+  }
+
+  // Traversal can wrap in either direction. Recheck after layout, including
+  // when a narrower viewport moves the same editor below the fold.
+  Future<void> _revealFocus() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !scroll.hasClients) return;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused == null || !focused.mounted) return;
+    // Include the label, border and error message around the editable.
+    final field = focused.findAncestorStateOfType<FormFieldState<String>>();
+    final target = field?.context ?? focused;
+    final viewport = Scrollable.maybeOf(target);
+    if (viewport == null || viewport.position != scroll.position) return;
+    final box = target.findRenderObject() as RenderBox;
+    final top = box
+        .localToGlobal(
+          Offset.zero,
+          ancestor: viewport.context.findRenderObject(),
+        )
+        .dy;
+    final height = scroll.position.viewportDimension;
+    final margin = field == null ? 0.0 : 12.0;
+    if (top < margin || top + box.size.height > height - margin) {
+      Scrollable.ensureVisible(
+        target,
+        alignment: box.size.height > height ? 0 : .35,
+      );
+    }
+  }
+
+  // On web the selectable text already has a keyboard stop. Its enclosing
+  // SelectionArea otherwise takes a second Tab without updating DOM focus.
+  Widget _selectable(String name, String text, {TextStyle? style}) {
+    if (!kIsWeb) return _readable(text, style: style);
+    return Semantics(
+      container: true,
+      child: SelectionArea(
+        focusNode: focus.putIfAbsent(
+          name,
+          () => FocusNode(skipTraversal: true),
+        ),
+        child: Text(text, style: style),
+      ),
+    );
+  }
+
+  Future<void> _copy(String text, {bool command = false}) async {
+    final current = preview ?? receipt;
+    final status = await _requestCopy(text, command: command);
+    if (mounted && current == (preview ?? receipt)) {
+      setState(() => copyStatus = status);
+    }
+  }
+
+  @override
   void dispose() {
+    FocusManager.instance.removeListener(_revealFocus);
     for (final node in focus.values) {
       node.dispose();
     }
@@ -243,6 +303,7 @@ class _AdaptationState extends State<_Adaptation> {
     if (busy) return;
     setState(() {
       busy = true;
+      copyStatus = null;
       typing = null;
       invalid = null;
       // A failed recheck must not leave a previous copy looking current.
@@ -262,8 +323,8 @@ class _AdaptationState extends State<_Adaptation> {
       setState(() {
         busy = false;
         invalid = e;
-        // Rebuild the collapsed section from the current draft before focusing.
-        revision++;
+        // Keep mounted editors and their browser accessibility values intact.
+        if (focus[e.label]?.context?.mounted != true) revision++;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || invalid != e) return;
@@ -367,6 +428,7 @@ class _AdaptationState extends State<_Adaptation> {
 
   void _editChoices() {
     setState(() {
+      copyStatus = null;
       reviewed = _snapshot();
       scroll.jumpTo(0);
       preview = null;
@@ -384,7 +446,16 @@ class _AdaptationState extends State<_Adaptation> {
             ? _editChoices
             : () => Navigator.maybePop(context),
     },
-    child: FocusScope(autofocus: true, child: _page(context)),
+    child: FocusScope(
+      autofocus: true,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) _revealFocus();
+          return false;
+        },
+        child: _page(context),
+      ),
+    ),
   );
 
   Widget _page(BuildContext context) {
@@ -429,6 +500,17 @@ class _AdaptationState extends State<_Adaptation> {
           ],
         ],
       ),
+      bottomNavigationBar: copyStatus == null
+          ? null
+          : SafeArea(
+              child: Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(copyStatus!),
+                ),
+              ),
+            ),
       body: SafeArea(
         child: SingleChildScrollView(
           controller: scroll,
@@ -440,7 +522,8 @@ class _AdaptationState extends State<_Adaptation> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 14,
                 children: [
-                  _readable(
+                  _selectable(
+                    'signature',
                     "${widget.module}.${form['name']}${form['signature']}",
                     style: theme.titleMedium,
                   ),
@@ -654,18 +737,14 @@ class _AdaptationState extends State<_Adaptation> {
                         children: [
                           if (showCommands) ...[
                             TextButton.icon(
-                              onPressed: () => _copyText(
-                                context,
-                                'hug design $saved',
-                                command: true,
-                              ),
+                              onPressed: () =>
+                                  _copy('hug design $saved', command: true),
                               icon: const Icon(Icons.copy),
                               label: const Text('Copy Studio command'),
                             ),
                             if (test != null)
                               TextButton.icon(
-                                onPressed: () =>
-                                    _copyText(context, test, command: true),
+                                onPressed: () => _copy(test, command: true),
                                 icon: const Icon(Icons.copy),
                                 label: const Text('Copy test command'),
                               ),
@@ -680,13 +759,13 @@ class _AdaptationState extends State<_Adaptation> {
                       ),
                     ],
                     if (preview != null) ...[
-                      _readable(preview!['source']),
+                      _selectable('source', preview!['source']),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
                           onPressed: busy
                               ? null
-                              : () => _copyText(context, preview!['source']),
+                              : () => _copy(preview!['source']),
                           icon: const Icon(Icons.copy),
                           label: const Text('Copy Python'),
                         ),

@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
@@ -288,6 +288,95 @@ void main() {
     expect(find.text('Copy Python'), findsOneWidget);
     expect(find.text('Edit choices'), findsOneWidget);
   });
+  testWidgets('Keep the active example visible through resize and Tab wrap', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 812);
+    addTearDown(tester.view.reset);
+    final calls = await open(tester, 'math', 'float');
+    await tap(tester, 'Add a public example');
+    await enter(tester, 'Example inputs', '{"x":');
+    final inputs = find.widgetWithText(TextField, '{"x":');
+    tester.view.physicalSize = const Size(360, 640);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(inputs).focusNode!.hasFocus, isTrue);
+    expect(tester.getRect(inputs).bottom, lessThanOrEqualTo(640));
+    expect(inputs.hitTestable(), findsOneWidget);
+
+    Future<void> tab() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+
+    await tab();
+    await tab();
+    tester.testTextInput.enterText('3');
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(360, 420);
+    await tester.pumpAndSettle();
+    final result = find.widgetWithText(TextField, '3');
+    final active = tester.widget<TextField>(result);
+    expect(active.decoration!.labelText, 'Expected result');
+    expect(active.focusNode!.hasFocus, isTrue);
+    expect(result.hitTestable(), findsOneWidget);
+    expect(tester.getRect(result).bottom, lessThanOrEqualTo(420));
+    await tab();
+    expect(
+      Focus.of(tester.element(find.text('Preview Python'))).hasFocus,
+      isTrue,
+    );
+    final action = find.text('Try library inputs in Objects');
+    for (var i = 0; i < 8 && !Focus.of(tester.element(action)).hasFocus; i++) {
+      await tab();
+    }
+    expect(Focus.of(tester.element(action)).hasFocus, isTrue);
+    expect(action.hitTestable(), findsOneWidget);
+    expect(calls, hasLength(2));
+  });
+
+  testWidgets('Copy feedback leaves keyboard Save visible until activation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 420);
+    addTearDown(tester.view.reset);
+    final calls = await open(tester, 'math', 'float', save: true);
+    await tap(tester, 'Preview Python');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final copy = find.text('Copy Python');
+    Focus.of(tester.element(copy)).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    for (final label in ['Edit choices', 'Save new file']) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final button = find.text(label);
+      expect(Focus.of(tester.element(button)).hasFocus, isTrue);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(button).bottom,
+        lessThan(
+          tester
+              .getRect(find.text('Copy requested. Check the pasted text.'))
+              .top,
+        ),
+      );
+    }
+    expect(calls.map((c) => c['action']), ['open', 'describe', 'adapt']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(calls.last['action'], 'save_adapt');
+  });
+
   testWidgets('Reveal and focus hidden invalid entries before preview', (
     tester,
   ) async {
@@ -319,7 +408,10 @@ void main() {
     await enter(tester, 'Example inputs', '{"x":9}');
     await rejected('Expected result');
     await enter(tester, 'Expected result', 'three');
+    final inputs = find.widgetWithText(TextField, '{"x":9}');
+    final editor = tester.element(inputs);
     await rejected('Expected result');
+    expect(tester.element(inputs), same(editor));
     await enter(tester, 'Expected result', '3.0');
     await tap(tester, 'Preview Python');
     expect(calls.last['example']['expected_json'], '3.0');
