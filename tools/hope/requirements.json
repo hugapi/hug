@@ -1870,7 +1870,7 @@
     "section": "Evidence",
     "area": "Flutter",
     "category": "normative",
-    "description": "Reuse the receiver and require explicit export and approval.",
+    "description": "Reuse the receiver and require explicit export and approval. Show a session approval notice.",
     "source": [
       "flutter/lib/object_workspace.dart"
     ],
@@ -1878,7 +1878,7 @@
     "tests": [
       "flutter/test/object_workspace_test.dart::no implicit approval, reuses the receiver, exports only on request"
     ],
-    "gap": "Widget check only."
+    "gap": "Widget with a simulated workspace. The default runner checks the non-web wording only."
   },
   {
     "id": "330-object-narrow",
@@ -8136,7 +8136,7 @@
     "section": "Trust and packaging",
     "area": "Terminal",
     "category": "normative",
-    "description": "Require a fresh decision after navigation, resizing or changing scope. Reject unintended pointer submission and retain the normal full-size confirmation.",
+    "description": "Require a fresh decision after navigation, resizing or changing scope. Reject unintended pointer submission and show inputs, reference advice and the result name in the full-size confirmation.",
     "source": [
       "python/hug/tui.py"
     ],
@@ -8145,7 +8145,8 @@
       "tests/test_terminal_review.py::SmallReview.test_navigation_does_not_carry_or_accept_consent",
       "tests/test_terminal_review.py::SmallReview.test_resize_restarts_review_clears_answer_and_keeps_once",
       "tests/test_terminal_review.py::SmallReview.test_scope_changes_and_pointer_events_never_submit",
-      "tests/test_terminal_review.py::SmallReview.test_full_size_keeps_checkbox_and_unrelated_dialog_still_refuses"
+      "tests/test_terminal_review.py::SmallReview.test_full_size_keeps_checkbox_and_unrelated_dialog_still_refuses",
+      "tests/test_terminal_review.py::SmallReview.test_normal_dialog_includes_the_inputs_and_reference_advice"
     ],
     "gap": "Simulated curses window and events."
   },
@@ -8787,7 +8788,7 @@
     "section": "Commands and boundaries",
     "area": "Flutter",
     "category": "normative",
-    "description": "Keep keyboard focus and the module query through resizing. Keep Objects, Launcher and the empty result reachable in a narrow pane.",
+    "description": "Keep keyboard focus and the module query through resizing. Keep Objects, Launcher and the empty result reachable in a narrow pane. Expose “No matches” with a status role and matching accessible label.",
     "source": [
       "flutter/lib/explorer.dart"
     ],
@@ -8796,7 +8797,7 @@
       "flutter/test/catalog_width_test.dart::resizing an active catalog preserves keyboard search",
       "flutter/test/catalog_width_test.dart::catalog actions fit a narrow pane inside a wider view"
     ],
-    "gap": "Widget checks with simulated catalog replies."
+    "gap": "Widget semantics with simulated catalog replies. Browser announcements and screen reader output require separate checks."
   },
   {
     "id": "330-catalog-scaling",
@@ -9257,5 +9258,449 @@
       "tests/test_tui.py::TerminalTests.test_denial_and_invalid_input_retain_drafts"
     ],
     "gap": "Simulated terminal session records the sequence of actions."
+  },
+  {
+    "id": "interactive-python-objects-worker-loss",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Report expiry after worker loss and retain completed source for explicit recovery. Discard that source on Stop.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace_recovery.py::InterruptedWorkflow.test_killed_process_then_stop_discards_recovery",
+      "tests/test_workspace_recovery.py::InterruptedWorkflow.test_stop_does_not_keep_a_copy"
+    ],
+    "gap": "Kills an idle worker after two completed operations. No assertion about external effects."
+  },
+  {
+    "id": "python-operation-export-interrupted-source",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "After timeout, withhold full source and offer completed steps on request without restarting the worker. Reject a stale save digest and replay the reviewed file in isolated Python.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace_recovery.py::InterruptedWorkflow.test_timeout_then_explicit_export_without_restarting"
+    ],
+    "gap": "Date and ISO text survive as source only. The interrupted sleep is excluded."
+  },
+  {
+    "id": "interactive-python-objects-terminal-expiry",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Clear terminal bindings, grants, result and pending method on an expired reply without repeating the request.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_expiry_is_structured_and_drops_the_method_and_approval"
+    ],
+    "gap": "Simulated worker reply to a history request."
+  },
+  {
+    "id": "interactive-python-objects-flutter-expiry",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "After an expired method reply, show recovery guidance and remove the selected image and method controls without repeating the invocation.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::worker loss clears the image and pending receiver without replay"
+    ],
+    "gap": "Widget with a simulated expired reply. No live worker or file recovery."
+  },
+  {
+    "id": "interactive-python-objects-limit-guidance",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Explain how to export and reset at operation and source limits. Preserve history after release and allow new calls after reset.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace_limits.py::WorkspaceLimits.test_release_drops_a_result_but_does_not_erase_history",
+      "tests/test_workspace_limits.py::WorkspaceLimits.test_source_budget_diagnostic_preserves_export"
+    ],
+    "gap": "Checks operation count and generated source size, not process memory."
+  },
+  {
+    "id": "interactive-python-objects-builtin-revision",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Reject stale list.append reviews after adding, editing or removing a builtins stub. Invalidate prior session approval even when the original declaration returns.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py",
+      "python/hug/_stdlib.py",
+      "python/hug/_stubs.py",
+      "python/hug/_typeshed/builtins.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_builtin_method_description.py::BuiltinMethodTests.test_fresh_review_after_override_edit_and_removal"
+    ],
+    "gap": "Local override fixture with a preserved modification time."
+  },
+  {
+    "id": "python-operation-export-corrected-method",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Keep a failed leap-day replacement in history, require fresh approval and replay only the successful replacement in the script and function. Include corrected scalar operations in source.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_leap_day_correction_exports_and_runs_as_a_function",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_scalar_corrections"
+    ],
+    "gap": "Isolated replay covers date.replace. Scalar checks cover selected index, rindex and to_bytes calls."
+  },
+  {
+    "id": "python-operation-export-uncertain-effects",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Withhold complete source after a partial update even if a later date correction succeeds. Block full export when failed calls involve mutable inputs, callbacks or uncertain effects.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_prior_partial_update_still_blocks_correction",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_mutable_and_iterator_inputs",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_user_conversion_during_native_replace",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_subclass_override",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_timezone_callback_on_exact_datetime",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_reviewed_codec_lookup_can_change_state_even_with_exact_strings",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_decimal_context_flags",
+      "tests/test_immutable_recovery.py::ImmutableRecovery.test_unknown_effects_on_exact_string"
+    ],
+    "gap": "Selected failure cases only. Receiver type alone cannot establish that a failed call was harmless."
+  },
+  {
+    "id": "python-operation-export-function-prefix",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Require explicit selection of the steps before a failed update for function preview and save. Explain the omitted steps, replay the earlier state and reject a stale revision.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_only_the_reviewed_prefix_can_become_a_function"
+    ],
+    "gap": "Live worker with a partially applied dictionary update. No recovery of a function after process loss."
+  },
+  {
+    "id": "python-operation-export-flutter-prefix",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Allow cancellation before requesting earlier steps. Carry the confirmed choice through function preview and save without another call.",
+    "source": [
+      "flutter/lib/object_workspace.dart",
+      "flutter/lib/workflow_function.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::save before failure needs confirmation and carries the choice through review"
+    ],
+    "gap": "Widget request sequence with simulated replies. No file is written."
+  },
+  {
+    "id": "python-operation-export-required-inputs",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Save named inputs without recorded defaults. Reject a changed choice at save time and run the file in isolated Python with replacement values.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_required_parameters_leave_the_recorded_values_out_of_the_file"
+    ],
+    "gap": "Unselected literals remain in the function. No automatic detection of private values."
+  },
+  {
+    "id": "python-operation-export-flutter-required",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Keep the required-input choice through preview, editing and save. Omit the example expectation from the save request.",
+    "source": [
+      "flutter/lib/object_workspace.dart",
+      "flutter/lib/workflow_function.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::Omit named defaults from both review and save"
+    ],
+    "gap": "Widget request fields only. Source contents are checked separately."
+  },
+  {
+    "id": "python-operation-export-long-text",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Summarize long text in the input list, explain when defaults are unavailable and replace only named occurrences in Python. Enforce input limits for escaped text.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_text.py::WorkflowText.test_long_keyword_document_without_optional_packages",
+      "tests/test_workflow_text.py::WorkflowText.test_only_named_occurrences_are_removed",
+      "tests/test_workflow_text.py::WorkflowText.test_escaped_text_and_input_limits"
+    ],
+    "gap": "Checks options and function drafts. Fixed occurrences can still expose the same text."
+  },
+  {
+    "id": "python-operation-export-replacement-document",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Save a pandas workflow without the original document and check the text result for a second document on seven adapters.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixtures.py",
+      "python/hug/_fixture_examples.py",
+      "python/hug/_example_suite.py",
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_text.py::WorkflowText.test_market_with_a_second_document_on_seven_adapters"
+    ],
+    "gap": "Requires pandas, Flutter support and MCP. Programmatic adapters only. The return projection is text."
+  },
+  {
+    "id": "python-operation-export-numeric-returns",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Generate explicit finite float and exact integer returns. Reject nonfinite floats, fractional integer inputs, booleans, strings and complex values.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_numbers.py::WorkflowNumbers.test_float_is_finite_and_explicit",
+      "tests/test_workflow_numbers.py::WorkflowNumbers.test_integer_uses_exact_index_without_int_or_truth_testing",
+      "tests/test_workflow_numbers.py::WorkflowNumbers.test_no_parsing_truth_or_complex_conversion"
+    ],
+    "gap": "Runs saved functions in process. The draft calls for explicit conversions without prescribing these numeric formats."
+  },
+  {
+    "id": "python-operation-export-numpy-returns",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Preserve a raw NumPy mean by identity and convert selected mean and sum results to Python float and int. Reject NumPy booleans, complex values and arrays for both conversions.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_numbers.py::WorkflowNumbers.test_scientific_scalars_and_unchanged_raw"
+    ],
+    "gap": "Requires NumPy. Supplies values to saved functions in process without adapter serialization."
+  },
+  {
+    "id": "python-operation-export-async-loop",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Run a saved async workflow with an edited input. Inside an active loop, decline before calling asyncio.sleep and show how to run the function in a thread.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_adapt.py",
+      "python/hug/_flutter_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_async_workflows.py::SavedAsyncWorkflow.test_fresh_python_reuses_the_edited_value",
+      "tests/test_async_workflows.py::SavedAsyncWorkflow.test_running_loop_refused_before_creating_a_coroutine"
+    ],
+    "gap": "Isolated Python replay of asyncio.sleep followed by upper. No general event loop compatibility claim."
+  },
+  {
+    "id": "336-editor-cues",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "example",
+    "description": "Keep the draft and complete Clear and Apply shortcuts across resize. Support clearing and applying at 30 columns and show Sign in without revealing masked input.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_narrow_cues.py::NarrowCueTests.test_resize_keeps_draft_and_complete_shortcuts_until_escape",
+      "tests/test_tui_narrow_cues.py::NarrowCueTests.test_clear_and_apply_at_minimum_width",
+      "tests/test_tui_narrow_cues.py::NarrowCueTests.test_masked_input_names_sign_in_instead_of_apply"
+    ],
+    "gap": "Simulated curses window from 30 to 80 columns. No authentication attempt."
+  },
+  {
+    "id": "328-image-choice",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Flutter",
+    "category": "example",
+    "description": "At 320 logical pixels wide, explain saving an image and the pixel conversion before preview. Send the image choice with no JSON inputs on preview.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Image choices distinguish live work from returned data"
+    ],
+    "gap": "Widget with a simulated bridge. Checks text and requests, not image processing or file output."
+  },
+  {
+    "id": "328-record-evidence",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Discovery",
+    "category": "example",
+    "description": "Use declared field order and integer controls for difflib.Match. Reject a missing field and decline constructor inference for defaulted, shadowed or non-bundled declarations.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_typeshed/difflib.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_family.py::NamedTupleForms.test_match_uses_declared_order_and_integer_controls",
+      "tests/test_stdlib_family.py::NamedTupleForms.test_no_guess_for_defaults_shadowing_or_other_stubs"
+    ],
+    "gap": "Bundled NamedTuple example and synthetic declarations. No general subclass inference."
+  },
+  {
+    "id": "328-record-controls",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Discovery",
+    "category": "example",
+    "description": "Convert token positions, decimal digits and argument defaults to tuples. Preserve nullable argument fields and report malformed inputs by field.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_typeshed/tokenize.pyi",
+      "python/hug/_typeshed/decimal.pyi",
+      "python/hug/_typeshed/inspect.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_family.py::NamedTupleForms.test_token_operator_and_bad_position",
+      "tests/test_stdlib_family.py::NamedTupleForms.test_decimal_parts",
+      "tests/test_stdlib_family.py::NamedTupleForms.test_argument_records_preserve_null_and_data"
+    ],
+    "gap": "Installed explorer requests for TokenInfo, DecimalTuple and three inspect records. No rendered controls."
+  },
+  {
+    "id": "328-record-authority",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Discovery",
+    "category": "example",
+    "description": "Show the inspect.Attribute signature but refuse execution before calling the worker. Keep inspect.getargvalues and tokenize.open outside the permitted set.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_explorer.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_typeshed/inspect.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_family.py::NamedTupleForms.test_declared_record_does_not_authorize_execution"
+    ],
+    "gap": "Mocked worker boundary for Attribute. The other two checks inspect eligibility only."
+  },
+  {
+    "id": "328-builtin-selection",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Discovery",
+    "category": "example",
+    "description": "Match selected built-in method descriptions to the full catalog. Exclude a missing method and str.maketrans from instance method selection.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stubs.py",
+      "python/hug/_type_evidence.py",
+      "python/hug/_typeshed/builtins.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_builtin_method_description.py::BuiltinMethodTests.test_selected_declarations_match_catalog"
+    ],
+    "gap": "Five matching declarations in builtins. Does not measure catalog performance."
   }
 ]
