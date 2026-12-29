@@ -2010,7 +2010,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Semantics(
+                      // Flutter web announces the live node's own label.
+                      // Replace the nested label without disabling selection.
+                      container: kIsWeb,
                       liveRegion: true,
+                      label: kIsWeb ? error : null,
+                      excludeSemantics: kIsWeb,
                       child: _readable(
                         error!,
                         style: TextStyle(

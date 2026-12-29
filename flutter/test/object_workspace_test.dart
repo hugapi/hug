@@ -229,6 +229,48 @@ void main() {
     await tap(tester, 'Review and run');
   }
 
+  testWidgets('workspace validation exposes one selectable live error', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Cancel');
+    final target = find.byType(TextField).first;
+    await tester.enterText(target, 'invalid');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Load inputs');
+
+    const message = 'Enter a module and callable, such as PIL.Image.new.';
+    final error = find.text(message);
+    expect(error, findsOneWidget);
+    final announcement = kIsWeb ? find.bySemanticsLabel(message) : error;
+    final node = tester.getSemantics(announcement);
+    expect(
+      node,
+      isSemantics(
+        isLiveRegion: true,
+        label: kIsWeb ? message : null,
+        value: kIsWeb ? null : message,
+      ),
+    );
+    if (kIsWeb) {
+      expect(
+        find.ancestor(of: error, matching: find.byType(SelectionArea)),
+        findsOneWidget,
+      );
+    }
+
+    await tester.binding.setSurfaceSize(const Size(700, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(announcement).id, node.id);
+
+    await tester.enterText(target, 'operator.getitem');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Load inputs');
+    expect(error, findsNothing);
+    expect(requests.last['op'], 'describe');
+  });
+
   testWidgets('workspace drafts survive cancellation without autofill copies', (
     tester,
   ) async {
