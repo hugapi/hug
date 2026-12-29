@@ -169,6 +169,30 @@ def pay(amount:int)->int:
         self.assertTrue((self.root / "closed").exists())
 
     @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_multiple_converter_corrections(self):
+        self.script.write_text("""import atexit
+from pathlib import Path
+import hug
+atexit.register(Path("closed").touch)
+@hug.type(error_text="Enter a number.")
+def number(value):
+    return int(value)
+@hug.mcp()
+def total(a: number, b: number) -> int:
+    return a + b
+""")
+
+        async def exercise():
+            async with self.session(".") as client:
+                reply = await client.call_tool("total", {"a": "bad", "b": "bad"})
+                self.assertTrue(reply.isError)
+                self.assertEqual(
+                    reply.content[0].text, "a: Enter a number. b: Enter a number."
+                )
+
+        asyncio.run(exercise())
+
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
     def test_scalar_lists(self):
         self.script.write_text("""import atexit
 from pathlib import Path

@@ -458,7 +458,8 @@ def _cli_matches(proc, case, name):
             return False
         diagnostics = stderr[len(header) :]
         if error["code"] == "input_error":
-            return diagnostics.startswith(f"{error['field']} (input_error): ")
+            correction = f"{header}{error['field']} (input_error): "
+            return any(line.startswith(correction) for line in stderr.splitlines())
         return any(line.startswith(prefix) for line in diagnostics.splitlines())
     if proc.returncode or not proc.stdout.endswith("\n"):
         return False

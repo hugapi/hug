@@ -86,7 +86,12 @@ def _invoke(types, plan, arguments):
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
         return error(
-            " ".join(item["message"] for item in reply["errors"])
+            " ".join(
+                f"{item['field']}: {item['message']}"
+                if reply["status"] == "correction" and len(reply["errors"]) > 1
+                else item["message"]
+                for item in reply["errors"]
+            )
             or "Invalid arguments."
         )
     except (Exception, SystemExit):  # noqa: BLE001 - withhold application exception text

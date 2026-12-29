@@ -20,6 +20,50 @@ import hug
 
 
 class Managed(unittest.TestCase):
+    def test_converter_message_fallback_and_cleanup(self):
+        seen = []
+        for unsafe in ("line\nbreak", " ", "x" * 513, "\x1b"):
+            app = hug.Group()
+            seen.clear()
+
+            class Resource:
+                def cleanup(self, exception):
+                    seen.append(exception)
+
+            @hug.directive()
+            def resource():
+                return Resource()
+
+            @hug.type(exception_handlers={ValueError: unsafe})
+            def invalid(value):
+                raise ValueError(value)
+
+            @hug.type(
+                error_text="Choose a size.",
+                exception_handlers={
+                    ValueError: lambda value: ValueError("private " + value)
+                },
+            )
+            def rewrite(value):
+                raise ValueError(value)
+
+            @app.get("/submit")
+            def submit(a: invalid, b: rewrite, db: resource):
+                self.fail("handler ran")
+
+            with hug.TestClient(app, legacy_http=True) as client:
+                response = client.get("/submit?a=q&b=q")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"errors": {"a": "Invalid value.", "b": "Choose a size."}},
+                )
+            self.assertEqual(len(seen), 1)
+            self.assertIsInstance(seen[0], hug.InputError)
+            self.assertEqual((seen[0].field, seen[0].message), ("a", "Invalid value."))
+            with self.assertRaisesRegex(ValueError, "private q"):
+                rewrite("q")
+
     def test_multiple_codec_corrections(self):
         app = hug.Group()
         events = []

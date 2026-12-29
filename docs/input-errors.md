@@ -50,6 +50,13 @@ per field. Independent wire converters run once each, so keep them free of
 side effects. The handler never runs on failure. An undeclared converter
 exception gives the caller `Invalid value.` Keep private data out of
 declared strings. The same message limits apply to every correction.
+If a rewrite returns an exception or its text fails the limits, Hug uses a
+safe `error_text=` on the converter when available. Otherwise it returns
+`Invalid value.` Direct calls to the converter keep the original rewrite.
+
+CLI fixtures can check any failing field. MCP names each field when several
+need correction. A directive cleanup hook can still read the first correction
+through `exception.field` and `exception.message` on `hug.InputError`.
 
 Native binding can reject a request before these converters run. Providers,
 reference checks and explicit exception propagation retain their first-error

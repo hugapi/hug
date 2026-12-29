@@ -12,7 +12,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from ._errors import Busy, InputError, _Corrections
+from ._errors import Busy, InputError, _Corrections, _safe_message
 from ._invariants import (
     Duration,
     PreconditionError,
@@ -379,7 +379,11 @@ def _fields(
                     from .types import _conversion_message
 
                     message = _conversion_message(error)
-                    raise InputError(key, message or "Invalid value.") from None
+                    if not _safe_message(message):
+                        message = getattr(hint, "__hug_error_text__", None)
+                    if not _safe_message(message):
+                        message = "Invalid value."
+                    raise InputError(key, message) from None
 
             parse.__hug_schema__ = schema_for(annotation)
             converters[name] = parse
