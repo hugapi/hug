@@ -85,7 +85,9 @@ hooks. Give these routes their own module and explicit providers so that
 permission and cleanup cover their full lifetime. A subclass overriding
 a converter with contextual items must accept and forward `context=`.
 Local converters propagate context through list, tuple, set and dictionary
-annotations used with `extend=` as well. Use `requires=` or a provider for explicit authorization. Keep application exceptions
+annotations used with `extend=` as well. HTTP dataclass fields and rows
+share that request’s context. A failed conversion names the field, for
+example `main.units` or `others[1].units`. Use `requires=` or a provider for explicit authorization. Keep application exceptions
 private and use `error_text=` for public validation messages.
 
 ## Port a module
