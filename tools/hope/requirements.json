@@ -3895,7 +3895,7 @@
       "browser_tests/test_static_sites.py::Websites.test_template_round_trip",
       "browser_tests/test_static_sites.py::Websites.test_hybrid_submission"
     ],
-    "gap": "Chromium with installed Studio. No native export parity claim."
+    "gap": "This trace covers Chromium. Native Flutter has a separate installed desktop rehearsal."
   },
   {
     "id": "308-assets",

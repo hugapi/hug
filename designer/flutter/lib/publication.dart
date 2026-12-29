@@ -104,6 +104,7 @@ class _PublicationState extends State<Publication> {
           const SizedBox(height: 16),
           for (final row in rows)
             Card(
+              semanticContainer: false,
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(

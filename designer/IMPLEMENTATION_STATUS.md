@@ -1,14 +1,5 @@
 # hug studio evidence
 
-## Website workspace
-
-Use `hug design . --site` with the matching installed core and Studio
-wheels. The browser tests in ../browser_tests/test_static_sites.py cover
-literal components, a handwritten template, preserved source, stale
-saves, reopen, inert preview and deliberate export. This command opens
-a separate local browser workspace. The native Flutter editor retains
-its existing scoped CSS preview. Native export is still open.
-
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 
@@ -203,6 +194,20 @@ not measure human understanding or certify deployment readiness.
 | --- | --- |
 | hug | `7a4e32822d20081fec2ecdd7645c5cab2ad9f7bfc5a3104d1f06b94cc6d5ec02` |
 | hug studio | `da189d615682353fb0c5d9e1338b7d189485a8e66991b57355278ce6c68546b6` |
+
+## Website workspace
+
+Use `hug design . --site` with the matching installed core and Studio
+wheels. The browser tests in ../browser_tests/test_static_sites.py cover
+literal components, a handwritten template, preserved source, stale
+saves, reopen, inert preview and deliberate export. This command opens
+a separate local browser workspace. With the Flutter wheel, add `--native`
+for the same site operations over private desktop pipes. The widget test
+in flutter/test/publication_test.dart checks trust reset and stale feedback.
+Run `/usr/bin/python3 -IB designer/flutter/rehearse_publication_native.py "$(command -v hug)"`
+from the repository root with a home-backed TMPDIR and an installed
+Flutter Studio wheel. It starts a private compositor and accessibility bus.
+The existing scoped CSS preview remains a distinct operation.
 
 ## Shared site appearance and author-owned apps
 

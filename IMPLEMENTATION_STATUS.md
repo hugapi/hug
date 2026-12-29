@@ -1,20 +1,5 @@
 # Implementation status
 
-## Website publication · local development
-
-[Static and hybrid websites](docs/static-sites.md) extend HOPE 308 with
-a [draft publication contract](https://github.com/hugapi/HOPE/blob/1e9621d01b78f756ce75d52ea30ae79bcde0ec93/drafts/HOPE-9999--Static-and-Hybrid-Websites.md).
-Use the installed sites extra and the matching Studio wheel. The three
-static-sites requirements in tools/hope/requirements.json map to
-tests/test_static_sites.py and browser_tests/test_static_sites.py.
-On Linux, the wheel exported Low Tide, finite Markdown posts and website/
-with the offline manual. Chromium exercised narrow and desktop layouts,
-keyboard navigation, search without networking, mixed HTTP and local
-Studio export. Guarded account access and POST dispatch are exercised
-separately from static rendering. Inert analysis cannot establish the
-purity of arbitrary Python. Keep the local server off public networks.
-Native Studio export and Windows atomic replacement remain open.
-
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and
 draft HOPE are candidates for review. Approval remains in trusted Python.
@@ -348,6 +333,23 @@ for platform scope and the builds used.
 | 331 | M1–7 progressive complexity | Verify the next useful change and the reverse path, starting with the untyped greeting. |
 | 332 | M2–7 first-class invariants | Trace actual enforcement from declaration through validation, result and commit. |
 | 333 | M1–7 [visual application authoring](STUDIO_GOAL.md) | Open. Automatic result rendering alone does not verify editable target variants, scoped Run or a round trip from a blank canvas. |
+
+## Website publication · local development
+
+[Static and hybrid websites](docs/static-sites.md) extend HOPE 308 with
+a [draft publication contract](https://github.com/hugapi/HOPE/blob/1e9621d01b78f756ce75d52ea30ae79bcde0ec93/drafts/HOPE-9999--Static-and-Hybrid-Websites.md).
+Use the installed sites extra and the matching Studio wheel. The three
+static-sites requirements in tools/hope/requirements.json map to
+tests/test_static_sites.py and browser_tests/test_static_sites.py.
+On Linux, the wheel exported Low Tide, finite Markdown posts and website/
+with the offline manual. Chromium exercised narrow and desktop layouts,
+keyboard navigation, search without networking, mixed HTTP and local
+Studio export. Guarded account access and POST dispatch are exercised
+separately from static rendering. Inert analysis cannot establish the
+purity of arbitrary Python. Keep the local server off public networks.
+The Flutter Studio wheel includes a native publication workflow. Run
+designer/flutter/rehearse_publication_native.py on a private Linux display
+to exercise the installed editor. Windows atomic replacement remains open.
 
 ## Evidence log
 
