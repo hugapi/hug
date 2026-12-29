@@ -1,0 +1,80 @@
+diff --git a/designer/flutter/lib/main.dart b/designer/flutter/lib/main.dart
+index f1029491..ba1edeb5 100644
+--- a/designer/flutter/lib/main.dart
++++ b/designer/flutter/lib/main.dart
+@@ -1,6 +1,7 @@
+ import 'dart:async';
+ import 'dart:convert';
+
++import 'package:flutter/foundation.dart' show kIsWeb;
+ import 'package:flutter/semantics.dart';
+ import 'package:flutter/services.dart';
+ import 'package:material_ui/material_ui.dart';
+@@ -566,14 +567,22 @@ class _EditorState extends State<Editor> {
+                 IconButton(
+                   tooltip: 'Move $name up',
+                   onPressed: busy || index == 0 ? null : () => move(index, -1),
+-                  icon: const Icon(Icons.arrow_upward, size: 18),
++                  icon: Icon(
++                    Icons.arrow_upward,
++                    size: 18,
++                    semanticLabel: kIsWeb ? null : 'Move $name up',
++                  ),
+                 ),
+                 IconButton(
+                   tooltip: 'Move $name down',
+                   onPressed: busy || index == names.length - 1
+                       ? null
+                       : () => move(index, 1),
+-                  icon: const Icon(Icons.arrow_downward, size: 18),
++                  icon: Icon(
++                    Icons.arrow_downward,
++                    size: 18,
++                    semanticLabel: kIsWeb ? null : 'Move $name down',
++                  ),
+                 ),
+               ],
+             ),
+diff --git a/designer/flutter/test/editor_test.dart b/designer/flutter/test/editor_test.dart
+index aaf658be..d430f5e7 100644
+--- a/designer/flutter/test/editor_test.dart
++++ b/designer/flutter/test/editor_test.dart
+@@ -127,6 +127,38 @@ Future<void> _review(WidgetTester tester) async {
+ }
+
+ void main() {
++  testWidgets(
++    'Field ordering buttons name the field and direction after a move',
++    (tester) async {
++      final session = await _open(tester);
++
++      void checkOrder(String first, String last) {
++        for (final (label, enabled) in [
++          ('Move $first up', false),
++          ('Move $first down', true),
++          ('Move $last up', true),
++          ('Move $last down', false),
++        ]) {
++          expect(
++            tester.getSemantics(find.byTooltip(label)),
++            isSemantics(
++              label: label,
++              isButton: true,
++              isEnabled: enabled,
++              hasTapAction: enabled,
++            ),
++          );
++        }
++      }
++
++      checkOrder('weight', 'express');
++      await tester.tap(find.bySemanticsLabel('Move weight down'));
++      await tester.pumpAndSettle();
++      checkOrder('express', 'weight');
++      expect(session.operations, ['project', 'open']);
++    },
++  );
++
+   testWidgets(
+     'A helper before two pages opens the page picker, while explicit helper selection stays put',
+     (t) async {
