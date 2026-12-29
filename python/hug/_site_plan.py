@@ -279,9 +279,9 @@ def declarations(body):
                     declarative = False
             else:
                 declarative = False
-        elif isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant) or (
-            isinstance(item, ast.Expr)
-            and isinstance(item.value, ast.Call)
+        elif isinstance(item, ast.Expr) and (
+            isinstance(item.value, ast.Constant)
+            or isinstance(item.value, ast.Call)
             and ast.unparse(item.value.func) in ("hug.site", "hug.assets")
         ):
             continue
