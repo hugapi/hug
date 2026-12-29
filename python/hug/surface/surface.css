@@ -158,7 +158,6 @@ article > input {
   padding-left: 0;
 }
 .notebook textarea {
-  min-height: 24vh;
   resize: vertical;
   background: transparent;
 }
@@ -196,7 +195,7 @@ input,
 textarea {
   border-color: #75736f;
 }
-textarea,
+.notebook textarea,
 .preview {
   min-height: 40vh;
   max-width: 70ch;
@@ -211,7 +210,7 @@ textarea,
   .tools button {
     padding-inline: 10px;
   }
-  textarea,
+  .notebook textarea,
   .preview {
     min-height: 27vh;
   }

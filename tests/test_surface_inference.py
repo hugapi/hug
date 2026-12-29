@@ -22,6 +22,12 @@ def plain(message): pass
 def hidden(item:str, _private:str): pass
 def secret(password:str="HIDDEN"): pass
 def unsafe(value:bytes): pass
+from typing import Annotated
+import hug
+def timed(n:Annotated[int,hug.Duration("minutes")]): pass
+def counted(n:Annotated[int,hug.Range(ge=1,le=5)]): pass
+def nonempty(n:Annotated[str,hug.NonEmpty()]): pass
+def notes(n:Annotated[str,hug.TextArea(rows=5)]): pass
 '''
 SETTINGS = """[print_run]
 title = "Estimate"
@@ -103,6 +109,17 @@ class FormProjection(unittest.TestCase):
         facts["presentation"]["order"]["value"].pop()
         with self.assertRaises(ValueError):
             from_inspection(facts)
+
+    def test_rules_are_preserved_or_refused_by_both_paths(self):
+        for name in ("hidden", "timed", "counted", "nonempty"):
+            with self.subTest(name=name):
+                self.assertNotEqual(self.inspect(name, "--surface").returncode, 0)
+                raw = self.inspect(name, "--json", "--presentation").stdout
+                self.assertNotIn('"_private"', raw)
+                with self.assertRaises(ValueError):
+                    inferred(json.loads(raw), action="/api/sample")
+        model = json.loads(self.inspect("notes", "--surface").stdout)
+        self.assertEqual(model["root"]["children"][1]["fields"][0]["rows"], 5)
 
     def test_overrides_cannot_change_binding_or_route(self):
         base = json.loads(self.inspect("print_run", "--surface").stdout)

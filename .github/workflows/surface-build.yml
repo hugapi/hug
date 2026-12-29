@@ -65,6 +65,19 @@ jobs:
           if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
           hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial "${options[@]}"
           python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"
+      - name: Rehearse source projection, Studio and the independent client
+        if: matrix.target == 'web'
+        shell: bash
+        run: |
+          python -m pip install ./designer ./examples/unique/plugins playwright starlette uvicorn pexpect
+          python -m playwright install --with-deps chromium
+          python -I -m unittest discover -s tests -p test_surface_inference.py
+          python -I -m unittest discover -s designer/tests -p test_surface_session.py
+          root=$PWD
+          cd "$(mktemp -d)"
+          python -I "$root/browser_tests/unique_projection.py" capture
+          python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"
+          python "$root/browser_tests/unique_progression.py" "$root/examples/unique/ledger"
       - name: Verify an ephemeral Android signature without publishing
         if: matrix.target == 'android'
         shell: bash

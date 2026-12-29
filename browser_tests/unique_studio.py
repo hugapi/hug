@@ -45,9 +45,9 @@ def check(page, root):
             page.get_by_label("hint · record.label", exact=True).fill(
                 "Include the client"
             )
-            page.get_by_label("control · record.label", exact=True).select_option(
-                "textarea"
-            )
+            page.get_by_role(
+                "combobox", name="control · record.label", exact=True
+            ).select_option("textarea")
             page.get_by_label("icon", exact=True).fill("leaf")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_label("gap", exact=True).press("Enter")

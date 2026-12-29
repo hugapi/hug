@@ -109,6 +109,7 @@ def exercise(root, output):
             page.get_by_label("Price").press("Enter")
             assert not posts
             assert page.get_by_label("Project").get_attribute("rows") == "3"
+            assert page.get_by_label("Project").bounding_box()["height"] < 140
             page.screenshot(path=output / "preview.png", full_page=True)
         # Only this explicit step binds the handler. The source function is unchanged.
         routes = hug.Group()

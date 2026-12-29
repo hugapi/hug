@@ -1,5 +1,6 @@
 """Explicit, public client data. Reading a document never imports its author."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -363,12 +364,19 @@ def load(path):
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError("Choose a regular document")
-    model = validate(json.loads(path.read_text(encoding="utf-8")))
+    source = path.read_bytes()
+    model = validate(json.loads(source))
     style = path.with_suffix(".style.json")
     if style.is_symlink():
         raise ValueError("Choose a regular style file")
     if style.exists():
-        apply_style(model, json.loads(style.read_text(encoding="utf-8")))
+        settings = json.loads(style.read_text(encoding="utf-8"))
+        changed = (
+            isinstance(settings, dict)
+            and "base" in settings
+            and settings["base"] != hashlib.sha256(source).hexdigest()
+        )
+        apply_style(model, settings, stale_controls=[] if changed else None)
     return model
 
 
@@ -401,7 +409,7 @@ def named_fields(model):
     return fields
 
 
-def _style_fields(model, changes):
+def _style_fields(model, changes, stale_controls):
     if not isinstance(changes, dict):
         raise TypeError("Use a mapping of named field settings")
     fields = named_fields(model)
@@ -427,13 +435,16 @@ def _style_fields(model, changes):
             continue
         field = fields[key]
         if control and field["type"] != "str":
-            raise ValueError("Only text fields may switch to a text area")
+            if stale_controls is None:
+                raise ValueError("Only text fields may switch to a text area")
+            stale_controls.append(key)
+            options = {k: v for k, v in options.items() if k != "control"}
         if control == "text":
             field.pop("rows", None)
         field.update(options)
 
 
-def apply_style(model, style):
+def apply_style(model, style, *, stale_controls=None):
     if (
         not isinstance(style, dict)
         or not {"tokens", "version"}
@@ -459,7 +470,7 @@ def apply_style(model, style):
     for key, item in named_layouts(model).items():
         if key in overrides:
             item["kind"] = overrides[key]
-    _style_fields(model, style.get("fields", {}))
+    _style_fields(model, style.get("fields", {}), stale_controls)
     model["root"]["kind"] = layout
     if not isinstance(style["tokens"], dict):
         raise TypeError("Expected design tokens")

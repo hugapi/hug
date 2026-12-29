@@ -27,6 +27,9 @@ pub fn project(facts: &Value) -> Result<Value, String> {
     if facts["version"] != 1 || facts["evidence"] != "source" || facts["public"] != true {
         return Err(INVALID.into());
     }
+    if facts["requires_private_input"] == true {
+        return Err(crate::PRIVATE_INPUT_GUIDANCE.into());
+    }
     let function = identifier(&facts["name"])?;
     let presentation = &facts["presentation"];
     let button = caption(&presentation["button"])?;
@@ -49,6 +52,19 @@ pub fn project(facts: &Value) -> Result<Value, String> {
         let name = identifier(name)?;
         let field = fields.remove(name).ok_or(INVALID)?;
         let style = &presentation["fields"][name];
+        if !field["bounds"].is_null()
+            || !field["duration_unit"].is_null()
+            || field["validation"]
+                .as_str()
+                .is_some_and(|rule| rule != "plain")
+            || field["choices"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        {
+            return Err(
+                "Use an explicit interface for bounds, units, validation rules or choices.".into(),
+            );
+        }
         let required = field["required"].as_bool().ok_or(INVALID)?;
         let rows = &style["rows"]["value"];
         let (kind, control) = match (field["type"].as_str(), field["control"].as_str()) {

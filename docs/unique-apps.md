@@ -136,21 +136,27 @@ hug build . --platform web --output ../preview
 
 Inspection needs no Python interpreter. It projects the named public
 function, title, button, field order, labels, hints and text rows. It
-supports text, integers, floats and booleans. The CLI refuses required
-private inputs. No route is inferred. Use
+supports text, integers, floats and booleans. Both paths refuse required
+private inputs with current inspection evidence. Regenerate older inspection
+JSON before use. Bounds, duration units, choices and non-plain validation
+need an explicit interface. A TextArea annotation supplies the row count
+unless presentation settings override it. No route is inferred. Use
 `hug.surface.from_inspection(facts)` on the parsed output of
 `hug inspect app.py:record --presentation --json` for the same document.
 To compose just the form in Python, call
 `hug.surface.inferred(facts, action="/api/record")` only after defining the
 same-origin endpoint and its validation and authorization. Native builds
-require a separate appId and accept disconnected forms for preview only.
+require a separate appId and a lowercase letters-only name (change
+`print-run` to `printrun`). They accept disconnected forms for preview only.
 Run `python -I browser_tests/unique_projection.py "$TMPDIR/projection-images"`
 to check field values, omission of blanks and server rejection over ASGI.
 
 Studio field overrides use the form key and parameter, such as
 `record.label`. Edit a label or hint and switch text to multiline input.
 Changing a field's binding, type, required flag or action requires editing
-the base. Keep keys stable when regenerating a document.
+the base. Keep keys stable when regenerating a document. After a change
+from text to number, Studio ignores the incompatible saved text control
+and warns. Choose Inherit to clear it before saving. Labels remain intact.
 
 For a row or column root run `hug design surface.json` from its directory
 with the matching Linux Flutter Studio wheel. Ctrl+S reviews the draft.

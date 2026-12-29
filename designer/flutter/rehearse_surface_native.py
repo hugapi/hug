@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -47,8 +48,15 @@ def main():
         def tap(label):
             ui.tap("button", label)
 
+        def set_paper(value):
+            # Wait for Flutter's reveal animation before AT-SPI replaces text.
+            ui.tap("text", "paper")
+            wait(lambda: ui.focused("paper"), "Focus paper token")
+            time.sleep(0.5)
+            ui.enter("paper", value)
+
         def review(color):
-            ui.enter("paper", color)
+            set_paper(color)
             tap("Review changes")
             wait(lambda: visible("Check the diff"), "Missing review")
 
@@ -82,11 +90,12 @@ def main():
             review("#234567")
             tap("Save")
             wait(sidecar.exists, "No second save")
+        wait(lambda: not list(ui.nodes()), "Close first editor")
         before = sidecar.read_bytes()
         assert source.read_bytes() == document
         with running(launcher, "design", "--native", "surface.json"):
             wait(lambda: ui.value("paper") == "#234567", "Reopen lost value")
-            ui.enter("paper", "invalid")
+            set_paper("invalid")
             tap("Review changes")
             wait(lambda: visible("six-digit"), "Missing token error")
             assert ui.value("paper") == "invalid"

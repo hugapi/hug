@@ -1300,13 +1300,21 @@ fn dispatch() -> Result<u8, String> {
         }
         if presentation {
             output["presentation"] = design::explain(&source::selected_text(&s))?;
+            if s.requires_private_input {
+                output["requires_private_input"] = true.into();
+            }
+            for field in &s.fields {
+                if let Some(rows) = field.rows {
+                    let settings = &mut output["presentation"]["fields"][&field.name];
+                    if settings["rows"]["value"].is_null() {
+                        settings["rows"] = serde_json::json!({"value":rows,"source":"annotation"});
+                    }
+                }
+            }
         }
         output["target"] = label.into();
         output["version"] = 1.into();
         if surface {
-            if s.requires_private_input {
-                return Err(source::PRIVATE_INPUT_GUIDANCE.into());
-            }
             let doc = source::surface::project(&output)?;
             writeln!(io::stdout().lock(), "{doc:#}")
                 .map_err(|err| format!("Cannot write the surface document: {err}"))?;

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hug.surface import VERSION, document, node, save
+from hug.surface import VERSION, document, load, node, save
 
 from hug_studio.session import StudioError
 from hug_studio.surface import Session
@@ -64,3 +64,43 @@ class SurfaceSession(unittest.TestCase):
         with self.assertRaisesRegex(StudioError, "changed"):
             self.call("surface_save", ticket=ticket)
         self.assertEqual(self.session.path.read_text(), other)
+
+    def test_type_change_can_be_repaired_without_losing_labels(self):
+        root = self.session.path.parent
+        source = root / "surface.json"
+        field = {
+            "name": "memo",
+            "type": "str",
+            "control": "text",
+            "required": True,
+            "label": "Memo",
+        }
+        form = node("form", key="record", action=None, fields=[field], button="Review")
+        model = document("test", "Test", node("column", form))
+        save(model, source)
+        editor = Session(root)
+        style = editor.review()["style"]
+        style["fields"] = {"record.memo": {"control": "textarea", "label": "Reference"}}
+        editor.save(editor.review(style)["ticket"])
+        model["root"]["children"][0]["fields"][0].update(type="int", control="number")
+        save(model, source)
+        original = source.read_bytes()
+        editor = Session(root)
+        projection = editor.review()
+        self.assertIn("Incompatible controls", projection["warning"])
+        self.assertEqual(projection["model"], load(source))
+        self.assertEqual(
+            load(source)["root"]["children"][0]["fields"][0]["control"], "number"
+        )
+        style = projection["style"]
+        with self.assertRaisesRegex(ValueError, "Only text"):
+            editor.review(style)
+        del style["fields"]["record.memo"]["control"]
+        saved = editor.save(editor.review(style)["ticket"])
+        self.assertFalse(saved["warning"])
+        self.assertEqual(
+            load(source)["root"]["children"][0]["fields"][0]["label"], "Reference"
+        )
+        restored = editor.save(editor.review(undo=True)["ticket"])
+        self.assertIn("Incompatible controls", restored["warning"])
+        self.assertEqual(original, source.read_bytes())

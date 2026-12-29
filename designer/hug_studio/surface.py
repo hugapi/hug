@@ -87,9 +87,20 @@ class Session:
             for key, field in named_fields(model).items()
         }
         inherited_tokens = model["tokens"].copy()
-        apply_style(model, settings)
+        ignored = []
+        changed = isinstance(settings, dict) and settings.get("base", base) != base
+        apply_style(
+            model,
+            settings,
+            stale_controls=ignored if changed and style is None else None,
+        )
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
         warnings = []
+        if ignored:
+            warnings.append(
+                "Incompatible controls ignored. Choose inherit before saving: "
+                + ", ".join(ignored)
+            )
         stale_fields = sorted(set(settings.get("fields", {})) - set(field_defaults))
         if stale_fields:
             warnings.append(
