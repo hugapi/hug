@@ -58,6 +58,10 @@ def _shape(annotation, include, *, for_openapi=False):
         remaining -= 1
         if len(parents) > 32 or len(types) >= 4096 or (for_openapi and remaining < 0):
             return None, {}
+        if is_schema(hint):
+            _selection(hint, selected)
+            schema, _ = plan(hint, output=True)
+            return ("list[record]" if hint.many else "record"), schema
         origin, args = get_origin(hint), get_args(hint)
         if origin is Annotated:
             rule = bounds(args[0], args[1:], "result")

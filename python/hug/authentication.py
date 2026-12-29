@@ -86,8 +86,9 @@ def _auth(scheme, verify_user):
                 args = (name, password)
             else:
                 args = (token,)
-        if context_parameter is not None and list(parameters).index("context") >= len(
-            args
+        if context_parameter is not None and (
+            context_parameter.kind is inspect.Parameter.KEYWORD_ONLY
+            or list(parameters).index("context") >= len(args)
         ):
             user = verify_user(*args, context=kwargs.get("context"))
         else:

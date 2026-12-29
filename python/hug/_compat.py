@@ -86,8 +86,12 @@ def extend_api(*, prefix=""):
         _extend(
             namespace,
             [
-                replace(entry, name=prefix + entry.name)
-                if prefix and entry.http
+                replace(
+                    entry,
+                    name=prefix + entry.name,
+                    context_parents=entry.context_parents + (m.__name__,),
+                )
+                if entry.http
                 else entry
                 for m in modules
                 for entry in bindings(m)

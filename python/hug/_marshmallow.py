@@ -2,7 +2,9 @@
 
 import inspect
 import json
+import math
 import sys
+from collections import OrderedDict
 from types import GetSetDescriptorType
 
 from ._errors import InputError
@@ -23,7 +25,7 @@ def _read_field(value, key, path):
     """Only read stored values. Never cause a lazy ORM load or call a getter."""
     from ._projection import ProjectionError, _read
 
-    if type(value) is dict:
+    if type(value) in (dict, OrderedDict):
         if key in value:
             return value[key]
         raise ProjectionError(f"{path}: missing field")
@@ -58,6 +60,10 @@ def plan(schema, *, output):
             raise UnsupportedSchema(
                 "Use a nonrecursive Marshmallow schema up to 16 levels."
             )
+        if not output and model.partial:
+            raise UnsupportedSchema(
+                "Declare optional fields explicitly instead of partial=True."
+            )
         properties = {}
         required = []
         members = {}
@@ -76,11 +82,22 @@ def plan(schema, *, output):
                     field.schema, field.many or field.schema.many, depth + 1
                 )
             elif type(field) in kinds:
+                if type(field) in (fields.Integer, fields.Float) and field.as_string:
+                    raise UnsupportedSchema(
+                        f"{key}: use numeric fields without as_string."
+                    )
                 kind, label = kinds[type(field)]
                 spec = {"type": label}
                 if not output:
                     for validator in field.validators:
                         if type(validator) is validate.Range and kind in (int, float):
+                            if any(
+                                type(n) is float and not math.isfinite(n)
+                                for n in (validator.min, validator.max)
+                            ):
+                                raise UnsupportedSchema(
+                                    f"{key}: use finite range limits."
+                                )
                             if type(validator.min) in (int, float):
                                 spec[
                                     "minimum"
@@ -150,6 +167,9 @@ def plan(schema, *, output):
             return shape, record
 
         def rows(value, path):
+            orm = sys.modules.get("sqlalchemy.orm.collections")
+            if output and orm and type(value) is vars(orm).get("InstrumentedList"):
+                value = list.__getitem__(value, slice(129))
             if type(value) not in (list, tuple) or len(value) > 128:
                 raise ProjectionError(f"{path}: expected up to 128 records")
             return [record(item, f"{path}[{i}]") for i, item in enumerate(value)]

@@ -69,6 +69,7 @@ class Registration:
     button: str | None = None
 
     declaring_namespace: dict = field(default_factory=dict, repr=False, compare=False)
+    context_parents: tuple[str, ...] = field(default=(), repr=False, compare=False)
     grouped: bool = False
     aliases: tuple[str, ...] = ()
     callbacks: tuple[Callable, ...] = ()

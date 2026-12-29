@@ -322,6 +322,48 @@ class Managed(unittest.TestCase):
             )
         self.assertEqual(calls, ["handler", "serialize", "serialize"])
 
+        from collections import OrderedDict
+
+        from hug._marshmallow import UnsupportedSchema, plan
+
+        class Ordered(Line):
+            dict_class = OrderedDict
+
+        self.assertEqual(compile_result(Ordered())(OrderedDict(row)), row)
+        if importlib.util.find_spec("sqlalchemy"):
+            from sqlalchemy.orm.collections import InstrumentedList
+
+            self.assertEqual(
+                compile_result(Batch())({"items": InstrumentedList([row])}),
+                {"items": [row]},
+            )
+        for field in (fields.Integer, fields.Float):
+
+            class StringNumber(Schema):
+                total = field(as_string=True)
+
+            with self.assertRaisesRegex(UnsupportedSchema, "total.*as_string"):
+                compile_result(StringNumber())
+
+        class Infinite(Schema):
+            total = fields.Float(validate=validate.Range(max=float("inf")))
+
+        with self.assertRaisesRegex(UnsupportedSchema, "total.*finite"):
+            plan(Infinite(), output=False)
+        with self.assertRaisesRegex(UnsupportedSchema, "partial"):
+            plan(Line(partial=True), output=False)
+
+        listing = hug.Group()
+
+        @listing.get("/lines")
+        def lines() -> list[Line()]:
+            return [row]
+
+        target = hug.openapi(listing)["paths"]["/lines"]["get"]["responses"]["200"][
+            "content"
+        ]["application/json"]["schema"]
+        self.assertIn("count", target["items"]["properties"])
+
         class Accessor:
             @property
             def name(self):
@@ -386,12 +428,16 @@ class Managed(unittest.TestCase):
             exec(  # noqa: S102 - test module
                 """import hug
 events=[]
-def verify(user, password, context):
+def verify(*credentials, context):
+    user,password=credentials
     events.append(("check",context["id"]))
     if password=="error":
         raise TypeError("internal")
     if password=="b":
         return user
+@hug.head("/restricted",requires=hug.auth.basic(verify))
+def protected_head():
+    return "ok"
 @hug.get("/restricted",requires=hug.auth.basic(verify))
 def restricted(user:hug.directives.user):
     events.append(("run",user))
@@ -417,6 +463,27 @@ def apis():
 """,
                 vars(parent),
             )
+            top = ModuleType("outer_mount")
+            exec(  # noqa: S102 - test module
+                """import hug
+import mounted_legacy_parent as middle
+@hug.extend_api()
+def apis():
+    return [middle]
+""",
+                vars(top),
+            )
+            with hug.test.Client(top) as c:
+                self.assertEqual(
+                    c.get("/restricted", headers={"Authorization": "Basic YTpi"}).data,
+                    "a",
+                )
+                self.assertIn(("check", "ctx"), api.events)
+                api.events.clear()
+                with hug.TestClient(top, legacy_http=True) as raw:
+                    denied = raw.request("HEAD", "/restricted")
+                    self.assertEqual((denied.status_code, denied.content), (401, b""))
+                api.events.clear()
             with hug.test.Client(parent) as c:
                 self.assertEqual(c.get("/restricted").status_code, 401)
                 self.assertEqual(api.events, [("end", False)])
@@ -451,7 +518,16 @@ def apis():
         def timed():
             return threading.get_ident() == owner
 
+        @app.get("/run")
+        def run():
+            return asyncio.run(asyncio.sleep(0, result=42))
+
+        async def active(client):
+            self.assertFalse(client.get("/thread").data)
+            self.assertEqual(client.get("/run").data, 42)
+
         with hug.test.Client(app) as client:
+            asyncio.run(active(client))
             self.assertTrue(client.get("/thread").data)
             self.assertFalse(client.get("/timed").data)
         with hug.TestClient(app, legacy_http=True) as client:

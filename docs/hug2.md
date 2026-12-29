@@ -127,7 +127,8 @@ Keep `hug.type(error_text=...)` messages suitable for public display.
 Use `with hug.test.Client(app) as client:` to reuse a single router and
 lifespan across calls. Outside the block each request opens and closes its own
 lifespan. Untimed synchronous test handlers run on the calling thread,
-which preserves thread-local fixtures such as in-memory SQLite. A nested
+which preserves thread-local fixtures such as in-memory SQLite. Inside an
+already running asyncio loop they use a worker instead. A nested
 fixture on that runtime thread is refused. Use a separate thread for a nested
 client. Timed handlers, ordinary TestClient, WSGI and ASGI still use workers.
 Use a shared database for those workers. A response has `status` such as `"200 OK"`, numeric `status_code`,
@@ -262,11 +263,12 @@ Wire types are checked before load, so a quoted number is rejected for
 an integer field. A schema can expand to 512 fields and 16 nested levels.
 Each collection accepts up to 128 records. OpenAPI includes required fields,
 nullability, numeric Range and string Length. Application validators can
-add further checks at runtime.
+add further checks at runtime. Use finite bounds, explicit optional fields
+instead of partial loads, and numbers without `as_string=True`.
 
 The output must supply every dump field. Load-only fields are omitted.
 Serialization receives a detached public dictionary and Hug checks the
-result again. For SQLAlchemy, load the selected columns before returning
+result again. For SQLAlchemy, load the selected columns and list relationships before returning
 the record. Missing columns, lazy attributes and properties cannot trigger
 queries or getters during projection. Use separate public schemas for
 different views. Field aliases and arbitrary custom field classes need an

@@ -331,25 +331,22 @@ def guard(handler, fn, binding, injections, *, owner=None):
     from ._registry import _HTTP
 
     module = sys.modules.get(fn.__module__)
-    if owner is not None and owner is not module:
-        hooks = ("__hug_context_factory__", "__hug_delete_context__")
-        if any(name in vars(owner) for name in hooks):
-            if module and any(name in vars(module) for name in hooks):
-                raise ValueError("Choose one context owner when extending an API.")
-            module = owner
-    if (
-        not checks
-        and not injections
-        and not (
-            module
-            and binding
-            and binding.kind in _HTTP
-            and any(
-                key in vars(module)
-                for key in ("__hug_context_factory__", "__hug_delete_context__")
-            )
-        )
-    ):
+    hooks = ("__hug_context_factory__", "__hug_delete_context__")
+    context_module = module
+    legacy_hooks = False
+    if owner is not None and binding and binding.kind in _HTTP:
+        parents = (sys.modules.get(name) for name in binding.context_parents)
+        owners = {
+            m
+            for m in (module, *parents, owner)
+            if m and any(name in vars(m) for name in hooks)
+        }
+        if len(owners) > 1:
+            raise ValueError("Choose one context owner when extending an API.")
+        if owners:
+            context_module = owners.pop()
+            legacy_hooks = True
+    if not checks and not injections and not legacy_hooks:
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -369,13 +366,21 @@ def guard(handler, fn, binding, injections, *, owner=None):
                 request.context = context
         else:
             request = None
-        factory = vars(module).get("__hug_context_factory__") if module else None
-        delete = vars(module).get("__hug_delete_context__") if module else None
+        factory = (
+            vars(context_module).get("__hug_context_factory__")
+            if context_module
+            else None
+        )
+        delete = (
+            vars(context_module).get("__hug_delete_context__")
+            if context_module
+            else None
+        )
         context = (
             _supply(
                 factory,
                 {
-                    "api": module,
+                    "api": context_module,
                     "api_version": getattr(binding, "version", None),
                     "interface": fn,
                 },

@@ -70,7 +70,11 @@ def _routes(app, bridge):
             continue
         fn = entry.function
         sig = signature(fn)
-        issue = _migration_issue(entry, sig) if bridge.legacy_http else None
+        issue = (
+            _migration_issue(entry, sig)
+            if getattr(bridge, "legacy_http", False)
+            else None
+        )
         if issue:
             if vars(app).get("__hug_docs__"):
                 raise ValueError(f"{entry.name}: {issue}")
@@ -359,6 +363,16 @@ class TestClient:
                     if isinstance(hook, CORSMiddleware):
                         hook.process_response(request, response)
                 return response
+        caller_thread = self._caller_thread
+        if caller_thread:
+            import asyncio
+
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                caller_thread = False
         status, raw, body, missing = self._router.dispatch(
             method.upper(),
             path,
@@ -366,7 +380,7 @@ class TestClient:
             content,
             _emit,
             request.context,
-            self._caller_thread,
+            caller_thread,
         )
         if missing and method.upper() == "GET" and not content:
             hosts = [v for k, v in pairs if k.lower() == "host"]
@@ -400,7 +414,9 @@ class TestClient:
             if status == 403 and request.context.challenge:
                 failure, challenge = request.context.challenge
                 status = 401
-                body = _json.dumps(failure).encode()
+                body = (
+                    b"" if method.upper() == "HEAD" else _json.dumps(failure).encode()
+                )
                 del fields["content-length"]
                 del fields["content-type"]
                 fields["content-type"] = "application/json"
