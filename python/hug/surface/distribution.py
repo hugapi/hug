@@ -164,7 +164,8 @@ def build(
     )
     assets = Path(__file__).parent
     save(model, runner / "surface.json")
-    shutil.copyfile(assets / "main.dart", runner / "lib/main.dart")
+    for module in ("main.dart", "collection_store.dart"):
+        shutil.copyfile(assets / module, runner / "lib" / module)
     (runner / "test").mkdir(exist_ok=True)
     (runner / "test/widget_test.dart").write_text(
         (assets / "widget_test.dart").read_text().replace("APP_NAME", name)
@@ -203,6 +204,17 @@ def build(
             "\nflutter:\n", f"\nflutter:\n  assets: {bundled}\n" + font
         )
     )
+    if platform == "linux":
+        # Keep new local records private even with a permissive shell umask.
+        main = runner / "linux/runner/main.cc"
+        entry = "int main(int argc, char** argv) {"
+        contents = main.read_text()
+        if contents.count(entry) != 1:
+            raise ValueError("Unsupported Linux entry point")
+        main.write_text(
+            "#include <sys/stat.h>\n"
+            + contents.replace(entry, entry + "\n  umask(0077);")
+        )
     native_icons(model, runner, platform)
     options = []
     if platform == "macos" and endpoints:

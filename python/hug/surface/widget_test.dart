@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:APP_NAME/collection_store.dart';
 import 'package:APP_NAME/main.dart';
 
 void main() {
@@ -374,5 +375,164 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Margin · 90'), findsOneWidget);
     expect(tester.state(find.byType(Collection)), same(state));
+  });
+  const seed = [
+    {'title': 'Initial', 'body': 'Text'},
+  ];
+  const first = '[{"title":"Orchard","body":"**Apricot**"}]';
+  const second = '[{"title":"New","body":"_Pear_"}]';
+  File notes() {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    return File('${directory.path}/notes.json');
+  }
+
+  test('old list files survive replacement and stale writers cannot overwrite them', () async {
+    final file = notes()..writeAsStringSync(first);
+    final own = CollectionStore(file);
+    final other = CollectionStore(file);
+    expect(own.open('notebook', seed).single['body'], '**Apricot**');
+    other.open('notebook', seed);
+    final stale = other.commit(first);
+    final newer = own.commit(second);
+    await Future.wait([stale, newer]);
+    await expectLater(other.commit(first), throwsA(isA<CollectionChanged>()));
+    expect(file.readAsStringSync(), second);
+    expect(
+      CollectionStore(file).open('notebook', seed).single['body'],
+      '_Pear_',
+    );
+    file.deleteSync();
+    await expectLater(own.commit(first), throwsA(isA<CollectionChanged>()));
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('one winner when editors save a new notebook concurrently', () async {
+    final file = notes();
+    final a = CollectionStore(file)..open('notebook', seed);
+    final b = CollectionStore(file)..open('notebook', seed);
+    final write = a.commit(first);
+    await expectLater(b.commit(second), throwsA(isA<CollectionChanged>()));
+    await write;
+    expect(file.readAsStringSync(), first);
+    expect(file.parent.listSync().whereType<Directory>(), isEmpty);
+  });
+
+  test('incompatible data and linked records are preserved', () async {
+    final file = notes();
+    for (final data in [
+      '{',
+      '[]',
+      'null',
+      '[{"title":"Future","body":"Text","attachments":[]}]',
+      '[{"title":1,"body":null}]',
+    ]) {
+      file.writeAsStringSync(data);
+      final store = CollectionStore(file);
+      expect(() => store.open('notebook', seed), throwsFormatException);
+      await expectLater(store.commit(first), throwsStateError);
+      expect(file.readAsStringSync(), data);
+    }
+    expect(
+      () => decodeCollection(
+        '[{"title":"Card","detail":"","x":101,"y":0}]',
+        'board',
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeCollection(
+        '[{"title":"Fern","photo":"fern.jpg","date":"2027-02-30"}]',
+        'album',
+      ),
+      throwsFormatException,
+    );
+    if (!Platform.isWindows) {
+      final target = File('${file.path}.copy')..writeAsStringSync(first);
+      file.deleteSync();
+      Link(file.path).createSync(target.path);
+      expect(
+        () => CollectionStore(file).open('notebook', seed),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(target.readAsStringSync(), first);
+    }
+  });
+
+  Widget pocket(File file) => Surface({
+    'title': 'Pocket',
+    'tokens': <String, dynamic>{},
+    'root': {'kind': 'notebook', 'key': 'notes', 'items': seed},
+  }, file.parent);
+
+  Future<void> waitStatus(WidgetTester tester, String text) async {
+    for (var i = 0; i < 100; i++) {
+      await tester.pump();
+      if (find.textContaining(text).evaluate().isNotEmpty) return;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    fail('Missing $text');
+  }
+
+  testWidgets('opening failure can be repaired without replacing user data', (
+    tester,
+  ) async {
+    final file = notes()..writeAsStringSync('broken');
+    await tester.pumpWidget(pocket(file));
+    expect(find.textContaining('Cannot open local data'), findsOneWidget);
+    expect(find.text('New note'), findsNothing);
+    expect(file.readAsStringSync(), 'broken');
+    file.writeAsStringSync(first);
+    await tester.tap(find.text('Retry opening'));
+    await tester.pumpAndSettle();
+    expect(find.text('**Apricot**'), findsOneWidget);
+  });
+
+  testWidgets(
+    'stale notebook keeps a selectable draft without overwriting disk',
+    (tester) async {
+      final file = notes()..writeAsStringSync(first);
+      await tester.pumpWidget(pocket(file));
+      file.writeAsStringSync(second);
+      await tester.enterText(find.byType(TextField).last, 'Keep this draft');
+      await waitStatus(tester, 'Changed in another window');
+      expect(file.readAsStringSync(), second);
+      expect(find.text('Retry save'), findsNothing);
+      await tester.ensureVisible(find.text('View unsaved copy'));
+      await tester.tap(find.text('View unsaved copy'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SelectableText>(find.byType(SelectableText)).data,
+        contains('Keep this draft'),
+      );
+    },
+  );
+
+  testWidgets('failed write can retry the latest edit and reopen after undo', (
+    tester,
+  ) async {
+    final file = notes()..writeAsStringSync(first);
+    await tester.pumpWidget(pocket(file));
+    final lock = Directory('${file.path}.lock')..createSync();
+    final body = find.byType(TextField).last;
+    await tester.enterText(body, 'Cherry');
+    await waitStatus(tester, 'Could not save');
+    expect(file.readAsStringSync(), first);
+    lock.deleteSync();
+    await tester.ensureVisible(find.text('Retry save'));
+    await tester.tap(find.text('Retry save'));
+    await waitStatus(tester, 'Saved on this device');
+    expect(file.readAsStringSync(), contains('Cherry'));
+    for (final edit in ['Pl', 'Plu', 'Plum']) {
+      await tester.enterText(body, edit);
+    }
+    await waitStatus(tester, 'Saved on this device');
+    expect(file.readAsStringSync(), contains('Plum'));
+    await tester.ensureVisible(find.text('Undo'));
+    await tester.tap(find.text('Undo'));
+    await waitStatus(tester, 'Saved on this device');
+    expect(CollectionStore(file).open('notebook', seed).single['body'], 'Plu');
   });
 }

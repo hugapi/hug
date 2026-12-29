@@ -547,3 +547,41 @@ build 2 left package metadata with a missing application path. This trial
 does not establish retention across an emulator reboot. Ledger entry
 intentionally keeps no persistent draft. The native form rehearsal did
 not test remote TLS, authenticated submissions or physical phones.
+
+## Offline native collection checks
+
+Pocket, Canvas and Bloom keep their original JSON list format. Wait for
+the save confirmation before closing. A newer pending edit replaces queued
+intermediate writes. The client compares the last opened or saved contents
+under an advisory lock, flushes a same-directory temporary file and renames
+it into place. New Linux runners set a private creation mask. Local storage
+is plaintext. The lock protects cooperating instances of the new runner.
+Keep old clients closed during an upgrade. The check is not a transaction
+with external editors and does not guarantee power-loss durability.
+
+If another writer changed the file, select **View unsaved copy** to copy
+the in-memory JSON before closing. Reopen to see the other version.
+A damaged or incompatible file stays untouched. Restore a compatible
+backup and choose **Retry opening**. The app does not create a backup or
+merge records automatically.
+
+On a new AOSP 35 x86-64 virtual device, the archived Pocket 5 APK saved
+Orchard with bold Apricot. After sync, guest power-off and cold launch
+without snapshots, both the title and markup remained. Pocket 6 installed
+over 5 with the same disposable development identity. The updated note
+`**Apricot** harvest` reopened after another cold boot. The build 6
+manifest had no INTERNET permission. A previous interruption in another
+emulator left a different app unavailable. This test demonstrates orderly
+shutdown and restart only.
+
+The Linux harness uses two trusted archives built with build numbers 5
+and 6. Build 5 used the 913f2fb0 wheel. In an empty profile on a private
+KWin compositor, with Python commands hidden from the application, it
+wrote the old file, upgraded, edited the note and rolled back. It then
+switched forward, simulated another writer and a truncated file, and
+confirmed recovery. Run with a home-backed TMPDIR on a merged-usr Fedora
+host with Bubblewrap, system AT-SPI and Spectacle.
+
+```sh
+/usr/bin/python3 -I tools/check_pocket_linux.py pocket-5.tar.gz pocket-6.tar.gz "$TMPDIR/pocket-check" --without-python
+```

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'collection_store.dart';
 import 'widgets.dart' as plugins;
 
 typedef Node = Map<String, dynamic>;
@@ -458,18 +459,36 @@ class _CollectionState extends State<Collection> {
   String message = 'Stored on this device';
   bool reading = false;
   int? raised;
+  late final store = CollectionStore(widget.file);
+  bool unreadable = false, conflict = false;
+  int revision = 0;
   Future<void> pending = Future.value();
+
   @override
   void initState() {
     super.initState();
-    saved = widget.file.existsSync()
-        ? widget.file.readAsStringSync()
-        : jsonEncode(widget.spec['items']);
-    restore(saved);
+    open();
+  }
+
+  void open() {
+    try {
+      items = store.open(widget.spec['kind'], widget.spec['items']);
+      saved = jsonEncode(items);
+      showItems();
+      unreadable = false;
+    } on FormatException {
+      unreadable = true;
+    } on FileSystemException {
+      unreadable = true;
+    }
   }
 
   void restore(String value) {
     items = jsonDecode(value);
+    showItems();
+  }
+
+  void showItems() {
     current = items.isEmpty ? 0 : current.clamp(0, items.length - 1);
     if (widget.spec['kind'] == 'notebook') select(current);
   }
@@ -497,22 +516,50 @@ class _CollectionState extends State<Collection> {
       future.clear();
     }
     saved = next;
-    setState(() => message = 'Saving…');
-    final file = widget.file;
+    final ticket = ++revision;
+    setState(() {
+      if (!conflict) message = 'Saving…';
+    });
+    // Skip intermediate drafts waiting behind a slow write. Only the latest
+    // confirmed revision can report success, even if undo repeats a value.
     pending = pending.then((_) async {
+      if (ticket != revision || conflict) return;
+      String status;
       try {
-        final tmp = await File('${file.path}.new')
-            .writeAsString(next, flush: true);
-        await tmp.rename(file.path);
-        if (mounted && next == saved) {
-          setState(() => message = 'Saved on this device');
-        }
+        await store.commit(next);
+        status = 'Saved on this device';
+      } on CollectionChanged {
+        conflict = true;
+        status = 'Changed in another window. Edits here are unsaved.';
       } on FileSystemException {
-        if (mounted && next == saved) {
-          setState(() => message = 'Could not save. Check storage.');
-        }
+        status = 'Could not save. Check storage.';
+      } on FormatException {
+        status = 'Could not save. Check storage.';
+      }
+      if (mounted && (conflict || ticket == revision)) {
+        setState(() => message = status);
       }
     });
+  }
+
+  Future<void> reviewDraft() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Unsaved copy'),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            const JsonEncoder.withIndent('  ').convert(items),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   void move(List<String> from, List<String> to) {
@@ -762,6 +809,23 @@ class _CollectionState extends State<Collection> {
 
   @override
   Widget build(BuildContext context) {
+    if (unreadable) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Cannot open local data. The original file has not been changed.',
+          ),
+          Text(
+            'Check access or restore a compatible backup of ${widget.file.uri.pathSegments.last}.',
+          ),
+          FilledButton(
+            onPressed: () => setState(open),
+            child: const Text('Retry opening'),
+          ),
+        ],
+      );
+    }
     final spatial = widget.spec['kind'] == 'board';
     final garden = widget.spec['kind'] == 'album';
     return Column(
@@ -849,12 +913,25 @@ class _CollectionState extends State<Collection> {
           ],
         ] else
           notebook(),
-        if (message.startsWith('Could not save'))
-          TextButton(
-            onPressed: () => save(history: false),
-            child: const Text('Retry save'),
-          ),
         Semantics(liveRegion: true, child: Text(message)),
+        if (conflict || message.startsWith('Could not save'))
+          Wrap(
+            children: [
+              if (!conflict)
+                TextButton(
+                  onPressed: () => save(history: false),
+                  child: const Text('Retry save'),
+                ),
+              TextButton(
+                onPressed: reviewDraft,
+                child: const Text('View unsaved copy'),
+              ),
+            ],
+          ),
+        if (conflict)
+          const Text(
+            'Copy your changes before closing. Reopen to load the saved version.',
+          ),
       ],
     );
   }
