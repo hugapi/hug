@@ -465,13 +465,12 @@ def _callbacks(tree, functions, blocked, aliases):
             for ref in ast.walk(pending.pop()):
                 if isinstance(ref, ast.Name) and ref.id not in seen:
                     seen.add(ref.id)
-                    if ref.id in functions:
-                        # Stronger restrictions win when a callable has multiple roles.
-                        if reason == "provider or callback" or blocked.get(ref.id) in (
-                            None,
-                            "refresh operation",
-                        ):
-                            blocked[ref.id] = reason
+                    # Stronger restrictions win when a callable has multiple roles.
+                    if ref.id in functions and (
+                        reason == "provider or callback"
+                        or blocked.get(ref.id) in (None, "refresh operation")
+                    ):
+                        blocked[ref.id] = reason
                     if managed:
                         pending.extend(bindings.get(ref.id, ()))
                     elif ref.id not in functions and ref.id in targets:
