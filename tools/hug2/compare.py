@@ -224,6 +224,66 @@ def probe(key, old):
             except ValueError as exc:
                 results.append(["ValueError", str(exc)])
         return results
+    if key == "middleware":
+        events = []
+
+        @hug.request_middleware()
+        def before(request, response):
+            events.append(["before", request.path, response.status])
+            request.context["original"] = response
+            response.set_header("X-Call", "start")
+
+        @hug.response_middleware()
+        def after(request, response, resource):
+            events.append(
+                [
+                    "after",
+                    response.status,
+                    resource is not None,
+                    response is request.context["original"],
+                ]
+            )
+            response.set_header("X-After", response.get_header("X-Call"))
+
+        @hug.middleware_class()
+        class Tracking:
+            def process_request(self, request, response):
+                events.append(["class", response.get_header("X-Call")])
+
+            def process_response(self, request, response, resource, req_succeeded):
+                events.append(
+                    ["result", response.status, req_succeeded, resource is not None]
+                )
+                response.set_header("X-Call", "done")
+
+        @hug.reqresp_middleware()
+        def around(request):
+            events.append("open")
+            response, resource = yield
+            events.append(["sent", response.status, resource is not None])
+            yield
+
+        @hug.get("/item/{n}")
+        def item(n: int):
+            events.append("run")
+            return n
+
+        @hug.not_found()
+        def missing():
+            return "missing"
+
+        observations = []
+        for path in ["/item/2", "/item/bad", "/absent"]:
+            response = hug.test.get(sys.modules[__name__], path)
+            observations.append(
+                [
+                    response.status,
+                    response.data,
+                    response.headers_dict["x-call"],
+                    response.headers_dict["x-after"],
+                ]
+            )
+        return [observations, events]
     if key == "version_handlers":
         events = []
 
@@ -755,6 +815,7 @@ def main():
             "isolated_converter_errors",
             "codecs",
             "version_handlers",
+            "middleware",
             "local_context",
             "local_marshmallow",
             "local_lifecycle",

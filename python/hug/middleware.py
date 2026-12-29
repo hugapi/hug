@@ -30,7 +30,7 @@ class CORSMiddleware:
 
 def allowed(app, origin):
     return any(
-        isinstance(hook, CORSMiddleware) and origin in hook.origins
+        isinstance(hook.source, CORSMiddleware) and origin in hook.source.origins
         for hook in vars(app).get("__hug_middleware__", ())
     )
 

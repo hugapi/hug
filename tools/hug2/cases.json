@@ -2446,5 +2446,228 @@
       ]
     ],
     "match": true
+  },
+  "middleware": {
+    "oracle": [
+      [
+        [
+          "200 OK",
+          2,
+          "done",
+          "done"
+        ],
+        [
+          "400 Bad Request",
+          {
+            "errors": {
+              "n": "invalid literal for int() with base 10: 'bad'"
+            }
+          },
+          "done",
+          "done"
+        ],
+        [
+          "404 Not Found",
+          "missing",
+          "done",
+          "done"
+        ]
+      ],
+      [
+        [
+          "before",
+          "/item/2",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        "run",
+        [
+          "sent",
+          "200 OK",
+          true
+        ],
+        [
+          "result",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "after",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/item/bad",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "400 Bad Request",
+          true
+        ],
+        [
+          "result",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "after",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/absent",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "404 Not Found",
+          false
+        ],
+        [
+          "result",
+          "404 Not Found",
+          true,
+          false
+        ],
+        [
+          "after",
+          "404 Not Found",
+          false,
+          true
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        [
+          "200 OK",
+          2,
+          "done",
+          "done"
+        ],
+        [
+          "400 Bad Request",
+          {
+            "errors": {
+              "n": "n must be an integer."
+            }
+          },
+          "done",
+          "done"
+        ],
+        [
+          "404 Not Found",
+          "missing",
+          "done",
+          "done"
+        ]
+      ],
+      [
+        [
+          "before",
+          "/item/2",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        "run",
+        [
+          "sent",
+          "200 OK",
+          true
+        ],
+        [
+          "result",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "after",
+          "200 OK",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/item/bad",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "400 Bad Request",
+          true
+        ],
+        [
+          "result",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "after",
+          "400 Bad Request",
+          true,
+          true
+        ],
+        [
+          "before",
+          "/absent",
+          "200 OK"
+        ],
+        [
+          "class",
+          "start"
+        ],
+        "open",
+        [
+          "sent",
+          "404 Not Found",
+          false
+        ],
+        [
+          "result",
+          "404 Not Found",
+          true,
+          false
+        ],
+        [
+          "after",
+          "404 Not Found",
+          false,
+          true
+        ]
+      ]
+    ],
+    "match": false
   }
 }

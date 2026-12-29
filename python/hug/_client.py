@@ -315,6 +315,14 @@ class TestClient:
         content=None,
         _emit=None,
     ):
+        with ExitStack() as cleanup:
+            return self._send(
+                method, path, params, headers, cookies, json, content, _emit, cleanup
+            )
+
+    def _send(
+        self, method, path, params, headers, cookies, json, content, _emit, cleanup
+    ):
         if not path.startswith("/") or path.startswith("//") or "#" in path:
             raise ValueError("Use a local path without a fragment.")
         if params and (query := urlencode(list(_query(params)))):
@@ -432,12 +440,14 @@ class TestClient:
                 return TestResponse(400, Message(), b"")
             if not formatter:
                 return TestResponse(406, Message(), b"")
-        for hook in middleware:
-            if hasattr(hook, "process_request"):
-                try:
-                    hook.process_request(request)
-                except PermissionError:
-                    return TestResponse(403, Message(), b"")
+        invocation = None
+        if middleware:
+            from ._hooks import Invocation
+
+            try:
+                invocation = Invocation(request, middleware, cleanup)
+            except PermissionError:
+                return TestResponse(403, Message(), b"")
         from .middleware import allowed
 
         origins = [v for k, v in pairs if k.lower() == "origin"]
@@ -475,8 +485,8 @@ class TestClient:
                         sorted(asked)
                     )
                 for hook in middleware:
-                    if isinstance(hook, CORSMiddleware):
-                        hook.process_response(request, response)
+                    if isinstance(hook.source, CORSMiddleware):
+                        hook.source.process_response(request, response)
                 return response
         caller_thread = self._caller_thread
         if caller_thread:
@@ -488,7 +498,7 @@ class TestClient:
                 pass
             else:
                 caller_thread = False
-        status, raw, body, missing = router.dispatch(
+        status, raw, body, missing, template = router.dispatch(
             method.upper(),
             path,
             pairs,
@@ -590,9 +600,8 @@ class TestClient:
             response = TestResponse(
                 status, fields, _legacy_http(status, fields, response.content)
             )
-        for hook in reversed(middleware):
-            if hasattr(hook, "process_response"):
-                hook.process_response(request, response)
+        if invocation is not None:
+            invocation.finish(response, template)
         import re
 
         from ._response import _TOKEN

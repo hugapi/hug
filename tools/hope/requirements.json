@@ -580,6 +580,9 @@
       "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup",
       "tests/test_managed.py::Managed.test_parent_policy",
       "tests/test_managed.py::Managed.test_negotiation_middleware_and_wsgi",
+      "tests/test_managed.py::Managed.test_middleware_registration_and_cleanup",
+      "tests/test_managed.py::Managed.test_middleware_signatures",
+      "tests/test_asgi.py::Bridge.test_concurrent_middleware",
       "tests/test_managed.py::Managed.test_versioned_error_handlers",
       "tests/test_managed.py::Managed.test_legacy_context_and_challenges",
       "tests/test_managed.py::Managed.test_legacy_requirement_before_field_errors",
@@ -679,6 +682,7 @@
     "tests": [
       "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once",
       "tests/test_asgi.py::Bridge.test_callback_deadline_and_lifespan_drain",
+      "tests/test_asgi.py::Bridge.test_concurrent_drain",
       "tests/test_managed.py::Managed.test_legacy_invalid_admission",
       "tests/test_managed.py::Managed.test_nested_timed_fixture_keeps_cleanup_owner",
       "tests/test_managed.py::Managed.test_close_during_http_callback",

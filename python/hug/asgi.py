@@ -54,7 +54,11 @@ class Application:
         default_version=None,
         negotiation=None,
         legacy_http=False,
+        concurrency=1,
     ):
+        if type(concurrency) is not int or not 1 <= concurrency <= 8:
+            raise ValueError("Choose ASGI concurrency from 1 to 8.")
+        self._concurrency = concurrency
         self._legacy_http = legacy_http
         self._negotiation = negotiation
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
@@ -124,6 +128,13 @@ class Application:
                 )
                 return
         self._pool = ThreadPoolExecutor(max_workers=1)
+        # Lifespan entry and exit always share one thread. Concurrent
+        # dispatch requires explicit opt-in to thread-safe shared resources.
+        self._requests = (
+            self._pool
+            if self._concurrency == 1
+            else ThreadPoolExecutor(max_workers=self._concurrency)
+        )
         self._stream_pool = ThreadPoolExecutor(max_workers=2)
         self._stream_pending = set()
         self._client = TestClient(
@@ -152,13 +163,15 @@ class Application:
             # Queue cleanup behind any native request still in flight, on
             # the same thread that opened the application resources.
             try:
-                await asyncio.gather(*self._stream_pending, return_exceptions=True)
+                await asyncio.gather(*self._pending, return_exceptions=True)
                 await loop.run_in_executor(self._pool, self._client.close)
                 closed = True
             except Exception:  # noqa: BLE001 - keep resource details private
                 closed = False
             finally:
                 self._stream_pool.shutdown(wait=False)
+                if self._requests is not self._pool:
+                    self._requests.shutdown(wait=False)
                 self._pool.shutdown(wait=False)
                 self._pool = None
         if closed:
@@ -321,7 +334,7 @@ class Application:
             return await _reply(send, 503)
         if streaming:
             watcher = asyncio.create_task(disconnected())
-        pool = self._stream_pool if streaming else self._pool
+        pool = self._stream_pool if streaming else self._requests
         request = pool.submit(
             self._client.request,
             method,

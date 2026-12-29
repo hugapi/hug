@@ -385,6 +385,68 @@ response injection into exception handlers is unsupported. Choose a 4xx
 or 5xx status, defaulting to 500. Authorization
 denials, busy responses and input corrections retain their own handling.
 
+### Request and response middleware
+
+Save this example in `hooks.py` and serve the module through ASGI.
+
+```python
+import sys
+import hug
+from hug.asgi import Application
+
+@hug.request_middleware()
+def before(request, response):
+    request.context["checked"] = True
+    response.set_header("X-Service", "orders")
+
+@hug.response_middleware()
+def after(request, response, resource):
+    if resource is not None and request.context["checked"]:
+        response.set_header("X-Route", resource.path)
+
+@hug.get("/orders/{number}")
+def read(number: int):
+    return number
+
+app = Application(sys.modules[__name__], host="127.0.0.1:8080", concurrency=2)
+```
+
+Run `python -m uvicorn hooks:app --host 127.0.0.1 --port 8080 --lifespan on --no-proxy-headers`.
+A GET to `/orders/4` returns 4 with `X-Service: orders` and
+`X-Route: /orders/{number}`. Response hooks run in reverse registration
+order. The native router supplies the matched template. The resource
+exposes `method` and `path` and is absent on an unmatched route.
+It does not expose Falcon's callable responders.
+
+Legacy hooks share a response header view with `set_header`,
+`get_header`, read-only `status` and `status_code`. Header setters use
+Hug's normal response header restrictions. The operation's own headers
+take precedence over pending request headers. Return the body and status
+from the operation. Shorter Hug 3 hooks remain available as
+`before(request)` and `after(request, response)`. The latter gets the
+completed test response with its mutable header collection.
+
+Use `@hug.middleware_class()` on a no-argument class with
+`process_request`, `process_response` or both. A fourth positional
+argument to `process_response` receives true for completed responses
+below 500, including field corrections. Keep state on the request because
+the class instance is shared. For a single generator, use this pattern.
+
+```python
+@hug.reqresp_middleware()
+def mark(request):
+    response, resource = yield
+    response.set_header("X-Result", str(response.status_code))
+```
+
+Use synchronous hooks returning None. Raise `PermissionError` in a request
+hook to deny dispatch. Put cleanup in a generator's `finally` block.
+Hug closes each generator on its own request, even on early rejection.
+Transport rejections can precede middleware. A denied request or an
+intercepted CORS preflight skips ordinary response hooks. Use `provide=`
+for route-specific access checks. Pass `api=` to these decorators for a
+loaded module, its name or its `hug.API`. Register hooks before startup.
+
 Register `hug.middleware.LogMiddleware()` with `hug.API(__name__).add_middleware`
 to record method, status and byte count. SessionMiddleware requires an
 application store with exists, get and set. Supply atomic commit_session
@@ -670,9 +732,10 @@ modules and examples without an independent probe.
 | Matplotlib | The Agg backend produces the same PNG length and SHA-256 in both pinned environments. |
 | TinyDB | Each process starts with an empty database. Basic and API key challenges match, including 401 with a missing job ID. No user or key is created. |
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
+| Request, response, class and generator middleware | Three requests match on hook order, status, selected headers and resource presence. The bad integer body differs. Hug 3 returns `n must be an integer.` without repeating the input. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-51 of 56 observations match, including six local probes, a converter
+51 of 57 observations match, including six local probes, a converter
 comparison and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 

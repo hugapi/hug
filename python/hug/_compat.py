@@ -17,10 +17,17 @@ from ._response import FileResponse, _download
 _starting = ContextVar("hug_starting", default=False)
 
 
-def _middleware(namespace, hook):
+def _middleware(namespace, hook, *, generator=False):
     if _starting.get():
         raise ValueError("Register middleware at module scope before startup.")
-    namespace.setdefault("__hug_middleware__", []).append(hook)
+    if type(hook).__module__ == "falcon_require_https.middleware":
+        raise TypeError(
+            "Enforce HTTPS at the trusted proxy or ASGI boundary. Falcon RequireHTTPS trusts forwarded headers."
+        )
+    from ._hooks import Hook
+
+    prepared = Hook(hook, generator=generator)
+    namespace.setdefault("__hug_middleware__", []).append(prepared)
 
 
 class API:
@@ -33,10 +40,6 @@ class API:
     def add_middleware(self, middleware):
         if self.module is None:
             raise ValueError("Build API(__name__) in the declaring module.")
-        if type(middleware).__module__ == "falcon_require_https.middleware":
-            raise TypeError(
-                "Enforce HTTPS at the trusted proxy or ASGI boundary. Falcon RequireHTTPS trusts forwarded headers."
-            )
         _middleware(vars(self.module), middleware)
 
     def cli(self, argv=None):
@@ -522,8 +525,22 @@ def handle_error(selected, error):
     return Response(value, status=status)
 
 
-def request_middleware():
-    namespace = sys._getframe(1).f_globals
+def _hook_namespace(api):
+    from types import ModuleType
+
+    if api is None:
+        return sys._getframe(2).f_globals
+    if isinstance(api, API):
+        api = api.module
+    if isinstance(api, str):
+        api = sys.modules.get(api)
+    if not isinstance(api, ModuleType):
+        raise TypeError("Register middleware on a loaded module or its hug.API.")
+    return vars(api)
+
+
+def request_middleware(api=None):
+    namespace = _hook_namespace(api)
 
     def register(fn):
         from types import SimpleNamespace
@@ -534,14 +551,36 @@ def request_middleware():
     return register
 
 
-def response_middleware():
-    namespace = sys._getframe(1).f_globals
+def response_middleware(api=None):
+    namespace = _hook_namespace(api)
 
     def register(fn):
         from types import SimpleNamespace
 
         _middleware(namespace, SimpleNamespace(process_response=fn))
         return fn
+
+    return register
+
+
+def reqresp_middleware(api=None):
+    namespace = _hook_namespace(api)
+
+    def register(fn):
+        _middleware(namespace, fn, generator=True)
+        return fn
+
+    return register
+
+
+def middleware_class(api=None):
+    namespace = _hook_namespace(api)
+
+    def register(cls):
+        if not isinstance(cls, type):
+            raise TypeError("Decorate a middleware class.")
+        _middleware(namespace, cls())
+        return cls
 
     return register
 

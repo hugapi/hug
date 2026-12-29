@@ -2,6 +2,7 @@
 use super::{build_router, header, header_value, io, App, Router};
 use axum::{
     body::{to_bytes, Body, Bytes},
+    extract::MatchedPath,
     http::{response::Parts, Request},
 };
 use pyo3::prelude::*;
@@ -229,6 +230,13 @@ impl HttpClient {
             None,
             Default::default(),
         )?;
+        // Response middleware needs the actual route template, including
+        // captures. Never run a second matcher in the Python adapter.
+        let router = if defer_cleanup {
+            router
+        } else {
+            router.layer(axum::middleware::from_fn(capture_route))
+        };
         // A per-request runtime joins blocking tasks on drop and would
         // withhold a 504 until a timed-out synchronous callback finishes.
         let runtime = if timed {
@@ -249,7 +257,20 @@ impl HttpClient {
     }
 }
 
+async fn capture_route(
+    request: Request<Body>,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let matched = request.extensions().get::<MatchedPath>().cloned();
+    let mut response = next.run(request).await;
+    if let Some(path) = matched {
+        response.extensions_mut().insert(path);
+    }
+    response
+}
+
 type Headers = Vec<(String, String)>;
+type DispatchResult = (u16, Headers, Py<pyo3::types::PyBytes>, bool, Option<String>);
 
 #[pymethods]
 impl HttpClient {
@@ -289,7 +310,7 @@ impl HttpClient {
         headers: Headers,
         body: Vec<u8>,
     ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>)> {
-        let (status, fields, data, _) =
+        let (status, fields, data, _, _) =
             self.dispatch(py, method, target, headers, body, None, None, false)?;
         Ok((status, fields, data))
     }
@@ -306,7 +327,7 @@ impl HttpClient {
         send: Option<Py<PyAny>>,
         context: Option<Py<PyAny>>,
         caller_thread: bool,
-    ) -> PyResult<(u16, Headers, Py<pyo3::types::PyBytes>, bool)> {
+    ) -> PyResult<DispatchResult> {
         let mut request = Request::builder().method(method).uri(target);
         if !headers
             .iter()
@@ -352,6 +373,10 @@ impl HttpClient {
             headers,
             pyo3::types::PyBytes::new(py, &bytes).unbind(),
             parts.extensions.get::<super::Unmatched>().is_some(),
+            parts
+                .extensions
+                .get::<MatchedPath>()
+                .map(|path| path.as_str().to_owned()),
         ))
     }
 }

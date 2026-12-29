@@ -86,6 +86,49 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_concurrent_middleware(self):
+        import sys
+
+        mod = ModuleType("concurrent_middleware")
+        sys.modules[mod.__name__] = mod
+        self.addCleanup(sys.modules.pop, mod.__name__)
+        exec(  # noqa: S102 - fixed fixture
+            """import hug,threading
+barrier=threading.Barrier(2)
+closed=[]
+@hug.request_middleware()
+def start(req,resp):
+    resp.set_header("X-Request",req.path)
+@hug.reqresp_middleware()
+def around(req):
+    try:
+        path=req.path
+        resp,resource=yield
+        assert resp.get_header("X-Request")==path
+        resp.set_header("X-Template",resource.path)
+    finally:
+        closed.append(req.path)
+@hug.get("/items/{sku}")
+def lookup(sku:int):
+    barrier.wait(5)
+    return sku
+""",
+            vars(mod),
+        )
+        for invalid in (0, 9, True, "2", 2.0):
+            with self.assertRaisesRegex(ValueError, "concurrency"):
+                Application(mod, host="testserver", concurrency=invalid)
+        server = Application(mod, host="testserver", concurrency=2)
+        await self.start(server)
+        paths = ("/items/1", "/items/2")
+        replies = await asyncio.gather(*(http(server, path=p) for p in paths))
+        for path, reply in zip(paths, replies, strict=True):
+            self.assertEqual(reply[0]["status"], 200)
+            headers = dict(reply[0]["headers"])
+            self.assertEqual(headers[b"x-request"], path.encode())
+            self.assertEqual(headers[b"x-template"], b"/items/{sku}")
+        self.assertCountEqual(mod.closed, paths)
+
     async def test_versioned_missing_routes(self):
         import json
         import sys
@@ -446,6 +489,56 @@ def sealed():
                 await asyncio.wait_for(lifespan, 5)
         self.assertEqual((await replies.get())["type"], "lifespan.shutdown.complete")
         self.assertEqual(events, ["open", "checked", "close"])
+
+    async def test_concurrent_drain(self):
+        events = []
+        routes = hug.Group()
+        release = threading.Event()
+        both = threading.Barrier(3)
+
+        @routes.lifespan
+        def lifetime():
+            events.append(("open", threading.get_ident()))
+            yield
+            events.append(("closed", threading.get_ident()))
+
+        @routes.get("/wait")
+        def hold():
+            both.wait(5)
+            if not release.wait(5):
+                raise RuntimeError("test did not release handler")
+            events.append("finished")
+            return True
+
+        app = Application(routes, host="testserver", concurrency=2)
+        incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+        lifespan = asyncio.create_task(
+            app({"type": "lifespan"}, incoming.get, outgoing.put)
+        )
+        await incoming.put({"type": "lifespan.startup"})
+        self.assertEqual(
+            (await asyncio.wait_for(outgoing.get(), 5))["type"],
+            "lifespan.startup.complete",
+        )
+        running = [asyncio.create_task(http(app, path="/wait")) for _ in range(2)]
+        try:
+            await asyncio.to_thread(both.wait, 5)
+            running[0].cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await running[0]
+            await incoming.put({"type": "lifespan.shutdown"})
+            done, _ = await asyncio.wait([lifespan], timeout=0.05)
+            self.assertFalse(done)
+            self.assertEqual(len(events), 1)
+        finally:
+            release.set()
+        self.assertEqual((await running[1])[0]["status"], 200)
+        await asyncio.wait_for(lifespan, 5)
+        self.assertEqual((await outgoing.get())["type"], "lifespan.shutdown.complete")
+        self.assertEqual(
+            events,
+            [("open", events[0][1]), "finished", "finished", ("closed", events[0][1])],
+        )
 
     async def test_cancel_queued_request_and_drain_running_call(self):
         events = []

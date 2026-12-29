@@ -3626,6 +3626,129 @@ def other(request):return request.path
                 thread.join(5)
             self.assertFalse(thread.is_alive())
 
+    def test_middleware_signatures(self):
+        mod = ModuleType("middleware_signatures")
+        with fixture_modules(mod):
+            api = hug.API(mod.__name__)
+            seen = []
+
+            @hug.request_middleware(api=api)
+            def start(request, response=None):
+                seen.append(request.path)
+                response.set_header("X-Id", "first")
+
+            @hug.middleware_class(api=mod)
+            class Logger:
+                def process_request(self, request):
+                    request.context["opened"] = True
+
+                def process_response(
+                    self, request, response, resource=None, req_succeeded=None
+                ):
+                    seen.append(
+                        (
+                            request.context["opened"],
+                            response.status,
+                            resource.path if resource else None,
+                            req_succeeded,
+                        )
+                    )
+                    response.set_header("x-id", "second")
+
+            @hug.response_middleware(api=mod.__name__)
+            def finish(request, response, resource):
+                self.assertEqual(response.get_header("X-ID"), "first")
+                if resource:
+                    self.assertEqual(resource.method, "GET")
+                    self.assertFalse(callable(resource))
+
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+@hug.get("/v/{n}")
+def read(n:int):
+    if n<0:raise ValueError
+    return n
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod) as client:
+                for value, status in (("3", 200), ("x", 400), ("-1", 500)):
+                    reply = client.get("/v/" + value)
+                    self.assertEqual(reply.status_code, status)
+                    self.assertEqual(reply.headers.get_all("X-Id"), ["second"])
+                    self.assertEqual(seen[-2], "/v/" + value)
+                    self.assertEqual(seen[-1][2:], ("/v/{n}", status < 500))
+                self.assertEqual(client.get("/missing").status_code, 404)
+                self.assertEqual(seen[-1], (True, "404 Not Found", None, True))
+
+    def test_middleware_registration_and_cleanup(self):
+        mod = ModuleType("middleware_cleanup")
+        with fixture_modules(mod):
+            api = hug.API(mod.__name__)
+            events = []
+
+            async def wrong(request):
+                pass
+
+            for invalid in (wrong, lambda: None, lambda x, y, z: None):
+                with self.assertRaises(TypeError):
+                    hug.request_middleware(api)(invalid)
+            with self.assertRaisesRegex(TypeError, "generator"):
+                hug.reqresp_middleware(api)(wrong)
+            with self.assertRaisesRegex(TypeError, "process_resource"):
+                api.add_middleware(
+                    type("Unsupported", (), {"process_resource": lambda self: None})()
+                )
+            with self.assertRaisesRegex(TypeError, "loaded module"):
+                hug.request_middleware(api="absent_module_fixture")
+            self.assertNotIn("__hug_middleware__", vars(mod))
+
+            @hug.reqresp_middleware(api)
+            def around(request):
+                try:
+                    events.append("open")
+                    yield
+                    events.append("return")
+                finally:
+                    events.append("close")
+
+            @hug.request_middleware(api)
+            def before(request, response):
+                if request.path == "/denied":
+                    raise PermissionError
+                if request.path == "/invalid":
+                    response.set_header("Content-Length", "12")
+                if request.path == "/split":
+                    response.set_header("X-Demo", "a\rb")
+
+            @hug.response_middleware(api)
+            def after(request, response):
+                if request.path == "/broken":
+                    raise RuntimeError("response hook")
+
+            exec(  # noqa: S102 - fixed fixture
+                """import hug
+calls=[]
+@hug.get("/{key}")
+def echo(key:str):
+    calls.append(key)
+    return key
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod) as client:
+                self.assertEqual(client.get("/denied").status_code, 403)
+                for path in ("/invalid", "/split"):
+                    with self.assertRaises(ValueError):
+                        client.get(path)
+                with self.assertRaisesRegex(RuntimeError, "response hook"):
+                    client.get("/broken")
+                self.assertEqual(client.get("/ok").json(), "ok")
+            self.assertEqual(mod.calls, ["broken", "ok"])
+            self.assertEqual(
+                events, ["open", "close"] * 4 + ["open", "return", "close"]
+            )
+
     def test_negotiation_middleware_and_wsgi(self):
         from io import BytesIO
 

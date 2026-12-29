@@ -72,7 +72,14 @@ and admission limits. Multiple workers need shared storage for shared state.
 
 Use one instance per asyncio loop and lifespan. Wait for startup, drain
 requests and sockets, then send shutdown. HTTP outside that lifetime gets
-503. The bridge serializes ordinary API calls on one dedicated worker thread.
+503. By default the bridge serializes ordinary calls on the lifespan
+thread. Set `concurrency=2` through `concurrency=8` on `Application` to
+allow overlapping requests on a separate thread pool. The limit of eight
+outstanding calls still includes queued work. Startup and shutdown stay on
+one thread and shutdown drains outstanding requests. Only opt in if shared
+resources, validators, session stores and [middleware](hug2.md#request-and-response-middleware)
+can be used concurrently. Use request-scoped providers for resources
+that must be created and closed together.
 Async Hug handlers use the native client's separate asyncio loop. Keep
 ASGI loop objects and request context variables out of handlers. Use Hug
 providers for authorization and Hug return annotations for public projection.

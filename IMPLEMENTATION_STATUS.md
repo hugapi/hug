@@ -22,6 +22,9 @@ Two local oracle probes check ordinary contextual converters, Marshmallow
 loading, structured field errors, output transforms and cleanup. Installed
 tests exercise overlapping async calls, two threads validating a shared
 lazy schema, validator identity and nested HTTP validators.
+Legacy request, response, class and generator hooks share native route
+metadata. A three-request differential keeps the private integer error
+difference visible. ASGI concurrency is opt-in and bounded to eight calls.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 
