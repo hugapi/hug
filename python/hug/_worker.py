@@ -1429,10 +1429,6 @@ def _async_worker(execute):
         return execute(await_result)
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 def _http_routes(target, plans, bridge):
     """Compile the identical route table for the listener and in-process client."""
     from functools import partial
@@ -1460,3 +1456,7 @@ def _http_routes(target, plans, bridge):
             )
         )
     return routes
+
+
+if __name__ == "__main__":
+    sys.exit(main())
