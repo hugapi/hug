@@ -20,6 +20,7 @@ FILES = {
     "pyproject.toml",
     "tools/check_wheel.py",
     "examples/board/board.py",
+    "designer/flutter/fixtures/activities.py",
     "designer/Cargo.toml",
     "designer/Cargo.lock",
     "designer/setup.py",

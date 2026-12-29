@@ -58,6 +58,7 @@ class SourcePackage(unittest.TestCase):
         )
         self.assertTrue(members["README.md"].startswith(b"# hug studio for hug 3\n"))
         self.assertIn("examples/board/board.py", members)
+        self.assertIn("designer/flutter/fixtures/activities.py", members)
         self.assertEqual(
             {name.split("/")[1] for name in members if name.startswith("crates/")},
             {"hug-source", "hug-core", "hug-author", "hug-render"},
