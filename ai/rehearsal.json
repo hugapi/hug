@@ -1,7 +1,7 @@
 {
   "evidence": "synthetic",
   "python": "3.12.16",
-  "guide_sha256": "6e2cc64be65f6077313176e10c1f38ad02107cfb6121938735d4c3e8632ff529",
+  "guide_sha256": "45f38ef82ce07819aa87bf3f5e9da8efc05c04869f9a62d2de1ba6c07f8a84d1",
   "note": "CLI behavior and harness time only. Identical handwritten Hug code. No agent, model usage or reviewer.",
   "cells": [
     {
@@ -9,84 +9,84 @@
       "edit": 0,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 7.97
+      "harness_seconds": 8.67
     },
     {
       "arm": "plain",
       "edit": 2,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 8.17
+      "harness_seconds": 9.18
     },
     {
       "arm": "plain",
       "edit": 5,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 8.22
+      "harness_seconds": 8.83
     },
     {
       "arm": "plain",
       "edit": 10,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 8.48
+      "harness_seconds": 8.77
     },
     {
       "arm": "guided",
       "edit": 0,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 9.34
+      "harness_seconds": 9.08
     },
     {
       "arm": "guided",
       "edit": 2,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 9.39
+      "harness_seconds": 9.17
     },
     {
       "arm": "guided",
       "edit": 5,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 9.21
+      "harness_seconds": 9.07
     },
     {
       "arm": "guided",
       "edit": 10,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 9.1
+      "harness_seconds": 9.12
     },
     {
       "arm": "argparse",
       "edit": 0,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 2.12
+      "harness_seconds": 2.6
     },
     {
       "arm": "argparse",
       "edit": 2,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 2.06
+      "harness_seconds": 2.59
     },
     {
       "arm": "argparse",
       "edit": 5,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 2.0
+      "harness_seconds": 2.6
     },
     {
       "arm": "argparse",
       "edit": 10,
       "attempts": 9,
       "passed": 9,
-      "harness_seconds": 2.11
+      "harness_seconds": 2.57
     }
   ]
 }

@@ -1,7 +1,8 @@
 # Measuring the cost of a working change
 
-No inference or billing is wired into this trial. The scorer reads usage
-records offline. A future paid experiment needs separate authorization and
+The scorers read usage records offline. Only the optional
+[local driver](evidence/README.md) requests model completions. It uses
+explicit local sockets and has no billing integration. A future paid experiment needs separate authorization and
 an enforced account cap. Pin the model snapshot, agent, tools, guide digest,
 wheels, baseline dependencies, fixtures, context limit and stopping rule.
 
@@ -10,7 +11,7 @@ use the board and an unseen Python utility. Start from fresh sessions,
 preinstall dependencies, randomize order and hide acceptance tests and
 reference implementations. Give each stack equally scoped offline help.
 Use the same behavior brief. Run three repetitions of each task on a
-well-guided conventional stack, plain Hug 3 and Hug 3 with skill revision 2.
+well-guided conventional stack, plain Hug 3 and Hug 3 with the pinned guide.
 Django is the board reference. Choose the utility baseline before running.
 Use designer/research/trials/cards.md for the board, revealing one edit
 at a time. Check behavior independently of selector names and code shape.
@@ -35,7 +36,7 @@ A pilot can reveal a loss. It cannot establish a general advantage. Repeat
 with held-out tasks, multiple model families, a simple HTTP-only control,
 equal correctness gates and uncertainty intervals before claiming savings.
 
-## Offline authoring pilot, revision 2
+## Offline authoring protocol
 
 The [driver](trials.py) reserves three small CLI tasks for evaluation.
 Their common shape controls scope. They are held out of the guide and
@@ -125,7 +126,7 @@ separate from the builder. Score human forms only with trials.py grade.
 ### Local evidence on 29 December 2026
 
 [Reference results](rehearsal.json) cover 27 synthetic trajectories and
-108 passing checkpoints. The moderator test distinguished all nine faulty
+108 passing checkpoints with guide revision 3. The moderator test distinguished all nine faulty
 packets from nine controls. On 14 labelled acceptable snippets three
 warnings affected two files (14.3% of this set). One intentional conversion
 and one projection were flagged as wrappers. The projection also raised

@@ -18,8 +18,8 @@ lookup supplies the rationale and fix. No code, filenames, sample values
 or line numbers are sent.
 Even IDs may reveal concerns. The digest binds context, never authority.
 A deterministic fake is the default. For a separately audited integration,
-call dispatch(preview(report), confirmation, provider, destination) with a unique, stable destination for each trusted
-callable that accepts one JSON string. Treat its answer as untrusted.
+call `dispatch(preview(report), confirmation, provider, destination)`.
+Use a unique, stable destination for each trusted callable that accepts one JSON string. Treat its answer as untrusted.
 Do not enable third-party code in an untrusted project. Remove the
 enabled entry and uninstall the optional wheel to opt out.
 
