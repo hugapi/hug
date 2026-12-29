@@ -148,7 +148,7 @@ def _arguments(dependencies, values):
     return {name: values[step] for name, step in dependencies.items()}
 
 
-def plan(providers, bridge, *, async_route, identity=False):
+def plan(providers, bridge, *, async_route, identity=False, telemetry=None):
     """Compile dependency-first steps without acquiring any resources."""
     overrides = getattr(bridge, "provider_overrides", {})
     if any(not callable(k) or not callable(v) for k, v in overrides.items()):
@@ -163,6 +163,8 @@ def plan(providers, bridge, *, async_route, identity=False):
     def visit(name, original, *, startup=False):
         key = id(original)
         function = replacements.get(key, original)
+        if key in replacements and hasattr(bridge, "unused_overrides"):
+            bridge.unused_overrides.discard(key)
         scope, dependencies = getattr(original, "__hug_provider__", ("invocation", {}))
         if function is not original:
             scope, dependencies = getattr(function, "__hug_provider__", (scope, {}))
@@ -205,20 +207,21 @@ def plan(providers, bridge, *, async_route, identity=False):
             for field, fn in dependencies.items()
         }
         del active[key]
-        step = _Step(function, inputs, _async(function))
+        factory = telemetry.step if telemetry and not startup else _Step
+        step = factory(function, inputs, _async(function))
         if startup:
             application[key] = step
             return step
         if scope == "request":
             request[key] = step
-        if step.asynchronous:
-            if not async_route:
-                raise TypeError(
-                    "Use an async def JSON route with an async request provider."
-                )
+        if step.asynchronous and not async_route:
+            raise TypeError(
+                "Use a JSON route or an async stream with an async request provider."
+            )
+        # The first async acquisition opens a task. Keep all subsequent
+        # steps in dependency order so cleanup can unwind that exact order.
+        if step.asynchronous or asynchronous:
             asynchronous.append(step)
-        elif asynchronous:
-            raise TypeError("List synchronous providers before async providers.")
         else:
             blocking.append(step)
         return step
@@ -229,16 +232,27 @@ def plan(providers, bridge, *, async_route, identity=False):
     return roots, blocking, asynchronous
 
 
-async def _scoped(handler, steps, roots, values, request, context, kwargs):
+async def _scoped(handler, steps, roots, values, request, context, kwargs, stack_type):
     import asyncio
 
-    from ._async import begin_cleanup
+    from ._async import begin_cleanup, run_blocking
 
     # The provider, application and cleanup share a task and ContextVars.
-    async with AsyncExitStack() as resources:
+    async with stack_type() as resources:
         try:
             for step in steps:
-                await step.acquire_async(resources, values, request)
+                if step.asynchronous:
+                    await step.acquire_async(resources, values, request)
+                else:
+                    stack = ExitStack()
+
+                    async def release(*exc, stack=stack):
+                        return await run_blocking(stack.__exit__, *exc)
+
+                    # Register before awaiting acquisition. A disconnect
+                    # could arrive after __enter__ but before we resume.
+                    resources.push_async_exit(release)
+                    await run_blocking(step.acquire, stack, values, request)
                 # A provider may finish acquisition after catching cancellation.
                 # Release it before any downstream provider or write can start.
                 if asyncio.current_task().cancelling():
@@ -277,7 +291,17 @@ def protected_form(handler):
     return invoke
 
 
-def bind(handler, roots, blocking, asynchronous, bridge, *, page=False, propagate=None):
+def bind(
+    handler,
+    roots,
+    blocking,
+    asynchronous,
+    bridge,
+    *,
+    page=False,
+    propagate=None,
+    telemetry=None,
+):
     if page:
         if roots and set(roots) != {"_actor"}:
             raise ValueError("Component pages accept one _actor provider")
@@ -308,9 +332,12 @@ def bind(handler, roots, blocking, asynchronous, bridge, *, page=False, propagat
                 raise
             raise RuntimeError("Protected operation failed") from None
 
+    stack = telemetry.stack if telemetry and blocking else ExitStack
+    async_stack = telemetry.async_stack if telemetry else AsyncExitStack
+
     def execute(request, context, kwargs):
         values = getattr(bridge, "application_values", {}).copy()
-        with ExitStack() as resources:
+        with stack() as resources:
             for step in blocking:
                 step.acquire(resources, values, request)
                 # Acquisition can block beyond a deadline or disconnect. Check
@@ -322,8 +349,16 @@ def bind(handler, roots, blocking, asynchronous, bridge, *, page=False, propagat
             if asynchronous:
                 return bridge(
                     _scoped(
-                        handler, asynchronous, roots, values, request, context, kwargs
-                    )
+                        handler,
+                        asynchronous,
+                        roots,
+                        values,
+                        request,
+                        context,
+                        kwargs,
+                        async_stack,
+                    ),
+                    mixed=True,
                 )
             kwargs.update(_arguments(roots, values))
             return handler(*context, **kwargs)

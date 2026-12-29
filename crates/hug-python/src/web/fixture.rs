@@ -25,8 +25,12 @@ pub(super) fn caller_thread() -> bool {
     CALLER_THREAD.try_with(|flag| *flag).unwrap_or(false)
 }
 
+pub(super) fn in_process() -> bool {
+    CALLER_THREAD.try_with(|_| ()).is_ok()
+}
+
 fn outside_fixture() -> io::Result<()> {
-    if CALLER_THREAD.try_with(|_| ()).is_ok() {
+    if in_process() {
         return Err(io::Error::other(
             "Cannot start a second fixture on the same runtime thread. Use a separate thread for a nested client.",
         ));
@@ -364,6 +368,9 @@ impl HttpClient {
                 runtime,
             )
         })?;
+        if let Some(trace) = parts.extensions.get::<super::telemetry::Completed>() {
+            trace.finish(py);
+        }
         let headers = parts
             .headers
             .iter()

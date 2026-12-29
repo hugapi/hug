@@ -1,5 +1,17 @@
 # Implementation status
 
+**HTTP contracts and mounted applications.** The [inventory importer](examples/inventory/mounted.py)
+combines group authentication, a browser preflight, multipart requests,
+a mounted schema and an explicit lifespan. [Integration tests](tests/test_http_contracts.py)
+exercise successful and denied requests, validation before writes, upload limits,
+custom headers, opt-in HEAD, response cookies, background tasks and
+[public schema metadata](docs/application-openapi.md). [Typed inputs](docs/pydantic.md),
+[provider planning](docs/providers.md), [uploads](docs/http-uploads.md) and
+[observability](docs/telemetry.md) share the registered HTTP operations.
+See [the host comparison](docs/asgi.md#mount-inventory-under-an-existing-app)
+for deployment boundaries. OpenTelemetry, third-party model libraries,
+remote MCP and the parent ASGI host remain optional.
+
 **Combined local integration · under review.** The nine feature histories
 share one core and separately installed providers. The aggregate extras
 `all` and `everything` use the same requirements. The base wheel stays
@@ -313,6 +325,21 @@ remain separate choices. Optional model integration and the local ASGI
 bridge have additional dependency and transport limits. Qualification is
 revision-specific. No change to the active beta.
 
+The optional [MCP HTTP adapter](docs/mcp.md#opt-into-streamable-http-on-asgi)
+serves named registrations through the ASGI protocol hook. The
+[in-process client tests](tests/test_mcp_http.py) used SDK 1.30 on Linux
+with CPython 3.12. They cover authorization on each POST, private fields,
+unselected tools, invalid arguments, masked failures and module teardown.
+This trial used stateless JSON without a listener or remote deployment.
+
+Opt-in [OpenTelemetry HTTP traces](docs/telemetry.md) use the matched
+native route and application-owned tracer. The installed Linux CPython
+3.12 wheel passed [eight checks](tests/test_http_telemetry.py) with SDK
+1.46.2 and its memory exporter. They cover loopback, ASGI, TestClient,
+redaction, provider denial, failed cleanup, queue saturation, deadlines
+and default dispatch without OpenTelemetry. Each request starts a fresh
+trace. Remote export and instrumentation cost remain unverified.
+
 Native [HTTP responses](docs/http-responses.md) accept one best-effort async
 callback per successful result. Installed client and loopback checks in
 `tests/test_http_background.py` cover projection, failure, bounded admission
@@ -320,12 +347,15 @@ and cancellation before application teardown. Delivery to the peer and
 durable execution remain outside this contract.
 
 Native [loopback WebSockets](docs/asgi.md#serve-the-same-text-callbacks-on-native-loopback)
-use an explicit group and fixed paths. The installed Linux wheel passed
-`tests/test_native_websockets.py` with websockets 15.0.1, including denial,
-HTTP projection, frame and session limits, and Ctrl+C cleanup. Separate
-idle and waiting-handler trials closed at 60 seconds. The group listener
-requires no ASGI packages. Socket callbacks own access and text disclosure.
-No proxy, automatic discovery or deployment support.
+use an explicit group. Both native and ASGI hosts accept fixed text
+callbacks or opt-in [sessions](docs/asgi.md#send-updates-independently-of-incoming-messages).
+Installed Linux wheel tests in `tests/test_native_websockets.py` and
+`tests/test_asgi.py` used websockets 17.4 and Starlette 1.11.2. They cover
+typed paths, denial before upgrade, binary and text push during a pending
+read, limits and disconnect cleanup. Separate waiting-session trials on
+both hosts closed with 1001 at 60 seconds. Application code owns access
+and every outbound message. Native loopback requires no ASGI packages.
+No native proxy, automatic discovery or public deployment support.
 
 **28 December 2026 · [Float example guidance](docs/fixtures.md#when-a-whole-number-should-be-a-float).**
 Saved example checks and interface plans flag explicit integers passed
@@ -1194,8 +1224,11 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 - M4/3/304. docs/providers.md, tests/test_providers.py and
   tests/test_callback_scope.py cover async JSON request providers, no
   acquisition on invalid inputs, partial denial, same-task cleanup and
-  cancellation with another request active. Synchronous providers go first
-  so blocking acquisition stays off the loop. Page identity stays synchronous.
+  cancellation with another request active. tests/test_http_dependencies.py
+  adds mixed request graphs with thread-affine blocking acquisition,
+  cancellation, client-local loader overrides and group and OAuth2 checks.
+  Page identity stays synchronous. Static inspection covers direct literal
+  checks only, with fixtures in crates/hug-source/tests/authored_surfaces.rs.
 - M5/324. Seven opt-in language server tests passed. Parameter hover uses
   the same parse as diagnostics, tracks UTF-16 ranges in the latest buffer
   and omits literal choices and private parameters. See docs/editor.md.
@@ -1206,7 +1239,31 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   installed, reinstalled and removed offline on five CPython versions
   from 3.11 to 3.15 in the pinned manylinux image. No public upload.
 
+### HTTP request bodies
+
+[Upload tests](tests/test_http_uploads.py) cover typed and compatibility
+multipart requests through `hug serve`, ASGI and `hug.TestClient` on Linux
+with CPython 3.12. They cover 3-byte and 52,000-byte files, repeated
+fields, per-route limits, byte bodies, denial, failure and cancellation.
+[Client generation](tools/check_openapi_clients.py) exercised a fresh
+Python SDK against the native listener, including a 413 response.
+The [body parser](docs/http-uploads.md) buffers a bounded request before
+spooling large file parts. This check did not measure peak memory under
+concurrent uploads or test other operating systems.
+
 ### Streaming responses
+
+- M4/302/317. [Stream examples](docs/streams.md) run against an installed
+  native worker. Native HTTP and ASGI tests exercise named SSE events,
+  IDs, retry hints, idle comments, binary chunks and single byte ranges.
+  TestClient checks metadata rejection, file authorization, whole-file
+  guarantees and strong ETag matching. Runtime diff flags changes to
+  stream format, SSE metadata and heartbeat. The installed Linux wheel
+  passed 113 selected HTTP, OpenAPI and runtime diff tests. A separate
+  transfer check verified all 257 chunks of 64 KiB on both hosts.
+  [File downloads](docs/http-responses.md) still buffer the checked file
+  up to 16 MiB. Large binary streams are sequential. Replay and browser
+  reconnect behavior remain application concerns.
 
 - M4/302/317. Explicit `format="sse"` on standalone and grouped streams
   sends one projected JSON value per event. NDJSON remains the default.

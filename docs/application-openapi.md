@@ -55,8 +55,9 @@ Review published docstrings, tags, defaults and examples. Public
 dataclass fields follow the response projection. Use `responses={404:
 Problem}` to describe an alternate response record. Use `security={"Staff":
 {"type": "http", "scheme": "bearer"}}` to describe an authorization header.
-The provider must still check access. A protected operation's path and
-description remain public in the documentation.
+The provider must still check access. For [built-in requirements](providers.md#check-access-across-a-group),
+Hug derives the scheme and requested OAuth2 scopes from the checks.
+A protected operation's path and description remain public in the documentation.
 
 For [Pydantic requests](pydantic.md), the default body wraps each
 argument by name. Use `inputs={"order": ("body", "")}` for a model or
@@ -84,6 +85,36 @@ default to binary downloads. [Streams](streams.md) use `application/x-ndjson`
 or `text/event-stream` with an `x-hug-item-schema` for each projected
 JSON value. Client support for this extension varies.
 
+## Publish reusable schemas and examples
+
+Declare `schemas={"Stock": Stock}` on the root group to name a public
+response record. Operations returning that complete shape refer to
+`#/components/schemas/Stock`. A narrower `include=` keeps its own schema.
+Naming a type publishes its complete public shape even if no operation
+uses it. You can also supply a JSON Schema object by name for an outbound
+contract. Review component names and fields before publishing.
+
+On a JSON operation, `request_examples={"small": {"count": 2}}` and
+`response_examples={"sample": {"accepted": 2}}` publish named values for
+the request and primary response. These examples are public data and
+never invoke a handler. Use `openapi_extra={"x-owner": "warehouse"}` on
+a group or operation for application extensions. The `x-hug-` namespace
+and generated operation fields are reserved.
+
+Use `webhooks={"updated": path_item}` on a group or
+`callbacks={"updated": {"{$request.body#/url}": path_item}}` on an operation.
+Supply an OpenAPI Path Item object with the outbound method and its
+responses. These declarations describe outgoing requests. Your application
+owns delivery and access checks. Validate your assembled document with a
+3.1 validator, including custom schemas, extension data and references.
+
+For [mounted apps](asgi.md#mount-inventory-under-an-existing-app), use the
+served schema and its `servers` entry. File controls send multipart or
+raw bytes. The snippets use `upload.bin` as a local placeholder.
+[OAuth2 scopes](providers.md#check-access-across-a-group) appear on the
+operation. Paste an existing Bearer authorization value to try a request.
+The explorer does not issue credentials.
+
 ## Generate and exercise clients
 
 Use a disposable environment with the Hug wheel installed and its scripts
@@ -103,7 +134,9 @@ python -I tools/check_openapi_clients.py --typescript "$prefix"
 ```
 
 The check copies the inventory example, starts a loopback server, validates
-the served schema and generates clients in a temporary directory. The
+the served schema and generates clients in a temporary directory. A second
+generated Python client sends small, spooled and over-limit
+[multipart requests](http-uploads.md) to a native listener. The
 TypeScript check compiles the request code in strict mode before calling
 the service. To keep a client for your own trusted export, run either
 generator directly in a new output directory.

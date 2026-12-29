@@ -594,7 +594,9 @@ def guard(
     codec_context=None,
 ):
     """Apply the same requirements before any provider or handler runs."""
-    checks = getattr(fn, "__hug_checks__", ())
+    from .authentication import _checks
+
+    checks = tuple(_checks(fn, binding))
     module = sys.modules.get(fn.__module__)
     context_module = http_context_owner(fn, binding, owner)
     http_hooks = context_module is not None
@@ -617,8 +619,9 @@ def guard(
 
     def checked(authorization=None, /, *args, **kwargs):
         if binding and binding.http:
-            request = http_request(args)
-            args = ()
+            # A stream also receives its native emitter after the request.
+            request = http_request(args[:3])
+            args = args[3:]
         else:
             request = None
         with authorized(request) as context:
@@ -629,7 +632,7 @@ def guard(
             raise PermissionError("HTTP requirements need request metadata.")
         path, fields, source = args
         request = Request(path, fields, source)
-        request.method = binding.kind.upper()
+        request.method = "GET" if binding.kind == "stream" else binding.kind.upper()
         return request
 
     @contextmanager

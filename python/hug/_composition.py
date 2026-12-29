@@ -3,7 +3,7 @@
 import inspect
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, TypeVar
 
@@ -66,9 +66,11 @@ class Step:
     inputs: dict[str, str]
     children: dict[str, str]
     result: type
+    defaults: dict = field(default_factory=dict)
 
     def arguments(self, values, results):
-        named = {k: values[v] for k, v in self.inputs.items() if v in values}
+        named = self.defaults.copy()
+        named.update({k: values[v] for k, v in self.inputs.items() if v in values})
         named.update({k: results[v] for k, v in self.children.items()})
         return named
 
@@ -96,6 +98,8 @@ class ManagedSignature(inspect.Signature):
 
 
 class Plan:
+    substitutions = None
+
     def __init__(self, function, sig=None):
         self.function = function
         self.raw = sig or resolve(function)[0]
@@ -109,6 +113,52 @@ class Plan:
             self.fields.values(), return_annotation=self.raw.return_annotation
         )
         self.signature.plan = self
+
+    def with_overrides(self, overrides, unused=None):
+        """Keep the public contract and its checks, swap only the lookup calls."""
+        from copy import copy
+
+        replacements = {id(key): value for key, value in overrides.items()}
+        selected = {}
+        needed = set(self.steps[-1].children.values())
+        for step in reversed(self.steps[:-1]):
+            if step.path not in needed:
+                continue
+            if unused is not None:
+                unused.discard(id(step.function))
+            fn = replacements.get(id(step.function), step.function)
+            if fn is not step.function:
+                if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
+                    raise TypeError(f"{step.path}: use an eager loader override.")
+                sig = inspect.signature(fn)
+                names = step.inputs.keys() | step.children.keys()
+                if not any(p.kind == P.VAR_KEYWORD for p in sig.parameters.values()):
+                    names.intersection_update(sig.parameters)
+                try:
+                    sig.bind(**dict.fromkeys(names))
+                except TypeError as exc:
+                    raise TypeError(
+                        f"{step.path}: incompatible loader override: {exc}"
+                    ) from exc
+                step = replace(
+                    step,
+                    function=fn,
+                    inputs={k: v for k, v in step.inputs.items() if k in names},
+                    children={k: v for k, v in step.children.items() if k in names},
+                    defaults={
+                        k: self.fields[v].default
+                        for k, v in step.inputs.items()
+                        if k in names and self.fields[v].default is not P.empty
+                    },
+                )
+            needed.update(step.children.values())
+            selected[step.path] = step
+        plan = copy(self)
+        plan.substitutions = selected
+        plan.async_call = self.async_call or any(
+            inspect.iscoroutinefunction(step.function) for step in selected.values()
+        )
+        return plan
 
     def _visit(self, fn, sig, path, prefix, aliases, ancestors):
         if fn in ancestors:
@@ -288,6 +338,12 @@ class Plan:
                     evaluate(rules, read)
                 except InputError as error:
                     step.correction(error)
+        if self.substitutions is not None:
+            steps = [
+                self.substitutions[s.path]
+                for s in steps
+                if s.path in self.substitutions
+            ]
         results = {root.children[k]: v for k, v in supplied.items()}
         scope = getattr(self.function, "__hug_effect_scope__", nullcontext)
         fn = original(self.function)
@@ -352,26 +408,9 @@ async def _call_async(function, arguments):
         raise asyncio.CancelledError
     if inspect.iscoroutinefunction(function):
         return await _checked_call(function, arguments)
-    work = asyncio.create_task(asyncio.to_thread(_checked_call, function, arguments))
-    try:
-        return await asyncio.shield(work)
-    except asyncio.CancelledError:
-        # An executor thread cannot be cancelled. Keep providers alive until
-        # the in-flight work finishes, even on repeated disconnect signals.
-        while not work.done():
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                continue
-            except Exception:  # noqa: BLE001 - preserve cancellation over a late worker failure
-                break
-        if not work.cancelled():
-            work.exception()
-        elif not task.cancelling():
-            # asyncio translates concurrent.futures.CancelledError from an
-            # executor into task cancellation. Restore a stopped invocation
-            # only when the enclosing asyncio task was not itself cancelled.
-            from .extensions import check_cancelled
+    from contextvars import copy_context
 
-            check_cancelled()
-        raise
+    from ._async import run_blocking
+
+    # Keep managed effect restrictions across the callback thread boundary.
+    return await run_blocking(copy_context().run, _checked_call, function, arguments)

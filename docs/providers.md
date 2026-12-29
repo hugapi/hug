@@ -45,11 +45,13 @@ database connection from a pool here. Avoid blocking the event loop.
 
 - Use a plain function to return a value. Use a `contextlib.contextmanager`
   for a synchronous resource. Hug enters and exits it on a blocking thread.
-- An async JSON route or [stream](streams.md) can also use an `async def` provider or an
-  `asynccontextmanager`. List synchronous providers first. This keeps
-  blocking acquisition off the worker's event loop. The asynchronous
-  providers, handler and async cleanup share one task. Component pages
-  currently accept only a synchronous `_actor` identity function.
+- A JSON route (sync or async) or an async [stream](streams.md) can use
+  an `async def` provider or `asynccontextmanager`. Dependencies may cross
+  between sync and async in either direction. Blocking acquisition and
+  cleanup stay on the request's callback thread, alongside a synchronous
+  handler. Async providers, async handlers and async cleanup share one
+  task. Pass values through declared arguments across this boundary.
+  Component pages still need a synchronous `_actor` identity function.
 - Hug acquires in mapping order and releases in reverse order, including
   after a later provider fails. Use `finally` for cleanup. A disconnect
   can cancel async work. A forced process exit can interrupt cleanup.
@@ -144,10 +146,11 @@ concurrent use. Never cache an actor or request data in an application
 resource. A new worker or client gets a fresh cache.
 
 Hug follows each mapping in order, acquiring dependencies first. It
-rejects cycles during planning. List blocking request acquisitions before
-asynchronous ones across the whole graph. For example, an async provider
-can borrow a synchronous dependency. A synchronous request provider cannot
-wait on an async request dependency. Put `@hug.provider(...)` above
+rejects cycles during planning. For example, a synchronous provider can
+consume the result of an async lookup, then lend a thread-bound connection
+to a synchronous handler. A disconnect during blocking acquisition waits
+for the call to finish and releases the resource before proceeding to
+outer cleanup. Put `@hug.provider(...)` above
 `@contextmanager` or `@asynccontextmanager`. Cleanup runs in reverse
 acquisition order, including on denial, exceptions and cancellation.
 Component pages and standalone forms still require one simple synchronous
@@ -166,3 +169,70 @@ when accepting the raw header above. Use an HTTP bearer scheme only if
 your provider actually parses and verifies bearer credentials. Schema
 metadata documents how a client sends credentials. The application still
 checks the caller and decides what that caller may do.
+
+## Check access across a group
+
+A group can check every HTTP request without adding an unused parameter
+to its functions. For example, an application can check a tenant header
+first, then ask its own credential verifier for the relevant permissions.
+
+```python
+import hug
+
+
+def in_tenant(request):
+    return request.get_header("X-Tenant") == "north"
+
+
+def verify(token, *, scopes):
+    # The application supplies this identity service and its policy.
+    member = directory.verify_bearer(token)
+    if not member or not member.can_access_all(scopes):
+        raise PermissionError
+    return member
+
+
+shop = hug.auth.oauth2(
+    verify,
+    name="Shop",
+    authorization_url="/authorize",
+    token_url="/token",
+    scopes={"inventory:read": "Read stock", "inventory:write": "Change stock"},
+)
+items = hug.Group(prefix="/items", requires=in_tenant)
+
+
+@items.get("/", requires=shop.require("inventory:read"))
+def read() -> int:
+    return stock.count()
+
+
+@items.post("/", requires=shop.require("inventory:write"))
+def add(quantity: int) -> int:
+    return stock.add(quantity)
+```
+
+Replace `directory` and `stock` with application code. The verifier is
+synchronous and receives a bearer token and a tuple of requested scopes.
+Hug documents the authorization code flow. The application supplies the
+authorization and token endpoints, validates tokens and decides access.
+A missing credential, a false verifier result or `PermissionError` denies
+the request. In the native HTTP interface this returns 403. Legacy HTTP
+challenges malformed or invalid credentials with 401.
+
+Hug runs outer group checks, inner group checks and route checks in order
+before acquiring private providers. A stream checks access before it emits
+the first record. Pass a tuple for multiple checks. The `api_key` helper
+still requires its own operation without other checks or providers.
+Mounting a group inside a guarded parent leaves the child group usable
+independently. A group check does not guard a separate CLI command or
+a direct Python call. Use `provide=` when a handler needs a private value.
+
+OpenAPI derives scheme requirements from `hug.auth.basic`, `bearer`,
+`token`, `api_key` and `oauth2(...).require(...)`. The last one also
+publishes the requested scopes for that operation. Source-only
+`hug inspect app.py:read --json` reports literal `authored_security` on
+direct local declarations. Dynamic checks, imported groups and parent
+mounts can require more. For a trusted application, the runtime snapshot
+and OpenAPI include resolved bindings. Neither schema metadata nor
+source inspection evaluates the access decision.

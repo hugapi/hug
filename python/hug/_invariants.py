@@ -42,6 +42,66 @@ class Duration:
             raise ValueError("Choose seconds or minutes for a duration.")
 
 
+def _external_bounds(metadata, name):
+    """Translate the portable subset without importing optional libraries."""
+    numeric, length = {}, {}
+
+    def visit(hint):
+        module, kind = type(hint).__module__, type(hint).__name__
+        if module == "annotated_types":
+            if kind in ("Gt", "Ge", "Lt", "Le"):
+                key = kind.lower()
+                limits, value = numeric, getattr(hint, key)
+            elif kind in ("MinLen", "MaxLen"):
+                key = kind[:3].lower()
+                limits, value = length, getattr(hint, key + "_length")
+            elif kind in ("Interval", "Len"):
+                for child in hint:
+                    visit(child)
+                return
+            elif kind == "Doc":
+                return
+            else:
+                raise ValueError(
+                    f"{name}: unsupported annotated_types constraint {kind}"
+                )
+            if key in limits:
+                raise ValueError(f"{name}: duplicate {kind} constraint")
+            limits[key] = value
+        elif module == "pydantic.fields" and kind == "FieldInfo":
+            for child in hint.metadata:
+                visit(child)
+        elif module == "pydantic.types" and kind == "StringConstraints":
+            for child in hint:
+                visit(child)
+        elif (
+            module == "pydantic.types"
+            and kind == "AllowInfNan"
+            and not hint.allow_inf_nan
+        ):
+            # Hug already rejects non-finite floats.
+            return
+        elif module.startswith("pydantic.") and module not in (
+            "pydantic.functional_serializers",
+            "pydantic.json_schema",
+        ):
+            if kind == "_PydanticGeneralMetadata":
+                kind = ", ".join(vars(hint))
+            raise ValueError(f"{name}: unsupported Pydantic constraint {kind}")
+
+    for hint in metadata:
+        visit(hint)
+    if numeric or length:
+        if (
+            numeric
+            and length
+            or any(isinstance(hint, (Range, Length, Duration)) for hint in metadata)
+        ):
+            raise ValueError(f"{name}: use one kind of scalar constraint")
+        return (Range(**numeric) if numeric else Length(**length),)
+    return metadata
+
+
 def bounds(base, metadata, name):
     """Return a compiled scalar rule plus the immutable plan's wire description."""
     unique = [hint for hint in metadata if isinstance(hint, Unique)]
@@ -49,6 +109,7 @@ def bounds(base, metadata, name):
         if base is not str or len(unique) != 1:
             raise ValueError(f"{name}: declare Unique once on text")
         metadata = [hint for hint in metadata if not isinstance(hint, Unique)]
+    metadata = _external_bounds(metadata, name)
     if any(isinstance(hint, Duration) for hint in metadata):
         if base is not int or len(metadata) != 1:
             raise ValueError(f"{name}: use Annotated[int, hug.Duration('minutes')]")

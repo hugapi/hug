@@ -382,6 +382,14 @@ pub fn against(before: &Path, after: &Value, strict: bool, json: bool) -> Result
             true,
         );
     }
+    if before["authored_security"] != after["authored_security"] {
+        report.add(
+            "authored_security",
+            None,
+            "declared authentication requirements changed, verify runtime registrations",
+            true,
+        );
+    }
     if before["doc"] != after["doc"] {
         report.add("summary", None, "function summary changed", false);
     }

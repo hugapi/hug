@@ -54,6 +54,22 @@ class DiffTests(unittest.TestCase):
             self.cli("diff", "a.json", "b.json", "--json", *options, status=status)
         )
 
+    def test_literal_security_scope_change_requires_review_without_importing(self):
+        source = """
+import hug
+shop = hug.auth.oauth2(verify, name="Shop", authorization_url="/authorize",
+                       token_url="/token", scopes={"read": "Read", "edit": "Edit"})
+@hug.get("/quote", requires=shop.require("read"))
+def quote() -> int: pass
+"""
+        before = self.save("a.json", source)
+        self.assertEqual(
+            before["authored_security"], [{"scheme": "Shop", "scopes": ["read"]}]
+        )
+        self.save("b.json", source.replace('require("read")', 'require("edit")'))
+        changes = self.compare("--strict", status=1)["changes"]
+        self.assertIn("authored_security", {change["kind"] for change in changes})
+
     def test_file_limits_and_picker_hints_require_review(self):
         code = """from typing import Annotated
 import hug

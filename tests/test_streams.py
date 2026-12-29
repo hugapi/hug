@@ -145,16 +145,28 @@ class Streams(unittest.TestCase):
 
     def test_tutorial(self):
         guide = Path(__file__).resolve().parents[1] / "docs/streams.md"
-        example = (
-            guide.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
-        )
-        host = self.start(example)
+        blocks = guide.read_text(encoding="utf-8").split("```python\n")[1:]
+        archive = b"\xff" * 65536 + b"\x00"
+        (self.root / "public-archive.zip").write_bytes(archive)
+        host = self.start("\n".join(block.split("```")[0] for block in blocks))
         with self.stream(host, "/events?start=4") as response:
             for step in (4, 5, 6):
                 line = response.readline()
                 self.assertTrue(line.endswith(b"\n"))
                 self.assertEqual(json.loads(line), {"step": step, "label": "ready"})
             self.assertEqual(response.read(), b"")
+        with self.stream(host, "/progress", media="text/event-stream") as response:
+            self.assertEqual(
+                response.read(),
+                b"".join(
+                    f'event: progress\nid: {step}\nretry: 3000\ndata: {{"label":"ready"}}\n\n'.encode()
+                    for step in (1, 2, 3)
+                ),
+            )
+        with self.stream(
+            host, "/archive", media="application/octet-stream"
+        ) as response:
+            self.assertEqual(response.read(), archive)
 
     def test_binding_identity_and_projection_per_request(self):
         host = self.start()
@@ -428,6 +440,64 @@ async def cleanup(*, _value) -> AsyncIterator[int]:
         status, body = api_request(host, f"/frame?length={length + 1}")
         self.assertEqual(status, 500)
         self.assertNotIn(b"x" * 100, body)
+
+    def test_metadata_idle_comments_and_delayed_denial(self):
+        host = self.start(
+            APP
+            + """
+@hug.stream("/changes", format="sse", heartbeat=0.02,
+            provide={"_actor": identity}, include=["owner"])
+async def changes(deny: bool = False, *, _actor) -> AsyncIterator[hug.ServerSentEvent[Event]]:
+    log("start")
+    try:
+        if deny:
+            await asyncio.sleep(0.08)
+            raise PermissionError("sensitive")
+        yield hug.ServerSentEvent(Event(_actor, "secret", "private"),
+                                  event="update", id="42", retry=0)
+        await asyncio.sleep(10)
+    finally:
+        log("stop")
+"""
+        )
+        with self.stream(host, "/changes", media="text/event-stream") as response:
+            self.assertEqual(
+                [response.readline() for _ in range(5)],
+                [
+                    b"event: update\n",
+                    b"id: 42\n",
+                    b"retry: 0\n",
+                    b'data: {"owner":"Ada"}\n',
+                    b"\n",
+                ],
+            )
+            self.assertEqual(response.readline(), b": keep-alive\n")
+            self.assertEqual(response.readline(), b"\n")
+        self.assert_closed()
+        status, body = api_request(host, "/changes?deny=true", Authorization="test a")
+        self.assertEqual((status, body), (403, b""))
+
+    def test_binary_no_framing_and_interrupted_failure(self):
+        host = self.start(
+            APP
+            + r"""
+@hug.stream("/media", format="binary", provide={"_actor": identify})
+def media(fail: bool = False, *, _actor) -> Iterator[bytes]:
+    yield b"\x00\xff"
+    if fail:
+        raise RuntimeError("private")
+    yield b"tail\n"
+"""
+        )
+        self.assertEqual(api_request(host, "/media")[0], 403)
+        with self.stream(host, "/media", media="application/octet-stream") as response:
+            self.assertEqual(response.read(), b"\x00\xfftail\n")
+        with self.stream(
+            host, "/media?fail=true", media="application/octet-stream"
+        ) as response:
+            with self.assertRaises(IncompleteRead) as raised:
+                response.read()
+            self.assertEqual(raised.exception.partial, b"\x00\xff")
 
     def test_sse_disconnect_cancels_async_generator(self):
         with self.stream(

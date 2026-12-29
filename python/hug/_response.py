@@ -33,10 +33,63 @@ _RESERVED = frozenset(
 )
 
 
+class BackgroundTasks:
+    """Collect ordered best-effort work for one successful HTTP response."""
+
+    def __init__(self):
+        self._tasks = []
+
+    def add_task(self, function: Callable, /, *args, **kwargs) -> None:
+        if (
+            not callable(function)
+            or inspect.isgeneratorfunction(function)
+            or inspect.isasyncgenfunction(function)
+        ):
+            raise TypeError("Supply a synchronous or asynchronous task function.")
+        self._tasks.append(partial(function, *args, **kwargs))
+
+    async def run(self) -> None:
+        """Run in order, stopping at the first failure or cancellation."""
+        import asyncio
+
+        for task in tuple(self._tasks):
+            if inspect.iscoroutinefunction(task):
+                await task()
+            else:
+                result = await asyncio.to_thread(task)
+                if inspect.isawaitable(result):
+                    await result
+
+
+def _repeatable_header(name, value):
+    if type(name) is not str or not re.fullmatch(_TOKEN, name):
+        raise ValueError("Expected an HTTP header name.")
+    key = name.lower()
+    if key not in {
+        "set-cookie",
+        "link",
+        "vary",
+        "www-authenticate",
+        "warning",
+        "server-timing",
+    } and not key.startswith("x-"):
+        raise ValueError("Use a repeatable response header.")
+    if type(value) is not str or not re.fullmatch(r"[ -~]*", value):
+        raise ValueError("Use a single printable ASCII header value.")
+    return key, value
+
+
 class Response(Generic[_T]):
     """Return a public body with HTTP metadata. Annotate as Response[Item]."""
 
-    __slots__ = ("background", "body", "headers", "media_type", "status")
+    __slots__ = (
+        "_extra_headers",
+        "background",
+        "body",
+        "headers",
+        "media_type",
+        "status",
+    )
 
     def __init__(
         self,
@@ -45,13 +98,100 @@ class Response(Generic[_T]):
         status: int | None = None,
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
-        background: Callable[[], Awaitable[None]] | None = None,
+        background: Callable[[], Awaitable[None]] | BackgroundTasks | None = None,
     ):
-        self.background = background
+        self.background = (
+            background.run if isinstance(background, BackgroundTasks) else background
+        )
+        self._extra_headers: list[tuple[str, str]] = []
         self.body = body
         self.status = status
         self.headers = {} if headers is None else dict(headers)
         self.media_type = media_type
+
+    def append_header(self, name: str, value: str) -> None:
+        """Append a separate field line, preserving each value in order."""
+        self._extra_headers.append(_repeatable_header(name, value))
+
+    def set_cookie(
+        self,
+        key: str,
+        value: str = "",
+        *,
+        max_age: int | None = None,
+        expires: str | None = None,
+        path: str = "/",
+        domain: str | None = None,
+        secure: bool = False,
+        httponly: bool = False,
+        samesite: str | None = "lax",
+    ) -> None:
+        """Append one Set-Cookie field without combining it with other cookies."""
+        from http.cookies import SimpleCookie
+
+        if not isinstance(key, str) or not re.fullmatch(_TOKEN, key):
+            raise ValueError("Use a valid cookie name.")
+        if type(value) is not str or not re.fullmatch(r"[ -~]*", value):
+            raise ValueError("Use a printable ASCII cookie value.")
+        if max_age is not None and type(max_age) is not int:
+            raise TypeError("Use an integer max_age in seconds.")
+        if samesite is not None:
+            samesite = samesite.lower()
+            if samesite not in ("strict", "lax", "none") or (
+                samesite == "none" and not secure
+            ):
+                raise ValueError("Use SameSite lax, strict, or none with Secure.")
+        if (
+            key.startswith("__Secure-")
+            and not secure
+            or key.startswith("__Host-")
+            and (not secure or domain is not None or path != "/")
+        ):
+            raise ValueError("Invalid attributes for a prefixed cookie.")
+        cookie = SimpleCookie()
+        cookie[key] = value
+        item = cookie[key]
+        for attr, data in (
+            ("path", path),
+            ("domain", domain),
+            ("expires", expires),
+            ("samesite", samesite),
+        ):
+            if data is not None:
+                if (
+                    type(data) is not str
+                    or ";" in data
+                    or not re.fullmatch(r"[ -~]+", data)
+                ):
+                    raise ValueError("Invalid cookie attribute.")
+                item[attr] = data
+        if max_age is not None:
+            item["max-age"] = max_age
+        item["secure"] = secure
+        item["httponly"] = httponly
+        self.append_header("Set-Cookie", item.OutputString())
+
+    def delete_cookie(
+        self,
+        key: str,
+        *,
+        path: str = "/",
+        domain: str | None = None,
+        secure: bool = False,
+        httponly: bool = False,
+        samesite: str | None = "lax",
+    ) -> None:
+        """Expire the cookie with this name, path and domain."""
+        self.set_cookie(
+            key,
+            max_age=0,
+            expires="Thu, 01 Jan 1970 00:00:00 GMT",
+            path=path,
+            domain=domain,
+            secure=secure,
+            httponly=httponly,
+            samesite=samesite,
+        )
 
 
 def redirect(location: str, *, status: int = 307, headers=None) -> Response[None]:
@@ -104,6 +244,8 @@ def _download(file, status):
         raise ProjectionError("Use a download filename without path separators.")
     if any(key.lower() == "content-disposition" for key in file.headers):
         raise ProjectionError("Use filename to set the download name.")
+    if any(key.lower() in ("accept-ranges", "content-range") for key in file.headers):
+        raise ProjectionError("FileResponse manages byte range headers.")
     disposition = "attachment; filename*=UTF-8''" + quote(name, safe="")
 
     def opener(path, flags):
@@ -200,6 +342,8 @@ def command_contract(annotation, binding):
 
 def primary_annotation(annotation, binding):
     """Remove only explicitly mapped response envelopes from a return union."""
+    if getattr(binding, "response_model", None) is not None:
+        return binding.response_model
     if binding is None or get_origin(annotation) not in (UnionType, Union):
         return annotation
     choices = get_args(annotation)
@@ -344,7 +488,7 @@ def _encoding(public, media, headers, *, empty, download):
             raise ProjectionError("Use public data for a JSON response.")
         return "json"
     if type(public) is bytes:
-        return "bytes"
+        return "file" if download else "bytes"
     if type(public) is str:
         return "text"
     raise ProjectionError("Use a JSON media type for structured data.")
@@ -386,6 +530,7 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         else compile_result(
             hint,
             include=include,
+            structural=getattr(binding, "response_model", None) is not None,
             local_datetime=dynamic and getattr(bridge, "legacy_http", False),
         )
     )
@@ -479,7 +624,9 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
             return public
         # Ordinary projected tuples are lists. Only this HTTP adapter produces
         # a tuple, after validating both metadata and public data.
-        envelope = status, headers, encoding, public
+        fields = list(headers.items())
+        fields.extend(_repeatable_header(k, v) for k, v in response._extra_headers)
+        envelope = status, fields, encoding, public
         if response.background is None or status >= 300:
             return envelope
         if not inspect.iscoroutinefunction(response.background):
@@ -495,6 +642,6 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         from dataclasses import replace
 
         formatted_finish = compile_response(
-            Any, None, None, replace(binding, output=None), bridge
+            Any, None, None, replace(binding, output=None, response_model=None), bridge
         )
     return finish

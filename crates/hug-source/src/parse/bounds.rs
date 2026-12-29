@@ -66,6 +66,23 @@ pub(super) fn duration(expr: &Expr, aliases: &Aliases<'_>) -> Option<&'static st
 }
 
 pub(super) fn declared(expr: &Expr, aliases: &Aliases<'_>) -> Option<Result<Bounds, &'static str>> {
+    if let Some(name) = aliases.pydantic_member(expr) {
+        let (scalar, key) = match name {
+            "PositiveInt" => ("int", "gt"),
+            "NonNegativeInt" => ("int", "ge"),
+            "NegativeInt" => ("int", "lt"),
+            "NonPositiveInt" => ("int", "le"),
+            "PositiveFloat" => ("float", "gt"),
+            "NonNegativeFloat" => ("float", "ge"),
+            "NegativeFloat" => ("float", "lt"),
+            "NonPositiveFloat" => ("float", "le"),
+            _ => return None,
+        };
+        return Some(Bounds::new(
+            scalar,
+            BTreeMap::from([(key.into(), 0.into())]),
+        ));
+    }
     let (scalar, call) = declaration(expr, aliases)?;
     if duration(expr, aliases).is_some() {
         return Some(Bounds::new(
@@ -73,26 +90,38 @@ pub(super) fn declared(expr: &Expr, aliases: &Aliases<'_>) -> Option<Result<Boun
             BTreeMap::from([("ge".into(), 0.into())]),
         ));
     }
-    if !matches!(
-        (scalar, member(call)?),
-        ("int" | "float", "Range") | ("str", "Length")
-    ) || !call.arguments.args.is_empty()
+    let field = aliases.pydantic_member(&call.func) == Some("Field");
+    if !call.arguments.args.is_empty()
+        || (!field
+            && !matches!(
+                (scalar, member(call)?),
+                ("int" | "float", "Range") | ("str", "Length")
+            ))
     {
         return None;
     }
     let mut limits = BTreeMap::new();
     for kw in &call.arguments.keywords {
+        let mut key = kw.arg.as_ref()?.as_str();
+        if field {
+            key = match key {
+                "gt" | "ge" | "lt" | "le" => key,
+                "min_length" => "min",
+                "max_length" => "max",
+                _ => return None,
+            };
+        }
         let number = match literal(&kw.value).ok()? {
             ExampleValue::Int(v) => v.into(),
             ExampleValue::Float(v) => serde_json::Number::from_f64(v)?,
             _ => return None,
         };
-        if limits
-            .insert(kw.arg.as_ref()?.to_string(), number)
-            .is_some()
-        {
+        if limits.insert(key.to_string(), number).is_some() {
             return None;
         }
+    }
+    if field && limits.is_empty() {
+        return None;
     }
     Some(Bounds::new(scalar, limits))
 }

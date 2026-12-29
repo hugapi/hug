@@ -18,7 +18,7 @@ from types import (
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ._components import Page
-from ._models import is_model, public_fields
+from ._models import is_model, public_fields, wire_name
 
 
 class ProjectionError(ValueError):
@@ -178,7 +178,7 @@ def _selection(annotation, include):
     return selected
 
 
-def compile_result(annotation, include=None, *, local_datetime=False):
+def compile_result(annotation, include=None, *, local_datetime=False, structural=False):
     """Compile one trusted runtime annotation into a reusable result filter.
 
     The return value accepts one result. Each invocation owns its cycle
@@ -198,18 +198,33 @@ def compile_result(annotation, include=None, *, local_datetime=False):
         public = {}
 
         def record(value, location, active):
-            if not issubclass(type(value), cls):
+            source = type(value)
+            mapping = structural and source is dict
+            allowed = None
+            if structural and is_model(source):
+                allowed = public_fields(source)
+            elif structural and is_dataclass(source):
+                allowed = {field.name for field in fields(source)}
+            elif not mapping and not issubclass(source, cls):
                 raise ProjectionError(f"{location}: expected the declared record")
             result = {}
-            for name, project in public.items():
+            for wire, (name, project) in public.items():
                 child = f"{location}.{name}"
-                result[name] = project(_read(value, name, child), child, active)
+                if (allowed is not None and name not in allowed) or (
+                    mapping and name not in value
+                ):
+                    raise ProjectionError(f"{child}: missing declared field")
+                item = value[name] if mapping else _read(value, name, child)
+                result[wire] = project(item, child, active)
             return result
 
         # Register before descending to support recursive record annotations.
         records[key] = guarded(record)
         for name, hint in _public_hints(cls, path, selection):
-            public[name] = build(hint, f"{path}.{name}", records)
+            wire = wire_name(cls, name)
+            if wire in public:
+                raise ProjectionError(f"{path}.{name}: duplicate serialization alias")
+            public[wire] = name, build(hint, f"{path}.{name}", records)
         return records[key]
 
     def guarded(project):

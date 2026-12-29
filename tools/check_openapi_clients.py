@@ -19,6 +19,7 @@ from openapi_spec_validator import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+from test_http_uploads import APP as UPLOAD_APP
 from test_runtime import server
 
 PYTHON = """
@@ -42,6 +43,25 @@ with AuthenticatedClient(base_url=sys.argv[1], token="demo") as client:
     missing = get_items_sku.sync_detailed(9, client=client)
     assert missing.status_code == 404 and missing.parsed.detail == "Unknown item"
 print("Python inventory client passed denial, create, update, read, delete and typed 404")
+"""
+
+UPLOAD = """
+import sys
+from io import BytesIO
+from upload_sdk.api.files import post_upload
+from upload_sdk.client import Client
+from upload_sdk.models.post_upload_body import PostUploadBody
+from upload_sdk.types import File
+
+with Client(base_url=sys.argv[1]) as client:
+    for size, expected in [(3, 200), (52000, 200), (65536, 413)]:
+        part = File(payload=BytesIO(bytes([255]) * size), file_name="a.dat",
+                    mime_type="application/octet-stream")
+        response = post_upload.sync_detailed(client=client, body=PostUploadBody(data=part))
+        assert response.status_code == expected, response
+        if expected == 200:
+            assert response.parsed == size, response
+print("Python multipart client passed small, spooled and over-limit uploads")
 """
 
 TYPESCRIPT = """
@@ -68,6 +88,31 @@ console.log("TypeScript inventory client passed create, read, delete and 404");
 
 def run(cwd, *args):
     subprocess.run(args, cwd=cwd, check=True, timeout=90)
+
+
+def check_uploads(root):
+    app = root / "uploads"
+    app.mkdir()
+    (app / "app.py").write_text(UPLOAD_APP + "\nhug.mount(app)\n", encoding="utf-8")
+    with server(app, "app.py", api=True) as host:
+        base = f"http://{host}"
+        with urlopen(base + "/openapi.json", timeout=10) as response:
+            document = json.load(response)
+        validate(document)
+        schema = root / "uploads.json"
+        schema.write_text(json.dumps(document), encoding="utf-8")
+        run(
+            root,
+            "openapi-python-client",
+            "generate",
+            "--path",
+            schema,
+            "--meta",
+            "none",
+            "--output-path",
+            "upload_sdk",
+        )
+        run(root, sys.executable, "-c", UPLOAD, base)
 
 
 def check(root, prefix):
@@ -137,3 +182,4 @@ if __name__ == "__main__":
         prefix = prefix.resolve(strict=True)
     with tempfile.TemporaryDirectory(dir=prefix) as tmp:
         check(Path(tmp), prefix)
+        check_uploads(Path(tmp))

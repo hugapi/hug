@@ -9,11 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct Locations {
+    pub(super) max_body_size: Option<usize>,
+    pub(super) body_fields: BTreeMap<String, String>,
     pub(super) api_key: bool,
     pub(super) request: bool,
     pub(super) check_invalid: Option<std::sync::Arc<Py<PyAny>>>,
     pub(super) version: Option<String>,
     fields: BTreeMap<String, Location>,
+    repeated: BTreeSet<String>,
     pub(super) body: Option<String>,
 }
 
@@ -32,6 +35,13 @@ impl App {
     ) -> PyResult<()> {
         self.plan.validate_route(path).map_err(PlanError::new_err)?;
         let function = self.function.bind(py);
+        self.http_inputs.max_body_size = function
+            .getattr_opt("__hug_max_body_size__")?
+            .map(|value| value.extract())
+            .transpose()?;
+        if let Some(fields) = function.getattr_opt("__hug_body__")? {
+            self.http_inputs.body_fields = fields.extract()?;
+        }
         self.http_inputs.version = function
             .getattr_opt("__hug_version__")?
             .map(|version| version.extract())
@@ -56,7 +66,8 @@ impl App {
                         .name
                         .split_once('.')
                         .is_some_and(|(root, _)| root == name)
-                        || (field.name == name && matches!(field.kind, Kind::Records(_)))
+                        || (field.name == name
+                            && (matches!(field.kind, Kind::Records(_)) || field.kind.repeated()))
                 });
                 if !matches!(kind, "post" | "put" | "patch")
                     || !wire.is_empty()
@@ -65,28 +76,22 @@ impl App {
                     || self.http_inputs.body.is_some()
                 {
                     return Err(PlanError::new_err(format!(
-                        "{name}: choose one model outside the path for the whole JSON body."
+                        "{name}: choose one model or list outside the path for the whole JSON body."
                     )));
                 }
                 self.http_inputs.body = Some(name);
                 continue;
             }
+            let field = self.plan.fields.iter().find(|f| f.name == name);
+            let repeated = field.is_some_and(|f| f.kind.repeated());
             if !matches!(
                 kind,
                 "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream" | "sse"
             ) || name.starts_with('_')
                 || name.contains('.')
                 || captures.contains(&name.as_str())
-                || !self.plan.fields.iter().any(|field| {
-                    field.name == name
-                        && !matches!(
-                            field.kind,
-                            Kind::Records(_)
-                                | Kind::File { .. }
-                                | Kind::Strings
-                                | Kind::ScalarList(_)
-                        )
-                })
+                || field.is_none_or(|f| matches!(f.kind, Kind::Records(_) | Kind::File { .. }))
+                || (repeated && source == "cookie")
                 || self.operands.contains_key(&name)
             {
                 return Err(PlanError::new_err(format!(
@@ -127,6 +132,9 @@ impl App {
                 return Err(PlanError::new_err(format!(
                     "{name}: duplicate HTTP input source."
                 )));
+            }
+            if repeated {
+                self.http_inputs.repeated.insert(name.clone());
             }
             self.http_inputs.fields.insert(name, location);
         }
@@ -177,6 +185,7 @@ impl Locations {
         captures: &mut Inputs,
     ) -> Result<(), FieldError> {
         for (name, location) in &self.fields {
+            let repeated = self.repeated.contains(name);
             let error = |code, message: &str| FieldError {
                 field: name.clone(),
                 code,
@@ -191,10 +200,26 @@ impl Locations {
             let invalid = || error("invalid_input", "Expected a valid HTTP field value.");
             let value = match location {
                 Location::Query(key) => match query.remove(key) {
-                    Some(Value::String(value)) => Some(value),
+                    Some(value @ Value::String(_)) if repeated => Some(Value::Array(vec![value])),
+                    Some(value @ Value::String(_)) => Some(value),
+                    Some(value @ Value::Array(_)) if repeated => Some(value),
                     Some(_) => return Err(duplicate()),
                     None => None,
                 },
+                Location::Header(key) if repeated => {
+                    let mut values = Vec::new();
+                    // Browsers and intermediaries may combine repeated field
+                    // lines. OpenAPI's simple array serialization uses commas.
+                    for line in headers.get_all(key) {
+                        for value in line.to_str().map_err(|_| invalid())?.split(',') {
+                            if values.len() >= hug_core::MAX_ITEMS {
+                                return Err(invalid());
+                            }
+                            values.push(Value::String(value.trim().into()));
+                        }
+                    }
+                    (!values.is_empty()).then_some(Value::Array(values))
+                }
                 Location::Header(key) => {
                     let mut values = headers.get_all(key).iter();
                     let value = values.next();
@@ -202,7 +227,12 @@ impl Locations {
                         return Err(duplicate());
                     }
                     value
-                        .map(|value| value.to_str().map(str::to_owned).map_err(|_| invalid()))
+                        .map(|value| {
+                            value
+                                .to_str()
+                                .map(|v| Value::String(v.into()))
+                                .map_err(|_| invalid())
+                        })
                         .transpose()?
                 }
                 Location::Cookie(key) => {
@@ -228,7 +258,7 @@ impl Locations {
                             {
                                 return Err(invalid());
                             }
-                            value = Some(raw.to_owned());
+                            value = Some(Value::String(raw.to_owned()));
                         }
                     }
                     value
@@ -242,7 +272,7 @@ impl Locations {
                 });
             }
             if let Some(value) = value {
-                captures.insert(name.clone(), Value::String(value));
+                captures.insert(name.clone(), value);
             }
         }
         Ok(())

@@ -118,7 +118,7 @@ impl Plan {
                     && !f.nullable
                     && !matches!(&f.kind, Kind::Choices(items) if items.iter().any(|v| !valid_segment(v)))
                     && matches!(
-                        f.kind,
+                        f.kind.base(),
                         Kind::Integer
                             | Kind::Boolean
                             | Kind::Float

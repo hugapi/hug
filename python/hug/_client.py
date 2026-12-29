@@ -66,7 +66,14 @@ def _preflight(app, request, operation, content):
     """Match the most specific registered path without invoking a handler."""
     from ._compat import _route_rank
     from ._registry import _HTTP, bindings
+    from .middleware import CORSMiddleware
 
+    policies = [
+        hook.source
+        for hook in vars(app).get("__hug_middleware__", ())
+        if isinstance(hook.source, CORSMiddleware)
+        and request.get_header("origin") in hook.source.origins
+    ]
     asked = {
         name.strip().lower()
         for name in request.get_header("access-control-request-headers", "").split(",")
@@ -75,7 +82,8 @@ def _preflight(app, request, operation, content):
     if (
         content
         or request.get_header("host", "127.0.0.1:0") != "127.0.0.1:0"
-        or asked - {"content-type", "authorization", "x-api-key"}
+        or not policies
+        or any(asked - policy.allow_headers for policy in policies)
     ):
         return TestResponse(403, Message(), b"")
     # A literal path of another method can shadow a capture. Match the
@@ -93,6 +101,8 @@ def _preflight(app, request, operation, content):
             methods.clear()
         if entry.kind in _HTTP:
             methods.add(entry.kind.upper())
+            if entry.auto_head and entry.kind == "get":
+                methods.add("HEAD")
     if operation not in methods:
         return TestResponse(403, Message(), b"")
     if request._legacy is not None:
@@ -204,13 +214,19 @@ def _routes(app, bridge, version_inputs=None):
 
             key = (entry.kind.upper(), entry.name)
             bridge.issues[key] = issue
-            bridge.migration_auth[key] = _first_scheme(raw(fn))
+            bridge.migration_auth[key] = _first_scheme(raw(fn), entry)
             # Keep the path in the native router for overlap, method and
             # fallback checks. Alternative spellings cannot reach the handler.
             plan = (_unavailable, fn.__name__, "Migration required", [])
         else:
             plan = _worker._handler(
-                fn, sig, "dev", entry, bridge, destinations=destinations
+                fn,
+                sig,
+                "dev",
+                entry,
+                bridge,
+                destinations=destinations,
+                telemetry=vars(app).get("__hug_telemetry__"),
             )
         if version_inputs is not None and entry.version is None:
             # A name alone cannot distinguish query controls from body,
@@ -230,6 +246,10 @@ def _routes(app, bridge, version_inputs=None):
             version_inputs[entry.kind, entry.name] = (
                 None if entry.unversioned_only else (query, header)
             )
+            if entry.kind == "get" and entry.auto_head:
+                version_inputs.setdefault(
+                    ("head", entry.name), version_inputs["get", entry.name]
+                )
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -305,7 +325,9 @@ class TestClient:
         default_version=None,
         negotiation=None,
         legacy_http=False,
+        _docs_prefix="",
     ):
+        self._docs_prefix = _docs_prefix
         self.legacy_http = legacy_http
         self.negotiation = negotiation
         self.app = application(app)
@@ -331,6 +353,7 @@ class TestClient:
         with ExitStack() as stack:
             bridge = stack.enter_context(AsyncBridge())
             bridge.in_process = True
+            bridge.docs_prefix = self._docs_prefix
             bridge.legacy_http = self.legacy_http
             bridge.raise_validation = self.legacy_http and self._caller_thread
             bridge.documents = set()
@@ -354,9 +377,13 @@ class TestClient:
                 if isinstance(self.app, ModuleType):
                     bridge.context_owner = self.app
             bridge.provider_overrides = self.overrides.copy()
-            from ._registry import bindings
+            bridge.unused_overrides = {id(fn) for fn in self.overrides}
+            from ._registry import bindings, with_automatic_heads
 
-            entries = bindings(self.app)
+            entries = [
+                e
+                for e, _ in with_automatic_heads((e, None) for e in bindings(self.app))
+            ]
             self._versioned = tuple(e for e in entries if e.version is not None)
             self._select_versions = bool(self._versioned) or any(
                 e.unversioned_only for e in entries
@@ -365,6 +392,15 @@ class TestClient:
             routes = _routes(
                 self.app, bridge, version_inputs if self._select_versions else None
             )
+            if bridge.unused_overrides:
+                names = ", ".join(
+                    getattr(fn, "__name__", type(fn).__name__)
+                    for fn in self.overrides
+                    if id(fn) in bridge.unused_overrides
+                )
+                raise ValueError(
+                    f"Unused TestClient overrides: {names}. Choose active providers or injected loaders."
+                )
             self._version_prefixes = sorted(
                 {e.version_prefix for e in self._versioned}, key=len, reverse=True
             )
@@ -389,6 +425,15 @@ class TestClient:
                     for kind, name, *_ in routes
                     if kind in ("schema", "docs")
                 )
+            self._body_limits = (
+                tuple(
+                    (entry.kind, entry.name, entry.max_body_size)
+                    for entry in entries
+                    if entry.kind in ("post", "put", "patch")
+                )
+                if any(entry.max_body_size != 65536 for entry in entries)
+                else ()
+            )
             self._documents = frozenset(bridge.documents)
             from types import MappingProxyType
 
@@ -434,6 +479,34 @@ class TestClient:
 
     def close(self):
         self.__exit__(None, None, None)
+
+    def _body_limit(self, method, target, headers):
+        """Bound ASGI reads before dispatch. The matched native route enforces it again."""
+        if not self._body_limits:
+            return 65536
+        from ._compat import _route_rank, version_path
+
+        method = method.lower()
+        if self._select_versions:
+            target = version_path(
+                target,
+                headers,
+                self.default_version,
+                self._versioned,
+                method,
+                self._ordinary,
+            )
+            if not isinstance(target, str):
+                return 65536
+        path = target.partition("?")[0]
+        return max(
+            (
+                (rank, limit)
+                for verb, template, limit in self._body_limits
+                if verb == method and (rank := _route_rank(template, path))
+            ),
+            default=((), 65536),
+        )[1]
 
     def request(
         self,

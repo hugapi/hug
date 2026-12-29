@@ -17,7 +17,7 @@ from uuid import UUID
 from ._components import Page
 from ._invariants import bounds, control, requirements, result_bounds
 from ._lifespan import registered
-from ._models import is_model
+from ._models import is_model, wire_name
 from ._postconditions import guarantees
 from ._projection import _public_hints, _selection, planning
 from ._registry import prepare_site
@@ -146,6 +146,7 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
             return None, {}
         properties = {}
         for field, child in fields:
+            field = wire_name(hint, field)
             path = prefix + field
             types[path], properties[field] = visit(
                 child, None, (*parents, hint), path + "."
@@ -172,11 +173,14 @@ def openapi(path, name, load, select, handler):
         with open(os.devnull, "w") as sink, redirect_stdout(sink):
             target = load(path)
             entries = (entry for _, entry in select(target, "runtime", name))
-            settings = vars(target).get("__hug_docs__") or {}
+            settings = vars(target).get("__hug_docs__") or vars(target).get(
+                "__hug_openapi__", {}
+            )
             document = _document(
                 _plans(entries, handler),
                 settings.get("title") or path.stem,
                 settings.get("version") or "unversioned",
+                settings,
             )
             encoded = json.dumps(document, sort_keys=True)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - trusted imports can raise with private data
@@ -198,11 +202,15 @@ def output_shape(signature, entry, *, for_openapi=False):
     entry = command_contract(signature.return_annotation, entry)
     annotation = body_annotation(primary_annotation(signature.return_annotation, entry))
     if entry.kind == "stream":
-        from ._streams import item_type
+        from ._streams import ServerSentEvent, item_type
 
         # The wire contract describes a single projected item. Switching the
         # producer between sync and async leaves this projection unchanged.
         annotation = item_type(annotation)
+        if get_origin(annotation) is ServerSentEvent:
+            annotation = get_args(annotation)[0]
+        if annotation is bytes:
+            return "bytes", {}, {"type": "string", "format": "binary"}
     if entry.kind == "page":
         return None, None, {}
     return _shape(annotation, entry.include, for_openapi=for_openapi)
@@ -265,7 +273,11 @@ def _describe(fn, entry, handler, sensitive):
         # The registration declares a role, never proof of an access check.
         "actor": "_actor" in entry.provide,
     }
-    if rule := result_bounds(signature.return_annotation):
+    if rule := result_bounds(
+        entry.response_model
+        if entry.response_model is not None
+        else signature.return_annotation
+    ):
         binding["output_bounds"] = json.loads(rule[2][0])
     checks = [names for _, names, _, _ in requirements(fn)]
     checks.extend(getattr(fields, "record_checks", ()))
@@ -278,13 +290,26 @@ def _describe(fn, entry, handler, sensitive):
         if entry.aliases:
             binding["aliases"] = sorted(entry.aliases)
     if entry.kind == "stream":
+        from ._streams import has_event_fields
+
         binding["stream_format"] = entry.stream_format
-    if entry.inputs:
-        binding["locations"] = dict(entry.inputs)
+        if has_event_fields(signature.return_annotation):
+            binding["sse_metadata"] = True
+        if entry.heartbeat is not None:
+            binding["heartbeat"] = entry.heartbeat
+    locations = getattr(fields, "locations", entry.inputs)
+    if locations:
+        binding["locations"] = dict(locations)
     if entry.status != 200 or entry.responses:
         binding["statuses"] = [entry.status, *sorted(entry.responses)]
-    if entry.security:
-        binding["security_schemes"] = sorted(entry.security)
+    if entry.http:
+        from .authentication import _security
+
+        declared, required = _security(entry)
+        if declared:
+            binding["security_schemes"] = sorted(declared)
+        if any(required.values()):
+            binding["security_scopes"] = required
     if types:
         binding["output_types"] = types
     if entry.timeout_ms is not None:

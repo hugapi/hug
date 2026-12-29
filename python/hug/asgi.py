@@ -4,13 +4,14 @@ import asyncio
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, asynccontextmanager
 from contextvars import copy_context
 from urllib.parse import quote, unquote
 
 from . import _native
 from ._client import TestClient, application, check_served_validation
 from ._registry import _HTTP, bindings
+from .websockets import _COUNT, _open_session, _session_paths, _too_large
 
 
 async def _reply(send, status, headers=(), body=b""):
@@ -44,6 +45,10 @@ def _target(scope, prefix=""):
     return target[len(prefix) :] + ("?" + query if query else "")
 
 
+class _LifespanError(RuntimeError):
+    """A public startup or shutdown failure, safe for the host log."""
+
+
 class Application:
     """Serve one Hug module or group per asyncio lifespan, behind an exact host."""
 
@@ -56,6 +61,7 @@ class Application:
         protocols=None,
         after_response=None,
         prefix="",
+        scheme="http",
         default_version=None,
         negotiation=None,
         legacy_http=False,
@@ -69,6 +75,9 @@ class Application:
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
         self._prefix = prefix
+        if scheme not in ("http", "https"):
+            raise ValueError("Use scheme='http' or 'https'.")
+        self._scheme = scheme
         from ._registry import _version_number
 
         self._default_version = (
@@ -77,6 +86,7 @@ class Application:
         if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
+        self._origin = scheme.encode("ascii") + b"://" + self._host
         self._app = application(app)
         self._protocols = dict(protocols or {})
         for path, protocol in self._protocols.items():
@@ -89,13 +99,8 @@ class Application:
             ):
                 raise ValueError(f"Duplicate protocol path {path}")
         self._sockets = dict(websockets or {})
-        for path, connect in self._sockets.items():
-            if (
-                not path.startswith("/")
-                or path.startswith("//")
-                or not callable(connect)
-            ):
-                raise ValueError("Map explicit WebSocket paths to connect functions.")
+        self._session_paths = _session_paths(self._sockets)
+        self._socket_tasks = set()
         if after_response is not None and not callable(after_response):
             raise TypeError("Supply an async after_response callback.")
         self._after = after_response
@@ -107,27 +112,39 @@ class Application:
     async def _lifespan(self, receive, send):
         if (await receive())["type"] != "lifespan.startup" or self._pool is not None:
             raise RuntimeError("Expected one ASGI lifespan per application.")
+        stage = "startup"
+        try:
+            async with self.lifespan():
+                await send({"type": "lifespan.startup.complete"})
+                stage = "shutdown"
+                if (await receive())["type"] != "lifespan.shutdown":
+                    raise RuntimeError("Expected ASGI shutdown.")
+        except _LifespanError as exc:
+            await send({"type": f"lifespan.{stage}.failed", "message": str(exc)})
+        else:
+            await send({"type": "lifespan.shutdown.complete"})
+
+    @asynccontextmanager
+    async def lifespan(self, app=None):
+        """Manage this mounted child from a parent ASGI application's lifespan."""
+        if self._pool is not None:
+            raise RuntimeError("Expected one ASGI lifespan per application.")
         loop = asyncio.get_running_loop()
         self._streams = set()
         for route in bindings(self._app):
             try:
                 check_served_validation(route)
             except ValueError as exc:
-                await send({"type": "lifespan.startup.failed", "message": str(exc)})
-                return
+                raise _LifespanError(str(exc)) from None
             if route.kind == "stream":
                 if (
                     "{" in route.name
                     or self._negotiation
                     or vars(self._app).get("__hug_middleware__")
                 ):
-                    await send(
-                        {
-                            "type": "lifespan.startup.failed",
-                            "message": "Use fixed stream paths without response negotiation or middleware.",
-                        }
-                    )
-                    return
+                    raise _LifespanError(
+                        "Use fixed stream paths without response negotiation or middleware."
+                    ) from None
                 self._streams.add(route.name)
             if not route.http:
                 continue
@@ -135,13 +152,9 @@ class Application:
                 source == "header" and key.lower() in ("host", "origin")
                 for source, key in route.inputs.values()
             ):
-                await send(
-                    {
-                        "type": "lifespan.startup.failed",
-                        "message": "Select HTTP API routes without Host or Origin parameters.",
-                    }
-                )
-                return
+                raise _LifespanError(
+                    "Select HTTP API routes without Host or Origin parameters."
+                ) from None
         self._pool = ThreadPoolExecutor(max_workers=1)
         # Lifespan entry and exit always share one thread. Concurrent
         # dispatch requires explicit opt-in to thread-safe shared resources.
@@ -157,23 +170,16 @@ class Application:
             default_version=self._default_version,
             negotiation=self._negotiation,
             legacy_http=self._legacy_http,
+            _docs_prefix=self._prefix,
         )
         cancelled = None
         try:
             try:
                 await loop.run_in_executor(self._pool, self._client.__enter__)
             except Exception:  # noqa: BLE001 - keep resource details private
-                await send(
-                    {
-                        "type": "lifespan.startup.failed",
-                        "message": "Hug API startup failed.",
-                    }
-                )
-                return
+                raise _LifespanError("Hug API startup failed.") from None
             self._ready = True
-            await send({"type": "lifespan.startup.complete"})
-            if (await receive())["type"] != "lifespan.shutdown":
-                raise RuntimeError("Expected ASGI shutdown.")
+            yield
         except asyncio.CancelledError as exc:
             cancelled = exc
             raise
@@ -203,6 +209,10 @@ class Application:
 
             try:
                 with ExitStack() as scopes:
+                    for task in self._socket_tasks:
+                        if not task.cancelling():
+                            task.cancel()
+                    await drain(set(self._socket_tasks))
                     await drain(set(self._pending))
                     close = loop.run_in_executor(self._pool, self._client.close)
                     await drain({close})
@@ -219,15 +229,8 @@ class Application:
                     self._requests.shutdown(wait=False)
                 self._pool.shutdown(wait=False)
                 self._pool = None
-        if closed:
-            await send({"type": "lifespan.shutdown.complete"})
-        else:
-            await send(
-                {
-                    "type": "lifespan.shutdown.failed",
-                    "message": "Hug API cleanup failed.",
-                }
-            )
+        if not closed:
+            raise _LifespanError("Hug API cleanup failed.")
 
     def _headers(self, scope, target):
         hosts, origins, pairs = [], [], []
@@ -249,7 +252,7 @@ class Application:
             raise PermissionError
         if (
             origins
-            and origins != [b"http://" + self._host]
+            and origins != [self._origin]
             and scope["type"] == "http"
             and (
                 allowed(self._app, origins[0].decode("ascii"))
@@ -263,7 +266,7 @@ class Application:
         ):
             pairs.append(("origin", origins[0].decode("ascii")))
             return pairs
-        if origins and origins != [b"http://" + self._host]:
+        if origins and origins != [self._origin]:
             raise PermissionError
         # The native in-process transport uses a fixed local authority.
         # Only translate after checking both external values above.
@@ -281,8 +284,8 @@ class Application:
         if socket and (await receive())["type"] != "websocket.connect":
             return
         try:
-            scheme = "ws" if socket else "http"
-            if scope.get("scheme", scheme) != scheme:
+            scheme = self._scheme.replace("http", "ws") if socket else self._scheme
+            if scope.get("scheme", "ws" if socket else "http") != scheme:
                 raise PermissionError
             target = _target(scope, self._prefix)
             headers = self._headers(scope, target)
@@ -299,11 +302,20 @@ class Application:
         if status:
             if socket:
                 return await send({"type": "websocket.close", "code": 1008})
+            if status == 503:
+                return await self._unavailable(scope, send)
             return await _reply(send, status)
         self._active += 1
         try:
             if socket:
-                await self._websocket(scope, receive, send)
+                task = asyncio.create_task(
+                    self._websocket(scope, receive, send, target)
+                )
+                self._socket_tasks.add(task)
+                try:
+                    await task
+                finally:
+                    self._socket_tasks.discard(task)
             elif protocol := self._protocols.get(target.partition("?")[0]):
                 await protocol(scope, receive, send)
             else:
@@ -311,7 +323,16 @@ class Application:
         finally:
             self._active -= 1
 
+    async def _unavailable(self, scope, send):
+        if telemetry := vars(self._app).get("__hug_telemetry__"):
+            telemetry.unavailable(scope.get("method"), self._ready)
+        await _reply(send, 503)
+
     async def _http(self, scope, receive, send, target, headers):
+        try:
+            limit = self._client._body_limit(scope["method"], target, headers)
+        except ValueError:
+            return await _reply(send, 400)
         body = bytearray()
         deadline = asyncio.get_running_loop().time() + 10
         for _ in range(1024):
@@ -325,7 +346,7 @@ class Application:
             if event["type"] != "http.request":
                 return await _reply(send, 400)
             chunk = event.get("body", b"")
-            if len(body) + len(chunk) > 65536:
+            if len(body) + len(chunk) > limit:
                 return await _reply(send, 413)
             body.extend(chunk)
             if not event.get("more_body"):
@@ -333,7 +354,7 @@ class Application:
         else:
             return await _reply(send, 413)
         if not self._ready or len(self._pending) >= 8:
-            return await _reply(send, 503)
+            return await self._unavailable(scope, send)
         method = scope["method"]
         if not re.fullmatch("[A-Z]+", method):
             return await _reply(send, 400)
@@ -378,13 +399,16 @@ class Application:
 
         streaming = scope["path"][len(self._prefix) :] in self._streams
         if streaming and len(self._stream_pending) >= 2:
-            return await _reply(send, 503)
+            return await self._unavailable(scope, send)
         if streaming:
             watcher = asyncio.create_task(disconnected())
         pool = self._stream_pool if streaming else self._requests
+        dispatch = self._client.request
+        if telemetry := vars(self._app).get("__hug_telemetry__"):
+            dispatch = telemetry.queued(dispatch)
         request = pool.submit(
             copy_context().run,
-            self._client.request,
+            dispatch,
             method,
             target,
             headers=headers,
@@ -434,27 +458,80 @@ class Application:
             async with asyncio.timeout(5):
                 await self._after(scope, response.status_code)
 
-    async def _websocket(self, scope, receive, send):
-        connect = self._sockets.get(scope["path"])
+    async def _websocket(self, scope, receive, send, target):
+        connect = self._sockets.get(scope["path"][len(self._prefix) :])
         code = 1008
         try:
             async with asyncio.timeout(60):
-                handle = await connect(scope) if connect else None
-                if handle is not None:
-                    await send({"type": "websocket.accept"})
-                    code = await _messages(handle, receive, send)
+                if callable(connect):
+                    handle = await connect(scope)
+                    if handle is not None:
+                        await send({"type": "websocket.accept"})
+                        code = await _messages(handle, receive, send)
+                else:
+                    path = target.partition("?")[0]
+                    for pattern, match in self._session_paths.items():
+                        if (params := match(path)) is not None:
+                            socket = await _open_session(
+                                self._sockets[pattern], scope, params
+                            )
+                            if socket is not None:
+                                await send({"type": "websocket.accept"})
+                                code = await _duplex(socket, receive, send)
+                            break
         except TimeoutError:
             code = 1001
         except Exception:
-            await send({"type": "websocket.close", "code": 1011})
+            async with asyncio.timeout(1):
+                await send({"type": "websocket.close", "code": 1011})
             raise
         if code:
-            await send({"type": "websocket.close", "code": code})
+            async with asyncio.timeout(1):
+                await send({"type": "websocket.close", "code": code})
 
 
 def _observe(future):
     if not future.cancelled():
         future.exception()
+
+
+async def _duplex(socket, receive, send):
+    async def write(message):
+        key = "text" if type(message) is str else "bytes"
+        await send({"type": "websocket.send", key: message})
+
+    # Keep watching for disconnect even when the application only pushes
+    # updates. The inbox can hold at most one connection's input budget.
+    async def read():
+        for count in range(_COUNT + 1):
+            event = await receive()
+            if event["type"] == "websocket.disconnect":
+                return None
+            if count == _COUNT:
+                return 1000
+            text, binary = event.get("text"), event.get("bytes")
+            if event["type"] != "websocket.receive" or not (
+                (type(text) is str and binary is None)
+                or (type(binary) is bytes and text is None)
+            ):
+                return 1003
+            message = text if text is not None else binary
+            if _too_large(message):
+                return 1009
+            socket._incoming.put_nowait(message)
+
+    handler = asyncio.create_task(socket._run(write))
+    reader = asyncio.create_task(read())
+    try:
+        done, _ = await asyncio.wait(
+            (handler, reader), return_when=asyncio.FIRST_COMPLETED
+        )
+        return reader.result() if reader in done else handler.result()
+    finally:
+        for task in (handler, reader):
+            if not task.done() and not task.cancelling():
+                task.cancel()
+        await asyncio.gather(handler, reader, return_exceptions=True)
 
 
 async def _messages(handle, receive, send):

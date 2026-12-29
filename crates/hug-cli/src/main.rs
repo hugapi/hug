@@ -106,6 +106,17 @@ fn requirements(s: &Symbol) {
             s.authored_surfaces.join(", ")
         );
     }
+    for check in &s.authored_security {
+        let scopes = if check.scopes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", check.scopes.join(", "))
+        };
+        println!(
+            "  Declared requirement {}{scopes} (source only)",
+            check.scheme
+        );
+    }
     if let Some(script) = &s.script {
         println!("  Script requirements (line {})", script.line);
         if let Some(python) = &script.requires_python {

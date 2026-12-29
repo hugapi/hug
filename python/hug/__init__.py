@@ -90,11 +90,13 @@ from ._registry import (
     ui,
     web,
 )
-from ._response import FileResponse, Response, redirect, redirect_to
+from ._response import BackgroundTasks, FileResponse, Response, redirect, redirect_to
+from ._streams import ServerSentEvent
 from ._table_proof import preview_table
 from ._unique import Unique
 from .directives import directive
 from .extensions import progress as progress
+from .input_format import UploadFile
 from .surface import component
 from .types import create as type
 
@@ -108,6 +110,7 @@ __all__ = [
     "API",
     "UNSET",
     "Argument",
+    "BackgroundTasks",
     "Busy",
     "CliRunner",
     "Duration",
@@ -125,9 +128,11 @@ __all__ = [
     "Range",
     "Reference",
     "Response",
+    "ServerSentEvent",
     "TestClient",
     "TextArea",
     "Unique",
+    "UploadFile",
     "assets",
     "auth",
     "authentication",

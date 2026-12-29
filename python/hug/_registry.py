@@ -26,7 +26,7 @@ _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
-_StreamFormat = Literal["ndjson", "sse"]
+_StreamFormat = Literal["ndjson", "sse", "binary"]
 _HTTP = ("get", "post", "put", "patch", "delete", "head", "options")
 _METHODS = {
     **{kind: (kind.upper(),) for kind in _HTTP},
@@ -44,6 +44,10 @@ class _StreamOptions(TypedDict, total=False):
     tags: tuple[str, ...] | list[str]
     operation_id: str | None
     security: Mapping[str, Mapping[str, Any]]
+    openapi_extra: Mapping[str, Any]
+    callbacks: Mapping[str, Any]
+    heartbeat: float | None
+    requires: Callable | tuple[Callable, ...]
     inputs: Mapping[
         str,
         tuple[Literal["header", "cookie", "query"], str]
@@ -54,7 +58,6 @@ class _StreamOptions(TypedDict, total=False):
 class _Operation(_StreamOptions, total=False):
     args: Mapping[str, Any]
     raise_on_invalid: bool
-    requires: Callable | tuple[Callable, ...]
     output: Callable
     versions: int | str | range | tuple[int | str, ...] | list[int | str] | None
     examples: str
@@ -63,6 +66,11 @@ class _Operation(_StreamOptions, total=False):
     status: int
     status_code: int | str
     responses: Mapping[int, Any]
+    request_examples: Mapping[str, Any]
+    response_examples: Mapping[str, Any]
+    response_model: Any
+    max_body_size: int
+    auto_head: bool
     response_headers: Mapping[str, str]
     media_type: str | None
 
@@ -98,6 +106,15 @@ class Registration:
     response_headers: Mapping[str, str] = field(default_factory=dict)
     responses: Mapping = field(default_factory=dict)
     security: Mapping = field(default_factory=dict)
+    group_checks: tuple[Callable, ...] = field(default=(), repr=False)
+    response_model: Any = None
+    max_body_size: int = 65536
+    heartbeat: float | None = None
+    auto_head: bool | None = None
+    openapi_extra: Mapping = field(default_factory=dict)
+    openapi_callbacks: Mapping = field(default_factory=dict)
+    request_examples: Mapping = field(default_factory=dict)
+    response_examples: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
     examples: str | None = None
@@ -246,6 +263,57 @@ def _versions(versions, *, route=False):
     return versions
 
 
+def _public_metadata(value):
+    """Take an independent JSON snapshot of explicitly published metadata."""
+    if value is None:
+        return {}
+    import json
+
+    if not isinstance(value, Mapping) or not all(
+        isinstance(k, str) and k for k in value
+    ):
+        raise TypeError("Use an OpenAPI mapping with nonempty string keys.")
+    return json.loads(json.dumps(dict(value), allow_nan=False))
+
+
+def _extensions(value):
+    extra = _public_metadata(value)
+    if any(not key.startswith("x-") or key.startswith("x-hug-") for key in extra):
+        raise ValueError("Use x- extensions outside the reserved x-hug- namespace.")
+    return extra
+
+
+def _schemas(values):
+    import re
+
+    result = {}
+    for name, schema in (values or {}).items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+            raise ValueError("Use an OpenAPI component name for each schema.")
+        result[name] = schema if isinstance(schema, type) else _public_metadata(schema)
+    return result
+
+
+def with_automatic_heads(plans):
+    """Reuse the checked GET plan. Explicit HEAD always takes precedence."""
+    plans = tuple(plans)
+    explicit = {e.name for e, _ in plans if e.kind == "head"}
+    for entry, plan in plans:
+        yield entry, plan
+        if entry.kind == "get" and entry.auto_head and entry.name not in explicit:
+            yield (
+                replace(
+                    entry,
+                    kind="head",
+                    operation_id=None,
+                    examples=None,
+                    openapi_callbacks={},
+                    response_examples={},
+                ),
+                plan,
+            )
+
+
 def _register(
     kind,
     name,
@@ -270,6 +338,14 @@ def _register(
     response_headers=None,
     responses=None,
     security=None,
+    response_model=None,
+    request_examples=None,
+    response_examples=None,
+    max_body_size=65536,
+    auto_head=None,
+    heartbeat=None,
+    openapi_extra=None,
+    callbacks=None,
     inputs=None,
     stream_format="ndjson",
     requires=None,
@@ -280,8 +356,26 @@ def _register(
     examples=None,
     deprecated=False,
 ):
-    if type(stream_format) is not str or stream_format not in ("ndjson", "sse"):
-        raise ValueError("Use format='ndjson' or format='sse' for a stream.")
+    if kind not in ("post", "put", "patch") and max_body_size != 65536:
+        raise ValueError("Use max_body_size on POST, PUT or PATCH routes.")
+    if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
+        raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")
+    if auto_head is not None and (kind != "get" or type(auto_head) is not bool):
+        raise ValueError("Use auto_head=True or False on GET routes.")
+    if heartbeat is not None and (kind != "stream" or stream_format != "sse"):
+        raise ValueError("Use heartbeat only on SSE streams.")
+    if heartbeat is not None and (
+        type(heartbeat) not in (int, float) or not 0.001 <= heartbeat <= 86400
+    ):
+        raise ValueError("Use a heartbeat from 0.001 to 86400 seconds.")
+    extra = _extensions(openapi_extra)
+    outbound = _public_metadata(callbacks)
+    if type(stream_format) is not str or stream_format not in (
+        "ndjson",
+        "sse",
+        "binary",
+    ):
+        raise ValueError("Use format='ndjson', format='sse' or format='binary'.")
     if type(status) is not int or not 200 <= status <= 599:
         raise ValueError("Use a final HTTP status code from 200 to 599.")
     if media_type is not None or response_headers:
@@ -302,8 +396,8 @@ def _register(
             and isinstance(source, tuple)
             and len(source) == 2
         ):
-            if source == ("body", ""):
-                sources[key] = ("body", "")
+            if source in (("body", ""), ("query", "")):
+                sources[key] = source
                 continue
             if source[0] in ("header", "cookie", "query"):
                 sources[key] = (source[0], _word(source[1]))
@@ -469,6 +563,14 @@ def _register(
                     for name, scheme in (security or {}).items()
                 }
             ),
+            response_model=response_model,
+            request_examples=_public_metadata(request_examples),
+            response_examples=_public_metadata(response_examples),
+            max_body_size=max_body_size,
+            auto_head=auto_head,
+            heartbeat=heartbeat,
+            openapi_extra=extra,
+            openapi_callbacks=outbound,
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
             args=annotations,
@@ -503,6 +605,7 @@ def _register(
         if (
             providers
             or security
+            or response_model is not None
             or include is not None
             or inputs
             or callable(formatter)
@@ -549,7 +652,7 @@ def route(
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
-    """Register one HTTP method. Only the declared method runs this handler."""
+    """Register an HTTP method. GET can also opt into HEAD."""
     return _operation(None, method, path, include, options)
 
 
@@ -585,7 +688,7 @@ def _status_code(status):
 
 
 def _operation(group, method, path, include, options):
-    """Register one standard HTTP operation. HEAD and OPTIONS are explicit."""
+    """Register one HTTP operation. Automatic HEAD requires opt-in."""
     kind = method.lower()
     if kind not in _HTTP:
         raise ValueError("Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.")
@@ -670,7 +773,7 @@ def stream(
     format: _StreamFormat = "ndjson",
     **options: Unpack[_StreamOptions],
 ) -> Callable[[_F], _F]:
-    """Stream projected JSON values as NDJSON lines or server-sent events."""
+    """Stream projected JSON as NDJSON or SSE, or yield binary chunks."""
     return _stream(None, path, include, format, options)
 
 
@@ -983,6 +1086,11 @@ class Group:
         openapi_url="/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
+        requires=None,
+        auto_head=False,
+        schemas=None,
+        webhooks=None,
+        openapi_extra=None,
     ):
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
@@ -995,7 +1103,20 @@ class Group:
         if callback is not None and not callable(callback):
             raise TypeError("Use a callable group callback.")
         self.callbacks = (callback,) if callback is not None else ()
+        self.group_checks = ()
+        if requires is not None:
+            from .authentication import _group_checks
+
+            self.group_checks = _group_checks(requires)
+        if type(auto_head) is not bool:
+            raise TypeError("Use auto_head=True or False.")
+        self.auto_head = auto_head
         self.title, self.version = title, version
+        self.__hug_openapi__ = {
+            "schemas": _schemas(schemas),
+            "webhooks": _public_metadata(webhooks),
+            "extra": _extensions(openapi_extra),
+        }
         self.__hug_docs__ = (
             {
                 "title": title,
@@ -1003,6 +1124,7 @@ class Group:
                 "openapi_url": openapi_url,
                 "docs_url": docs_url,
                 "redoc_url": redoc_url,
+                **self.__hug_openapi__,
             }
             if docs
             else None
@@ -1059,13 +1181,21 @@ class Group:
                     grouped=True,
                     name=path if path and entry.name == "/" else path + entry.name,
                     tags=self.tags + entry.tags,
+                    group_checks=self.group_checks + entry.group_checks,
+                    auto_head=True
+                    if entry.kind == "get"
+                    and self.auto_head
+                    and entry.auto_head is None
+                    else entry.auto_head,
                     provide=MappingProxyType({**self.provide, **entry.provide}),
                 )
             additions.append(entry)
         _extend(vars(self), additions)
         for registered in additions:
             target = getattr(registered.function, "__func__", registered.function)
-            if registered.callbacks and inspect.isfunction(target):
+            if (registered.callbacks or registered.group_checks) and inspect.isfunction(
+                target
+            ):
                 target.__hug_protected__ = True
             if registered.provide:
                 target.__hug_provider_inputs__ = True
@@ -1219,7 +1349,13 @@ def mount(group, *, http=True, cli=True):
         previous = {k: v for k, v in previous.items() if k != "bindings"}
         if previous != settings:
             raise ValueError("Configure documentation on one root group.")
+    if http and any(group.__hug_openapi__.values()):
+        previous = namespace.get("__hug_openapi__")
+        if previous and previous != group.__hug_openapi__:
+            raise ValueError("Configure OpenAPI metadata on one root group.")
     _extend(namespace, selected)
+    if http and any(group.__hug_openapi__.values()):
+        namespace["__hug_openapi__"] = group.__hug_openapi__
     if http:
         from ._lifespan import include
 

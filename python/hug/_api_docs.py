@@ -51,7 +51,13 @@ if (schemaUrl) add(head, "a", "OpenAPI 3.1 JSON").href = schemaUrl;
 select("#intro").textContent = interactive ?
     "Examples are editable. Send request calls this server with your browser session and can change data." :
     "Read-only reference. Expand an operation to see its inputs, examples and responses.";
+function resolve(s) {
+    if (s.$ref?.startsWith("#/components/schemas/"))
+        return spec.components.schemas[s.$ref.split("/").at(-1)] || s;
+    return s;
+}
 function sample(s) {
+    s = resolve(s);
     if (s.default !== undefined) return s.default;
     if (s.enum) return s.enum[0];
     const type = Array.isArray(s.type) ? s.type[0] : s.type;
@@ -63,11 +69,11 @@ function sample(s) {
 }
 function example(item) {
     const first = Object.values(item.examples || {})[0];
-    return first ? first.value : sample(item.schema);
+    return first ? first.value : item.example ?? sample(item.schema);
 }
 const quote = text => "'" + text.replaceAll("'", "'\\''") + "'";
 function reference(panel, op) {
-    const auth = Object.keys(op.security?.[0] || {});
+    const auth = Object.entries(op.security?.[0] || {}).map(([name, scopes]) => [name,...scopes].join(" · "));
     if (auth.length) add(panel,"p","Authentication · " + auth.join(" and "));
     if (op.parameters?.length || op.requestBody) {
         add(panel,"h3","Inputs");
@@ -83,13 +89,17 @@ function reference(panel, op) {
         }
         for (const p of op.parameters || []) describe(p.name,p.in,p.schema,p.required);
         if (op.requestBody) {
-            const media = op.requestBody.content["application/json"];
-            if (!media.schema.properties || Array.isArray(media.schema.type))
-                describe("Body","JSON",media.schema,op.requestBody.required);
-            for (const [name, schema] of Object.entries(media.schema.properties || {}))
-                describe(name,"JSON",schema,media.schema.required.includes(name));
-            add(panel,"h3","Example body");
-            add(panel,"pre",pretty(example(media)));
+            for (const [type, media] of Object.entries(op.requestBody.content)) {
+                const body = resolve(media.schema);
+                if (!body.properties || Array.isArray(body.type))
+                    describe("Body",type,body,op.requestBody.required);
+                for (const [name, schema] of Object.entries(body.properties || {}))
+                    describe(name,type,schema,(body.required || []).includes(name));
+                if (type === "application/json") {
+                    add(panel,"h3","Example body");
+                    add(panel,"pre",pretty(example(media)));
+                }
+            }
         }
     }
     add(panel,"h3","Responses");
@@ -97,7 +107,7 @@ function reference(panel, op) {
     for (const [code,r] of Object.entries(op.responses)) {
         add(responses,"dt",code + " · " + r.description);
         for (const [type, value] of Object.entries(r.content || {})) {
-            const fields = Object.keys(value.schema.properties || {});
+            const fields = Object.keys(resolve(value.schema).properties || {});
             add(responses,"dd",[type, ...fields].join(" · "));
         }
     }
@@ -126,7 +136,10 @@ function controls(panel, path, method, op) {
     }
     for (const name of Object.keys(op.security?.[0] || {})) {
         const scheme = spec.components.securitySchemes[name];
-        if (scheme.type === "http" || scheme.in === "header") {
+        if (scheme.type === "oauth2") {
+            const scopes = op.security[0][name].join(", ");
+            headers.push(["Authorization", field(name + " · include Bearer prefix · " + scopes, "", true)]);
+        } else if (scheme.type === "http" || scheme.in === "header") {
             const key = scheme.type === "http" ? "Authorization" : scheme.name;
             const hint = scheme.scheme === "bearer" ? " · include Bearer prefix" : "";
             headers.push([key, field(name + " · " + key + hint, "", true)]);
@@ -134,11 +147,30 @@ function controls(panel, path, method, op) {
             queryKeys.push([scheme.name,field(name + " · sent in URL", "", true)]);
         } else add(panel, "p", "Requires " + name + " · " + (scheme.in || scheme.type));
     }
-    let body;
-    if (op.requestBody) {
+    let body, raw;
+    const parts = [];
+    const content = op.requestBody?.content || {};
+    if (content["application/json"]) {
         body = add(add(panel, "label", "JSON body"), "textarea");
-        body.value = pretty(example(op.requestBody.content["application/json"]));
+        body.value = pretty(example(content["application/json"]));
         body.rows = Math.min(14, body.value.split("\n").length + 1);
+    } else if (content["application/octet-stream"]) {
+        raw = field("Binary body", "");
+        raw.type = "file";
+    } else if (content["multipart/form-data"]) {
+        const schema = resolve(content["multipart/form-data"].schema);
+        for (const [name, property] of Object.entries(schema.properties || {file:{format:"binary"}})) {
+            const many = property.type === "array";
+            const binary = (many ? property.items : property).format === "binary";
+            const required = (schema.required || []).includes(name);
+            const label = name + (required ? " (required)" : "") + (many && !binary ? " · JSON array" : "");
+            const input = field(label, "");
+            if (binary) {
+                input.type = "file";
+                input.multiple = many;
+            }
+            parts.push({input,name,required,many,binary});
+        }
     }
     function request(preview = false) {
         let target = path;
@@ -151,23 +183,44 @@ function controls(panel, path, method, op) {
             if (p.in === "path") {
                 if (/[/\\%]/.test(v) || v === "." || v === "..") throw Error("Use one path segment.");
                 target = target.replace("{" + p.name + "}", encodeURIComponent(v));
-            } else if (p.in === "header") h.set(p.name, v);
-            else {
+            } else {
                 const values = many ? JSON.parse(v) : [v];
                 if (!Array.isArray(values)) throw Error("Enter a JSON array for " + p.name);
-                for (const item of values) query.append(p.name,item);
+                if (many && !values.length) throw Error("Enter at least one value for " + p.name);
+                if (p.in === "header") {
+                    if (many && values.some(item => String(item).includes(",")))
+                        throw Error("Use header values without commas for " + p.name);
+                    h.set(p.name,values.join(","));
+                } else {
+                    for (const item of values) query.append(p.name,item);
+                }
             }
         }
         for (const [key,input] of headers) if (input.value) h.set(key,input.value);
         for (const [key,input] of queryKeys) if (input.value) query.set(key,preview ? "REPLACE_ME" : input.value);
-        const url = new URL(target, location.origin);
+        const url = new URL((spec.servers?.[0]?.url || "") + target, location.origin);
         if (url.origin !== location.origin) throw Error("Only this server is available.");
         url.search = query;
+        let payload;
         if (body) {
             JSON.parse(body.value);
             h.set("Content-Type","application/json");
+            payload = body.value;
+        } else if (raw) {
+            payload = raw.files[0];
+            if (!payload && !preview) throw Error("Select a file.");
+            h.set("Content-Type","application/octet-stream");
+        } else if (parts.length) {
+            payload = new FormData();
+            for (const {input,name,required,many,binary} of parts) {
+                const values = binary ? Array.from(input.files) :
+                    !input.value ? [] : many ? JSON.parse(input.value) : [input.value];
+                if (!Array.isArray(values) || (required && !values.length && !preview))
+                    throw Error("Supply " + name);
+                for (const value of values) payload.append(name, value);
+            }
         }
-        return [url.href, {method, headers:h, body:body?.value, redirect:"manual", mode:"same-origin"}];
+        return [url.href, {method, headers:h, body:payload, redirect:"manual", mode:"same-origin"}];
     }
     const snippets = add(panel, "details");
     add(snippets,"summary","cURL and Python · headers redacted");
@@ -177,10 +230,28 @@ function controls(panel, path, method, op) {
             const [url, opts] = request(true);
             const h = Object.fromEntries([...opts.headers].map(([k,v]) => [k, k === "content-type" ? v : "REPLACE_ME"]));
             const args = Object.entries(h).map(([k,v]) => " -H " + quote(k + ": " + v)).join("");
-            code.textContent = "curl -i -X " + method + " " + quote(url) + args +
-                (body ? " --data-raw " + quote(opts.body) : "") +
+            let data = body ? " --data-raw " + quote(opts.body) : "";
+            let py = body ? ", content=" + JSON.stringify(opts.body) + ".encode()" : "";
+            if (raw) {
+                data = " --data-binary @upload.bin";
+                py = ', content=Path("upload.bin").read_bytes()';
+            } else if (parts.length) {
+                const files = [];
+                for (const {name,binary} of parts) {
+                    const values = opts.body.getAll(name);
+                    for (const v of values.length ? values : [null]) {
+                        const value = binary ? "@upload.bin" : v ?? "REPLACE_ME";
+                        data += (binary ? " -F " : " --form-string ") + quote(name + "=" + value);
+                        files.push("(" + JSON.stringify(name) + ", " +
+                            (binary ? '("upload.bin", Path("upload.bin").read_bytes())' : "(None, " + JSON.stringify(value) + ")") + ")");
+                    }
+                }
+                py = ", files=[" + files.join(", ") + "]";
+            }
+            code.textContent = "curl -i -X " + method + " " + quote(url) + args + data +
+                (raw || parts.length ? "\n\nfrom pathlib import Path" : "") +
                 "\n\nimport httpx\nresponse = httpx.request(" + JSON.stringify(method) + ", " + JSON.stringify(url) +
-                ", headers=" + JSON.stringify(h) + (body ? ", content=" + JSON.stringify(opts.body) + ".encode()" : "") +
+                ", headers=" + JSON.stringify(h) + py +
                 ")\nprint(response.status_code, response.text)";
         } catch (e) { code.textContent = e.message; }
     }

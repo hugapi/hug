@@ -67,3 +67,29 @@ def public_corrections(error: ValueError) -> list[tuple[str, str]] | None:
             return None
         messages[correction[0]] = correction[1]
     return list(messages.items())
+
+
+class _ModelCorrections(InputError):
+    """Sanitized paths and categories reported by a trusted model adapter."""
+
+    def __init__(self, issues):
+        super().__init__(issues[0][0], issues[0][-1])
+        self.issues = issues
+
+    def __reduce__(self):
+        return type(self), (self.issues,)
+
+
+def native_corrections(error):
+    """Keep ordinary InputError subject to the exact-field checks in Rust."""
+    if type(error) is _ModelCorrections:
+        if 1 <= len(error.issues) <= 64 and all(
+            _safe_message(path) and _safe_message(message)
+            for _, path, _, message in error.issues
+        ):
+            return error.issues
+        return None
+    ordinary = public_corrections(error)
+    if ordinary:
+        return [(field, field, "input_error", message) for field, message in ordinary]
+    return None

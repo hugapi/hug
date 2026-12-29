@@ -22,11 +22,74 @@ def begin_cleanup():
 class _Cancellation:
     task = None
     cleaning = False
+    calls = None
 
     def cancel(self):
         # Both the state check and the cancellation run on the event loop.
         if not self.cleaning:
             self.task.cancel()
+
+
+def _on_callback_thread(state, function, args, kwargs):
+    """Run a mixed graph's sync step on its original native callback thread."""
+    import asyncio
+    from concurrent.futures import CancelledError, Future
+
+    result = Future()
+
+    def call():
+        try:
+            if not state.cleaning and _native.cancelled():
+                raise CancelledError
+            value = function(*args, **kwargs)
+            if not state.cleaning and _native.cancelled():
+                if iscoroutine(value):
+                    value.close()
+                raise CancelledError
+        except StopIteration:
+            # An asyncio Future cannot carry StopIteration as an exception.
+            result.set_exception(RuntimeError("Blocking step raised StopIteration"))
+        except BaseException as exc:  # noqa: BLE001 - deliver failures to the waiting task
+            result.set_exception(exc)
+        else:
+            result.set_result(value)
+
+    state.calls.put(call)
+    return asyncio.wrap_future(result)
+
+
+async def run_blocking(function, /, *args, **kwargs):
+    """Keep leases alive until blocking work finishes, even after cancellation."""
+    import asyncio
+
+    state = _request_task.get()
+    task = asyncio.current_task()
+    if state is not None and state.task is task and state.calls is not None:
+        work = _on_callback_thread(state, function, args, kwargs)
+    else:
+        work = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        # An in-flight blocking step still owns earlier resources. Never
+        # unwind an async resource while that step could be using it.
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                continue
+            except Exception:  # noqa: BLE001 - preserve cancellation
+                break
+        if not work.cancelled():
+            work.exception()
+        elif not task.cancelling():
+            # asyncio translates concurrent.futures.CancelledError from an
+            # executor into task cancellation. Restore a stopped invocation
+            # only when the enclosing asyncio task was not itself cancelled.
+            from .extensions import check_cancelled
+
+            check_cancelled()
+        raise
 
 
 class AsyncBridge:
@@ -164,7 +227,7 @@ class AsyncBridge:
             coroutine.close()
             raise
 
-    def __call__(self, value):
+    def __call__(self, value, *, mixed=False):
         # A synchronous decorator can return an awaitable even when its
         # signature looks ordinary. Avoid starting asyncio for plain results.
         if not isawaitable(value):
@@ -186,6 +249,10 @@ class AsyncBridge:
         import asyncio
 
         state = _Cancellation()
+        if mixed:
+            from queue import Empty, SimpleQueue
+
+            state.calls = SimpleQueue()
 
         async def invoke():
             state.task = asyncio.current_task()
@@ -201,6 +268,23 @@ class AsyncBridge:
             if iscoroutine(value):
                 value.close()
             raise
+
+        if mixed:
+            # The callback thread would otherwise block waiting for the
+            # coroutine. Reuse it to preserve thread-affine sync resources.
+            future.add_done_callback(lambda _: state.calls.put(None))
+            cancelled = False
+            while True:
+                try:
+                    call = state.calls.get(timeout=0.05)
+                except Empty:
+                    if not cancelled and state.task is not None and _native.cancelled():
+                        self._loop.call_soon_threadsafe(state.cancel)
+                        cancelled = True
+                    continue
+                if call is None:
+                    return future.result()
+                call()
 
         while True:
             try:

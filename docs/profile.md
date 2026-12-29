@@ -5,6 +5,8 @@ with `timer` appended and submit the form twice. Visit
 `seconds?minutes=2` on the same origin to exercise the JSON route.
 Use Ctrl+C to stop. This command imports a trusted registered app once.
 It serves on loopback without reload. Export is off by default.
+For individual HTTP requests and provider, handler and cleanup timings,
+see [optional OpenTelemetry traces](telemetry.md).
 
 Startup lines separate file resolution and script discovery, interpreter
 and worker launch, application import, Python plan construction, native

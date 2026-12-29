@@ -1,5 +1,5 @@
 //! Only explicitly registered GET generators can send a response incrementally.
-use super::{application_error, authorization, cancel, query_values, Shared};
+use super::{application_error, cancel, credential, fields, Shared};
 use crate::{projected, App};
 use axum::{
     body::{Body, Bytes},
@@ -12,6 +12,7 @@ use hug_core::Source;
 use pyo3::{
     exceptions::{PyBrokenPipeError, PyValueError},
     prelude::*,
+    types::{PyBytes, PyTuple},
 };
 use std::{
     future::{poll_fn, Future},
@@ -21,9 +22,33 @@ use std::{
     task::{Context, Poll},
     time::Duration,
 };
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{sync::mpsc, task::JoinHandle, time};
 
 const MAX_RECORD: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) enum Format {
+    #[default]
+    Ndjson,
+    Sse(Option<Duration>),
+    Binary,
+}
+
+impl Format {
+    pub(crate) fn read(handler: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let (mode, heartbeat): (String, Option<f64>) =
+            handler.getattr("__hug_stream__")?.extract()?;
+        match (mode.as_str(), heartbeat) {
+            ("ndjson", None) => Ok(Self::Ndjson),
+            ("binary", None) => Ok(Self::Binary),
+            ("sse", None) => Ok(Self::Sse(None)),
+            ("sse", Some(seconds)) if (0.001..=86400.).contains(&seconds) => {
+                Ok(Self::Sse(Some(Duration::from_secs_f64(seconds))))
+            }
+            _ => Err(PyValueError::new_err("Invalid stream format or heartbeat.")),
+        }
+    }
+}
 
 struct Record(Vec<u8>);
 
@@ -42,20 +67,49 @@ impl Write for Record {
 
 #[pyclass(frozen)]
 struct Emit {
-    sse: bool,
+    format: Format,
     tx: mpsc::Sender<Bytes>,
     shutdown: cancel::Flag,
     runtime: tokio::runtime::Handle,
 }
 
-fn encode(sse: bool, item: &Bound<'_, PyAny>) -> PyResult<Bytes> {
-    let value = projected(item)?;
+fn encode(format: Format, item: &Bound<'_, PyAny>) -> PyResult<Bytes> {
+    let too_large = || PyValueError::new_err("Stream record exceeds 64 KiB");
+    if matches!(format, Format::Binary) {
+        let bytes = item.cast_exact::<PyBytes>()?.as_bytes();
+        if bytes.len() > MAX_RECORD {
+            return Err(too_large());
+        }
+        return Ok(Bytes::copy_from_slice(bytes));
+    }
     let mut record = Record(Vec::new());
+    let sse = matches!(format, Format::Sse(_));
+    // Ordinary projections use lists for tuples. Only a validated SSE
+    // envelope carries metadata, and only its data goes through JSON.
+    let value = if sse && item.is_exact_instance_of::<PyTuple>() {
+        let (data, event, id, retry): (
+            Bound<'_, PyAny>,
+            Option<String>,
+            Option<String>,
+            Option<u32>,
+        ) = item.extract()?;
+        if let Some(event) = event {
+            writeln!(record, "event: {event}").map_err(|_| too_large())?;
+        }
+        if let Some(id) = id {
+            writeln!(record, "id: {id}").map_err(|_| too_large())?;
+        }
+        if let Some(retry) = retry {
+            writeln!(record, "retry: {retry}").map_err(|_| too_large())?;
+        }
+        projected(&data)?
+    } else {
+        projected(item)?
+    };
     // Compact JSON escapes CR and LF, so values cannot introduce SSE fields.
     if sse {
-        record.0.extend_from_slice(b"data: ");
+        record.write_all(b"data: ").map_err(|_| too_large())?;
     }
-    let too_large = || PyValueError::new_err("Stream record exceeds 64 KiB");
     serde_json::to_writer(&mut record, &value).map_err(|_| too_large())?;
     record
         .write_all(if sse { b"\n\n" } else { b"\n" })
@@ -71,7 +125,7 @@ impl Emit {
         if !self.shutdown.load(Ordering::Acquire) {
             match self.tx.try_reserve() {
                 Ok(slot) => {
-                    slot.send(encode(self.sse, item)?);
+                    slot.send(encode(self.format, item)?);
                     return Ok(true);
                 }
                 Err(mpsc::error::TrySendError::Full(())) => return Ok(false),
@@ -82,7 +136,7 @@ impl Emit {
     }
 
     fn __call__(&self, py: Python<'_>, item: &Bound<'_, PyAny>) -> PyResult<()> {
-        let mut data = encode(self.sse, item)?;
+        let mut data = encode(self.format, item)?;
         py.detach(|| {
             while !self.shutdown.load(Ordering::Acquire) {
                 match self.tx.try_send(data) {
@@ -114,6 +168,7 @@ struct Records {
     rx: mpsc::Receiver<Bytes>,
     task: JoinHandle<Result<(), Response>>,
     first: Option<Bytes>,
+    heartbeat: Option<time::Interval>,
     interrupted: bool,
     end: Option<Result<(), Response>>,
 }
@@ -157,7 +212,20 @@ impl Stream for Records {
             return Poll::Ready(Some(Err(io::Error::other("Incomplete stream"))));
         }
         match self.next_record(cx) {
-            Poll::Ready(Ok(record)) => Poll::Ready(record.map(Ok)),
+            Poll::Ready(Ok(record)) => {
+                if let Some(timer) = &mut self.heartbeat {
+                    timer.reset();
+                }
+                Poll::Ready(record.map(Ok))
+            }
+            Poll::Pending
+                if self
+                    .heartbeat
+                    .as_mut()
+                    .is_some_and(|timer| timer.poll_tick(cx).is_ready()) =>
+            {
+                Poll::Ready(Some(Ok(Bytes::from_static(b": keep-alive\n\n"))))
+            }
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(_)) => {
                 // Hyper can poll again before flushing a buffered record. Give
@@ -174,14 +242,15 @@ impl Stream for Records {
 #[derive(Clone)]
 pub(super) struct Streaming;
 
-pub(super) async fn serve<const SSE: bool>(
+pub(super) async fn serve(
     State(site): State<Shared>,
     headers: HeaderMap,
     uri: axum::http::Uri,
     RawQuery(raw): RawQuery,
+    context: Option<axum::Extension<super::Context>>,
 ) -> Result<Response, StatusCode> {
-    let auth = authorization(&headers)?;
-    let mut input = query_values(&site, raw)?;
+    let caller = credential(&site, &headers, uri.path(), context)?;
+    let mut input = fields::decode(raw.as_deref().unwrap_or_default())?;
     let mut captures = super::paths::values(&site.path, uri.path())?;
     if let Err(issue) = site
         .app
@@ -190,6 +259,7 @@ pub(super) async fn serve<const SSE: bool>(
     {
         return Ok(super::input_error(issue));
     }
+    fields::normalize(&site.app.plan, &mut input, false)?;
     let args = match site.measure("GET", "binding", || {
         site.app.plan.bind_http(input, Source::Query, captures)
     }) {
@@ -204,8 +274,9 @@ pub(super) async fn serve<const SSE: bool>(
     };
     let (permit, waiting) = site.admit("GET").await?;
     let (tx, rx) = mpsc::channel(2);
+    let format = site.app.stream;
     let emit = Emit {
-        sse: SSE,
+        format,
         tx,
         shutdown: site.shutdown.clone(),
         runtime: tokio::runtime::Handle::current(),
@@ -215,7 +286,21 @@ pub(super) async fn serve<const SSE: bool>(
         site.measure("GET", "callback", || {
             Python::attach(|py| {
                 let result = App::kwargs(py, args).and_then(|kwargs| {
-                    site.app.function.bind(py).call((auth, emit), Some(&kwargs))
+                    let function = site.app.function.bind(py);
+                    if let Some((path, headers, context)) = caller.request {
+                        function.call(
+                            (
+                                caller.authorization,
+                                path,
+                                headers,
+                                context.as_deref(),
+                                emit,
+                            ),
+                            Some(&kwargs),
+                        )
+                    } else {
+                        function.call((caller.authorization, emit), Some(&kwargs))
+                    }
                 });
                 result
                     .map(|_| ())
@@ -232,6 +317,7 @@ pub(super) async fn serve<const SSE: bool>(
         rx,
         task,
         first: None,
+        heartbeat: None,
         interrupted: false,
         end: None,
     };
@@ -240,10 +326,19 @@ pub(super) async fn serve<const SSE: bool>(
         Ok(first) => first,
         Err(response) => return Ok(response),
     };
-    let media = if SSE {
-        "text/event-stream"
-    } else {
-        "application/x-ndjson"
+    let media = match format {
+        Format::Ndjson => "application/x-ndjson",
+        Format::Binary => "application/octet-stream",
+        Format::Sse(heartbeat) => {
+            // The first record resets the interval. Never send a comment
+            // while waiting for authorization or the first projection.
+            records.heartbeat = heartbeat.map(|period| {
+                let mut timer = time::interval(period);
+                timer.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+                timer
+            });
+            "text/event-stream"
+        }
     };
     let mut response = (
         [

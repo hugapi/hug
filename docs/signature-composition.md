@@ -150,3 +150,39 @@ The draft in the sibling HOPE checkout,
 records the proposed contract. See `tests/test_composition.py`,
 `tests/test_composition_interfaces.py`, `tests/test_tui_pty.py` and
 `flutter/check_composition.py` for reproducible checks.
+
+## Substitute a loader in one HTTP client
+
+Keep the registered input names, types, preconditions and loader result
+checks while replacing only a lookup for one test.
+
+```python
+import hug
+
+app = hug.Group()
+
+
+def load(limit: int = 4) -> int:
+    return limit
+
+
+@app.get("/value")
+@hug.inject(value=load)
+def value(value: int) -> int:
+    return value
+
+
+with hug.TestClient(app, overrides={load: lambda limit=4: 20}) as client:
+    assert client.get("/value?limit=6").json() == 20
+with hug.TestClient(app) as client:
+    assert client.get("/value?limit=6").json() == 6
+```
+
+A substitute can be synchronous or asynchronous. It accepts the original
+loader's keyword arguments or a subset. A constant substitute such as
+`lambda: 20` skips unused child lookups. Public input checks, route
+requirements and explicitly declared private providers remain active.
+A replacement cannot introduce new required parameters. Entering
+`TestClient` rejects overrides that select no active provider or loader,
+including children skipped by a constant replacement. This check runs
+before application resources are acquired.

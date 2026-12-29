@@ -80,14 +80,14 @@ class SocketResponses(unittest.TestCase):
         (self.root / "app.py").write_text(APP, encoding="utf-8")
         self.host = self.enterContext(server(self.root, "app.py", dev=True))
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, *, headers=None):
         conn = HTTPConnection(self.host, timeout=5)
         try:
             conn.request(
                 "POST" if body else "GET",
                 path,
                 json.dumps(body) if body else None,
-                {"Content-Type": "application/json"},
+                {"Content-Type": "application/json", **(headers or {})},
             )
             with conn.getresponse() as response:
                 return response.status, response.headers, response.read()
@@ -148,6 +148,14 @@ class SocketResponses(unittest.TestCase):
         self.assertEqual(
             headers["Content-Disposition"], "attachment; filename*=UTF-8''caf%C3%A9.bin"
         )
+        self.assertEqual(headers["Accept-Ranges"], "bytes")
+        status, headers, data = self.request("/file", headers={"Range": "bytes=1-3"})
+        self.assertEqual((status, data), (206, b"\xffhe"))
+        self.assertEqual(headers["Content-Length"], "3")
+        self.assertEqual(headers["Content-Range"], "bytes 1-3/7")
+        status, headers, data = self.request("/file", headers={"Range": "bytes=7-"})
+        self.assertEqual((status, data), (416, b""))
+        self.assertEqual(headers["Content-Range"], "bytes */7")
 
 
 class Guide(unittest.TestCase):
@@ -285,6 +293,74 @@ class Contracts(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.content, b"sku,count\n42,3\n")
             self.assertEqual(response.headers["Content-Type"], "text/csv")
+
+    def test_range_selection_runs_after_authorization_and_whole_file_checks(self):
+        app = hug.Group()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "example"
+        path.write_bytes(b"abcdef")
+
+        def allow(request):
+            if request.authorization != "ok":
+                raise PermissionError
+            return str(path)
+
+        @app.get("/file", provide={"_path": allow}, auto_head=True)
+        @hug.ensure(lambda result: result == b"abcdef")
+        def report(*, _path) -> FileResponse:
+            return FileResponse(_path, headers={"ETag": '"v1"'})
+
+        @app.get("/bytes")
+        def ordinary() -> Response[bytes]:
+            return Response(b"abcdef")
+
+        operation = hug.openapi(app)["paths"]["/file"]["get"]
+        self.assertEqual(
+            {p["name"] for p in operation["parameters"]}, {"Range", "If-Range"}
+        )
+        for status in ("206", "416"):
+            self.assertIn("Content-Range", operation["responses"][status]["headers"])
+        with hug.TestClient(app) as client:
+            denied = client.get("/file", headers={"Range": "bytes=100-"})
+            self.assertEqual(denied.status_code, 403)
+            self.assertNotIn("Content-Range", denied.headers)
+            head = client.head(
+                "/file", headers={"Authorization": "ok", "Range": "bytes=2-3"}
+            )
+            self.assertEqual((head.status_code, head.content), (200, b""))
+            self.assertNotIn("Content-Range", head.headers)
+            self.assertEqual(head.headers["Accept-Ranges"], "bytes")
+            full = client.get("/bytes", headers={"Range": "bytes=1-2"})
+            self.assertEqual((full.status_code, full.content), (200, b"abcdef"))
+            for value, expected in (
+                ("bytes=2-", b"cdef"),
+                ("bytes=-2", b"ef"),
+                ("bytes=2-99", b"cdef"),
+                ("bytes=-99", b"abcdef"),
+                ("bytes=5-5", b"f"),
+                ("bytes=3-2", b""),
+                ("bytes=-0", b""),
+                ("bytes=+1-2", b""),
+                ("bytes=9999999999999999999999999-", b""),
+            ):
+                fields = {"Range": value, "Authorization": "ok", "If-Range": '"v1"'}
+                response = client.get("/file", headers=fields)
+                self.assertEqual(response.status_code, 206 if expected else 416)
+                self.assertEqual(response.content, expected)
+            for value, tag in (
+                ("bytes=1-2", '"old"'),
+                ("bytes=1-2", 'W/"v1"'),
+                ("items=0-2", '"v1"'),
+                ("bytes=0-1,4-5", '"v1"'),
+            ):
+                fields = {"Range": value, "Authorization": "ok", "If-Range": tag}
+                full = client.get("/file", headers=fields)
+                self.assertEqual((full.status_code, full.content), (200, b"abcdef"))
+            path.write_bytes(b"private")
+            failed = client.get(
+                "/file", headers={"Authorization": "ok", "Range": "bytes=0-2"}
+            )
+            self.assertEqual(failed.status_code, 500)
+            self.assertNotIn("Content-Range", failed.headers)
 
     def test_alternatives_cannot_replace_default_contract(self):
         for status in (200, "404", 600, True):

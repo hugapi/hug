@@ -184,6 +184,78 @@ class ApplicationOpenAPI(unittest.TestCase):
             )
             self.assertEqual(calls, ["run"])
 
+    def test_typed_sse_and_binary_contracts(self):
+        app = hug.Group()
+        event = hug.ServerSentEvent(
+            Problem("one\nline", "private"), event="訂單", id="", retry=500
+        )
+        chunk = b"\xff" * 65536
+
+        @app.stream("/feed", format="sse", heartbeat=15, include=["message"])
+        def feed() -> Iterator[hug.ServerSentEvent[Problem]]:
+            yield event
+
+        @app.stream("/media", format="binary")
+        def media() -> Iterator[bytes]:
+            yield chunk
+
+        paths = hug.openapi(app)["paths"]
+        sse = paths["/feed"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+        self.assertEqual(sse["x-hug-item-schema"]["required"], ["message"])
+        self.assertEqual(sse["x-hug-sse-fields"], ["event", "id", "retry"])
+        self.assertEqual(sse["x-hug-heartbeat-seconds"], 15)
+        binary = paths["/media"]["get"]["responses"]["200"]["content"]
+        self.assertEqual(
+            binary["application/octet-stream"]["schema"]["format"], "binary"
+        )
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/feed").text,
+                'event: 訂單\nid: \nretry: 500\ndata: {"message":"one\\nline"}\n\n',
+            )
+            for metadata in (
+                {"event": "private\ndata: injected"},
+                {"id": "private\r"},
+                {"id": "private\0"},
+                {"event": 1},
+                {"retry": -1},
+                {"retry": True},
+                {"retry": 1.2},
+                {"id": "a" * 65530},
+            ):
+                event = hug.ServerSentEvent(Problem("private", "private"), **metadata)
+                response = client.get("/feed")
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn(b"private", response.content)
+            self.assertEqual(client.get("/media").content, chunk)
+            for chunk in (b"x" * 65537, b"", bytearray(b"private"), "private"):
+                response = client.get("/media")
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn(b"private", response.content)
+
+    def test_stream_format_must_match_the_annotation(self):
+        for register in (hug.stream, hug.Group().stream):
+            for interval in (0, -1, True, float("nan"), float("inf"), "never"):
+                with self.assertRaisesRegex(ValueError, "heartbeat"):
+                    register("/feed", format="sse", heartbeat=interval)
+            with self.assertRaisesRegex(ValueError, "heartbeat"):
+                register("/feed", format="binary", heartbeat=5)
+        for mode, item in (
+            ("binary", int),
+            ("ndjson", bytes),
+            ("ndjson", hug.ServerSentEvent[str]),
+            ("sse", hug.ServerSentEvent),
+        ):
+            app = hug.Group()
+
+            @app.stream("/feed", format=mode)
+            def feed() -> Iterator[item]:
+                raise AssertionError("never execute while planning")
+                yield
+
+            with self.assertRaisesRegex(TypeError, "binary|ServerSentEvent"):
+                hug.openapi(app)
+
     def test_configurable_static_documents_and_denial(self):
         app = hug.Group(openapi_url="/spec", docs_url="/explore", redoc_url=None)
 

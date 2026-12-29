@@ -30,12 +30,15 @@ impl Capacity {
         if let Ok(permit) = self.running.clone().try_acquire_owned() {
             return Some(permit);
         }
-        let end = Instant::now() + WAIT;
+        let start = Instant::now();
+        let end = start + WAIT;
         let _place = self.waiting.try_acquire().ok()?;
         let queued = route.map(|p| p.enqueue(method));
         let permit = tokio::time::timeout_at(end, self.running.clone().acquire_owned()).await;
         // A late poll can see both the permit and timer ready. Expiry wins.
-        let expired = Instant::now() >= end || permit.is_err();
+        let now = Instant::now();
+        let expired = now >= end || permit.is_err();
+        super::telemetry::queue_wait(now - start);
         if let Some(observation) = queued {
             observation.finish(expired);
         }

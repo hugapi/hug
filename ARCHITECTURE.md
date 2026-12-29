@@ -171,9 +171,32 @@ async functions. A pending awaitable checks for disconnect or shutdown
 every 50 ms, requests cancellation once and waits for cleanup to finish.
 The worker loop owns shutdown of async generators and its default executor.
 
+A request provider graph follows dependency order. The first async step
+starts a task that manages the remaining acquisitions and cleanup. While
+waiting for that task, the original callback thread services its blocking
+steps. This keeps synchronous resources on their owning thread and leaves
+the event loop available to other requests. Cancellation waits for any
+in-flight blocking step before unwinding resources in reverse order.
+
 A callback can ignore cancellation. A synchronous write can still commit
 after a client disconnects. A process killed during development reload may
 lose cleanup. Verify the outcome before retrying a consequential operation.
+
+### Request bodies and uploads
+
+Registered POST, PUT and PATCH routes share one native body parser.
+The route limits the full request before parsing, including multipart
+framing and trailing bytes. ASGI also checks the selected route's limit
+while receiving chunks. Buffering first allows the same limit on every
+host even when a multipart parser stops at its last boundary.
+
+For [typed uploads](docs/http-uploads.md), the normal plan checks field
+presence, scalar types and sources. File bytes travel separately from
+those fields. After binding succeeds, the Python callback opens a
+seekable stream per upload and spools files larger than 32 KiB to disk.
+One request-owned exit stack closes every stream after the callback and
+its provider cleanup, including exceptional exits. A disconnected running
+callback keeps its files until it exits.
 
 ### Response-local background work
 
@@ -281,9 +304,9 @@ can see a refused connection or timeout in place of a 503. Another process
 can claim the port in that interval. See the [Windows verification
 plan](research/windows-reload.md) for what remains unverified.
 
-### Incremental JSON responses
+### Incremental HTTP responses
 
-Only an explicit [stream route](docs/streams.md) opts into NDJSON or SSE.
+Only an explicit [stream route](docs/streams.md) opts into NDJSON, SSE or bytes.
 The application owns query policy, row selection and generator lifetime.
 The adapter projects each annotated item before sending it to Rust. A
 two-record channel separates Python production from HTTP body polling.
@@ -297,10 +320,18 @@ guard moves into the response body. The producer owns its permit until
 it exits. Joining the producer and draining its queue are separate events.
 Only a closed, drained receiver and a successful task imply clean EOF.
 
+For typed SSE, the data passes through the ordinary item selection.
+Event names, IDs and retry hints are explicit public metadata. The body
+poller emits idle comments only after the first event, so a heartbeat
+cannot commit success during an access check or queue extra producer work.
+Binary streams publish exact byte chunks. A file response instead keeps
+the existing whole-file size and result checks inside provider scope.
+The router selects a single range from the checked bytes after cleanup.
+
 Async providers, generators and cleanup run on the worker loop. The
 producer attempts a nonblocking reservation before moving a saturated
-send to an executor. Synchronous providers enter first on a blocking
-thread. The request task marks the start of framework-managed cleanup
+send to an executor. Synchronous providers run on the callback thread
+in dependency order. The request task marks the start of managed cleanup
 before closing the generator and exiting providers. Disconnect handling
 checks this phase on the event loop. User code inside a generator can
 still be cancelled during any await, including an ordinary return through

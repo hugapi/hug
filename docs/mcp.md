@@ -159,3 +159,82 @@ a cancellation response while the handler is still cleaning up. The server
 waits for the handler to return before starting another tool. A handler
 that never checks can keep running. Cancellation cannot undo a write or
 stop a separately submitted job. Use an authorized task control for that.
+
+## Opt into Streamable HTTP on ASGI
+
+For a local client that speaks MCP over HTTP, add `import hug` and put
+`@hug.mcp()` directly above `calculate_shipping` in the original `tools.py`.
+Review the selection with `hug mcp tools.py --explicit --tool calculate_shipping --preview`.
+The [ASGI adapter](asgi.md) requires a separate opt-in for HTTP. The
+ordinary `hug mcp` command continues to use stdio.
+
+Install `asgi-lifespan` for this check alongside `hug[mcp]`. Save the
+following as `check_http.py` beside `tools.py` and run `python check_http.py`.
+It uses the SDK client in process and opens no socket. The one-time test
+credential exists only in this process.
+
+```python
+import asyncio
+import secrets
+
+import httpx
+from asgi_lifespan import LifespanManager
+from hug.mcp_http import Application
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+import tools
+
+credential = "Bearer " + secrets.token_urlsafe()
+
+
+def authorize(header):
+    return header is not None and secrets.compare_digest(header, credential)
+
+
+app = Application(
+    tools, host="testserver", tools=["calculate_shipping"], authorize=authorize
+)
+
+
+async def check():
+    async with (
+        LifespanManager(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            headers={"Authorization": credential},
+        ) as http,
+        streamable_http_client("http://testserver/mcp", http_client=http) as streams,
+        ClientSession(streams[0], streams[1]) as client,
+    ):
+        await client.initialize()
+        assert [t.name for t in (await client.list_tools()).tools] == ["calculate_shipping"]
+        reply = await client.call_tool("calculate_shipping", {"weight": 10})
+        assert reply.structuredContent == {"result": 12.5}
+
+
+asyncio.run(check())
+```
+
+Pass a trusted source module and a nonempty list or tuple of registered
+MCP names. Adding a registration cannot expand this list. The wrapper
+also serves that module's explicit HTTP routes with their own policies.
+It runs the module lifespan once. Use a dedicated module for MCP alone.
+Each tool uses the same binder, public result projection and error handling
+as stdio. Tools run serially with each other and can overlap ordinary HTTP
+handlers. Keep shared resources safe across threads and event loops.
+
+The exact path defaults to `/mcp`. Set `path=` to change it. Hug checks the
+configured ASGI host and origin before dispatch. Every MCP POST, including
+initialization and listing, needs a fresh decision from `authorize`. It
+receives the single Authorization header or `None`. A quick synchronous
+function or an async function can return `True` to grant access to the
+entire selected set. Duplicate credentials, `PermissionError` and other
+return values give 403. Verifier failures give 500. Keep any finer-grained
+access checks in the application. Tool arguments never establish identity.
+
+This adapter uses stateless JSON responses and a 64 KiB request limit.
+It has no persistent sessions, SSE stream, progress delivery or cross-request
+cancellation. Drain requests before shutdown. A lost response can follow a
+completed write. Check the outcome before repeating it. Public hosting,
+TLS termination and identity services remain outside this local exercise.

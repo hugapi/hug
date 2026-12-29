@@ -130,6 +130,37 @@ def publish():
         new["bindings"][0]["stream_format"] = "other"
         self.diff(old, new, 2)
 
+    def test_sse_metadata_and_keepalives_preserve_the_item_projection(self):
+        source = APP.replace('"/events",', '"/events", format="sse",')
+        rich = source.replace('format="sse"', 'format="sse", heartbeat=15').replace(
+            "Iterator[Event]", "Iterator[hug.ServerSentEvent[Event]]"
+        )
+        plain, events = self.inspect(source), self.inspect(rich)
+        self.assertEqual(events["bindings"][0]["output"], ["title"])
+        changes = self.diff(plain, events, 1)
+        self.assertEqual(
+            {c["kind"] for c in changes if c["review"]},
+            {"providers_unknown", "sse_metadata", "heartbeat"},
+        )
+
+    def test_binary_wire_change_is_reviewable(self):
+        source = """
+from collections.abc import Iterator
+import hug
+@hug.stream("/events", format="binary")
+def events() -> Iterator[bytes]:
+    raise AssertionError("never run while inspecting")
+    yield b"x"
+"""
+        binary = self.inspect(source)
+        (stream,) = binary["bindings"]
+        self.assertEqual(
+            (stream["stream_format"], stream["output_kind"]), ("binary", "bytes")
+        )
+        self.assertEqual(self.diff(binary, binary, 0), [])
+        changes = self.diff(self.inspect(APP), binary, 1)
+        self.assertIn("stream_format", [c["kind"] for c in changes if c["review"]])
+
     def test_project_items_identically_for_sync_and_async_producers(self):
         summary = self.inspect(APP, text=True)
         self.assertIn("GET (NDJSON) /events", summary)

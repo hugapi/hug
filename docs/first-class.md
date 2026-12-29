@@ -85,12 +85,12 @@ Mounting HTTP and CLI does not opt anything into MCP, AI or forms.
 
 | Existing convention | Hug choice |
 | --- | --- |
-| HTTP method decorators | Use `@app.put("/items/{sku}")` or `@app.route("PUT", "/items/{sku}")`. Register HEAD and OPTIONS explicitly. An unavailable verb returns 405 with Allow. |
+| HTTP method decorators | Use `@app.put("/items/{sku}")` or `@app.route("PUT", "/items/{sku}")`. Declare HEAD and OPTIONS explicitly or opt into automatic HEAD on GET with `auto_head=True`. An unavailable verb returns 405 with Allow. |
 | Query, header and cookie annotations | Use `inputs={"version": ("header", "X-Version"), "lang": ("cookie", "Locale"), "dry": ("query", "dry-run")}`. The Python annotations still control conversion. |
 | Body fields | POST, PUT and PATCH take a JSON object of named values. For a bare dataclass, model or list use `inputs={"order": ("body", "")}` with [Pydantic](pydantic.md). Use the path for required identifiers. Other methods take remaining values in the query. Duplicate scalar sources and invalid fields fail with 400. |
-| [Response model](https://fastapi.tiangolo.com/tutorial/response-model/) | Annotate a public record. Private fields stay out of results and docs. Use `include` for narrower selection. Check the public representation in tests. |
+| [Response model](https://fastapi.tiangolo.com/tutorial/response-model/) | Annotate a public record or pass `response_model=PublicItem` on the route. Private fields stay out of results and docs. Use `include` for narrower selection. Check the public representation in tests. |
 | Response status and headers | Declare `status=201`, `response_headers={"Location": "New item URL"}` and return `hug.Response(item, headers={"Location": url})`. Declare alternatives with `responses={404: Problem}`. See [HTTP responses](http-responses.md). |
-| Dependencies | Bind `provide={"_actor": identify}` to a private keyword-only argument. A provider can raise PermissionError. A declared security scheme only documents access. See [provider lifetimes](providers.md). |
+| Dependencies | Bind `provide={"_actor": identify}` to a private keyword-only argument. A provider can raise PermissionError. Use `requires=` for a group or operation check. A bare `security=` mapping only documents access. See [provider lifetimes](providers.md). |
 | Console applications | Point a project script at the group's bound `main`. Group names form the command path. See [named commands](named-commands.md) for aliases, input precedence, prompts, callbacks, exit codes and completion. |
 
 When omission leaves a value unchanged and null clears it, use a distinct
@@ -130,18 +130,20 @@ named PATCH body input. Path, query, header and cookie fields cannot use it.
 For typed alternatives, annotate the successful return together with the
 other response envelope, for example `Item | hug.Response[Problem]` with
 `responses={404: Problem}`. The status selects a declared body contract.
-The native JSON request limit is 64 KiB. The router rejects an encoded
+The default request body limit is 64 KiB. The router rejects an encoded
 spelling of a fixed path if decoding it would change the selected route.
 
 For a text response, declare `media_type="text/plain"` and return a string.
 The header descriptions document values supplied by the handler.
 Serve the browser application from the same origin. A separate frontend
 origin cannot assume that adding an OPTIONS handler enables CORS.
+Try the [mounted inventory importer](asgi.md#mount-inventory-under-an-existing-app) to check preflight, authorization and a file upload together.
 Review [ASGI interoperability](asgi.md) before moving middleware, background
 work or WebSockets. The bridge is intended for bounded local applications.
-Native HTTP supports [NDJSON and server-sent events](streams.md). For
+Native HTTP supports [NDJSON, server-sent events and binary streams](streams.md). For
 a group with [native loopback WebSockets](asgi.md#serve-the-same-text-callbacks-on-native-loopback),
-pass fixed paths explicitly to `hug.websockets.serve`.
+pass explicit text callbacks or [full-duplex sessions](asgi.md#send-updates-independently-of-incoming-messages)
+to `hug.websockets.serve`.
 A [background callback](http-responses.md) is best effort. It can start
 before socket delivery. Use durable storage when losing the task would
 lose a business transaction.
@@ -157,8 +159,10 @@ supported public fields before returning a result. A model serializer alone
 does not extend Hug's output projection.
 
 The conversion benchmark reads a file from the command line. The
-[bounded file picker](file-input.md) belongs to standalone forms. An API
-route cannot accept a multipart upload or an arbitrary bytes parameter.
+[bounded file picker](file-input.md) belongs to standalone forms. On an
+HTTP route, use [`hug.UploadFile`](http-uploads.md) for multipart files,
+or `body: bytes` to receive an entire webhook payload. The same request
+works through `hug serve`, ASGI and `hug.TestClient`.
 A file response sends a file in the other direction.
 
 ## Plan for overload
@@ -167,6 +171,8 @@ One worker admits 16 callbacks and allows eight more to wait up to
 5 ms. Under sustained load a 503 can arrive before a handler runs.
 Check [deadlines](deadlines.md) before retrying a write. When comparing
 with another server, count rejections as well as latency and throughput.
+Use [local profiles](profile.md) for counts and [optional OpenTelemetry
+traces](telemetry.md) to see queue wait, provider, handler and cleanup time.
 
 ## Test the installed shop
 

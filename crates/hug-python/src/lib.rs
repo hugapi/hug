@@ -132,6 +132,8 @@ impl ScalarRule {
 
 struct App {
     http_inputs: web::inputs::Locations,
+    stream: web::stream::Format,
+    telemetry: Option<web::Context>,
     install: Option<std::sync::Arc<web::pwa::Install>>,
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
@@ -189,12 +191,12 @@ impl App {
         args: Inputs,
         authorization: Option<&str>,
         request: Option<web::RequestData>,
-        upload: Option<web::Upload>,
+        upload: Option<web::Payload>,
         decode: fn(&Bound<'_, PyAny>) -> PyResult<T>,
     ) -> PyResult<Outcome<T>> {
         let kwargs = Self::kwargs(py, args)?;
         if let Some(file) = upload {
-            kwargs.set_item(file.name, pyo3::types::PyBytes::new(py, &file.bytes))?;
+            file.supply(&kwargs)?;
         }
         let function = self.function.bind(py);
         let result = if let Some((path, headers, context)) = request {
@@ -236,10 +238,10 @@ impl App {
         if !error.is_instance_of::<PyValueError>(py) || web::cancelled() {
             return None;
         }
-        let corrections: Vec<(String, String)> = py
+        let corrections: Vec<(String, String, String, String)> = py
             .import("hug._errors")
             .ok()?
-            .call_method1("public_corrections", (error.value(py),))
+            .call_method1("native_corrections", (error.value(py),))
             .ok()?
             .extract()
             .ok()?;
@@ -247,14 +249,23 @@ impl App {
         // private or unknown field. Never publish a partially checked batch.
         corrections
             .into_iter()
-            .map(|(field, message)| {
+            .map(|(root, field, category, message)| {
+                let code = match category.as_str() {
+                    "input_error" if root == field => "input_error",
+                    "model_missing" => "model_missing",
+                    "model_extra" => "model_extra",
+                    "model_type" => "model_type",
+                    "model_constraint" => "model_constraint",
+                    "model_invalid" => "model_invalid",
+                    _ => return None,
+                };
                 self.plan
                     .fields
                     .iter()
-                    .any(|input| input.addresses(&field))
+                    .any(|input| input.addresses(&root))
                     .then_some(FieldError {
                         field,
-                        code: "input_error",
+                        code,
                         message,
                     })
             })
@@ -302,6 +313,8 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
     let fields = compile_fields(py, fields, false)?;
     Ok(App {
         http_inputs: Default::default(),
+        stream: Default::default(),
+        telemetry: None,
         operands,
         install: None,
         timeout: None,
@@ -533,6 +546,14 @@ fn compile_routes(
             |(kind, path, handler, timeout_ms, title, button, form_identity)| {
                 let mut app = compile_for(py, &kind, handler)?;
                 app.configure_route(py, &kind, &path)?;
+                if kind == "stream" {
+                    app.stream = web::stream::Format::read(app.function.bind(py))?;
+                }
+                app.telemetry = app
+                    .function
+                    .bind(py)
+                    .getattr_opt("__hug_telemetry__")?
+                    .map(|hook| std::sync::Arc::new(hook.unbind()));
                 app.form_identity = form_identity;
                 app.presentation = hug_render::Presentation::registered(title, button);
                 if kind == "page" {
@@ -553,15 +574,13 @@ fn serve_websockets(
     sockets: std::collections::BTreeMap<String, Py<PyAny>>,
 ) -> PyResult<()> {
     let routes = compile_routes(py, routes, None, None)?;
-    for path in sockets.keys() {
-        if !hug_core::route::parameters(path).is_ok_and(|names| names.is_empty()) {
-            return Err(PyValueError::new_err(
-                "Use a fixed local WebSocket path such as /ping.",
-            ));
-        }
-        if let Some((_, other, _)) = routes
+    for (index, path) in sockets.keys().enumerate() {
+        hug_core::route::parameters(path).map_err(PyValueError::new_err)?;
+        if let Some(other) = routes
             .iter()
-            .find(|(_, other, _)| hug_core::route::overlaps(path, other))
+            .map(|(_, other, _)| other)
+            .chain(sockets.keys().take(index))
+            .find(|other| hug_core::route::overlaps(path, other))
         {
             return Err(PyValueError::new_err(format!(
                 "WebSocket path {path} conflicts with {other}."
@@ -1102,6 +1121,7 @@ fn project_sources(
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ScalarRule>()?;
+    module.add_class::<web::websocket::WebSocketPath>()?;
     module.add("PROTOCOL", "28")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("MAX_ROWS", hug_core::MAX_ROWS)?;

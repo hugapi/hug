@@ -16,6 +16,7 @@ pub(super) struct Aliases<'a> {
     typing: Option<TextSize>,
     pub(super) hug: Option<TextSize>,
     annotated: Option<TextSize>,
+    pydantic: BTreeMap<&'a str, (&'a str, TextSize)>,
     bytes_unbound: bool,
     str_unbound: bool,
     int_unbound: bool,
@@ -23,6 +24,25 @@ pub(super) struct Aliases<'a> {
 }
 
 impl Aliases<'_> {
+    /// Only recognize names imported once and before use. Do not import a
+    /// package or resolve attributes dynamically during source inspection.
+    pub(super) fn pydantic_member<'a>(&'a self, expr: &'a Expr) -> Option<&'a str> {
+        let (name, attr) = match expr {
+            Expr::Name(n) => (n, None),
+            Expr::Attribute(a) => (a.value.as_name_expr()?, Some(a.attr.as_str())),
+            _ => return None,
+        };
+        let &(imported, start) = self.pydantic.get(name.id.as_str())?;
+        if start >= expr.start() {
+            return None;
+        }
+        match (imported, attr) {
+            ("pydantic", member) => member,
+            (member, None) => Some(member),
+            _ => None,
+        }
+    }
+
     pub(super) fn trusted_file(&self, annotated: &Expr) -> bool {
         self.bytes_unbound && self.trusted_annotation(annotated)
     }
@@ -76,6 +96,16 @@ pub(super) fn collect<'a>(
     for stmt in body {
         match stmt {
             Stmt::ImportFrom(i)
+                if i.level == 0 && i.module.as_ref().is_some_and(|m| m == "pydantic") =>
+            {
+                for alias in &i.names {
+                    let name = alias.asname.as_ref().unwrap_or(&alias.name);
+                    aliases
+                        .pydantic
+                        .insert(name.as_str(), (alias.name.as_str(), i.start()));
+                }
+            }
+            Stmt::ImportFrom(i)
                 if i.level == 0 && i.module.as_ref().is_some_and(|m| m == "typing") =>
             {
                 if i.names
@@ -92,6 +122,12 @@ pub(super) fn collect<'a>(
                 }
             }
             Stmt::Import(i) => {
+                for alias in i.names.iter().filter(|a| a.name.as_str() == "pydantic") {
+                    let name = alias.asname.as_ref().unwrap_or(&alias.name);
+                    aliases
+                        .pydantic
+                        .insert(name.as_str(), ("pydantic", i.start()));
+                }
                 if i.names
                     .iter()
                     .any(|a| a.name.as_str() == "typing" && a.asname.is_none())
@@ -140,11 +176,15 @@ pub(super) fn collect<'a>(
         }
     }
     if aliases.hug.is_some()
+        || !aliases.pydantic.is_empty()
         || aliases.literal.is_some()
         || aliases.typing.is_some()
         || aliases.annotated.is_some()
     {
         let names = bindings.get_or_insert_with(|| Names::collect(body));
+        aliases
+            .pydantic
+            .retain(|name, _| !names.dynamic && names.unique(name));
         aliases.bytes_unbound = names.unbound("bytes");
         aliases.str_unbound = names.unbound("str");
         aliases.int_unbound = names.unbound("int");

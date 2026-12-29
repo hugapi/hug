@@ -9,6 +9,7 @@ from types import ModuleType
 
 import hug
 from hug.asgi import Application
+from hug.websockets import Session, WebSocket
 
 HOST = (b"host", b"testserver")
 
@@ -545,6 +546,68 @@ def sealed():
         self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
         self.assertEqual(events, [])
 
+    async def test_sse_heartbeat_binary_chunks_and_download_ranges(self):
+        import tempfile
+        from collections.abc import AsyncIterator
+        from pathlib import Path
+
+        routes = hug.Group()
+        release = threading.Event()
+        file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "report"
+        file.write_bytes(b"abcde")
+
+        @routes.stream("/feed", format="sse", heartbeat=0.02)
+        async def feed() -> AsyncIterator[hug.ServerSentEvent[int]]:
+            yield hug.ServerSentEvent(1, event="progress", id="7", retry=123)
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+
+        @routes.stream("/media", format="binary")
+        async def media() -> AsyncIterator[bytes]:
+            yield b"\xff"
+            yield b"\x00"
+
+        @routes.get("/file")
+        def download() -> hug.FileResponse:
+            return hug.FileResponse(file)
+
+        server = Application(routes, host="testserver")
+        await self.start(server)
+
+        async def chunks(path):
+            incoming = asyncio.Queue()
+            await incoming.put({"type": "http.request"})
+            messages = []
+
+            async def send(message):
+                messages.append(message)
+                if message.get("body") == b": keep-alive\n\n":
+                    release.set()
+
+            scope = {"type": "http", "method": "GET", "path": path, "headers": [HOST]}
+            await asyncio.wait_for(server(scope, incoming.get, send), 5)
+            self.assertEqual(messages[0]["status"], 200)
+            self.assertEqual(messages[-1], {"type": "http.response.body", "body": b""})
+            return [message["body"] for message in messages[1:-1]]
+
+        try:
+            events = await chunks("/feed")
+        finally:
+            release.set()
+        self.assertEqual(events[0], b"event: progress\nid: 7\nretry: 123\ndata: 1\n\n")
+        self.assertIn(b": keep-alive\n\n", events)
+        self.assertEqual(await chunks("/media"), [b"\xff", b"\x00"])
+        for value, code, content, spec in (
+            (b"bytes=-2", 206, b"de", b"bytes 3-4/5"),
+            (b"bytes=7-", 416, b"", b"bytes */5"),
+        ):
+            response = await http(
+                server, path="/file", headers=[HOST, (b"range", value)]
+            )
+            self.assertEqual(response[0]["status"], code)
+            self.assertEqual(dict(response[0]["headers"])[b"content-range"], spec)
+            self.assertEqual(response[1]["body"], content)
+
     async def test_timed_sibling_preserves_disconnected_stream_capacity(self):
         from collections.abc import Iterator
 
@@ -904,6 +967,181 @@ def sealed():
             self.assertEqual(output[-1]["type"], f"lifespan.{phase}.failed")
             self.assertNotIn("private", str(output))
 
+    async def test_session_path_and_connection_checks_before_acceptance(self):
+        checked = []
+
+        async def check(scope):
+            params = scope["path_params"]
+            checked.append(params)
+            if params["room"] == 1:
+                raise PermissionError("private")
+            return False
+
+        async def session(socket, room: int, active: bool):
+            self.fail("Ran a denied session")
+
+        routes = {
+            "/listen/{room}/{active}": Session(session, check=check),
+            "/post/{room}/{active}": Session(session, check=check),
+        }
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            Application(
+                api([]),
+                host="testserver",
+                websockets={**routes, "/listen/1/true": check},
+            )
+        app = Application(
+            api([]), host="testserver", prefix="/tools", websockets=routes
+        )
+        await self.start(app)
+        for path in (
+            "/listen/1/true",
+            "/post/2/false",
+            "/post/2/bad",
+            "/listen/1_2/true",
+            "/listen/9223372036854775808/true",
+        ):
+            output = await exchange(
+                app,
+                {
+                    "type": "websocket",
+                    "path": "/tools" + path,
+                    "root_path": "/tools",
+                    "headers": [HOST],
+                },
+                {"type": "websocket.connect"},
+            )
+            self.assertEqual(output, [{"type": "websocket.close", "code": 1008}])
+        self.assertEqual(
+            checked, [{"room": 1, "active": True}, {"room": 2, "active": False}]
+        )
+
+    async def test_session_cancels_push_on_disconnect_and_bad_messages(self):
+        cleaned = []
+
+        async def push(socket: WebSocket):
+            try:
+                await socket.send(b"ready")
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.append(socket)
+
+        app = Application(
+            api([]), host="testserver", websockets={"/push": Session(push)}
+        )
+        await self.start(app)
+        for event, code in [
+            ({"type": "websocket.disconnect"}, None),
+            ({"type": "websocket.receive", "text": "é" * 2049}, 1009),
+            ({"type": "websocket.receive", "bytes": b"x" * 4097}, 1009),
+            ({"type": "websocket.receive", "bytes": b"", "text": ""}, 1003),
+        ]:
+            incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+            await incoming.put({"type": "websocket.connect"})
+            async with asyncio.timeout(3):
+                task = asyncio.create_task(
+                    app(
+                        {"type": "websocket", "path": "/push", "headers": [HOST]},
+                        incoming.get,
+                        outgoing.put,
+                    )
+                )
+                self.assertEqual(await outgoing.get(), {"type": "websocket.accept"})
+                self.assertEqual(
+                    await outgoing.get(), {"type": "websocket.send", "bytes": b"ready"}
+                )
+                await incoming.put(event)
+                await task
+            if code:
+                self.assertEqual(
+                    outgoing.get_nowait(), {"type": "websocket.close", "code": code}
+                )
+            self.assertTrue(outgoing.empty())
+            with self.assertRaises(ConnectionError):
+                await cleaned.pop().send("late")
+
+    async def test_session_shutdown_finishes_before_the_application_closes(self):
+        routes = api([])
+        events = []
+
+        @routes.lifespan
+        async def application():
+            yield
+            events.append("released")
+
+        async def wait(socket):
+            try:
+                await socket.send("started")
+                await socket.receive()
+            finally:
+                await asyncio.sleep(0.01)
+                events.append("cleaned")
+
+        app = Application(
+            routes, host="testserver", websockets={"/wait": Session(wait)}
+        )
+        incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+        start, status = asyncio.Queue(), asyncio.Queue()
+        async with asyncio.timeout(3):
+            lifecycle = asyncio.create_task(
+                app({"type": "lifespan"}, start.get, status.put)
+            )
+            await start.put({"type": "lifespan.startup"})
+            self.assertEqual((await status.get())["type"], "lifespan.startup.complete")
+            await incoming.put({"type": "websocket.connect"})
+            session = asyncio.create_task(
+                app(
+                    {"type": "websocket", "path": "/wait", "headers": [HOST]},
+                    incoming.get,
+                    outgoing.put,
+                )
+            )
+            self.assertEqual((await outgoing.get())["type"], "websocket.accept")
+            self.assertEqual((await outgoing.get())["text"], "started")
+            await start.put({"type": "lifespan.shutdown"})
+            await lifecycle
+            with self.assertRaises(asyncio.CancelledError):
+                await session
+        self.assertEqual(events, ["cleaned", "released"])
+
+    async def test_session_refuses_invalid_replies_and_bounds_server_push(self):
+        async def push(socket, count: int):
+            async def ticks():
+                for _ in range(count):
+                    await socket.send("tick")
+
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(ticks())
+            await socket.send("é" * 2049)
+
+        app = Application(
+            api([]), host="testserver", websockets={"/push/{count}": Session(push)}
+        )
+        await self.start(app)
+        incoming, outgoing = asyncio.Queue(), []
+
+        async def send(event):
+            outgoing.append(event)
+
+        async def run(count):
+            await incoming.put({"type": "websocket.connect"})
+            await app(
+                {"type": "websocket", "path": f"/push/{count}", "headers": [HOST]},
+                incoming.get,
+                send,
+            )
+
+        with self.assertRaisesRegex(ValueError, "4096"):
+            await run(0)
+        self.assertEqual(outgoing[-1], {"type": "websocket.close", "code": 1011})
+        outgoing.clear()
+        await run(65)
+        self.assertEqual(
+            outgoing[1:-1], [{"type": "websocket.send", "text": "tick"}] * 64
+        )
+        self.assertEqual(outgoing[-1], {"type": "websocket.close", "code": 1000})
+
     async def test_websocket_limits_and_denial(self):
         events = []
 
@@ -1008,6 +1246,43 @@ async def live():
     find_spec("starlette") and find_spec("httpx"), "requires starlette and HTTPX"
 )
 class SocketClient(unittest.TestCase):
+    def test_full_duplex_session(self):
+        from starlette.testclient import TestClient
+        from starlette.websockets import WebSocketDisconnect
+
+        async def live(socket: WebSocket, room: int):
+            async with asyncio.TaskGroup() as tasks:
+                waiting = tasks.create_task(socket.receive())
+                await asyncio.sleep(0)
+                await socket.send(f"room {room + 1}")
+                await socket.send(b"ready")
+            await socket.send(waiting.result())
+            await socket.send(await socket.receive())
+
+        app = Application(
+            api([]),
+            host="testserver",
+            scheme="https",
+            prefix="/tools",
+            websockets={"/live/{room}": Session(live)},
+        )
+        with (
+            TestClient(app, root_path="/tools") as client,
+            client.websocket_connect(
+                "wss://testserver/tools/live/7",
+                headers={"Origin": "https://testserver"},
+            ) as peer,
+        ):
+            self.assertEqual(peer.receive_text(), "room 8")
+            self.assertEqual(peer.receive_bytes(), b"ready")
+            peer.send_bytes(b"\x00" * 4096)
+            self.assertEqual(peer.receive_bytes(), b"\x00" * 4096)
+            peer.send_text("")
+            self.assertEqual(peer.receive_text(), "")
+            with self.assertRaises(WebSocketDisconnect) as closed:
+                peer.receive_text()
+            self.assertEqual(closed.exception.code, 1000)
+
     def test_websocket_handshake(self):
         from starlette.testclient import TestClient
         from starlette.websockets import WebSocketDisconnect

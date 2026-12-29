@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import hug
-from hug.websockets import serve
+from hug.websockets import Session, serve
 from test_runtime import request, server_process
 
 try:
@@ -23,7 +23,7 @@ except ImportError:
 
 
 class Selection(unittest.TestCase):
-    def test_only_fixed_unambiguous_routes_on_an_explicit_group(self):
+    def test_only_unambiguous_routes_on_an_explicit_group(self):
         async def deny(scope):
             raise AssertionError("No callback during planning")
 
@@ -32,6 +32,9 @@ class Selection(unittest.TestCase):
         @app.get("/items/{sku}")
         def read(sku: int):
             raise AssertionError("No HTTP call during planning")
+
+        async def session(socket, sku: int):
+            raise AssertionError("No session during planning")
 
         with self.assertRaisesRegex(TypeError, "hug.Group"):
             serve(sys.modules[__name__], websockets={"/ping": deny})
@@ -42,6 +45,10 @@ class Selection(unittest.TestCase):
             {"//other": deny},
             {"/docs": deny},
             {"/items/1": deny},
+            {"/items/{sku}": Session(session)},
+            {"/listen/{sku}": Session(session), "/listen/1": deny},
+            {"/listen/{id}": Session(session)},
+            {"/listen": Session(session)},
         ):
             with self.subTest(mapping=mapping), self.assertRaises(ValueError):
                 serve(app, websockets=mapping)
@@ -52,7 +59,7 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 import hug
-from hug.websockets import serve
+from hug.websockets import Session, serve
 
 api = hug.Group()
 events = Path("events")
@@ -111,7 +118,35 @@ async def authorize(scope):
         return text
     return reply
 
-serve(api, websockets={"/echo": authorize, "/second": authorize})
+async def check(scope):
+    log("check")
+    room = scope["path_params"]["room"]
+    tokens = [v for k, v in scope["headers"] if k == b"authorization"]
+    return room > 0 and tokens == [b"Bearer demo"]
+
+async def live(socket, room: int, *, topic: str):
+    log("live")
+    try:
+        if topic == "burst":
+            for _ in range(65):
+                await socket.send(b"update")
+            return
+        async with asyncio.TaskGroup() as tasks:
+            first = tasks.create_task(socket.receive())
+            await asyncio.sleep(0)
+            await socket.send(f"{room + 1} {topic}")
+            await socket.send(b"ready")
+        if first.result() == "oversized":
+            await socket.send(b"x" * 4097)
+        await socket.send(first.result())
+    finally:
+        await asyncio.sleep(0.01)
+        log("finished")
+
+serve(api, websockets={
+    "/echo": authorize, "/second": authorize,
+    "/live/{room}/{topic}": Session(live, check=check),
+})
 """
 
 
@@ -208,6 +243,47 @@ class WebSockets(unittest.TestCase):
             client.send("stop")
             self.closed(client, 1000)
 
+    def test_sessions_bind_then_check_and_push_during_a_read(self):
+        for path in ("/live/bad/red", "/live/1/a%2Fb", "/live/1/%252f"):
+            self.refused(403, path=path)
+        self.assertEqual(self.events.read_text(), "start\n")
+        self.refused(403, path="/live/1/red", token=False)
+        self.refused(403, path="/live/0/red")
+        self.assertEqual(self.events.read_text(), "start\ncheck\ncheck\n")
+        with self.open("/live/4/caf%C3%A9") as client:
+            self.assertEqual(client.recv(timeout=2), "5 café")
+            self.assertEqual(client.recv(timeout=2), b"ready")
+            client.send(b"\x00" * 4096)
+            self.assertEqual(client.recv(timeout=2), b"\x00" * 4096)
+            self.closed(client, 1000)
+        self.assertTrue(self.events.read_text().endswith("check\nlive\nfinished\n"))
+
+    def test_session_bounds_and_template_only_logging(self):
+        with self.open("/live/1/burst") as client:
+            for _ in range(64):
+                self.assertEqual(client.recv(timeout=2), b"update")
+            self.closed(client, 1000)
+        for message, code in [(b"x" * 4097, 1009), ("oversized", 1011)]:
+            with self.open("/live/2/private") as client:
+                self.assertEqual(client.recv(timeout=2), "3 private")
+                self.assertEqual(client.recv(timeout=2), b"ready")
+                client.send(message)
+                self.closed(client, code)
+        self.assertIn(
+            "WS /live/{room}/{topic} handler failed (ValueError)",
+            self.events.with_name("err").read_text(),
+        )
+
+    def test_session_disconnect_cancels_waiting_handler(self):
+        with self.open("/live/1/read") as client:
+            self.assertEqual(client.recv(timeout=2), "2 read")
+            self.assertEqual(client.recv(timeout=2), b"ready")
+        end = time.monotonic() + 3
+        while "finished" not in self.events.read_text():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+        self.assertNotIn("failed", self.events.with_name("err").read_text())
+
     def closed(self, client, code):
         with self.assertRaises(ConnectionClosed):
             client.recv(timeout=3)
@@ -243,6 +319,15 @@ class WebSockets(unittest.TestCase):
             self.closed(clients[0], 1000)
             with self.open(path="/second"):
                 pass
+
+    @unittest.skipIf(os.name == "nt", "POSIX interrupt")
+    def test_session_shutdown_cancels_before_lifespan_cleanup(self):
+        with self.open("/live/1/read") as client:
+            self.assertEqual(client.recv(timeout=2), "2 read")
+            self.assertEqual(client.recv(timeout=2), b"ready")
+            self.child.send_signal(signal.SIGINT)
+            self.assertEqual(self.child.wait(timeout=4), 0)
+            self.assertTrue(self.events.read_text().endswith("finished\nstop\n"))
 
     @unittest.skipIf(os.name == "nt", "POSIX interrupt")
     def test_shutdown_cancels_before_lifespan_cleanup(self):

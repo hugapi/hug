@@ -131,6 +131,7 @@ def routes(app, path, rows, hybrid):
             guard
             or b.provide
             or b.security
+            or b.group_checks
             or b.callbacks
             or getattr(fn, "__hug_effects__", None)
             or getattr(fn, "__hug_checks__", None)

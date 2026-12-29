@@ -568,6 +568,9 @@ impl<'a> Checks<'a> {
     }
 
     fn path_scalar(&self, mut hint: &Expr) -> Option<bool> {
+        if super::bounds::read(hint, &self.hints).is_some() {
+            return Some(true);
+        }
         if let Expr::Subscript(sub) = hint {
             if super::typing_name(&sub.value) == Some("Annotated") {
                 if super::text_metadata(hint).is_some() || super::files::hinted(hint) {
@@ -1075,7 +1078,8 @@ fn analyze(
         let check_records = text.contains("dataclass");
         let check_columns = text.contains("columns") && check_records;
         let check_examples = text.contains("example") || text.contains(">>> ");
-        let check_bounds = text.contains("Range") || text.contains("Length");
+        let check_bounds =
+            text.contains("Range") || text.contains("Length") || text.contains("pydantic");
         let check_dependencies = ["required_if", "requires_positive", "not_before"]
             .iter()
             .any(|name| text.contains(name));

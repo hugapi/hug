@@ -138,18 +138,58 @@ method. Choose 303 after a write when the next request should read a page.
 The application must select and authorize the file. Never pass a request
 path directly. A download reads a regular file up to 16 MiB before provider
 cleanup. Missing or oversized files fail before any bytes are sent.
-Use `hug.Response[bytes]` for already encoded binary data. For large record
-sequences, see [streaming JSON](streams.md).
+Use `hug.Response[bytes]` for already encoded binary data or
+[stream bytes](streams.md#stream-bytes) for a larger sequential transfer.
+
+A successful GET returning `FileResponse` advertises `Accept-Ranges: bytes`.
+Try `curl -i -H 'Range: bytes=0-9' http://127.0.0.1:8000/report` to read
+up to ten bytes. A satisfiable range returns 206 with `Content-Range`.
+Use `bytes=10-` for an open end or `bytes=-10` for the last ten bytes.
+An invalid or unsatisfiable single byte range returns an empty 416 with
+`Content-Range: bytes */SIZE`. Other units and multiple ranges receive
+the complete response. With `If-Range`, only an exact match against a
+strong `ETag` supplied by the application selects a range.
+
+The same rules apply on the native listener, TestClient and ASGI. Hug
+checks the entire download, including any `hug.ensure` guarantee, before
+selecting a range. A small range still requires the file to fit in 16 MiB.
+Range requests leave ordinary `Response[bytes]` and generators unchanged.
 
 Strings use JSON quoting by default. A non-JSON media type sends a string
 as UTF-8 or bytes unchanged. JSON and `+json` media types require projected
-data. Headers are explicit public strings. Use one printable ASCII value per
-name and set the media type through `media_type`. Hug controls framing,
-connection headers, cache control and the content security policy.
+data. Use printable ASCII header values and set the media type through
+`media_type`. Hug controls framing, connection headers, cache control and
+the content security policy.
+
+## Cookies and repeated fields
+
+Each entry in `headers=` supplies one value. Use `response.append_header(name,
+value)` for separate Set-Cookie, Link, Vary, WWW-Authenticate, Warning,
+Server-Timing or X- fields. For example, `response.set_cookie("theme", "dark",
+secure=True, httponly=True)` and `response.delete_cookie("old")` send two
+Set-Cookie fields. Assert both with `result.headers.get_all("Set-Cookie")`
+in TestClient. Cookie defaults are path `/` and SameSite Lax. Choose
+Secure and HttpOnly explicitly. SameSite None requires Secure. When
+deleting, match the original path, domain and any cookie prefix requirements.
+
+GET keeps its explicit method contract by default. Use
+`hug.Group(auto_head=True)` or `@app.get("/stock", auto_head=True)` to
+serve HEAD with the same checks and handler, omitting response bytes.
+GET side effects and costs still apply. Use `auto_head=False` on individual
+GETs to opt out. A separate HEAD declaration wins. Streams stay GET-only.
 
 ## Schedule best-effort work for one response
 
-Pass one zero-argument async function as `background`. For example, this
+Pass a zero-argument async function or a `hug.BackgroundTasks()` collection
+as `background`. A request-scoped provider can create the collection,
+call `tasks.add_task(function, *args, **kwargs)` and return it to the handler.
+The handler can append work and return `hug.Response(data, background=tasks)`.
+The ordered collection occupies one scheduler slot and shares one deadline.
+The first failure or cancellation stops the sequence. Synchronous calls run
+on a thread and may continue after cancellation. Pass independent data
+to tasks because request resources close before scheduling.
+
+For example, this
 route counts successful lookups in the current worker. A missed count
 is acceptable here. Keep authorization and required writes in the handler.
 

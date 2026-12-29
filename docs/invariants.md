@@ -247,6 +247,10 @@ semantics. [Managed Python calls](hug2.md#add-a-managed-python-call)
 apply input and output predicates, including those declared on a bound
 method. Use interface fixtures to test the Hug boundary. Static inspection
 understands direct literal bounds and simple earlier public aliases in the
-same module. It cannot verify computed metadata or a Python predicate.
+same module. It also recognizes direct, unshadowed imports of Pydantic’s
+positive, negative, nonpositive and nonnegative integer and float types.
+Literal numeric and text-length arguments in `Annotated[int, Field(gt=0)]`
+and its text equivalents are checked without importing Pydantic.
+Static inspection cannot verify computed metadata or a Python predicate.
 OpenAPI represents scalar limits. It cannot express arbitrary predicates.
 These examples check specific cases and do not prove the application correct.

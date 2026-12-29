@@ -152,3 +152,35 @@ fn local_groups_and_method_factories_are_authored_even_without_mount() {
             .is_empty()
     );
 }
+
+#[test]
+fn only_literal_requirement_names_and_scopes_are_visible_without_imports() {
+    let code = r#"import hug
+raise Exception("never import")
+shop = hug.auth.oauth2(secret_verifier, name="Shop", authorization_url="/secret", token_url="/secret", scopes={"inventory:read": "secret"})
+guard = hug.auth.bearer(secret_verifier)
+app = hug.Group(requires=guard)
+@app.get("/secret", requires=(shop.require("inventory:read"), unrelated.require("private")))
+def submit(): pass
+"#;
+    let symbol = inspect(code);
+    let snapshot = serde_json::to_value(&symbol).unwrap();
+    assert_eq!(
+        snapshot["authored_security"],
+        serde_json::json!([
+            {"scheme": "Bearer", "scopes": []},
+            {"scheme": "Shop", "scopes": ["inventory:read"]}
+        ])
+    );
+    assert!(!snapshot.to_string().contains("secret"));
+    assert!(!snapshot.to_string().contains("private"));
+    for variant in [
+        format!("{code}\nshop = other"),
+        code.replace("shop.require(\"inventory:read\")", "shop.require(dynamic)"),
+    ] {
+        assert_eq!(inspect(&variant).authored_security.len(), 1);
+    }
+    assert!(inspect(&format!("{code}\nhug = other"))
+        .authored_security
+        .is_empty());
+}

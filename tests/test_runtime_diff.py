@@ -89,6 +89,33 @@ class RuntimeDiffTests(unittest.TestCase):
         self.assertEqual(report["evidence"], "runtime")
         return report
 
+    def test_oauth_scopes_in_runtime_snapshot_and_diff(self):
+        source = """
+from pathlib import Path
+import hug
+
+def verify(token, *, scopes):
+    Path("called").touch()
+    raise PermissionError
+
+shop = hug.auth.oauth2(verify, name="Shop", authorization_url="/authorize",
+                      token_url="/token", scopes={"read": "Read", "edit": "Edit"})
+
+@hug.get("/inventory", requires=shop.require("read"))
+def inventory() -> int:
+    Path("called").touch()
+    return 1
+"""
+        before = self.export(source)
+        after = self.export(source.replace('require("read")', 'require("edit")'))
+        (binding,) = before["bindings"]
+        self.assertEqual(binding["security_schemes"], ["Shop"])
+        self.assertEqual(binding["security_scopes"], {"Shop": ["read"]})
+        (change,) = self.compare(before, after, status=1)["changes"]
+        self.assertEqual(change["kind"], "security_scopes")
+        binding["security_scopes"] = {"Other": ["private-marker"]}
+        self.compare(before, after, status=2)
+
     def test_declared_subclass_expansion_agrees_with_projected_bytes(self):
         old = self.export(APP)
         new = self.export(

@@ -147,10 +147,10 @@ async def resource(request):
 async def save(*, _db): pass
 
 @hug.post("/sync", provide={"_db":resource})
-def unsupported(*, _db): pass
+def sync_handler(*, _db): pass
 
 @hug.get("/mixed", provide={"_db":resource, "_user":lambda request: 1})
-async def wrong_order(*, _db, _user): pass
+async def mixed(*, _db, _user): pass
 
 async def bare(request):
     yield 1
@@ -159,7 +159,7 @@ async def bare(request):
 async def missing_wrapper(*, _db): pass
 """)
         findings = self.check("--json", status=1)
-        self.assertEqual([item["line"] for item in findings], [14, 17, 23])
+        self.assertEqual([item["line"] for item in findings], [23])
 
     def test_page_cursor_record_and_sensitive_filters(self):
         self.file.write_text("""

@@ -1,4 +1,4 @@
-"""Local MCP transport for selected ordinary Python functions."""
+"""MCP tools for selected ordinary Python functions and their local stdio transport."""
 
 import argparse
 import json
@@ -93,6 +93,14 @@ class ExtensionTools:
 
 def _plan(fn, bridge):
     name = fn.__name__
+    # A group in another module may own the protected binding. Its
+    # providers and output restrictions are absent from the tool plan.
+    if getattr(fn, "__hug_provider_inputs__", False) or getattr(
+        fn, "__hug_protected__", False
+    ):
+        raise ValueError(
+            f"{name}: cannot preserve binding policy. Register separate wrappers around a plain core."
+        )
     sig = signature(fn)
     with _worker.planning():
         plan = _worker._handler(fn, sig, "serve", None, bridge)
@@ -150,11 +158,120 @@ def _invoke(types, plan, arguments):
         return error("Tool failed. Check the outcome before trying again.")
 
 
+def _server(entries, *, progress=True):
+    """Share the SDK tool catalog and serialized, checked execution across transports."""
+    import anyio
+    from mcp import types
+    from mcp.server import Server
+
+    server = Server("hug", version=_native.version())
+    lock = anyio.Lock()
+    plans = {}
+    tools = []
+    for name, (plan, schema, result) in entries:
+        plans[name] = plan
+        tools.append(
+            types.Tool(
+                name=name,
+                description=plan[2] or name.replace("_", " ").capitalize(),
+                inputSchema=schema,
+                outputSchema={
+                    "type": "object",
+                    "properties": {"result": result},
+                    "required": ["result"],
+                    "additionalProperties": False,
+                },
+            )
+        )
+
+    @server.list_tools()
+    async def list_tools():
+        return tools
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name, arguments):
+        # Keep synchronous application code off the protocol event loop.
+        async with lock:
+            from concurrent.futures import CancelledError
+            from threading import Event
+
+            from .extensions import execution
+
+            context = server.request_context
+            token = getattr(context.meta, "progressToken", None)
+            args = (_invoke, types, plans.get(name), arguments)
+
+            async def invoke(report):
+                stopped = Event()
+
+                async def observe_cancel():
+                    try:
+                        await anyio.sleep_forever()
+                    finally:
+                        # Normal task-group shutdown closes the observer,
+                        # but does not cancel a successful tool's context.
+                        if not group.cancel_scope.cancel_called:
+                            stopped.set()
+
+                # Never abandon an application thread or release the lock
+                # while it may still write. The sibling sees cancellation
+                # while run_sync shields the call and its cleanup.
+                async with anyio.create_task_group() as group:
+                    group.start_soon(observe_cancel)
+                    try:
+                        with execution(report, stopped.is_set):
+                            result = await anyio.to_thread.run_sync(*args)
+                    finally:
+                        group.cancel_scope.cancel()
+                # The SDK already replied to a cancelled request.
+                await anyio.lowlevel.checkpoint_if_cancelled()
+                return result
+
+            if not progress or token is None:
+                return await invoke(lambda progress: None)
+
+            # Async handlers use a separate application loop. Route both
+            # kinds through the MCP session's own event loop. Only send
+            # increasing fractions, at most once per percent bucket.
+            last = -1
+            active = True
+
+            async def notify(fraction):
+                nonlocal last, active
+                bucket = int(fraction * 100)
+                if not active or bucket <= last:
+                    return
+                last = bucket
+                try:
+                    with anyio.fail_after(1):
+                        await context.session.send_progress_notification(
+                            token, fraction, 1.0
+                        )
+                except Exception:  # noqa: BLE001 - a lost observer cannot invalidate a write
+                    active = False
+
+            async with anyio.from_thread.BlockingPortal() as portal:
+
+                def report(progress):
+                    if active and int(progress.fraction * 100) > last:
+                        # An inherited background context can outlive the
+                        # request. A closed portal has no observer.
+                        try:
+                            portal.call(notify, progress.fraction)
+                        except (RuntimeError, CancelledError):
+                            return
+
+                try:
+                    return await invoke(report)
+                finally:
+                    active = False
+
+    return server
+
+
 def _serve(path, selected, *, library=None, project=None):
     try:
         import anyio
-        from mcp import types
-        from mcp.server import Server
         from mcp.server.stdio import stdio_server
     except ImportError:
         raise ValueError(
@@ -181,9 +298,6 @@ def _serve(path, selected, *, library=None, project=None):
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
             ) from None
-        server = Server("hug", version=_native.version())
-        plans = {}
-        tools = []
         if project is not None:
             entries = [(name, _plan(fn, bridge)) for name, fn in tools_selected]
         elif library is not None:
@@ -200,103 +314,7 @@ def _serve(path, selected, *, library=None, project=None):
                 (entry.name if entry else fn.__name__, _plan(fn, bridge))
                 for fn, entry in resolve(module, selected)
             ]
-        for name, (plan, schema, result) in entries:
-            plans[name] = plan
-            tools.append(
-                types.Tool(
-                    name=name,
-                    description=plan[2] or name.replace("_", " ").capitalize(),
-                    inputSchema=schema,
-                    outputSchema={
-                        "type": "object",
-                        "properties": {"result": result},
-                        "required": ["result"],
-                        "additionalProperties": False,
-                    },
-                )
-            )
-
-        @server.list_tools()
-        async def list_tools():
-            return tools
-
-        @server.call_tool(validate_input=False)
-        async def call_tool(name, arguments):
-            # Keep synchronous application code off the protocol event loop.
-            async with lock:
-                from concurrent.futures import CancelledError
-                from threading import Event
-
-                from .extensions import execution
-
-                context = server.request_context
-                token = getattr(context.meta, "progressToken", None)
-                args = (_invoke, types, plans.get(name), arguments)
-
-                async def invoke(report):
-                    stopped = Event()
-
-                    async def observe_cancel():
-                        try:
-                            await anyio.sleep_forever()
-                        finally:
-                            # Normal task-group shutdown closes the observer,
-                            # but does not cancel a successful tool's context.
-                            if not group.cancel_scope.cancel_called:
-                                stopped.set()
-
-                    # Never abandon an application thread or release the lock
-                    # while it may still write. The sibling sees cancellation
-                    # while run_sync shields the call and its cleanup.
-                    async with anyio.create_task_group() as group:
-                        group.start_soon(observe_cancel)
-                        try:
-                            with execution(report, stopped.is_set):
-                                result = await anyio.to_thread.run_sync(*args)
-                        finally:
-                            group.cancel_scope.cancel()
-                    # The SDK already replied to a cancelled request.
-                    await anyio.lowlevel.checkpoint_if_cancelled()
-                    return result
-
-                if token is None:
-                    return await invoke(lambda progress: None)
-
-                # Async handlers use a separate application loop. Route both
-                # kinds through the MCP session's own event loop. Only send
-                # increasing fractions, at most once per percent bucket.
-                last = -1
-                active = True
-
-                async def notify(fraction):
-                    nonlocal last, active
-                    bucket = int(fraction * 100)
-                    if not active or bucket <= last:
-                        return
-                    last = bucket
-                    try:
-                        with anyio.fail_after(1):
-                            await context.session.send_progress_notification(
-                                token, fraction, 1.0
-                            )
-                    except Exception:  # noqa: BLE001 - a lost observer cannot invalidate a write
-                        active = False
-
-                async with anyio.from_thread.BlockingPortal() as portal:
-
-                    def report(progress):
-                        if active and int(progress.fraction * 100) > last:
-                            # An inherited background context can outlive the
-                            # request. A closed portal has no observer.
-                            try:
-                                portal.call(notify, progress.fraction)
-                            except (RuntimeError, CancelledError):
-                                return
-
-                    try:
-                        return await invoke(report)
-                    finally:
-                        active = False
+        server = _server(entries)
 
         async def run():
             async with stdio_server(
@@ -304,7 +322,6 @@ def _serve(path, selected, *, library=None, project=None):
             ) as streams:
                 await server.run(*streams, server.create_initialization_options())
 
-        lock = anyio.Lock()
         with _worker.resources(
             _worker.registered(module, http=False) if module else (), bridge
         ):

@@ -825,6 +825,7 @@ def check_policy(module, fn, entry):
                 continue
         if (
             other.provide
+            or other.group_checks
             or other.security
             or other.include is not None
             or other.callbacks

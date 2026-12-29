@@ -1,4 +1,4 @@
-//! Exact loopback routes. Axum owns the upgrade and frame protocol.
+//! Explicit loopback routes. Axum owns the upgrade and frame protocol.
 use super::{authorization, cancel, Arc, BTreeMap, Duration, Origin, Python, Router, StatusCode};
 use axum::{
     extract::{
@@ -10,18 +10,64 @@ use axum::{
     routing::get,
 };
 use pyo3::{
-    exceptions::{PyPermissionError, PyRuntimeError, PyTypeError, PyValueError},
+    exceptions::{PyBrokenPipeError, PyPermissionError, PyRuntimeError, PyTypeError, PyValueError},
     prelude::*,
+    types::{PyBytes, PyDict},
 };
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
+    sync::{mpsc, OwnedSemaphorePermit, Semaphore},
     time::{timeout, timeout_at, Instant},
 };
 
 const LIMIT: usize = 4096;
+const MESSAGES: usize = 64;
 const LIFETIME: Duration = Duration::from_secs(60);
 
+// Both hosts match the raw path, decode each capture once and use the
+// ordinary HTTP scalar binder. Bad captures never reach a connection check.
+#[pyclass(frozen)]
+pub(crate) struct WebSocketPath {
+    pattern: String,
+    plan: hug_core::Plan,
+}
+
+#[pymethods]
+impl WebSocketPath {
+    #[new]
+    fn new(py: Python<'_>, path: String, fields: Vec<crate::Description>) -> PyResult<Self> {
+        let plan = hug_core::Plan {
+            name: "websocket".into(),
+            doc: String::new(),
+            fields: crate::compile_fields(py, fields, false)?,
+        };
+        plan.validate_route(&path).map_err(PyValueError::new_err)?;
+        if plan.fields.len() != path.matches('{').count() {
+            return Err(PyValueError::new_err(
+                "After the socket, declare exactly the named path parameters.",
+            ));
+        }
+        Ok(Self {
+            pattern: path,
+            plan,
+        })
+    }
+
+    fn __call__<'py>(&self, py: Python<'py>, path: &str) -> PyResult<Option<Bound<'py, PyDict>>> {
+        if self.plan.fields.is_empty() && self.pattern != path {
+            return Ok(None);
+        }
+        let Ok(captures) = super::paths::values(&self.pattern, path) else {
+            return Ok(None);
+        };
+        let Ok(values) = self.plan.bind(&captures, hug_core::Source::Query) else {
+            return Ok(None);
+        };
+        crate::App::kwargs(py, values).map(Some)
+    }
+}
+
 struct Route {
+    pattern: String,
     connect: Py<PyAny>,
     origin: Origin,
     slots: Arc<Semaphore>,
@@ -40,6 +86,7 @@ pub(super) fn mount(
     let slots = Arc::new(Semaphore::new(16));
     for (path, connect) in sockets {
         let route = Arc::new(Route {
+            pattern: path.clone(),
             connect,
             slots: slots.clone(),
             origin: origin.clone(),
@@ -147,7 +194,7 @@ async fn upgrade(
         Err(rejection) => return Ok(rejection.into_response()),
     };
     let session = Arc::new(Session {
-        path: parts.uri.path().to_owned(),
+        path: route.pattern.clone(),
         _slot: route
             .slots
             .clone()
@@ -164,9 +211,9 @@ async fn upgrade(
             Ok((name.to_string(), value.to_owned()))
         })
         .collect::<Result<Vec<_>, StatusCode>>()?;
-    let handler = session
+    let (handler, feed) = session
         .call("connector", move |py| {
-            Ok(route
+            route
                 .connect
                 .bind(py)
                 .call1((
@@ -174,7 +221,7 @@ async fn upgrade(
                     parts.uri.query().unwrap_or_default(),
                     headers,
                 ))?
-                .extract::<Option<Py<PyAny>>>()?)
+                .extract::<Option<(Py<PyAny>, Option<Py<PyAny>>)>>()
         })
         .await?
         .ok_or(StatusCode::FORBIDDEN)?;
@@ -182,10 +229,13 @@ async fn upgrade(
         .max_message_size(LIMIT)
         .max_frame_size(LIMIT)
         .on_upgrade(move |mut socket| async move {
-            let result = timeout_at(
-                session.end,
-                messages(&mut socket, session.clone(), Arc::new(handler)),
-            )
+            let result = timeout_at(session.end, async {
+                if let Some(feed) = feed {
+                    duplex(&mut socket, &session, handler, Arc::new(feed)).await
+                } else {
+                    messages(&mut socket, &session, Arc::new(handler)).await
+                }
+            })
             .await;
             if let Some(code) = result.unwrap_or(Some(1001)) {
                 let close = Message::Close(Some(CloseFrame {
@@ -197,12 +247,110 @@ async fn upgrade(
         }))
 }
 
+fn close_code(error: axum::Error) -> u16 {
+    match error.into_inner().downcast_ref::<tungstenite::Error>() {
+        Some(tungstenite::Error::Capacity(_)) => 1009,
+        Some(tungstenite::Error::Utf8(_)) => 1007,
+        _ => 1002,
+    }
+}
+
+// Never block the shared Python event loop on a network write. The sender
+// awaits an acknowledgement after the frame has been flushed by Axum.
+#[pyclass(frozen)]
+struct Writer(mpsc::Sender<(Message, Py<PyAny>)>);
+
+#[pymethods]
+impl Writer {
+    fn __call__(&self, value: &Bound<'_, PyAny>, sent: Py<PyAny>) -> PyResult<()> {
+        let too_large = || PyValueError::new_err("WebSocket message exceeds 4096 bytes");
+        let message = if let Ok(bytes) = value.cast::<PyBytes>() {
+            if bytes.as_bytes().len() > LIMIT {
+                return Err(too_large());
+            }
+            Message::Binary(bytes.as_bytes().to_vec().into())
+        } else {
+            let text = value.extract::<&str>()?;
+            if text.len() > LIMIT {
+                return Err(too_large());
+            }
+            Message::Text(text.to_owned().into())
+        };
+        self.0
+            .try_send((message, sent))
+            .map_err(|_| PyBrokenPipeError::new_err("WebSocket closed"))
+    }
+}
+
+async fn duplex(
+    socket: &mut WebSocket,
+    session: &Arc<Session>,
+    handler: Py<PyAny>,
+    feed: Arc<Py<PyAny>>,
+) -> Option<u16> {
+    let (tx, mut writes) = mpsc::channel(1);
+    // Dropping this future signals AsyncBridge to cancel the session and
+    // wait for its finally blocks before releasing the connection permit.
+    let run = session.call("handler", move |py| {
+        handler.bind(py).call1((Writer(tx),))?;
+        Ok(())
+    });
+    tokio::pin!(run);
+    let mut incoming = 0;
+    let mut outgoing = 0;
+    loop {
+        tokio::select! {
+            result = &mut run => return Some(match result {
+                Ok(()) => 1000,
+                Err(StatusCode::GATEWAY_TIMEOUT) => 1001,
+                Err(_) => 1011,
+            }),
+            Some((message, sent)) = writes.recv() => {
+                if outgoing == MESSAGES {
+                    return Some(1000);
+                }
+                outgoing += 1;
+                socket.send(message).await.ok()?;
+                if session.call("send", move |py| sent.bind(py).call0().map(drop)).await.is_err() {
+                    return Some(1011);
+                }
+            }
+            frame = socket.recv() => {
+                let message = match frame? {
+                    Ok(Message::Close(_)) => {
+                        let _ = socket.recv().await;
+                        return None;
+                    }
+                    Err(error) => return Some(close_code(error)),
+                    Ok(message) => message,
+                };
+                if incoming == MESSAGES {
+                    return Some(1000);
+                }
+                incoming += 1;
+                let feed = feed.clone();
+                let result = session.call("receive", move |py| {
+                    match message {
+                        Message::Text(text) => feed.bind(py).call1((text.as_str(),))?,
+                        Message::Binary(bytes) => feed.bind(py).call1((PyBytes::new(py, &bytes),))?,
+                        _ => return Ok(()),
+                    };
+                    Ok(())
+                }).await;
+                if result.is_err() {
+                    return Some(1011);
+                }
+            }
+        }
+    }
+}
+
 async fn messages(
     socket: &mut WebSocket,
-    session: Arc<Session>,
+    session: &Arc<Session>,
     handler: Arc<Py<PyAny>>,
 ) -> Option<u16> {
-    for _ in 0..64 {
+    for _ in 0..MESSAGES {
         let text = match socket.recv().await? {
             Ok(Message::Text(text)) => text,
             Ok(Message::Close(_)) => {
@@ -212,15 +360,7 @@ async fn messages(
             }
             Ok(Message::Ping(_) | Message::Pong(_)) => continue,
             Ok(Message::Binary(_)) => return Some(1003),
-            Err(error) => {
-                return Some(
-                    match error.into_inner().downcast_ref::<tungstenite::Error>() {
-                        Some(tungstenite::Error::Capacity(_)) => 1009,
-                        Some(tungstenite::Error::Utf8(_)) => 1007,
-                        _ => 1002,
-                    },
-                )
-            }
+            Err(error) => return Some(close_code(error)),
         };
         let handle = handler.clone();
         match session

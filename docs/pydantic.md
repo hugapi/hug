@@ -46,20 +46,58 @@ path or map them explicitly, for example
 a function that also accepts `preview: bool`. Headers and cookies work
 the same way. Private providers still control access.
 
-POST, PUT and PATCH accept a model or a list of models. A whole-body
-`list[Line]` accepts a JSON array. A nullable annotation also accepts
+POST, PUT and PATCH accept a model, a list of models or a scalar list.
+With `inputs={"parts": ("body", "")}`, a parameter `parts: list[int]`
+accepts a JSON array such as `[2, 3]`. A nullable annotation also accepts
 JSON `null`. The request still needs a JSON body, even with a Python
 default of `None`. For PATCH, use `model_fields_set` to distinguish an
 omitted model field from an explicit null. Direct Python callers pass
 model instances as usual.
 
+## Reuse filters across routes
+
+GET, HEAD, DELETE and OPTIONS can bind one flat Pydantic model from its
+query fields. Repeat a key to supply a list. For example,
+`/orders?take=4&tags=large&tags=blue` supplies two tags.
+
+```python
+from pydantic import PositiveInt
+
+class Filters(BaseModel):
+    limit: PositiveInt = Field(alias="take", default=10)
+    tags: list[str] = Field(default_factory=list)
+
+@app.get("/orders")
+def find(filters: Filters) -> list[str]:
+    return filters.tags[:filters.limit]
+```
+
+Use `inputs={"filters": ("query", "")}` to accept the same filters on
+a POST, PUT or PATCH with a separate JSON body. Choose field names distinct
+from other arguments. Use JSON bodies for nested models. Hug checks the
+query text types first, then Pydantic applies model defaults and validators.
+Ordinary list parameters also support explicit aliases. For example,
+`inputs={"colors": ("header", "X-Color")}` binds repeated `X-Color`
+headers or a comma-separated line to `colors: list[str]`, in order.
+Choose values without embedded commas. Repeated scalar
+headers and duplicate cookie values remain invalid.
+
 ## Validation and public output
 
 Hug rejects duplicate and dotted JSON keys. Pydantic validates nested
 fields and rejects undeclared inputs. Try zero units to get HTTP 400
-before the handler runs. Corrections use the Python argument path
-`order.lines[0].units` in both forms. Raw inputs and validator exception
-messages stay out of that correction.
+before the handler runs. Each invalid model reports up to 64 corrections in
+`errors`. Each has a `field` such as `order.lines[0].units`, a public
+`message` and a stable `code` of `model_missing`, `model_extra`,
+`model_type`, `model_constraint` or `model_invalid`. Paths stop at the last
+known property when a caller sends an unknown key. Raw inputs, undeclared
+keys and private validator messages stay out of these corrections.
+
+You can also use `PositiveInt`, numeric bounds (`gt`, `ge`, `lt`, `le`)
+and text lengths (`min_length`, `max_length`) on ordinary parameters and
+results. Hug compiles these constraints into the same checks and OpenAPI
+schemas as `hug.Range` and `hug.Length`. For other Pydantic validators,
+use a request model. Unsupported scalar constraints fail during planning.
 
 Use named fields and nonrecursive request models. OpenAPI includes the
 request shape and common constraints. Custom validators and coercion can
@@ -69,7 +107,25 @@ stay out of the document.
 Declare a response type. Hug projects its stored public fields recursively
 and honors `include=` and field exclusions. It omits computed fields,
 subclass additions, extras and fields with conditional exclusions.
-Projection uses Python names and bypasses Pydantic serializers and
-aliases. It checks the declared Hug output shape without rerunning
-Pydantic validators. An output exclusion does not hide a request field.
-Use separate input and output types when their public fields differ.
+Use Python field names in `include=`. The response and its OpenAPI schema
+use `serialization_alias` when set, including aliases declared with
+`Field(alias="itemId")`. Projection checks stored values without running
+getters, Pydantic serializers or custom validators. An output exclusion
+does not hide a request field.
+
+Use `response_model=` to publish a different record from the one returned
+by the function. Match the target's Python field names in a dataclass,
+Pydantic model or plain dictionary. Each selected field must be present
+and match its declared output type. An invalid result fails with HTTP 500.
+Alternate statuses continue to use their own declared response types.
+
+```python
+class PublicItem(BaseModel):
+    item_id: PositiveInt = Field(serialization_alias="itemId")
+
+@app.get("/item", response_model=PublicItem)
+def item() -> dict[str, int]:
+    return {"item_id": 7, "cost": 23}
+```
+
+The client receives `{"itemId": 7}`. A direct Python call still returns both keys.

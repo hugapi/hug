@@ -75,6 +75,29 @@ class Invariants(unittest.TestCase):
         self.assertIn("PASS", self.command("test", TARGET, "--example", "Empty").stdout)
         self.assertEqual(self.calls.read_text().splitlines(), ["0"])
 
+    def test_unshadowed_pydantic_constraints_are_import_free(self):
+        source = """from pathlib import Path
+from typing import Annotated
+import hug
+import pydantic as p
+from pydantic import Field, PositiveInt as Quantity
+Path("imported").touch()
+
+@hug.get("/items/{value}")
+def stock(value: Quantity, label: Annotated[str, Field(min_length=2)]) -> p.NonNegativeFloat:
+    return value
+"""
+        self.module.write_text(source, encoding="utf-8")
+        report = json.loads(self.command("inspect", "stock", "--json").stdout)
+        self.assertEqual(report["fields"][0]["bounds"]["limits"], {"gt": 0})
+        self.assertEqual(report["fields"][1]["bounds"]["limits"], {"min": 2})
+        self.assertIn("hug.Range(ge=0)", str(report))
+        self.assertNotIn("HUG-ROUTE-004", self.command("check", "file.py").stdout)
+        self.module.write_text(source + "\nQuantity = str\n", encoding="utf-8")
+        report = json.loads(self.command("inspect", "stock", "--json").stdout)
+        self.assertNotIn("bounds", report["fields"][0])
+        self.assertFalse((self.root / "imported").exists())
+
     def test_conversion_denial_success_and_broken_output(self):
         self.assertIn("at least 0", self.command("run", TARGET, "--help").stdout)
         for value in ("-1", "inf", "NaN", "word"):

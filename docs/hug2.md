@@ -401,7 +401,7 @@ a timer explicitly with `hug.directives.Timer`.
 | Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | No wholesale Falcon API. Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
 | Injection | `@hug.directive()`, context factory, delete context, synchronous cleanup, user and api_version | No automatic injection by arbitrary public parameter name. Use Hug 3 providers for async resources. |
 | Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Homogeneous scalar lists and tuples accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
-| Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
+| Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Bounded downloads support [single byte ranges](http-responses.md#text-redirects-and-downloads). Use `@hug.stream` for incremental NDJSON, SSE or bytes. No automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
 | Models | `args=`, `hug.types.Schema`, Pydantic v2, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
 | UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Explicit stubs cover scalars, bounded lists and tuples, and closed records on Local, HTTP and named MCP. |
@@ -627,8 +627,10 @@ that configure only `origins` and `max_age` default to credentials off.
 
 CORS preflight selects the version and most specific registered path before
 checking the requested method. A literal path can shadow a capture. Allowed
-request headers are Content-Type, Authorization and X-Api-Key. Register each
-exact origin with one CORSMiddleware. Wildcards are refused.
+request headers default to Content-Type, Authorization and X-Api-Key.
+Replace this set with `allow_headers=["Authorization", "Content-Type", "X-Trace"]`.
+Use `expose_headers=["X-Page"]` for response fields browser scripts may read.
+Register each exact origin with one CORSMiddleware. Wildcards are refused.
 
 ```python
 api.http.add_middleware(hug.middleware.CORSMiddleware(
@@ -650,10 +652,12 @@ Native boolean wire fields have their own strict input grammar. Keep a
 single shared requirement function when stacking. Repeated references to the
 same check run once. Different checks all apply.
 
-The ASGI and in-process form adapters accept at most 64 KiB, 64 URL-encoded fields
-or 32 multipart fields. A multipart `body: hug.input_format.upload` maps field
-names to bytes or text. Files are never saved automatically. Only serve a fixed,
-trusted static directory. Keep mutable uploads outside it.
+The native listener (`hug serve`), ASGI and `hug.TestClient` accept up to 64
+URL-encoded fields or 32 multipart parts. The default request size is 64 KiB.
+A multipart `body: hug.input_format.upload` maps unique field names to bytes or
+text. Use [`hug.UploadFile`](http-uploads.md) for repeated files, filename
+and declared media type, and `max_body_size=` to bound a larger request.
+Only serve a fixed, trusted static directory. Keep mutable uploads outside it.
 
 Declare `@hug.default_output_format("text/plain")` before routes in a
 module. The formatter receives the projected value and returns text. Use

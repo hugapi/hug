@@ -201,7 +201,7 @@ def _validate(path, load, handler):
             ):
                 advice = "Declare CLI provide= for shared private parameters. Providers for other interfaces do not authorize a command."
             elif entry.provide and isinstance(exc, TypeError):
-                advice = "Bind each provider to a private parameter and accept one request. Use async providers last on async JSON routes."
+                advice = "Bind each provider to a private parameter and accept one request. Use async providers on JSON routes or async streams."
             else:
                 advice = "Check parameter types, private bindings, defaults and generated flags."
             yield _diagnostic(

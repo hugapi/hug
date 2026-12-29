@@ -959,6 +959,9 @@ def _application(
                         registration,
                         await_result,
                         destinations=destinations,
+                        telemetry=vars(target).get("__hug_telemetry__")
+                        if action == "dev"
+                        else None,
                     )
                     if source:
                         import json
@@ -1331,6 +1334,7 @@ def _handler(
     *,
     destinations=(),
     local_form=False,
+    telemetry=None,
 ):
     from ._local import guard, raw
     from ._providers import bind
@@ -1339,6 +1343,8 @@ def _handler(
     from ._signatures import require_shared_args
 
     function = raw(function)
+    if not binding or binding.kind not in _HTTP:
+        telemetry = None
     if getattr(function, "__hug_inject__", None):
         composition = getattr(signature, "plan", None)
         if composition is None or composition.function is not function:
@@ -1355,6 +1361,11 @@ def _handler(
         ):
             raise ValueError(
                 "Composition inputs changed. Review the loader declarations."
+            )
+
+        if overrides := getattr(await_result, "provider_overrides", None):
+            composition = composition.with_overrides(
+                overrides, getattr(await_result, "unused_overrides", None)
             )
 
         def composed(**kwargs):
@@ -1473,6 +1484,7 @@ def _handler(
                 or binding.provide
                 or binding.inputs
                 or binding.security
+                or binding.group_checks
                 or getattr(function, "__hug_checks__", ())
                 or getattr(function, "__globals__", {}).get("__hug_context_factory__")
                 or not await_result.public_cors_allowed
@@ -1497,6 +1509,7 @@ def _handler(
     roots, blocking, asynchronous = provider_plan(
         providers,
         await_result,
+        telemetry=telemetry,
         identity=bool(
             binding
             and (
@@ -1507,11 +1520,8 @@ def _handler(
         async_route=bool(
             binding
             and (
-                (
-                    binding.kind
-                    in ("get", "post", "put", "patch", "delete", "head", "options")
-                    and inspect.iscoroutinefunction(function)
-                )
+                binding.kind
+                in ("get", "post", "put", "patch", "delete", "head", "options")
                 or (binding.kind == "stream" and inspect.isasyncgenfunction(function))
             )
         ),
@@ -1557,6 +1567,11 @@ def _handler(
             codec_context = ContextVar("hug_codec_context", default=None)
         return codec_context
 
+    body_route = binding and binding.kind in ("post", "put", "patch")
+    if body_route:
+        from . import input_format
+
+        signature, body_fields = input_format._plan(signature, binding, await_result)
     handler, name, doc, fields = _adapter(
         function,
         signature,
@@ -1567,6 +1582,7 @@ def _handler(
         codec_context=request_context,
         status_field=status_field,
         scoped=bool(asynchronous),
+        telemetry=telemetry,
         local_form=local_form,
         destinations=destinations,
     )
@@ -1584,9 +1600,13 @@ def _handler(
         except _native.PlanError as exc:
             raise _RouteError(str(exc)) from None
     if (
-        (injections or getattr(function, "__hug_checks__", ()))
-        and binding
+        binding
         and binding.kind in ("ui", "page", "stream")
+        and (
+            injections
+            or binding.kind != "stream"
+            and (getattr(function, "__hug_checks__", ()) or binding.group_checks)
+        )
     ):
         raise ValueError("Use provide= for page, stream and form identity.")
     if providers and binding.kind == "ui":
@@ -1609,6 +1629,7 @@ def _handler(
         await_result,
         page=page,
         propagate=propagate,
+        telemetry=telemetry,
     )
     bound = guard(
         bound,
@@ -1626,13 +1647,18 @@ def _handler(
 
         # Include requirements, request providers, cleanup and stream consumption.
         bound = reading()(bound)
+    if body_route:
+        bound = input_format._bind(bound, body_fields, binding, fields)
+    if telemetry is not None:
+        bound.__hug_telemetry__ = telemetry
     if binding and binding.version is not None:
         bound.__hug_version__ = str(binding.version)
-    if binding and binding.inputs:
-        unknown = set(binding.inputs) - {field[0].partition(".")[0] for field in fields}
+    locations = getattr(fields, "locations", binding.inputs if binding else {})
+    if locations:
+        unknown = set(locations) - {field[0].partition(".")[0] for field in fields}
         if unknown:
             raise ValueError(f"Unknown HTTP input {min(unknown)}")
-        bound.__hug_http_inputs__ = dict(binding.inputs)
+        bound.__hug_http_inputs__ = dict(locations)
         _native.check_route(binding.name, binding.kind, (bound, name, doc, fields))
     return bound, name, doc, fields
 
@@ -1647,34 +1673,13 @@ def _adapter(
     *,
     execute=None,
     scoped=False,
+    telemetry=None,
     codec_context=None,
     status_field=False,
     destinations=(),
     local_form=False,
 ):
     execute = execute or function
-    if (
-        binding
-        and binding.kind == "post"
-        and "body" in signature.parameters
-        and signature.parameters["body"].annotation is inspect.Parameter.empty
-    ):
-        from .input_format import _legacy_body, upload
-
-        if getattr(await_result, "legacy_http", False):
-            if "{" in binding.name or len(signature.parameters) != 1:
-                raise ValueError(
-                    "Use a single untyped body on a fixed POST path or annotate hug.input_format.upload."
-                )
-            await_result.documents.add(binding.name)
-            upload = _legacy_body
-
-        signature = signature.replace(
-            parameters=[
-                p.replace(annotation=upload) if p.name == "body" else p
-                for p in signature.parameters.values()
-            ]
-        )
     if (
         binding
         and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
@@ -1700,6 +1705,8 @@ def _adapter(
     converters = {}
     records = []
     fields = []
+    filters, filter_formats = [], {}
+    locations = dict(binding.inputs) if binding else {}
     if binding and binding.kind == "patch":
         for name, param in signature.parameters.items():
             if param.default is UNSET and (
@@ -1718,9 +1725,46 @@ def _adapter(
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         location = binding.inputs.get(field[0]) if binding else None
-        if location == ("body", "") and field[1] not in ("model", "models", "records"):
+        if (
+            field[1] == "model"
+            and binding
+            and (
+                location == ("query", "")
+                or location is None
+                and binding.kind in ("get", "head", "delete", "options")
+            )
+        ):
+            from ._models import query_model
+
+            name = field[0]
+            if not field[6] or field[5] or "{" + name + "}" in binding.name:
+                raise ValueError(f"{name}: use a required query model outside the path")
+            locations.pop(name, None)
+            expanded, construct_filter = query_model(
+                signature.parameters[name].annotation,
+                name,
+                field[2],
+                converters.pop(name),
+                locations,
+                filter_formats,
+                signature.parameters,
+            )
+            if len(fields) + len(expanded) > 512:
+                raise ValueError(f"{name}: at most 512 expanded input fields")
+            fields.extend(expanded)
+            filters.append(construct_filter)
+            continue
+        if location == ("body", "") and field[1] not in (
+            "model",
+            "models",
+            "records",
+            "strings",
+            "integers",
+            "floats",
+            "booleans",
+        ):
             raise ValueError(
-                f"{field[0]}: use a record or list of records for the whole JSON body"
+                f"{field[0]}: use a record or list for the whole JSON body"
             )
         if field[1] in ("model", "models") and (
             not binding
@@ -1788,8 +1832,10 @@ def _adapter(
         for name, converter in group.items()
         if (schema := getattr(converter, "__hug_schema__", None))
     }
+    formats.update(filter_formats)
     if references or checks or durations or switches or conditions or formats:
         fields = InputFields(fields, references, checks)
+        fields.locations = locations
         fields.formats = formats
         fields.durations = durations
         fields.available = switches
@@ -1838,6 +1884,8 @@ def _adapter(
             raise _Corrections(*corrections)
         if check:
             check(kwargs)
+        for construct_filter in filters:
+            construct_filter(kwargs)
         if records or repeated:
             from ._records import construct
 
@@ -1879,7 +1927,7 @@ def _adapter(
         from ._streams import streaming
 
         produce = streaming(
-            function, signature.return_annotation, include, call, await_result, scoped
+            function, signature.return_annotation, binding, call, await_result, scoped
         )
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
@@ -1971,12 +2019,22 @@ def _adapter(
             error.args[0], (), {}
         )
 
+    from contextlib import nullcontext
+
+    untraced = nullcontext()
     if scoped:
+        from ._async import run_blocking
 
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                value = await execute(*args, **named)
+                with telemetry.stage("hug.handler") if telemetry else untraced:
+                    if inspect.iscoroutinefunction(execute):
+                        value = await execute(*args, **named)
+                    else:
+                        value = await run_blocking(execute, *args, **named)
+                        if inspect.isawaitable(value):
+                            value = await value
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:
@@ -1989,7 +2047,8 @@ def _adapter(
         def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                value = await_result(execute(*args, **named))
+                with telemetry.stage("hug.handler") if telemetry else untraced:
+                    value = await_result(execute(*args, **named))
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:
@@ -2118,6 +2177,7 @@ def _http_routes(target, plans, bridge):
 
     from ._openapi import documentation_routes
     from ._providers import identify
+    from ._registry import with_automatic_heads
 
     routes = []
     _check_transport(
@@ -2125,17 +2185,19 @@ def _http_routes(target, plans, bridge):
         [entry for entry, _ in plans],
         in_process=getattr(bridge, "in_process", False),
     )
-    for entry, plan in plans:
+    for entry, plan in with_automatic_heads(plans):
         actor = None
         if entry.kind == "ui" and entry.provide:
             provider = entry.provide["_actor"]
+            if hasattr(bridge, "unused_overrides"):
+                bridge.unused_overrides.discard(id(provider))
             actor = partial(
                 identify,
                 getattr(bridge, "provider_overrides", {}).get(provider, provider),
             )
         kind = "template" if entry.template else entry.kind
-        if kind == "stream" and entry.stream_format == "sse":
-            kind = "sse"
+        if kind == "stream":
+            plan[0].__hug_stream__ = (entry.stream_format, entry.heartbeat)
         routes.append(
             (
                 kind,
@@ -2147,7 +2209,9 @@ def _http_routes(target, plans, bridge):
                 actor,
             )
         )
-    return routes + documentation_routes(target, plans)
+    return routes + documentation_routes(
+        target, plans, prefix=getattr(bridge, "docs_prefix", "")
+    )
 
 
 def describe_formats(fields, properties):

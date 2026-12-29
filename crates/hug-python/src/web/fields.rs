@@ -9,28 +9,33 @@ const BAD: StatusCode = StatusCode::BAD_REQUEST;
 pub(super) fn decode(text: &str) -> Result<Inputs, StatusCode> {
     let mut values = Inputs::new();
     for (name, value) in form_urlencoded::parse(text.as_bytes()) {
-        let value = Value::String(value.into_owned());
-        match values.entry(name.into_owned()) {
-            Entry::Vacant(e) => {
-                e.insert(value);
+        append(&mut values, name.into_owned(), value.into_owned())?;
+    }
+    Ok(values)
+}
+
+pub(super) fn append(values: &mut Inputs, name: String, text: String) -> Result<(), StatusCode> {
+    let value = Value::String(text);
+    match values.entry(name) {
+        Entry::Vacant(e) => {
+            e.insert(value);
+        }
+        Entry::Occupied(mut e) => {
+            if e.key().starts_with('_') {
+                return Err(BAD);
             }
-            Entry::Occupied(mut e) => {
-                if e.key().starts_with('_') {
+            if let Value::Array(items) = e.get_mut() {
+                if items.len() >= MAX_ITEMS {
                     return Err(BAD);
                 }
-                if let Value::Array(items) = e.get_mut() {
-                    if items.len() >= MAX_ITEMS {
-                        return Err(BAD);
-                    }
-                    items.push(value);
-                } else {
-                    let first = e.get_mut().take();
-                    e.insert(Value::Array(vec![first, value]));
-                }
+                items.push(value);
+            } else {
+                let first = e.get_mut().take();
+                e.insert(Value::Array(vec![first, value]));
             }
         }
     }
-    Ok(values)
+    Ok(())
 }
 
 pub(crate) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<(), StatusCode> {

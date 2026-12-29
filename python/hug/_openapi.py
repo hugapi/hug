@@ -2,12 +2,18 @@
 
 import json
 import re
+from copy import deepcopy
 from http import HTTPStatus
 
 from ._effects import describe
 from ._examples import examples
 from ._projection import planning
-from ._response import body_annotation, primary_annotation, response_include
+from ._response import (
+    FileResponse,
+    body_annotation,
+    primary_annotation,
+    response_include,
+)
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
 
@@ -36,7 +42,7 @@ def _inputs(entry, plan, result):
         describe_formats(
             plan[3], op["requestBody"]["content"][_JSON]["schema"]["properties"]
         )
-    locations = entry.inputs
+    locations = getattr(plan[3], "locations", entry.inputs)
     whole = next(
         (name for name, source in locations.items() if source == ("body", "")), None
     )
@@ -69,12 +75,15 @@ def _inputs(entry, plan, result):
             param["example"] = query_examples[name][0]
         if name in locations:
             param["in"], param["name"] = locations[name]
+            if param["in"] == "header" and param["schema"].get("type") == "array":
+                param.update(style="simple", explode=False)
         samples = {
             f"case{i}": {"value": case.inputs[name]}
             for i, case in enumerate(cases, 1)
             if case.inputs.get(name) is not None
         }
         if samples:
+            param.pop("example", None)
             param["examples"] = samples
     if body and cases:
         media = op["requestBody"]["content"][_JSON]
@@ -99,14 +108,58 @@ def _inputs(entry, plan, result):
             samples[f"case{i}"] = {"value": value}
         if samples:
             media["examples"] = samples
+    if body:
+        from .input_format import describe_body
+
+        describe_body(op, entry, plan[0])
     return op
+
+
+def _download_ranges(op, success):
+    parameters = op.setdefault("parameters", [])
+    for name, description in (
+        ("Range", "One byte range, for example bytes=0-1023"),
+        ("If-Range", "Apply Range only for a matching strong ETag"),
+    ):
+        if not any(
+            p["in"] == "header" and p["name"].lower() == name.lower()
+            for p in parameters
+        ):
+            parameters.append(
+                {
+                    "in": "header",
+                    "name": name,
+                    "description": description,
+                    "schema": {"type": "string"},
+                }
+            )
+    success.setdefault("headers", {})["Accept-Ranges"] = {
+        "schema": {"type": "string", "enum": ["bytes"]}
+    }
+    content_range = {"Content-Range": {"schema": {"type": "string"}}}
+    op["responses"]["206"] = {
+        "description": "Partial Content",
+        "content": success["content"],
+        "headers": {**success["headers"], **content_range},
+    }
+    op["responses"]["416"] = {
+        "description": "Range Not Satisfiable",
+        "headers": content_range,
+    }
 
 
 def _responses(entry, op, result, annotation):
     responses = op["responses"]
     success = responses.pop("200")
     status = entry.status
-    if entry.kind == "stream":
+    if entry.kind == "stream" and entry.stream_format == "binary":
+        success = {
+            "description": "Binary stream",
+            "content": {"application/octet-stream": {"schema": result}},
+        }
+    elif entry.kind == "stream":
+        from ._streams import has_event_fields
+
         sse = entry.stream_format == "sse"
         unit = "server-sent event" if sse else "line"
         media = "text/event-stream" if sse else "application/x-ndjson"
@@ -119,6 +172,10 @@ def _responses(entry, op, result, annotation):
                 }
             },
         }
+        if has_event_fields(annotation):
+            success["content"][media]["x-hug-sse-fields"] = ["event", "id", "retry"]
+        if entry.heartbeat is not None:
+            success["content"][media]["x-hug-heartbeat-seconds"] = entry.heartbeat
     elif body_annotation(annotation) is bytes:
         success["content"] = {
             "application/octet-stream": {
@@ -136,6 +193,8 @@ def _responses(entry, op, result, annotation):
             name: {"description": description, "schema": {"type": "string"}}
             for name, description in entry.response_headers.items()
         }
+    if annotation is FileResponse and entry.kind == "get" and status == 200:
+        _download_ranges(op, success)
     responses[str(status)] = success
     if entry.inputs:
         responses["400"]["description"] = "Invalid request arguments or input location"
@@ -163,11 +222,36 @@ def _responses(entry, op, result, annotation):
             response.pop("content", None)
 
 
-def _document(entries, title, version):
+def _named_examples(message, values, option):
+    if not values:
+        return
+    media = message.get("content", {}).get(_JSON)
+    if media is None:
+        raise ValueError(f"{option} needs a JSON body.")
+    samples = media.setdefault("examples", {})
+    for name, value in values.items():
+        if name in samples:
+            raise ValueError(f"Duplicate public example {name!r}.")
+        samples[name] = {"value": deepcopy(value)}
+
+
+def _document(entries, title, version, settings, prefix=""):
+    from ._registry import with_automatic_heads
+    from .authentication import _security
+
     paths = {}
     ids = set()
     schemes = {}
-    for entry, plan in entries:
+    components = {}
+    models = {}
+    for name, schema in settings.get("schemas", {}).items():
+        if isinstance(schema, type):
+            if schema in models:
+                raise ValueError("Choose one component name per response model.")
+            models[schema] = name
+            schema = _shape(schema, None, for_openapi=True)[2]
+        components[name] = deepcopy(schema)
+    for entry, plan in with_automatic_heads(entries):
         if entry.kind not in _HTTP:
             continue
         method = "get" if entry.kind == "stream" else entry.kind
@@ -186,7 +270,7 @@ def _document(entries, title, version):
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
         op = _inputs(entry, plan, result)
-        if entry.kind == "patch":
+        if entry.kind == "patch" and _JSON in op["requestBody"]["content"]:
             from ._registry import UNSET
 
             for name, param in sig.parameters.items():
@@ -204,12 +288,29 @@ def _document(entries, title, version):
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:
             op["tags"] = list(entry.tags)
-        if entry.security:
-            for name, scheme in entry.security.items():
-                if schemes.setdefault(name, dict(scheme)) != scheme:
+        if entry.openapi_callbacks:
+            op["callbacks"] = deepcopy(entry.openapi_callbacks)
+        op.update(deepcopy(entry.openapi_extra))
+        declared, required = _security(entry)
+        if declared:
+            for name, scheme in declared.items():
+                if schemes.setdefault(name, deepcopy(dict(scheme))) != scheme:
                     raise ValueError(f"Conflicting security scheme {name!r}")
-            op["security"] = [{name: [] for name in entry.security}]
-        _responses(entry, op, result, primary_annotation(sig.return_annotation, entry))
+            op["security"] = [required]
+        primary = primary_annotation(sig.return_annotation, entry)
+        _responses(entry, op, result, primary)
+        success = op["responses"][str(entry.status)]
+        _named_examples(
+            op.get("requestBody", {}), entry.request_examples, "request_examples"
+        )
+        _named_examples(success, entry.response_examples, "response_examples")
+        # A narrowed projection must never reference a wider component.
+        if models:
+            public = body_annotation(primary)
+            media = success.get("content", {}).get(_JSON, {})
+            name = models.get(public) if isinstance(public, type) else None
+            if name and media.get("schema") == components[name]:
+                media["schema"] = {"$ref": f"#/components/schemas/{name}"}
         methods[method] = op
     document = {
         "openapi": "3.1.0",
@@ -218,6 +319,13 @@ def _document(entries, title, version):
     }
     if schemes:
         document["components"] = {"securitySchemes": schemes}
+    if components:
+        document.setdefault("components", {})["schemas"] = components
+    if settings.get("webhooks"):
+        document["webhooks"] = deepcopy(settings["webhooks"])
+    document.update(deepcopy(settings.get("extra", {})))
+    if prefix:
+        document["servers"] = [{"url": prefix}]
     return document
 
 
@@ -233,7 +341,9 @@ def openapi(group, *, title=None, version=None):
     """Build an OpenAPI 3.1 document for a trusted application or group."""
     from ._worker import _handler
 
-    settings = getattr(group, "__hug_docs__", None) or {}
+    settings = getattr(group, "__hug_docs__", None) or getattr(
+        group, "__hug_openapi__", {}
+    )
     return _document(
         _plans(group.__hug_bindings__, _handler),
         title or settings.get("title") or getattr(group, "title", None) or "Hug API",
@@ -241,10 +351,11 @@ def openapi(group, *, title=None, version=None):
         or settings.get("version")
         or getattr(group, "version", None)
         or "unversioned",
+        settings,
     )
 
 
-def documentation_routes(group, plans):
+def documentation_routes(group, plans, *, prefix=""):
     """Attach static documents to the same protected router as the operations."""
     from . import _native
 
@@ -263,6 +374,8 @@ def documentation_routes(group, plans):
         plans,
         settings.get("title") or "Hug API",
         settings.get("version") or "unversioned",
+        settings,
+        prefix,
     )
     for key in ("openapi_url", "docs_url", "redoc_url"):
         path = settings.get(key)
@@ -285,7 +398,10 @@ def documentation_routes(group, plans):
             from ._api_docs import render
 
             kind = "docs"
-            data = render(document, settings.get("openapi_url"), key == "docs_url")
+            schema_url = settings.get("openapi_url")
+            data = render(
+                document, prefix + schema_url if schema_url else None, key == "docs_url"
+            )
         # Static content travels in the plan's document slot. Native handlers
         # only read this string and never call into Python.
         routes.append((kind, path, (None, key, data, []), None, None, None, None))

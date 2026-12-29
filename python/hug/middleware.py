@@ -1,10 +1,40 @@
 """Explicit origin allowlists. No implicit credential sharing."""
 
 
+def _header_names(names):
+    import re
+
+    from ._response import _TOKEN
+
+    if isinstance(names, str):
+        names = (names,)
+    result = set()
+    for name in names:
+        if not isinstance(name, str) or name == "*" or not re.fullmatch(_TOKEN, name):
+            raise ValueError("Use exact HTTP header names for CORS.")
+        result.add(name.lower())
+    return frozenset(result)
+
+
 class CORSMiddleware:
     allow_credentials = False
 
-    def __init__(self, api, *, allow_origins, max_age=600, allow_credentials=False):
+    allow_headers = frozenset(("content-type", "authorization", "x-api-key"))
+    expose_headers = frozenset()
+
+    def __init__(
+        self,
+        api,
+        *,
+        allow_origins,
+        max_age=600,
+        allow_credentials=False,
+        allow_headers=None,
+        expose_headers=(),
+    ):
+        if allow_headers is not None:
+            self.allow_headers = _header_names(allow_headers)
+        self.expose_headers = _header_names(expose_headers)
         self.api = api
         self.origins = frozenset(
             [allow_origins] if isinstance(allow_origins, str) else allow_origins
@@ -33,6 +63,10 @@ class CORSMiddleware:
             response.headers["access-control-allow-origin"] = origin
             if self.allow_credentials:
                 response.headers["access-control-allow-credentials"] = "true"
+            if self.expose_headers:
+                response.headers["access-control-expose-headers"] = ", ".join(
+                    sorted(self.expose_headers)
+                )
             response.headers["vary"] = "Origin"
             if getattr(request, "_legacy", None) is None or request.method == "OPTIONS":
                 response.headers["access-control-max-age"] = str(self.max_age)

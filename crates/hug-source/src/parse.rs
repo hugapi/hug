@@ -35,6 +35,7 @@ pub mod modeling;
 mod outputs;
 mod records;
 mod script;
+mod security;
 pub mod storage;
 mod surfaces;
 use checks::siblings::Inputs;
@@ -326,7 +327,7 @@ fn select_body(
         if !wanted(name) {
             continue;
         }
-        let (hints, surfaces, hug_import) = evidence.get_or_insert_with(|| {
+        let (hints, surfaces, hug_import, security) = evidence.get_or_insert_with(|| {
             let mut bindings = None;
             (
                 aliases::collect(body, &exports, &mut bindings),
@@ -337,6 +338,11 @@ fn select_body(
                     surfaces::imported_groups(path, body, inputs, None),
                 ),
                 surfaces::hug_import(body, &mut bindings, false).map(|i| body[i].start()),
+                if text.contains("requires") {
+                    security::collect(body, &mut bindings)
+                } else {
+                    Default::default()
+                },
             )
         });
         let (signature, mut fields) = signature_with_aliases(function, hints);
@@ -450,6 +456,7 @@ fn select_body(
                 .iter()
                 .any(|p| p.name().starts_with('_')),
             authored_surfaces,
+            authored_security: security.remove(name).unwrap_or_default(),
             warnings,
             script: script.clone(),
         });

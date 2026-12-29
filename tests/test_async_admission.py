@@ -83,6 +83,16 @@ async def scoped(*, _db, _actor):
     return True
 
 
+async def initial(request):
+    return True
+
+
+@hug.post("/mixed", provide={"_first": initial, "_db": connection, "_other": second}, timeout_ms=750)
+def mixed(*, _first, _db, _other):
+    events.append("write")
+    return True
+
+
 @hug.get("/events")
 async def audit():
     return events
@@ -108,6 +118,10 @@ class AsyncAdmission(unittest.TestCase):
         with client.getresponse() as response:
             self.assertEqual(response.status, 504)
             response.read()
+        if path == "/mixed":
+            # A sync acquisition after an async dependency must leave the
+            # shared event loop free even while waiting past the deadline.
+            self.assertEqual(api_request(host, "/events"), (200, b"[]"))
         # Send the release only after the client has received the deadline.
         gate.sendall(b"+")
         self.assertEqual(gate.recv(1), b"")
@@ -127,3 +141,6 @@ class AsyncAdmission(unittest.TestCase):
 
     def test_async_acquisition_after_expiry(self):
         self.exercise("/scoped")
+
+    def test_sync_acquisition_after_async_dependency_expires(self):
+        self.exercise("/mixed")

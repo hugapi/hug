@@ -540,6 +540,7 @@ dependencies = [
  "hug-reload",
  "hug-render",
  "hug-source",
+ "multer",
  "percent-encoding",
  "pyo3",
  "rustix",

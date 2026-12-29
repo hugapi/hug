@@ -129,6 +129,13 @@ impl Composition {
     }
 }
 
+/// Public labels from a direct requirement. No claim about effective access.
+#[derive(Clone, Debug, Serialize)]
+pub struct DeclaredSecurity {
+    pub scheme: String,
+    pub scopes: Vec<String>,
+}
+
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]
 pub struct Symbol {
@@ -169,6 +176,9 @@ pub struct Symbol {
     /// Direct source registrations in authored order. Absence is inconclusive.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub authored_surfaces: Vec<&'static str>,
+    /// Literal checks on direct route and group declarations only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub authored_security: Vec<DeclaredSecurity>,
     /// Only project values on explicit request.
     #[serde(skip)]
     pub examples: Vec<Example>,

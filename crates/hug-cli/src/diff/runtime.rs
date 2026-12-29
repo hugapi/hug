@@ -49,6 +49,10 @@ struct Binding {
     cli_output: Option<String>,
     #[serde(default, deserialize_with = "declaration")]
     stream_format: Option<String>,
+    #[serde(default)]
+    sse_metadata: bool,
+    #[serde(default, deserialize_with = "declaration")]
+    heartbeat: Option<f64>,
     timeout_ms: Option<i32>,
     #[serde(default)]
     aliases: Vec<String>,
@@ -58,6 +62,8 @@ struct Binding {
     statuses: Vec<u16>,
     #[serde(default)]
     security_schemes: Vec<String>,
+    #[serde(default)]
+    security_scopes: BTreeMap<String, Vec<String>>,
 }
 
 fn declaration<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -318,10 +324,19 @@ impl Binding {
             })
             || self.statuses.iter().any(|code| !(200..=599).contains(code))
             || self.security_schemes.iter().any(|label| !safe_label(label))
+            || self.security_scopes.iter().any(|(scheme, scopes)| {
+                !self.security_schemes.contains(scheme)
+                    || !unique(scopes)
+                    || scopes.iter().any(|scope| !safe_label(scope))
+            })
+            || self.stream_format.as_deref().is_some_and(|mode| {
+                self.kind != "stream" || !matches!(mode, "ndjson" | "sse" | "binary")
+            })
+            || ((self.sse_metadata || self.heartbeat.is_some())
+                && self.stream_format.as_deref() != Some("sse"))
             || self
-                .stream_format
-                .as_deref()
-                .is_some_and(|mode| self.kind != "stream" || !matches!(mode, "ndjson" | "sse"))
+                .heartbeat
+                .is_some_and(|seconds| !(0.001..=86400.).contains(&seconds))
             || self.cli_output.as_deref().is_some_and(|mode| {
                 self.kind != "cli" || !matches!(mode, "auto" | "json" | "custom")
             })
@@ -386,7 +401,11 @@ impl Binding {
         }) {
             return false;
         }
-        if self
+        if self.stream_format.as_deref() == Some("binary") {
+            if self.output_kind.as_deref() != Some("bytes") || self.output.as_deref() != Some(&[]) {
+                return false;
+            }
+        } else if self
             .output_kind
             .as_deref()
             .is_some_and(|kind| !output_type(kind))
@@ -440,6 +459,12 @@ impl Binding {
             {
                 report.add("stream_format", None, "stream format changed", true);
             }
+            if self.sse_metadata != old.sse_metadata {
+                report.add("sse_metadata", None, "public SSE metadata changed", true);
+            }
+            if self.heartbeat != old.heartbeat {
+                report.add("heartbeat", None, "SSE heartbeat changed", true);
+            }
             if self.locations != old.locations {
                 report.add(
                     "locations",
@@ -464,6 +489,14 @@ impl Binding {
                     "security_schemes",
                     None,
                     "documented authentication schemes changed",
+                    true,
+                );
+            }
+            if self.security_scopes != old.security_scopes {
+                report.add(
+                    "security_scopes",
+                    None,
+                    "documented OAuth2 scope requirements changed",
                     true,
                 );
             }

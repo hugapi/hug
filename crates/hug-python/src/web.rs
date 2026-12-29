@@ -1,6 +1,8 @@
 //! One loopback listener for the selected function. Never expose sibling routes.
 mod admission;
 pub(crate) mod assets;
+mod body;
+pub(crate) use body::Payload;
 mod cancel;
 #[cfg_attr(windows, path = "web/windows_control.rs")]
 mod control;
@@ -23,9 +25,10 @@ mod paths;
 pub(crate) mod profile;
 pub(crate) mod pwa;
 mod response;
-mod stream;
+pub(crate) mod stream;
+mod telemetry;
 mod upload;
-mod websocket;
+pub(crate) mod websocket;
 use super::{projected, App};
 use admission::Capacity;
 use axum::{
@@ -81,9 +84,11 @@ impl Site {
         // exception message. Do not print those messages even on loopback.
         self.origin.secure
             || !self.app.http_inputs.is_empty()
+            || !self.app.http_inputs.body_fields.is_empty()
             || self.app.form_identity.is_some()
             || self.path.contains('{')
             || self.profile.is_some()
+            || self.app.telemetry.is_some()
             || self
                 .app
                 .plan
@@ -257,7 +262,12 @@ async fn protect(
         }
         (p, request.method().clone(), start)
     });
-    let mut response = next.run(request).await;
+    let mut response = if let Some(hook) = &site.app.telemetry {
+        let method = profile::method_key(request.method().as_str());
+        telemetry::observe(hook, method, &site.path, next.run(request)).await
+    } else {
+        next.run(request).await
+    };
     if let Some((profile, method, started)) = sample {
         profile.finish(
             method.as_str(),
@@ -549,7 +559,16 @@ async fn submit(
             )
         }
         Some(Ok(args)) => {
-            match invoke(&site, args, actor.into(), "POST", upload, projected).await {
+            match invoke(
+                &site,
+                args,
+                actor.into(),
+                "POST",
+                upload.map(Payload::Standalone),
+                projected,
+            )
+            .await
+            {
                 Ok(crate::Outcome::IncompleteLibraryResult) => {
                     return Err(StatusCode::INTERNAL_SERVER_ERROR)
                 }
@@ -642,7 +661,7 @@ async fn invoke<T: Send + 'static>(
     args: Inputs,
     auth: Caller,
     method: &'static str,
-    upload: Option<Upload>,
+    upload: Option<Payload>,
     decode: fn(&pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<T>,
 ) -> Result<crate::Outcome<T>, StatusCode> {
     run_callback(site, method, move |py, app| {
@@ -665,13 +684,23 @@ async fn run_callback<T: Send + 'static>(
     method: &'static str,
     callback: impl FnOnce(Python<'_>, &App) -> pyo3::PyResult<T> + Send + 'static,
 ) -> Result<T, StatusCode> {
-    let (permit, waiting) = site.admit(method).await?;
+    let (permit, waiting) = site.admit(method).await.inspect_err(|_| {
+        if !site.shutdown.load(Ordering::Acquire) {
+            telemetry::outcome("capacity_refused");
+        }
+    })?;
+    let trace = site
+        .app
+        .telemetry
+        .as_ref()
+        .and_then(|_| telemetry::admitted());
     let worker = site.clone();
     let deadline = site.app.timeout.map(|budget| Instant::now() + budget);
     let work = move || {
         let _permit = permit;
         worker.measure(method, "callback", || {
             Python::attach(|py| {
+                let _scope = trace.as_ref().and_then(|trace| trace.enter(py));
                 // A busy interpreter may outlive the budget before this task
                 // gets the GIL. Do not start expired work after a timeout.
                 if deadline.is_some_and(|end| Instant::now() >= end) {
@@ -701,8 +730,12 @@ async fn run_callback<T: Send + 'static>(
     } else {
         callback.await
     };
+    let expired = matches!(result, Ok(Err(StatusCode::GATEWAY_TIMEOUT)));
+    if expired {
+        telemetry::outcome("deadline");
+    }
     if let Some(observation) = waiting {
-        observation.finish(matches!(result, Ok(Err(StatusCode::GATEWAY_TIMEOUT))));
+        observation.finish(expired);
     }
     result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
@@ -828,28 +861,12 @@ async fn operation(
     uri: axum::http::Uri,
     headers: HeaderMap,
     axum::extract::RawQuery(raw): axum::extract::RawQuery,
-    body: axum::body::Bytes,
+    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Result<Response, StatusCode> {
-    if headers.get_all(header::CONTENT_TYPE).iter().count() != 1
-        || !header_value(&headers, "content-type")
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
-    {
-        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
-    }
-    let Ok(input) = site.app.http_inputs.parse_body(&body) else {
-        let expected = if site.app.http_inputs.body.is_some() {
-            "value"
-        } else {
-            "object"
-        };
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            axum::Json(
-                serde_json::json!({"error":format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")}),
-            ),
-        )
-            .into_response());
+    let body = body.map_err(|error| error.status())?;
+    let (input, source, payload) = match body::parse(&site.app, &headers, body).await {
+        Ok(parsed) => parsed,
+        Err(response) => return Ok(response),
     };
     let mut captures = paths::values(&site.path, uri.path())?;
     let mut query = fields::decode(raw.as_deref().unwrap_or_default())?;
@@ -886,9 +903,10 @@ async fn operation(
         profile::method_key(method.as_str()),
         site,
         input,
-        Source::Json,
+        source,
         auth,
         captures,
+        payload,
     )
     .await
 }
@@ -917,7 +935,7 @@ async fn query(
     if !body.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let mut input = query_values(&site, raw)?;
+    let mut input = fields::decode(raw.as_deref().unwrap_or_default())?;
     let mut captures = paths::values(&site.path, uri.path())?;
     if let Err(issue) = site
         .app
@@ -926,16 +944,20 @@ async fn query(
     {
         return Ok(input_error(issue));
     }
+    fields::normalize(&site.app.plan, &mut input, false)?;
     let auth = credential(&site, &headers, uri.path(), context)?;
-    json_response(
+    let mut result = json_response(
         profile::method_key(method.as_str()),
         site,
         input,
         Source::Query,
         auth,
         captures,
+        None,
     )
-    .await
+    .await?;
+    response::file_range(&method, &headers, &mut result);
+    Ok(result)
 }
 
 fn query_values(site: &Site, raw: Option<String>) -> Result<Inputs, StatusCode> {
@@ -982,38 +1004,40 @@ async fn json_response(
     source: Source,
     auth: Caller,
     captures: Inputs,
+    payload: Option<Payload>,
 ) -> Result<Response, StatusCode> {
     match site.measure(method, "binding", || {
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => {
-            let (result, schedule) = match invoke(&site, args, auth, method, None, response::decode)
-                .await
-            {
-                Ok(crate::Outcome::IncompleteLibraryResult) => {
-                    return Ok((
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        axum::Json(crate::incomplete_library_result()),
-                    )
-                        .into_response())
-                }
-                Ok(crate::Outcome::Busy) => {
-                    return Ok((
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        axum::Json(serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE})),
-                    )
-                        .into_response())
-                }
-                Ok(crate::Outcome::Success(value)) => value,
-                Ok(crate::Outcome::Rejected(errors)) => {
-                    return Ok((
-                        StatusCode::BAD_REQUEST,
-                        axum::Json(serde_json::json!({"errors":errors})),
-                    )
-                        .into_response())
-                }
-                Err(status) => return callback_failure(status),
-            };
+            let (result, schedule) =
+                match invoke(&site, args, auth, method, payload, response::decode).await {
+                    Ok(crate::Outcome::IncompleteLibraryResult) => {
+                        return Ok((
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            axum::Json(crate::incomplete_library_result()),
+                        )
+                            .into_response())
+                    }
+                    Ok(crate::Outcome::Busy) => {
+                        return Ok((
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            axum::Json(
+                                serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE}),
+                            ),
+                        )
+                            .into_response())
+                    }
+                    Ok(crate::Outcome::Success(value)) => value,
+                    Ok(crate::Outcome::Rejected(errors)) => {
+                        return Ok((
+                            StatusCode::BAD_REQUEST,
+                            axum::Json(serde_json::json!({"errors":errors})),
+                        )
+                            .into_response())
+                    }
+                    Err(status) => return callback_failure(status),
+                };
             let response = site.measure(method, "serialization", || result.into_response());
             if let Some(schedule) = schedule.filter(|_| response.status().is_success()) {
                 // Never acquire the GIL on a runtime thread. A missed admission
@@ -1064,8 +1088,7 @@ fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Sha
         "template" => (&["GET"], get(template)),
         "docs" => (&["GET"], get(docs::page)),
         "schema" => (&["GET"], get(docs::schema)),
-        "stream" => (&["GET"], get(stream::serve::<false>)),
-        "sse" => (&["GET"], get(stream::serve::<true>)),
+        "stream" => (&["GET"], get(stream::serve)),
         "page" => (&["GET", "POST"], get(pages::get).post(pages::post)),
         "ui" => (&["GET", "POST"], get(show).post(submit)),
         "get" => (&["GET"], get(query)),
@@ -1173,6 +1196,9 @@ fn build_router(
         router = router.route(
             &path,
             endpoint
+                .layer(DefaultBodyLimit::max(
+                    site.app.http_inputs.max_body_size.unwrap_or(BODY_LIMIT),
+                ))
                 .layer(middleware::from_fn_with_state(site.clone(), protect))
                 .with_state(site.clone()),
         );

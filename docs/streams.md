@@ -64,14 +64,65 @@ feed.onerror = () => feed.close();
 ```
 
 EventSource can reconnect automatically, even when a finite feed ends.
-Close it when done. Hug sends unnamed messages without IDs, replay,
-heartbeats or retry directives. A reconnect starts a fresh request and
-may repeat items. Use a client that supports request headers if the feed
-requires a bearer token.
+Close it when done. A reconnect starts a fresh request and may repeat
+items. Use a client that supports request headers if the feed requires a
+bearer token.
 
 `@group.stream("/events", format="sse")` works the same on a `hug.Group`.
 Omit `format` or specify `format="ndjson"` for the original line format.
 The route selects one format regardless of the client's Accept header.
+
+## Name an event and keep an idle feed open
+
+Add this route to the example above. Listen for `progress` with
+`feed.addEventListener("progress", handler)`. The browser receives the step
+as `event.lastEventId` and the selected JSON as `event.data`.
+
+```python
+@hug.stream("/progress", format="sse", heartbeat=15, include=["label"])
+async def progress() -> AsyncIterator[hug.ServerSentEvent[Update]]:
+    async for update in events():
+        yield hug.ServerSentEvent(
+            update, event="progress", id=str(update.step), retry=3000
+        )
+```
+
+`include` applies to the data. All metadata you supply is public. Use
+single-line text without NUL for `event` and `id`. An empty ID resets the
+browser's last ID. The optional `retry` hints how many **milliseconds**
+to wait before reconnecting (an integer from 0 to 2,147,483,647).
+Hug doesn't store events or replay them. To implement resumption, bind the
+`Last-Event-ID` header with `inputs={"cursor": ("header", "Last-Event-ID")}`,
+accept `cursor: str | None = None` and verify the cursor for the caller.
+
+`heartbeat` specifies idle **seconds** from 0.001 through 86400. After
+the first event, Hug sends a `: keep-alive` comment during each idle
+interval. Comments don't trigger browser message handlers. Waiting for
+the first projected event lets a slow access check still return 403.
+Leave out `heartbeat` to disable these comments.
+
+## Stream bytes
+
+For an authorized, application-selected file too large to buffer, yield
+nonempty `bytes` chunks up to 64 KiB. A synchronous generator keeps
+blocking file reads off the async worker loop.
+
+```python
+from collections.abc import Iterator
+
+
+@hug.stream("/archive", format="binary")
+def archive() -> Iterator[bytes]:
+    with open("public-archive.zip", "rb") as source:
+        while chunk := source.read(64 * 1024):
+            yield chunk
+```
+
+`AsyncIterator[bytes]` works with asynchronous sources. Hug sends each
+chunk unchanged as part of one `application/octet-stream` body. All bytes
+are public. Don't use `include` here. Chunk boundaries can change in
+transit. For a bounded download that supports seeking, use
+[`hug.FileResponse`](http-responses.md#text-redirects-and-downloads).
 
 ## Choose what leaves the process
 
@@ -91,7 +142,7 @@ during a long stream. Never put credentials in query strings.
 ## Bound work and handle interruption
 
 - Each encoded record must fit in 64 KiB, including the NDJSON newline
-  or the SSE `data: ` prefix and both terminating newlines. Hug queues
+  or all SSE metadata, field prefixes and newlines. Hug queues
   up to two records between producer and response. Transport buffers can
   hold additional bytes. Fetch incrementally to keep application memory bounded.
 - Put cleanup in `finally` or a provider context manager. Providers remain

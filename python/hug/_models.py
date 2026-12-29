@@ -5,7 +5,7 @@ import sys
 from typing import get_args, get_origin
 
 from . import _schema
-from ._errors import InputError
+from ._errors import _ModelCorrections
 from ._signatures import _sensitive
 
 
@@ -40,6 +40,23 @@ def public_fields(cls):
         and not field.exclude
         and getattr(field, "exclude_if", None) is None
     }
+
+
+def wire_name(cls, name):
+    """Project stored attributes by their declared external names only."""
+    if is_model(cls) and not _schema.is_schema(cls):
+        alias = cls.model_fields[name].serialization_alias
+        if alias is not None:
+            if (
+                not alias
+                or not alias.isprintable()
+                or alias.startswith("_")
+                or _sensitive(alias)
+                or "." in alias
+            ):
+                raise ValueError(f"{name}: choose a public model serialization alias")
+            return alias
+    return name
 
 
 def model_kind(annotation):
@@ -121,30 +138,67 @@ def _request_schema(raw, name):
     return visit(raw)
 
 
-def _correction(name, schema, error):
-    # ValidationError can contain raw inputs, arbitrary keys, exception
-    # text and private validator context. Only repeat known schema paths.
-    issues = error.errors(include_input=False, include_context=False, include_url=False)
-    if not issues:
-        return InputError(name, f"Check the value at {name}.")
-    first = issues[0]
+def _public_path(name, schema, loc, query=None):
+    # Unknown properties and union labels can be arbitrary caller input.
+    # Stop at the last unambiguous public node, including nullable children.
+    root = name if query is None else next(iter(query.values()))
     path = name
-    for part in first["loc"]:
-        if type(part) is int and "items" in schema:
+    for part in loc:
+        if "anyOf" in schema:
+            options = [item for item in schema["anyOf"] if item.get("type") != "null"]
+            if len(options) != 1:
+                break
+            schema = options[0]
+        if type(part) is int and 0 <= part < 2**31 and "items" in schema:
             path += f"[{part}]"
             schema = schema["items"]
-        elif part in schema.get("properties", {}):
-            path += f".{part}"
+        elif type(part) is str and part in schema.get("properties", {}):
+            if query is not None:
+                root, path = query[part], part
+                query = None
+            else:
+                path += f".{part}"
             schema = schema["properties"][part]
         else:
             break
-    problem = {
-        "missing": "Supply the required field",
-        "extra_forbidden": "Remove unexpected fields",
-    }.get(first["type"], "Check the value")
-    if not path.isprintable() or len(path) > 450:
-        path = name
-    return InputError(name, f"{problem} at {path}.")
+    return root, path if path.isprintable() and len(path) <= 450 else root
+
+
+def _correction(name, schema, error, query=None):
+    issues = []
+    for issue in error.errors(
+        include_input=False, include_context=False, include_url=False
+    )[:64]:
+        root, path = _public_path(name, schema, issue["loc"], query)
+        kind = issue["type"]
+        if kind == "missing":
+            code, problem = "model_missing", "Supply the required field"
+        elif kind == "extra_forbidden":
+            code, problem = "model_extra", "Remove unexpected fields"
+        elif kind.endswith(("_type", "_parsing")):
+            code, problem = "model_type", "Check the type"
+        elif kind in {
+            "greater_than",
+            "greater_than_equal",
+            "less_than",
+            "less_than_equal",
+            "string_too_short",
+            "string_too_long",
+            "too_short",
+            "too_long",
+            "multiple_of",
+            "string_pattern_mismatch",
+            "literal_error",
+            "enum",
+        }:
+            code, problem = "model_constraint", "Check the value"
+        else:
+            code, problem = "model_invalid", "Check the value"
+        issues.append((root, path, code, f"{problem} at {path}."))
+    if not issues:
+        root, path = _public_path(name, schema, (), query)
+        issues.append((root, path, "model_invalid", f"Check the value at {path}."))
+    return _ModelCorrections(issues)
 
 
 def request_model(annotation, name, kind, *, codec_context=None):
@@ -173,10 +227,64 @@ def request_model(annotation, name, kind, *, codec_context=None):
     if item.get("type") != "object" or "properties" not in item:
         raise ValueError(f"{name}: use a model with named fields")
 
-    def validate(encoded):
+    def validate(encoded, *, query=None):
         try:
             return adapter.validate_json(encoded, extra="forbid")
         except ValidationError as error:
-            raise _correction(name, schema, error) from None
+            raise _correction(name, schema, error, query) from None
 
     return json.dumps(schema, allow_nan=False), validate
+
+
+def query_model(cls, name, schema, validate, locations, formats, reserved):
+    """Use the native text parser, then run one model validation per request."""
+    if not is_model(cls) or _schema.is_schema(cls) or not cls.model_fields:
+        raise ValueError(f"{name}: use a flat Pydantic filter or a JSON body")
+    properties = json.loads(schema)["properties"]
+    fields, mapping = [], {}
+    kinds = {"integer": "int", "number": "float", "boolean": "bool", "string": "str"}
+    repeated = {
+        "int": "integers",
+        "float": "floats",
+        "bool": "booleans",
+        "str": "strings",
+    }
+    for field, info in cls.model_fields.items():
+        wire = info.validation_alias if info.validation_alias is not None else field
+        if (
+            type(wire) is not str
+            or not wire
+            or wire not in properties
+            or wire in mapping
+            or not wire.isprintable()
+            or any(c.isspace() for c in wire)
+            or field in reserved
+            or field in locations
+            or field.startswith("_")
+        ):
+            raise ValueError(f"{name}.{field}: choose a distinct public query field")
+        node = properties[wire]
+        if "anyOf" in node:
+            options = [v for v in node["anyOf"] if v.get("type") != "null"]
+            node = options[0] if len(options) == 1 else {}
+        kind = kinds.get(node.get("type"))
+        if node.get("type") == "array":
+            kind = repeated.get(kinds.get(node["items"].get("type")))
+        if not kind:
+            raise ValueError(
+                f"{name}.{field}: use a scalar, a scalar list or a JSON body"
+            )
+        mapping[wire] = field
+        locations[field] = ("query", wire)
+        formats[field] = node
+        fields.append((field, kind, [], None, True, False, info.is_required()))
+
+    def construct(kwargs):
+        data = {
+            wire: kwargs.pop(field)
+            for wire, field in mapping.items()
+            if field in kwargs
+        }
+        kwargs[name] = validate(json.dumps(data, allow_nan=False), query=mapping)
+
+    return fields, construct
