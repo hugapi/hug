@@ -101,7 +101,7 @@ def _request_schema(raw, name):
         # Pydantic emits one entry per name, including aliases of the
         # same member. JSON Schema enumerates unique wire values.
         values = schema.get("enum")
-        if type(values) is list and all(type(v) is str for v in values):
+        if type(values) is list and all(type(v) in (str, int) for v in values):
             schema["enum"] = list(dict.fromkeys(values))
         if "properties" in node:
             fields = node["properties"]

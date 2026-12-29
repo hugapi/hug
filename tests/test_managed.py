@@ -4047,14 +4047,18 @@ def missing(*,_db)->int:
                 cwd=root,
                 env={**os.environ, "HUG_PYTHON": sys.executable},
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+                stderr=subprocess.PIPE,
             ) as child:
                 try:
                     # bind creates the path before chmod and listen complete.
                     with selectors.DefaultSelector() as ready:
                         ready.register(child.stdout, selectors.EVENT_READ)
                         self.assertTrue(ready.select(8), "No socket startup message")
-                    self.assertIn(b"Serving quote on ", child.stdout.readline())
+                    line = child.stdout.readline()
+                    if not line:
+                        child.wait(timeout=5)
+                        self.fail(child.stderr.read().decode(errors="replace"))
+                    self.assertIn(b"Serving quote on ", line)
                     remote = hug.use.Execution("quote", on=endpoint, remote_only=True)
                     app = hug.Group()
 

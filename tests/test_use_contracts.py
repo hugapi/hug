@@ -340,6 +340,15 @@ class Inventory(unittest.TestCase):
                 self.assertEqual(
                     tagged.tag(Tag(kind="item", status=Status.USED)), "used"
                 )
+                changed = Tag(kind="item", status=Status.NEW)
+                changed.status = Status.OLD
+                self.assertEqual(tagged.tag(changed), "used")
+                self.assertIs(changed.status, Status.OLD)
+                with patch.object(tagged, "_describe") as discover:
+                    changed.status = "unlisted"
+                    with self.assertRaises((TypeError, ValueError)):
+                        tagged.tag(changed)
+                    discover.assert_not_called()
                 schema = hug.openapi(tags)
                 operation = schema["paths"]["/tag"]["post"]["operationId"]
                 send_tag = tagged.operation(schema, operation)
@@ -348,6 +357,26 @@ class Inventory(unittest.TestCase):
                 )
                 with self.assertRaises(TypeError):
                     send_tag(value={"kind": "other", "status": "new"})
+
+        class Priority(Enum):
+            HIGH = 1
+            LOW = 2
+            NORMAL = LOW
+
+        class Ticket(BaseModel):
+            priority: Priority
+
+        tickets = hug.Group()
+
+        @tickets.post("/open")
+        def open_ticket(ticket: Ticket) -> int:
+            return ticket.priority.value
+
+        body = hug.openapi(tickets)["paths"]["/open"]["post"]["requestBody"]
+        schema = body["content"]["application/json"]["schema"]
+        self.assertEqual(
+            schema["properties"]["ticket"]["properties"]["priority"]["enum"], [1, 2]
+        )
 
         class Private(BaseModel):
             internal: str = Field(exclude=True)
@@ -1626,14 +1655,18 @@ def order(items: list[Input]) -> list[Output]: ...
                     ],
                     cwd=self.root,
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
+                    stderr=subprocess.PIPE,
                 )
             )
             self.addCleanup(process.terminate)
             with selectors.DefaultSelector() as ready:
                 ready.register(process.stdout, selectors.EVENT_READ)
                 self.assertTrue(ready.select(8), "No socket startup message")
-            self.assertIn(f"Serving {name} on ".encode(), process.stdout.readline())
+            line = process.stdout.readline()
+            if not line:
+                process.wait(timeout=5)
+                self.fail(process.stderr.read().decode(errors="replace"))
+            self.assertIn(f"Serving {name} on ".encode(), line)
             self.assertTrue(endpoint.exists())
         self.exercise(self.select("socket", 'socket="."'))
         discovered = use.Socket(self.root)

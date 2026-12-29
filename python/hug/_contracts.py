@@ -411,7 +411,15 @@ def _wire(kind, value, name, *, query=False):
             or not supplied <= vars(value).keys()
         ):
             raise TypeError(f"{name}: unexpected or missing model fields")
-        return _value(record, {k: vars(value)[k] for k in supplied}, name)
+        fields = {k: vars(value)[k] for k in supplied}
+        if kind.model_config.get("use_enum_values"):
+            # Assignment may retain a member even when construction stored
+            # a string. Only encode members of the field's own enum.
+            for key, item in fields.items():
+                hint = kind.model_fields[key].annotation
+                if isinstance(hint, EnumType) and type(item) is hint:
+                    fields[key] = Choices(hint, key).encode(item)
+        return _value(record, fields, name)
     if _record(kind) or _nullable(kind) is not None:
         return _value(kind, value, name)
     if isinstance(kind, EnumType):
