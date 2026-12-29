@@ -658,7 +658,7 @@ and permissions before exposing the wrapper.
 ## hug dev
 
 `hug dev FILE.py` runs the routes you register and watches the entry file and
-[local imports](troubleshooting.md#the-app-stopped-responding-after-a-save). See [action labels](actions.md), [callback deadlines](deadlines.md), [private request resources](providers.md) and [streaming JSON](streams.md)
+[local imports](troubleshooting.md#the-app-stopped-responding-after-a-save). See [action labels](actions.md), [callback deadlines](deadlines.md), [private request resources](providers.md), [HTTP responses](http-responses.md) and [streaming JSON](streams.md)
 for registered applications. Save this separate example in `timer.py`.
 
 ```python

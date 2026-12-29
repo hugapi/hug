@@ -7,14 +7,16 @@ from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 
+import hug
+from hug import FileResponse, Response, redirect
 from hug._projection import ProjectionError
-from hug._response import FileResponse, Response, compile_response, redirect
+from hug._response import compile_response
 from test_runtime import server
 
 APP = """
 from dataclasses import dataclass
 import hug
-from hug._response import FileResponse, Response, redirect
+from hug import FileResponse, Response, redirect
 
 
 @dataclass
@@ -148,7 +150,107 @@ class SocketResponses(unittest.TestCase):
         )
 
 
+class Guide(unittest.TestCase):
+    def test_inventory_walkthrough(self):
+        import re
+
+        guide = Path(__file__).resolve().parents[1] / "docs/http-responses.md"
+        code = re.findall(
+            r"```python\n(.*?)```", guide.read_text(encoding="utf-8"), re.DOTALL
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text("\n".join(code), encoding="utf-8")
+            with server(root, "app.py", dev=True) as host:
+                conn = HTTPConnection(host, timeout=5)
+                try:
+                    for method, path, expected in (
+                        ("POST", "/items", 201),
+                        ("POST", "/items", 409),
+                        ("GET", "/items/7", 200),
+                        ("DELETE", "/items/7", 204),
+                        ("GET", "/items/7", 404),
+                        ("GET", "/latest", 307),
+                        ("GET", "/note", 200),
+                    ):
+                        body = '{"sku":7,"count":2}' if method == "POST" else None
+                        conn.request(
+                            method, path, body, {"Content-Type": "application/json"}
+                        )
+                        with conn.getresponse() as result:
+                            data = result.read()
+                            self.assertEqual(result.status, expected, data)
+                            self.assertNotIn(b"_revision", data)
+                            if expected == 201:
+                                self.assertEqual(result.headers["Location"], "/items/7")
+                                self.assertEqual(
+                                    json.loads(data), {"sku": "7", "count": 2}
+                                )
+                finally:
+                    conn.close()
+
+
 class Contracts(unittest.TestCase):
+    def test_public_client_projects_status_specific_contracts(self):
+        from dataclasses import dataclass
+
+        @dataclass
+        class Item:
+            name: str
+            cost: int
+            _key: str
+
+        @dataclass
+        class Problem:
+            reason: str
+            _detail: str
+
+        app = hug.Group()
+
+        @app.put(
+            "/items/{sku}",
+            status=201,
+            include=["name"],
+            responses={404: Problem, 304: None},
+        )
+        def replace(sku: str) -> Response[Item]:
+            if sku == "missing":
+                return Response(Problem("missing", "private"), status=404)
+            if sku == "unchanged":
+                return Response(status=304)
+            if sku == "wrong":
+                return Response({"reason": "private"}, status=404)
+            return Response(
+                Item(sku, 200, "private"), headers={"Location": f"/items/{sku}"}
+            )
+
+        @app.delete("/items/{sku}", status=204)
+        def remove(sku: str) -> None:
+            pass
+
+        self.assertEqual(replace("abc").body.cost, 200)
+        with hug.TestClient(app) as client:
+            created = client.put("/items/abc", json={})
+            self.assertEqual(created.status_code, 201)
+            self.assertEqual(created.headers["Location"], "/items/abc")
+            self.assertEqual(created.json(), {"name": "abc"})
+            missing = client.put("/items/missing", json={})
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(missing.json(), {"reason": "missing"})
+            unchanged = client.put("/items/unchanged", json={})
+            self.assertEqual((unchanged.status_code, unchanged.content), (304, b""))
+            invalid = client.put("/items/wrong", json={})
+            self.assertEqual(invalid.status_code, 500)
+            self.assertNotIn(b"private", invalid.content)
+            deleted = client.delete("/items/abc")
+            self.assertEqual((deleted.status_code, deleted.content), (204, b""))
+
+    def test_alternatives_cannot_replace_default_contract(self):
+        for status in (200, "404", 600, True):
+            binding = SimpleNamespace(status=200, responses={status: dict})
+            with self.assertRaises(ProjectionError):
+                compile_response(Response[int], None, None, binding)
+
     def test_default_status_and_alternate_error(self):
         binding = SimpleNamespace(status=201, responses={409: dict[str, str]})
         finish = compile_response(Response[int], None, None, binding)

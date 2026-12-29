@@ -1,0 +1,112 @@
+# Return HTTP responses
+
+A plain return value produces JSON. Set the usual success status on the
+route so the API description and runtime agree. Use `hug.Response` when a
+particular result needs headers, a different status or a media type.
+
+Save this as `app.py` and run `hug dev app.py`. The dictionary lasts only
+for this worker. Restarting or editing the module clears it.
+
+```python
+from dataclasses import dataclass
+
+import hug
+
+
+@dataclass
+class Item:
+    sku: str
+    count: int
+    _revision: int
+
+
+@dataclass
+class Problem:
+    reason: str
+
+
+items = {}
+
+
+@hug.post("/items", status=201, responses={409: Problem})
+def create(sku: int, count: int) -> hug.Response[Item]:
+    if sku in items:
+        return hug.Response(Problem("SKU already exists"), status=409)
+    item = Item(str(sku), count, 1)
+    items[sku] = item
+    return hug.Response(item, headers={"Location": f"/items/{sku}"})
+
+
+@hug.get("/items/{sku}", responses={404: Problem})
+def read(sku: int) -> hug.Response[Item]:
+    if sku not in items:
+        return hug.Response(Problem("Unknown SKU"), status=404)
+    return hug.Response(items[sku])
+
+
+@hug.delete("/items/{sku}", status=204)
+def remove(sku: int) -> None:
+    items.pop(sku, None)
+```
+
+POST `{"sku":7,"count":2}` to `/items`. Expect 201, a `Location` header
+of `/items/7` and the JSON body `{"sku":"7","count":2}`. Repeating the
+POST returns 409 and `{"reason":"SKU already exists"}`. GET the location
+to see the item. DELETE it for an empty 204. A later GET returns 404.
+
+## Choose the public shape
+
+The type inside `Response[Item]` describes the usual body. Declare other
+shapes by status in `responses`. Use distinct integer codes from 200 through
+599. A handler can also return plain data using a normal annotation.
+An explicit envelope status overrides the route default, which is 200
+when omitted. A direct Python call returns the original object. Its
+`status` is `None` if the adapter will supply it.
+
+Hug checks the body against the selected annotation before sending headers.
+Private fields and extra subclass fields stay out of typed records.
+`include=["sku"]` narrows the usual item body further. Each alternate
+schema has its own public fields, so choose a small error record.
+`hug.ensure` sees the projected body, including alternate bodies. A failed
+check withholds the response. Check for saved changes before retrying.
+
+Use `responses={304: None}` and return `hug.Response(status=304)` for a
+conditional request your application determined was unchanged. A `None`
+alternate declares an empty body. Omit the body and media type for 204,
+205 and 304. A plain `None` with status 200 is JSON null.
+
+Explicit errors describe outcomes the application chooses to share.
+Unexpected exceptions stay private and access denial still uses the
+normal provider path. Route declarations do not authorize access.
+
+## Text, redirects and downloads
+
+```python
+@hug.get("/note")
+def note() -> hug.Response[str]:
+    return hug.Response("Ready", media_type="text/plain; charset=utf-8")
+
+
+@hug.get("/latest", status=307)
+def latest() -> hug.Response[None]:
+    return hug.redirect("/items/7")
+
+
+@hug.get("/report")
+def report() -> hug.FileResponse:
+    return hug.FileResponse("summary.csv", filename="items.csv", media_type="text/csv")
+```
+
+Use a trusted redirect destination. The default 307 preserves the request
+method. Choose 303 after a write when the next request should read a page.
+The application must select and authorize the file. Never pass a request
+path directly. A download reads a regular file up to 16 MiB before provider
+cleanup. Missing or oversized files fail before any bytes are sent.
+Use `hug.Response[bytes]` for already encoded binary data. For large record
+sequences, see [streaming JSON](streams.md).
+
+Strings use JSON quoting by default. A non-JSON media type sends a string
+as UTF-8 or bytes unchanged. JSON and `+json` media types require projected
+data. Headers are explicit public strings. Use one printable ASCII value per
+name and set the media type through `media_type`. Hug controls framing,
+connection headers, cache control and the content security policy.

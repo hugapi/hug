@@ -38,9 +38,9 @@ class Response(Generic[_T]):
 
     def __init__(
         self,
-        body: _T = None,
+        body: _T | None = None,
         *,
-        status: int = 200,
+        status: int | None = None,
         headers: Mapping[str, str] | None = None,
         media_type: str | None = None,
     ):
@@ -87,17 +87,17 @@ def _download(file, status):
         or name in ("", ".", "..")
         or not name.isprintable()
         or "/" in name
-        or chr(92) in name
+        or "\\" in name
     ):
         raise ProjectionError("Use a download filename without path separators.")
     if any(key.lower() == "content-disposition" for key in file.headers):
         raise ProjectionError("Use filename to set the download name.")
     disposition = "attachment; filename*=UTF-8''" + quote(name, safe="")
+
+    def opener(path, flags):
+        return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
     try:
-
-        def opener(path, flags):
-            return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
-
         with open(path, "rb", opener=opener) as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise ProjectionError("Select a regular file for download.")
@@ -124,8 +124,8 @@ def body_annotation(annotation):
     return annotation
 
 
-def _metadata(response):
-    status = response.status
+def _metadata(response, default):
+    status = default if response.status is None else response.status
     if type(status) is not int or not 200 <= status <= 599:
         raise ProjectionError("Use an HTTP status from 200 to 599.")
     headers = {}
@@ -138,25 +138,59 @@ def _metadata(response):
         if type(value) is not str or not re.fullmatch(r"[ -~]*", value):
             raise ProjectionError("Use a single printable ASCII header value.")
         headers[key] = value
-    return headers
+    return status, headers
+
+
+def _encoding(public, media, headers, *, empty, download):
+    if empty:
+        if public is not None or media is not None:
+            raise ProjectionError("Omit the body and media type for an empty response.")
+        return "empty"
+    if media is None:
+        media = (
+            "application/octet-stream" if type(public) is bytes else "application/json"
+        )
+    if type(media) is not str or not re.fullmatch(
+        rf"{_TOKEN}/{_TOKEN}(?:;[ -~]+)?", media
+    ):
+        raise ProjectionError("Use a media type such as text/plain.")
+    headers["content-type"] = media
+    kind = media.partition(";")[0].lower()
+    if not download and (kind == "application/json" or kind.endswith("+json")):
+        if type(public) is bytes:
+            raise ProjectionError("Use public data for a JSON response.")
+        return "json"
+    if type(public) is bytes:
+        return "bytes"
+    if type(public) is str:
+        return "text"
+    raise ProjectionError("Use a JSON media type for structured data.")
 
 
 def compile_response(annotation, include, ensure, binding):
     """Compile the body contract once and check it while providers are open."""
     hint = body_annotation(annotation)
-    default = getattr(binding, "status", 200)
-    errors = {
-        status: compile_result(body_annotation(error))
-        for status, error in getattr(binding, "responses", {}).items()
-    }
+    default = binding.status if binding else 200
+    alternatives = {}
+    empty_statuses = {204, 205, 304}
+    for code, other in (binding.responses if binding else {}).items():
+        if type(code) is not int or not 200 <= code <= 599 or code == default:
+            raise ProjectionError(
+                "Use distinct alternate HTTP statuses from 200 to 599."
+            )
+        if other is None:
+            empty_statuses.add(code)
+        alternatives[code] = compile_result(body_annotation(other))
     binary = hint is bytes
+    dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")
     project = None if binary else compile_result(hint, include=include)
 
     def finish(value, args, named):
-        if type(value) is FileResponse:
-            if not binary and hint is not Any and hint is not inspect.Signature.empty:
+        download = type(value) is FileResponse
+        if download:
+            if not binary and not dynamic:
                 raise ProjectionError("Declare FileResponse for downloads.")
             response = _download(value, default)
         elif type(value) is Response:
@@ -169,14 +203,10 @@ def compile_response(annotation, include, ensure, binding):
             public = project(value)
             return ensure(public, args, named) if ensure else public
 
-        headers = _metadata(response)
-        error = errors.get(response.status)
-        if error:
-            public = error(response.body)
-        elif binary or (
-            type(response.body) is bytes
-            and (hint is Any or hint is inspect.Signature.empty)
-        ):
+        status, headers = _metadata(response, default)
+        if status in alternatives:
+            public = alternatives[status](response.body)
+        elif binary or (dynamic and type(response.body) is bytes):
             if type(response.body) is not bytes:
                 raise ProjectionError("Expected bytes for a binary response.")
             public = response.body
@@ -184,40 +214,12 @@ def compile_response(annotation, include, ensure, binding):
             public = project(response.body)
         if ensure:
             ensure(public, args, named)
-        media = response.media_type
-        if response.status in (204, 205, 304):
-            if public is not None or media is not None:
-                raise ProjectionError(
-                    "Omit the body and media type for 204, 205 or 304."
-                )
-            encoding = "empty"
-        elif public is None and media is None and 300 <= response.status < 400:
-            encoding = "empty"
-        else:
-            if media is None:
-                media = (
-                    "application/octet-stream"
-                    if type(public) is bytes
-                    else "application/json"
-                )
-            if type(media) is not str or not re.fullmatch(
-                rf"{_TOKEN}/{_TOKEN}(?:;[ -~]+)?", media
-            ):
-                raise ProjectionError("Use a media type such as text/plain.")
-            headers["content-type"] = media
-            kind = media.partition(";")[0].lower()
-            if kind == "application/json" or kind.endswith("+json"):
-                if type(public) is bytes:
-                    raise ProjectionError("Use public data for a JSON response.")
-                encoding = "json"
-            elif type(public) is bytes:
-                encoding = "bytes"
-            elif type(public) is str:
-                encoding = "text"
-            else:
-                raise ProjectionError("Use a JSON media type for structured data.")
+        empty = status in empty_statuses or (public is None and 300 <= status < 400)
+        encoding = _encoding(
+            public, response.media_type, headers, empty=empty, download=download
+        )
         # Ordinary projected tuples are lists. Only this HTTP adapter produces
         # a tuple, after validating both metadata and public data.
-        return response.status, headers, encoding, public
+        return status, headers, encoding, public
 
     return finish
