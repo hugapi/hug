@@ -299,7 +299,11 @@ def start():
             "s.py",
             '# /// script\n# requires-python = ">=3.99"\n# ///\nopen("imported","w")\ndef go():return 1',
         )
-        self.assertIn("3.99", self.cli("run", ".", "s", "go", success=False))
+        error = self.cli("run", ".", "s", "go", success=False)
+        if importlib.util.find_spec("packaging"):
+            self.assertIn("Script requires Python >=3.99", error)
+        else:
+            self.assertIn("Install the hug[scripts] extra", error)
         self.assertFalse((self.root / "imported").exists())
 
     def test_relative_and_mounted(self):
