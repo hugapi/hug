@@ -15,7 +15,7 @@ from hug.surface import distribution
 ASSETS = Path(distribution.__file__).parent
 
 
-class ReleaseTests(unittest.TestCase):
+class LinuxBundle(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -39,6 +39,8 @@ class ReleaseTests(unittest.TestCase):
             self.bundle, self.script, path, "org.example.demo", number
         )
 
+
+class ReleaseTests(LinuxBundle):
     def test_archive_metadata_and_signing_input(self):
         path = self.root / "one.tar.gz"
         release, digest = self.pack(1, path)
@@ -124,3 +126,163 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.prefix / "current").readlink(), Path("2"))
         verify(*signed[0])
         self.assertEqual(run(self.prefix / "current/demo").stdout, b"1\n")
+
+
+@unittest.skipUnless(
+    sys.platform == "linux" and shutil.which("openssl") and shutil.which("flock"),
+    "Linux, OpenSSL and flock required",
+)
+class UpdateTests(LinuxBundle):
+    def setUp(self):
+        super().setUp()
+        self.feed = self.root / "Release feed"
+        self.feed.mkdir()
+        self.updater = distribution._linux_updater(
+            self.root, {"name": "demo", "appId": "org.example.demo"}, 9
+        )
+        self.key = self.root / "private.key"
+        self.public = self.root / "public.pem"
+        self.openssl(
+            "genpkey",
+            "-algorithm",
+            "EC",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-out",
+            self.key,
+        )
+        self.openssl("pkey", "-in", self.key, "-pubout", "-out", self.public)
+
+    def openssl(self, *args):
+        subprocess.run(
+            ["openssl", *args], check=True, cwd=self.root, capture_output=True
+        )
+
+    def publish(self, number, flavor=""):
+        self.exe.write_text(f"#!/bin/sh\necho {number}{flavor}\n")
+        archive = self.feed / f"demo-{number}.tar.gz"
+        record, _ = self.pack(number, archive)
+        self.openssl(
+            "dgst", "-sha256", "-sign", self.key, "-out", str(archive) + ".sig", record
+        )
+        return archive
+
+    def update(self, action="apply", source=None, *, error=None, public=None):
+        current = self.prefix / "current"
+        before = current.resolve()
+        result = subprocess.run(
+            [
+                "sh",
+                self.updater,
+                self.prefix,
+                public or self.public,
+                action,
+                str(source or self.feed),
+            ],
+            check=False,
+            text=True,
+            cwd=self.root,
+            capture_output=True,
+            timeout=10,
+        )
+        if error:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        if error or action == "check":
+            self.assertEqual(current.resolve(), before)
+        self.assertFalse(list(self.prefix.glob(".stage.*")))
+        return result.stdout
+
+    def active(self, version):
+        path = self.prefix / "current"
+        self.assertEqual(path.readlink(), Path(str(version)))
+        self.assertEqual(
+            subprocess.check_output([path / "demo"], text=True), f"{version}\n"
+        )
+
+    def test_check_upgrade_hold_and_offline_recovery(self):
+        self.publish(9)
+        self.assertEqual(
+            self.update("check"), "org.example.demo current=0 verified=9\n"
+        )
+        self.assertFalse((self.prefix / ".updates").exists())
+        self.update()
+        self.active(9)
+        self.publish(10)
+        self.assertEqual(
+            self.update("check"), "org.example.demo current=9 verified=10\n"
+        )
+        self.update()
+        self.update()
+        self.active(10)
+        self.update("switch", 9)
+        self.update(error="held")
+        self.active(9)
+        shutil.rmtree(self.feed)
+        self.update("switch", 10)
+        self.active(10)
+        self.update("switch", 8, error="not cached")
+
+    def test_floor_stale_and_unverified_releases(self):
+        self.publish(8)
+        self.update(error="Stale")
+        self.publish(9)
+        self.update()
+        current = self.publish(11)
+        original = current.read_bytes()
+        current.write_bytes(original + b"changed")
+        for action in ("check", "apply"):
+            self.update(action, error="verification failed")
+        current.write_bytes(original)
+        self.update()
+        self.active(11)
+        current.unlink()
+        self.update(error="Stale")
+        alternate = self.root / "alternate.pem"
+        alternate.write_bytes(b"unrelated")
+        self.update(public=alternate, error="Publisher key changed")
+        self.publish(12)
+        (self.feed / "demo-12.tar.gz.sig").unlink()
+        self.update(error="No signature")
+        self.active(11)
+
+    def test_data_version_build_reuse_and_changed_files(self):
+        first = self.publish(9)
+        self.update()
+        first.unlink()
+        self.publish(9, "different")
+        self.update(error="already used")
+        (self.bundle / ".surface").write_text("org.example.demo\n2\n")
+        self.publish(10)
+        self.update(error="data version")
+        (self.bundle / ".surface").write_text("org.example.demo\n1\n")
+        self.publish(11)
+        self.update()
+        (self.prefix / "9/demo").write_text("changed")
+        self.update("switch", 9, error="differs")
+        (self.prefix / ".updates/9/archive").write_text("damaged")
+        self.update("switch", 9, error="verification failed")
+        self.active(11)
+
+    def test_contention_and_interruption_before_switch(self):
+        import fcntl
+
+        self.publish(9)
+        self.update()
+        self.publish(10)
+        with (self.prefix / ".update-lock").open("r") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.update(error="busy")
+        self.active(9)
+        # Simulate a crash after publishing the signed cache but before
+        # committing the new binary directory or changing current.
+        cache = self.prefix / ".updates/10"
+        cache.mkdir()
+        shutil.copyfile(self.feed / "demo-10.tar.gz", cache / "archive")
+        shutil.copyfile(self.feed / "demo-10.tar.gz.sig", cache / "signature")
+        self.update(error="held")
+        self.active(9)
+        self.update("switch", 10)
+        self.active(10)

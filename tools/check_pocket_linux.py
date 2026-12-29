@@ -26,6 +26,11 @@ def check():
         type=Path,
         help="Pinned public key for .sig files beside both archives",
     )
+    parser.add_argument(
+        "--updater",
+        type=Path,
+        help="Exercise a trusted Pocket updater with a local signed feed and offline switches",
+    )
     parser.add_argument("--current-build", type=int, default=6)
     parser.add_argument("--without-python", action="store_true")
     args = parser.parse_args()
@@ -33,6 +38,9 @@ def check():
     if not 0 < args.previous_build < args.current_build:
         parser.error("Choose increasing positive build numbers")
     key = args.verify_key.resolve(strict=True) if args.verify_key else None
+    updater = args.updater.resolve(strict=True) if args.updater else None
+    if updater and not key:
+        parser.error("The updater requires --verify-key")
     verifier = (
         Path(__file__).resolve().parents[1] / "python/hug/surface/verify-install.sh"
     )
@@ -48,6 +56,10 @@ def check():
         if key:
             shutil.copyfile(key, scratch / "public.pem")
             shutil.copyfile(verifier, scratch / "verify-install.sh")
+        feed = scratch / "Offline releases"
+        if updater:
+            shutil.copyfile(updater, scratch / "pocket-update.sh")
+            feed.mkdir()
         root = scratch / "Installed Pocket"
         path = scratch / ".local/share/hug/pocket/notes.json"
         ui = controls("org.hugtrial.pocket")
@@ -64,6 +76,24 @@ def check():
 
         def install(version):
             archive = archives[int(version != args.previous_build)]
+            if updater:
+                cmd = [*prefix, "sh", "pocket-update.sh", root, "public.pem"]
+                if (root / ".updates" / str(version)).exists():
+                    # Rollback and forward recovery must work with no feed.
+                    if feed.exists():
+                        shutil.rmtree(feed)
+                    subprocess.run([*cmd, "switch", str(version)], check=True)
+                else:
+                    target = feed / f"pocket-{version}.tar.gz"
+                    shutil.copyfile(archive, target)
+                    shutil.copyfile(str(archive) + ".sig", str(target) + ".sig")
+                    before = (root / "current").resolve()
+                    report = subprocess.check_output([*cmd, "check", feed], text=True)
+                    assert report.endswith(f" verified={version}\n")
+                    assert (root / "current").resolve() == before
+                    subprocess.run([*cmd, "apply", feed], check=True)
+                assert os.readlink(root / "current") == str(version)
+                return
             if key:
                 shutil.copyfile(archive, scratch / "input.tar.gz")
                 shutil.copyfile(

@@ -228,6 +228,7 @@ SURFACE_ASSETS = (
     "surface.css",
     "install.sh",
     "verify-install.sh",
+    "update.sh",
 )
 
 

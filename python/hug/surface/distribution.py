@@ -147,6 +147,10 @@ def build(
         raise ValueError(
             "Set app_id to a reverse-domain identifier ending with the application name"
         )
+    if platform == "linux" and (
+        type(build_number) is not int or build_number >= 10**18
+    ):
+        raise ValueError("Choose an integer Linux build number of at most 18 digits")
     if build_number < 1:
         raise ValueError("Choose a positive build number")
     if platform == "windows":
@@ -334,7 +338,12 @@ def build(
         release, digest = _linux_archive(
             artifact, installer, package, model["appId"], build_number
         )
-        verification = {"installerSha256": digest, "signingInput": release.name}
+        updater = _linux_updater(output, model, build_number)
+        verification = {
+            "installerSha256": digest,
+            "signingInput": release.name,
+            "updater": updater.name,
+        }
     receipt = {
         "platform": platform,
         "name": name,
@@ -359,6 +368,23 @@ def build(
         receipt["installer"] = package.name
     (output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(artifact)
+
+
+def _linux_updater(output, model, build_number):
+    """Emit a separate trusted launcher for this public application identity."""
+    name = model["name"]
+    script = (
+        Path(__file__)
+        .with_name("update.sh")
+        .read_text()
+        .replace("APP_NAME", name)
+        .replace("APP_ID", model["appId"])
+        .replace("BUILD_NUMBER", str(build_number))
+    )
+    updater = output / f"{name}-update.sh"
+    updater.write_text(script)
+    updater.chmod(0o755)
+    return updater
 
 
 def _linux_archive(artifact, installer, package, identifier, build_number):
