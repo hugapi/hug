@@ -18,6 +18,7 @@ from typing import Annotated, get_args, get_origin
 
 from . import _native
 from ._async import AsyncBridge
+from ._lifespan import resources
 from ._signatures import _hide_default, signature
 
 
@@ -90,9 +91,10 @@ def _plan(entry, bridge):
             shorts[option.short] = "--" + key.replace("_", "-")
 
     def call(*args, **kwargs):
-        for callback in entry.callbacks:
-            bridge(callback())
-        return handler(*args, **kwargs)
+        with resources((), bridge):
+            for callback in entry.callbacks:
+                bridge(callback())
+            return handler(*args, **kwargs)
 
     return (call, name, doc, fields), options, shorts
 
@@ -183,19 +185,24 @@ def _arguments(args, fields, options, shorts, simulated):
             raise _Usage(f"Unknown short option {flag}. Use -- before positional text.")
         supplied.add(flag)
         tokens.append(flag + equals + value)
-    for key, kind, _, _, _, _, required in fields:
+    for key, kind, _, _, _, nullable, required in fields:
         if key not in options:
             continue
         option = options[key]
         name = key.replace("_", "-")
         flag = "--" + name
-        if supplied.intersection((flag, "--null-" + name, "--no-" + name)):
+        if (
+            flag in supplied
+            or (nullable and "--null-" + name in supplied)
+            or (kind == "bool" and not required and "--no-" + name in supplied)
+        ):
             continue
         value = os.environ.get(option.env) if option.env else None
         if (
             value is None
             and option.prompt
-            and not os.getenv("CI")
+            and simulated is not None
+            and "CI" not in os.environ
             and (simulated or sys.stdin.isatty() and sys.stderr.isatty())
         ):
             value = _prompt(option, simulated)
@@ -210,6 +217,62 @@ def _arguments(args, fields, options, shorts, simulated):
     return tokens + args[stop:]
 
 
+def _completion(paths, prog, shell):
+    """Export public choices once. No app discovery or execution on Tab."""
+    import json
+
+    def inert(word):
+        return bool(re.fullmatch(r"[A-Za-z0-9_.-]+", word))
+
+    commands = {}
+    with AsyncBridge() as bridge:
+        for path, entry in paths.items():
+            if not all(map(inert, path)):
+                continue
+            plan, options, _ = _plan(entry, bridge)
+            if error := _native.check_plan(plan, True):
+                raise _Usage(error)
+            flags = {}
+            positional = []
+            for key, kind, values, _, keyword, nullable, required in plan[3]:
+                option = options.get(key, Option())
+                choices = []
+                if not option.hide_input and not _hide_default(key):
+                    if kind == "str" and values:
+                        choices = [v for v in values if inert(v)]
+                    elif option.path:
+                        choices = ["/"]
+                if (
+                    required
+                    and not keyword
+                    and not nullable
+                    and kind not in ("strings", "records")
+                ):
+                    positional.append(choices)
+                    continue
+                name = key.replace("_", "-")
+                if not inert(name):
+                    continue
+                if kind == "bool" and not required:
+                    choices = None
+                    flags["--no-" + name] = None
+                if nullable:
+                    flags["--null-" + name] = None
+                flags["--" + name] = choices
+                if option.short:
+                    flags[option.short] = choices
+            commands[" ".join(path)] = {"flags": flags, "positional": positional}
+    script = _native.completion_script(
+        shell, prog.removesuffix(".exe"), json.dumps(commands, sort_keys=True)
+    )
+    if not script:
+        raise _Usage(
+            "Use --completion bash, zsh, fish or powershell on a named console script."
+        )
+    print(script)
+    return 0
+
+
 def _dispatch(group, args, overrides, simulated):
     paths = {}
     for entry in group.__hug_bindings__:
@@ -219,7 +282,17 @@ def _dispatch(group, args, overrides, simulated):
                 if parts in paths:
                     raise _Usage(f"Conflicting command {path}.")
                 paths[parts] = entry
+    for path in paths:
+        if any(path[:index] in paths for index in range(1, len(path))):
+            raise _Usage(f"Command hides a nested command: {' '.join(path)}.")
     prog = Path(sys.argv[0]).name
+    if args[:1] == ["--completion"]:
+        if len(args) != 2:
+            raise _Usage("Choose bash, zsh, fish or powershell.")
+        return _completion(paths, prog, args[1])
+    if args[:1] == ["--no-input"]:
+        simulated = None
+        args = args[1:]
     prefix = ()
     while prefix not in paths:
         depth = len(prefix)
@@ -235,6 +308,10 @@ def _dispatch(group, args, overrides, simulated):
             print("\nCommands:")
             for key, summary in children.items():
                 print(f"  {key}  {summary}".rstrip())
+            if not depth:
+                print(
+                    "\nOptions:\n  --no-input  Disable prompts.\n  --completion SHELL  Print a completion script."
+                )
             return 0
         if args[depth] not in children:
             raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
@@ -309,15 +386,16 @@ class CliRunner:
         with TemporaryDirectory() as directory, chdir(directory):
             yield Path(directory)
 
-    def invoke(self, args, *, input=None, env=None, cwd=None):
+    def invoke(self, args, *, input=None, env=None, cwd=None, prog_name=None):
         from unittest.mock import patch
 
+        args = list(args)
         stdout, stderr = io.StringIO(), io.StringIO()
         with (
             patch.dict(os.environ),
             chdir(cwd or Path.cwd()),
             patch.object(sys, "stdin", io.StringIO(input or "")),
-            patch.object(sys, "argv", [sys.argv[0], *args]),
+            patch.object(sys, "argv", [prog_name or sys.argv[0], *args]),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
         ):

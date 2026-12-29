@@ -708,6 +708,11 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
+#[pyfunction]
+fn completion_script(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    hug_launch::completion::script(shell, program, manifest)
+}
+
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[pyfunction]
@@ -931,6 +936,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;
     module.add_function(wrap_pyfunction!(presentation_source, module)?)?;
     module.add_function(wrap_pyfunction!(presentation, module)?)?;
+    module.add_function(wrap_pyfunction!(completion_script, module)?)?;
     module.add_function(wrap_pyfunction!(run_command, module)?)?;
     module.add_function(wrap_pyfunction!(execute, module)?)
 }

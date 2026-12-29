@@ -307,6 +307,8 @@ Inspect all changes even on success. See [runtime review rules](runtime-diff.md)
 
 ## hug run
 
+For an installable application such as `inventory users list`, see [named commands and CliRunner](named-commands.md).
+
 For a public library selection, first check `hug inspect statistics.mean`.
 Try `hug run statistics.mean '[10,20,30]'` for the average. Hug checks local
 modules first. Library arguments accept positional values and named options

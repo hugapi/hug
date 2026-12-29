@@ -31,7 +31,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
 
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
-  completion Print Bash suggestions for commands, targets and options
+  completion Print shell suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
   example    Review and save a public return example for a standalone function
   review     Explain source, stub evidence and interface changes without import

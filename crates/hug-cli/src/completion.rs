@@ -1,8 +1,8 @@
 //! Offer inert words only. A completion request never imports or runs Python.
 use std::{collections::BTreeSet, env, path::Path};
 
-const USAGE: &str = "Usage: hug completion bash
-Print a Bash completion function. Load it for this shell with:
+const USAGE: &str = "Usage: hug completion bash|zsh|fish|powershell
+Print a shell completion function. Load it for this shell with:
   source <(hug completion bash)
 Suggest public functions, options and simple Literal choices without imports.
 For a named choice, try Tab after --speed=e or --speed e.";
@@ -150,6 +150,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
     match args.split_first() {
         Some((cmd, [])) if cmd == "bash" => println!("{BASH}"),
+        Some((cmd, [])) if cmd == "--stdin" => return complete_stdin(),
+        Some((cmd, [])) if matches!(cmd.as_str(), "zsh" | "fish" | "powershell") => {
+            println!(
+                "{}",
+                hug_launch::completion::script(cmd, "hug", "null").unwrap()
+            );
+        }
         Some((cmd, [])) if cmd == "-h" || cmd == "--help" => println!("{USAGE}"),
         Some((cmd, words)) if cmd == "--" && (1..=7).contains(&words.len()) => {
             let (prefix, context) = words.split_last().unwrap();
@@ -230,7 +237,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     match (action, target) {
         (_, Some(name)) if lifecycle && operation(name) => add("--aws"),
         ("serve", Some(name)) if operation(name) => add("--socket"),
-        ("completion", None) => add("bash"),
+        ("completion", None) => add("bash zsh fish powershell"),
         ("run", Some(name)) if !name.ends_with(".py") && prefix.starts_with('-') => {
             add("--help");
             if operation(name) {
@@ -641,6 +648,175 @@ fn targets(root: &Path, out: &mut BTreeSet<String>, mode: Targets) {
         };
         if function {
             out.insert(s.name);
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Command {
+    // null means a switch. An empty list means free text.
+    flags: std::collections::BTreeMap<String, Option<Vec<String>>>,
+    positional: Vec<Vec<String>>,
+}
+
+fn complete_stdin() -> Result<u8, String> {
+    use std::io::Read;
+    let mut data = String::new();
+    std::io::stdin()
+        .take(1_048_577)
+        .read_to_string(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() > 1_048_576 {
+        return Ok(0);
+    }
+    let mut lines = data.lines();
+    let Some(manifest) = lines.next() else {
+        return Ok(0);
+    };
+    let words: Vec<String> = lines.map(str::to_owned).collect();
+    let Some((prefix, context)) = words.split_last() else {
+        return Ok(0);
+    };
+    let root = env::current_dir().map_err(|e| e.to_string())?;
+    let candidates = if manifest == "null" {
+        if let [cmd, target, .., flag] = context {
+            if cmd == "run"
+                && flag.starts_with("--")
+                && !flag.contains('=')
+                && !prefix.starts_with('-')
+            {
+                let key = format!("{flag}=");
+                for word in suggestions(&root, &[cmd.clone(), target.clone()], &key) {
+                    if let Some(value) = word
+                        .strip_prefix(&key)
+                        .filter(|v| inert(v) && v.starts_with(prefix))
+                    {
+                        println!("{value}");
+                    }
+                }
+                return Ok(0);
+            }
+        }
+        suggestions(&root, context, prefix)
+    } else {
+        let Ok(commands) = serde_json::from_str(manifest) else {
+            return Ok(0);
+        };
+        app_words(&root, commands, context, prefix)
+    };
+    for word in candidates {
+        if (word.starts_with(prefix) || prefix == "=")
+            && word
+                .split('=')
+                .all(|part| part.split('/').all(|p| inert(p) || p.is_empty()))
+            && !word.is_empty()
+        {
+            println!("{word}");
+        }
+    }
+    Ok(0)
+}
+
+fn app_words(
+    root: &Path,
+    commands: std::collections::BTreeMap<String, Command>,
+    context: &[String],
+    prefix: &str,
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    // Bash splits --flag=value into three words with default COMP_WORDBREAKS.
+    let context = match context {
+        [head @ .., flag, equals] if equals == "=" && flag.starts_with('-') => {
+            &context[..head.len() + 1]
+        }
+        _ => context,
+    };
+    let prefix = if prefix == "=" { "" } else { prefix };
+    for (path, command) in commands {
+        let parts: Vec<_> = path.split_whitespace().collect();
+        if !parts.iter().zip(context).all(|(a, b)| *a == b) {
+            continue;
+        }
+        if context.len() < parts.len() {
+            out.insert(parts[context.len()].to_string());
+            continue;
+        }
+        let mut positional = 0;
+        let mut pending = None;
+        let mut options = true;
+        for arg in &context[parts.len()..] {
+            if pending.take().is_some() {
+                continue;
+            }
+            if options && arg == "--" {
+                options = false;
+            } else if options && arg.starts_with('-') {
+                if !arg.contains('=') {
+                    pending = command.flags.get(arg).and_then(Option::as_ref);
+                }
+            } else {
+                positional += 1;
+            }
+        }
+        let mut attach = String::new();
+        let mut value = prefix;
+        if options && pending.is_none() {
+            if let Some((key, start)) = prefix.split_once('=') {
+                pending = command.flags.get(key).and_then(Option::as_ref);
+                attach = format!("{key}=");
+                value = start;
+            } else {
+                out.extend(command.flags.keys().cloned());
+                out.insert("--help".into());
+            }
+        }
+        if let Some(choices) = pending.or_else(|| command.positional.get(positional)) {
+            for choice in choices {
+                if choice == "/" {
+                    paths(root, value, &attach, &mut out);
+                } else if inert(choice) {
+                    out.insert(format!("{attach}{choice}"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Suggest only visible, inert names below the working directory. Don't
+/// descend through a symlink or scan a path outside the user's project.
+fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
+    let parent = value.rfind('/').map_or("", |index| &value[..=index]);
+    if parent.starts_with('/') {
+        return;
+    }
+    let mut directory = root.to_path_buf();
+    for part in parent.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        if !inert(part) || part.starts_with(['.', '-']) {
+            return;
+        }
+        directory.push(part);
+        if directory.is_symlink() {
+            return;
+        }
+    }
+    let Ok(files) = directory.read_dir() else {
+        return;
+    };
+    for file in files.flatten().take(4096) {
+        let Ok(name) = file.file_name().into_string() else {
+            continue;
+        };
+        if !inert(&name) || name.starts_with(['.', '-']) {
+            continue;
+        }
+        let Ok(kind) = file.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            out.insert(format!("{attach}{parent}{name}/"));
+        } else if kind.is_file() {
+            out.insert(format!("{attach}{parent}{name}"));
         }
     }
 }

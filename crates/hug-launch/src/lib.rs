@@ -1,5 +1,6 @@
 //! Optional desktop handoff for an already listening loopback server.
 #![forbid(unsafe_code)]
+pub mod completion;
 
 use std::{
     env,
