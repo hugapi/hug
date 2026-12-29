@@ -125,7 +125,7 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        from ._contracts import _LISTS, _matches, _wire, described_record, http_fields
+        from ._contracts import _LISTS, _matches, _wire, described_input, http_fields
         from ._signatures import _hide_default
 
         if self.version is not None:
@@ -155,7 +155,7 @@ class Service:
             ):
                 raise ValueError("Expected a described field with a supported schema.")
             if type(spec.get("type")) is list:
-                raise ValueError("Use an explicit client for nullable or union inputs.")
+                return described_input(spec)
             if not query and (
                 spec.get("type") == "object"
                 or (
@@ -163,7 +163,7 @@ class Service:
                     and spec.get("items", {}).get("type") == "object"
                 )
             ):
-                return described_record(spec)
+                return described_input(spec)
             if spec.get("type") == "array":
                 for option in _LISTS:
                     if _matches(option, spec, query=query):
@@ -572,14 +572,17 @@ class Execution:
 
 
 def _execute(op, values, **options):
-    from ._contracts import _LISTS, _record
+    from ._contracts import _LISTS, _nullable, _record
     from ._execution import digest, encode
 
     if (
         _record(op.sig.return_annotation)
+        or _nullable(op.sig.return_annotation) is not None
         or op.sig.return_annotation in _LISTS
         or any(
-            _record(p.annotation) or p.annotation in _LISTS
+            _record(p.annotation)
+            or _nullable(p.annotation) is not None
+            or p.annotation in _LISTS
             for p in op.sig.parameters.values()
         )
     ):

@@ -182,10 +182,28 @@ must fit a signed 64-bit integer and be exactly representable as a float.
 Python keeps that integer on omission. Use a float literal such as `2.0`
 when the same field is projected as a strict float result.
 
-Use public fields,
-exact dictionaries and named JSON body arguments. Results can also be
+### Distinguish omission from null
+
+For a dataclass with `quantity: int | None = 2`, declare the input field
+as `quantity: NotRequired[int | None]`. If the response always includes
+the key, declare the result field as `quantity: int | None`.
+
+| Input sent to the server | Python value |
+| --- | --- |
+| `{}` | `2` from the dataclass default |
+| `{"quantity": None}` | `None` |
+| `{"quantity": 0}` | `0` |
+
+Local, HTTP and named MCP accept `T | None` or `Optional[T]` imported from
+`typing` for a single supported type. This includes scalar and list
+fields in JSON bodies and nullable results, including a whole returned
+record. A nullable list still requires valid items. For a defaulted
+query parameter, omit the key in a described call. Query parameters
+and path segments cannot carry JSON null.
+
+Use public fields, exact dictionaries and named JSON body arguments. Results can also be
 records or lists of records. Closed schemas must agree on required keys,
-scalar formats and supported list bounds. Nullable fields, recursive types,
+scalar formats and supported list bounds. Recursive types,
 field constraints and arbitrary model construction need a separate client.
 The client accepts input record lists of up to 32 rows even when a schema
 permits 128. The result limit is 128 rows per list. Each record contract
@@ -205,7 +223,7 @@ before retrying. Execution sockets and AWS still require scalar operations.
   A plain module with an explicit `__all__` or an external function
   stub maps each operation to POST /name. Stub parsing uses the AST and
   literal defaults. Arbitrary imports, executable statements, decorators,
-  overloads, variadics, optional unions and model reconstruction are unsupported.
+  overloads, variadics, unions of multiple non-null types and model reconstruction are unsupported.
   The checked return types are str, bool, finite float and signed 64-bit int.
   Local, HTTP and named MCP also support
   `from uuid import UUID` and `from decimal import Decimal` in a stub.
@@ -249,7 +267,7 @@ before retrying. Execution sockets and AWS still require scalar operations.
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
   parameter location. GET and DELETE accept path and query fields. POST,
-  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and required JSON records.
+  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and closed JSON records.
   Record and dynamic responses retain their projected JSON shape. A change to
   the operation or shared components requires a fresh description. A server
   without public discovery needs a trusted `HTTP(description=document)`

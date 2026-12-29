@@ -318,16 +318,189 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
 """)
         self.check_calendar(self.select("mcp", 'script="booking.py"'))
 
-    def test_nullable_description_diagnostic(self):
+    def nullable_contract(self):
+        imports = """from datetime import time
+from decimal import Decimal
+from uuid import UUID
+"""
+        (self.root / "nulls.py").write_text(
+            imports
+            + """from dataclasses import dataclass
+__all__ = ["revise", "count_items"]
+
+@dataclass
+class Draft:
+    name: str | None
+    quantity: int | None = 2
+    cost: Decimal | None = None
+    item: UUID | None = None
+    at: time | None = None
+    tags: list[str] | None = None
+    _warehouse: str = "private"
+
+def revise(draft: Draft) -> Draft | None:
+    return None if draft.name == "drop" else draft
+
+def count_items(items: list[int] | None = None) -> int | None:
+    return None if items is None else len(items)
+"""
+        )
+        stub = self.root / "nulls.pyi"
+        stub.write_text(
+            imports
+            + """from typing import TypedDict, NotRequired, Optional
+
+class Input(TypedDict):
+    name: Optional[str]
+    quantity: NotRequired[int | None]
+    cost: NotRequired[Decimal | None]
+    item: NotRequired[Optional[UUID]]
+    at: NotRequired[time | None]
+    tags: NotRequired[list[str] | None]
+
+class Output(TypedDict):
+    name: str | None
+    quantity: int | None
+    cost: Decimal | None
+    item: UUID | None
+    at: time | None
+    tags: list[str] | None
+
+def revise(draft: Input) -> Output | None: ...
+def count_items(items: list[int] | None = None) -> Optional[int]: ...
+"""
+        )
+        return stub
+
+    def check_nullable(self, client, schema=None):
+        from datetime import time
+        from decimal import Decimal
+        from uuid import UUID
+
+        values = {
+            "name": None,
+            "quantity": None,
+            "cost": Decimal("1.20"),
+            "item": UUID(int=3),
+            "at": time(10, 30),
+            "tags": ["x"],
+        }
+        self.assertEqual(client.revise(values), values)
+        expected = dict.fromkeys(values) | {"quantity": 2}
+        self.assertEqual(client.revise({"name": None}), expected)
+        self.assertIsNone(client.revise({"name": "drop"}))
+        self.assertIsNone(client.count_items())
+        self.assertEqual(client.count_items([]), 0)
+        if schema:
+            submit = client.operation(schema, "post_revise")
+            self.assertEqual(submit(draft={"name": None}).data, expected)
+            self.assertEqual(submit(draft=values).data["cost"], "1.20")
+
+    def test_nullable_records(self):
+        stub = self.nullable_contract()
+        import nulls
+
+        routes = hug.Group()
+        routes.post("/revise")(nulls.revise)
+        routes.post("/count_items")(nulls.count_items)
+        client = Local(routes, interface=stub)
+        self.check_nullable(client, hug.openapi(routes))
+        with patch.object(client, "_describe") as discover:
+            for item in (
+                {},
+                {"name": False},
+                {"name": None, "quantity": True},
+                {"name": "tea", "cost": "3"},
+                {"name": None, "tags": [None]},
+                {"name": "x", "_warehouse": None},
+            ):
+                with self.subTest(item=item), self.assertRaises(TypeError):
+                    client.revise(item)
+            discover.assert_not_called()
+        for change in ("input", "result", "third", "constraint", "open"):
+            doc = hug.openapi(routes)
+            op = doc["paths"]["/revise"]["post"]
+            props = op["requestBody"]["content"]["application/json"]["schema"][
+                "properties"
+            ]["draft"]["properties"]
+            result = op["responses"]["200"]["content"]["application/json"]["schema"][
+                "anyOf"
+            ]
+            if change == "input":
+                props["name"]["type"] = "string"
+            elif change == "result":
+                result[0]["properties"]["quantity"] = {
+                    "type": "integer",
+                    "format": "int64",
+                }
+            elif change == "third":
+                props["cost"]["type"].append("integer")
+            elif change == "constraint":
+                result[1]["enum"] = [None]
+            else:
+                result[0]["additionalProperties"] = True
+            with (
+                self.subTest(change=change),
+                patch.object(client, "_describe", return_value=doc),
+                patch.object(client, "_submit") as send,
+            ):
+                with self.assertRaises(ValueError):
+                    client.revise({"name": None})
+                send.assert_not_called()
+        with patch.object(
+            client, "_invoke", return_value=use.Response({"name": None}, 200, {})
+        ) as invoke:
+            with self.assertRaisesRegex(TypeError, "Check effects"):
+                client.revise({"name": None})
+            invoke.assert_called_once()
+
+    def test_nullable_description(self):
         app = hug.Group()
 
         @app.post("/labels")
-        def labels(values: list[int] | None = None) -> int:
-            return len(values or ())
+        def labels(values: list[int] | None = None) -> int | None:
+            return None if values is None else len(values)
 
+        client = Local(app, interface=app)
+        self.assertIsNone(client.labels())
+        self.assertEqual(client.labels([1]), 1)
         doc = hug.openapi(app)
+        submit = client.operation(doc, "post_labels")
+        self.assertIsNone(submit(values=None).data)
+        self.assertEqual(submit(values=[]).data, 0)
+        with self.assertRaises(TypeError):
+            submit(values=[True])
+        spec = doc["paths"]["/labels"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]["schema"]["properties"]["values"]
+        for tags in (
+            ["array", "integer"],
+            ["array", "null", "string"],
+            ["null", "null"],
+        ):
+            spec["type"] = tags
+            with self.assertRaises(ValueError):
+                client.operation(doc, "post_labels")
+        app = hug.Group()
+
+        @app.get("/lookup")
+        def lookup(value: int | None = None) -> int:
+            return value or 0
+
+        with self.assertRaises(TypeError):
+            Local(app, interface=app)
+        doc = hug.openapi(app)
+        read = Local(app).operation(doc, "get_lookup")
+        self.assertEqual(read().data, 0)
+        self.assertEqual(read(value=3).data, 3)
+        with self.assertRaises(TypeError):
+            read(value=None)
+        doc["paths"]["/lookup"]["get"]["parameters"][0]["schema"]["type"] = [
+            "integer",
+            "null",
+        ]
         with self.assertRaisesRegex(ValueError, "nullable"):
-            Local(app).operation(doc, doc["paths"]["/labels"]["post"]["operationId"])
+            Local(app).operation(doc, "get_lookup")
 
     def test_scalar_lists(self):
         app = hug.Group()
@@ -797,6 +970,9 @@ def order(items: list[Input]) -> list[Output]: ...
             "n: int = 1",
             "n: int\n n: str",
             "n: Nested",
+            "n: int | str",
+            "n: int | None | str",
+            "n: int | print(1)",
             "n: int = print(1)",
             "pass",
         ):
@@ -824,6 +1000,8 @@ def order(items: list[Input]) -> list[Output]: ...
         self.check_quote(self.select("mcp", 'script="receipts.py"'))
         self.stub.write_text(self.defaults_contract().read_text())
         self.check_defaults(self.select("mcp", 'script="estimates.py"'))
+        self.stub.write_text(self.nullable_contract().read_text())
+        self.check_nullable(self.select("mcp", 'script="nulls.py"'))
         self.stub.write_text(self.order_contract().read_text())
         self.check_order(self.select("mcp", 'script="orders.py"'))
         self.stub.write_text(self.slots().read_text())
@@ -892,11 +1070,16 @@ def order(items: list[Input]) -> list[Output]: ...
             defaults_stub = self.defaults_contract()
             import estimates
 
+            null_stub = self.nullable_contract()
+            import nulls
+
             order_stub = self.order_contract()
             import orders
 
             combined = hug.Group()
             combined.post("/estimate")(estimates.estimate)
+            combined.post("/revise")(nulls.revise)
+            combined.post("/count_items")(nulls.count_items)
             combined.post("/order")(orders.order)
             combined.post("/schedule")(slots.schedule)
             combined.include(api.routes)
@@ -928,6 +1111,7 @@ def order(items: list[Input]) -> list[Output]: ...
                 read = versioned.operation(schema, "get_shop_v2_stock_item")
                 self.assertEqual(read(item=9).data, 18)
                 self.check_defaults(use.HTTP(url, interface=defaults_stub), schema)
+                self.check_nullable(use.HTTP(url, interface=null_stub), schema)
                 self.check_order(use.HTTP(url, interface=order_stub))
                 self.check_slot(use.HTTP(url, interface=slot_stub))
                 self.check_quote(use.HTTP(url, interface=self.root / "receipts.pyi"))

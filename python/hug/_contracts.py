@@ -9,7 +9,17 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import NotRequired, Required, TypedDict, get_args, get_origin, is_typeddict
+from types import NoneType, UnionType
+from typing import (
+    NotRequired,
+    Optional,
+    Required,
+    TypedDict,
+    Union,
+    get_args,
+    get_origin,
+    is_typeddict,
+)
 from uuid import UUID
 
 from ._registry import _HTTP, bindings
@@ -51,6 +61,15 @@ def _calendar_input(kind):
     ]["value"]
 
 
+def _nullable(kind):
+    """Return the sole non-null member, preserving the distinction from omission."""
+    if get_origin(kind) in (UnionType, Union):
+        args = get_args(kind)
+        if len(args) == 2 and NoneType in args:
+            return next(t for t in args if t is not NoneType)
+    return None
+
+
 def _rows(kind):
     return (
         get_origin(kind) is list
@@ -83,6 +102,8 @@ def _shape(kind, depth=0, budget=None):
     budget[0] -= 1
     if depth > 16 or budget[0] < 0:
         raise TypeError("Client record contract is too large.")
+    if (inner := _nullable(kind)) is not None:
+        return ("nullable", _shape(inner, depth + 1, budget))
     if _rows(kind):
         return ("rows", _shape(get_args(kind)[0], depth + 1, budget))
     if is_typeddict(kind):
@@ -105,6 +126,10 @@ def _shape(kind, depth=0, budget=None):
 
 def _input_default(kind, value, name):
     """Validate the wire representation of an omitted field, never run a factory."""
+    if (inner := _nullable(kind)) is not None:
+        if value is None:
+            return
+        kind = inner
     if _rows(kind) or kind in _LISTS:
         if type(value) is not list or value:
             raise ValueError(f"{name}: expected an empty list default")
@@ -131,7 +156,7 @@ def _input_default(kind, value, name):
     _check(kind, value, name)
 
 
-def described_record(spec, *, result=False):
+def described_type(spec, *, result=False):
     """Read closed Hug records without evaluating annotations or resolving references."""
     from ._snapshot import _SCALARS
 
@@ -147,6 +172,23 @@ def described_record(spec, *, result=False):
             for k, v in node.items()
             if k not in ("title", "examples", "description")
         }
+        variants = clean.get("anyOf")
+        tags = clean.get("type")
+        if (
+            result
+            and set(clean) == {"anyOf"}
+            and type(variants) is list
+            and len(variants) == 2
+            and variants[1] == {"type": "null"}
+        ):
+            member = read(variants[0], depth + 1)
+            if _nullable(member) is not None:
+                raise ValueError("Unexpected nested nullable result.")
+            return member | None
+        if not result and type(tags) is list:
+            if len(tags) != 2 or tags[1] != "null" or type(tags[0]) is not str:
+                raise ValueError("Expected a nullable input with one concrete type.")
+            return read(node | {"type": tags[0]}, depth + 1) | None
         # The published local-time schema distinguishes a wall clock
         # from plain text with a description rather than a format.
         if (
@@ -207,12 +249,21 @@ def described_record(spec, *, result=False):
                 if clean == {k: v for k, v in expected.items() if k != "description"}:
                     return kind
         raise ValueError(
-            "Expected closed public records with an explicit required list."
+            "Expected a supported scalar, bounded list or closed public record with an explicit required list."
         )
 
-    kind = read(spec, 0)
-    if not _record(kind):
-        raise ValueError("Expected a record or record list.")
+    return read(spec, 0)
+
+
+def described_input(spec):
+    if type(spec) is not dict:
+        raise ValueError("Expected an input schema.")
+    if "default" not in spec:
+        return described_type(spec)
+    node = spec.copy()
+    default = node.pop("default")
+    kind = described_type(node)
+    _input_default(kind, default, "input")
     return kind
 
 
@@ -222,6 +273,10 @@ def _value(kind, value, name, *, result=False, budget=None):
     budget[0] -= len(value) + 1 if type(value) is list else 1
     if budget[0] < 0:
         raise TypeError("Record value is too large.")
+    if (inner := _nullable(kind)) is not None:
+        if value is None:
+            return None
+        kind = inner
     if _rows(kind):
         limit = 128 if result else 32
         if type(value) is not list or len(value) > limit:
@@ -264,7 +319,7 @@ def _value(kind, value, name, *, result=False, budget=None):
 
 
 def _wire(kind, value, name, *, query=False):
-    if _record(kind):
+    if _record(kind) or _nullable(kind) is not None:
         return _value(kind, value, name)
     if kind in _LISTS and type(value) is list:
         if len(value) > 128:
@@ -279,9 +334,9 @@ def _wire(kind, value, name, *, query=False):
 
 
 def _matches(kind, spec, *, result=False, query=False):
-    if _record(kind):
+    if _record(kind) or _nullable(kind) is not None:
         return not query and _shape(kind) == _shape(
-            described_record(spec, result=result)
+            described_type(spec, result=True) if result else described_input(spec)
         )
     if kind in _LISTS:
         from ._snapshot import _SCALARS
@@ -350,6 +405,7 @@ class Operation:
                 or p.annotation not in _CALENDAR
                 and p.annotation not in _LISTS
                 and not _record(p.annotation)
+                and _nullable(p.annotation) is None
                 and set(spec)
                 - {"type", "format", "default", "description", "title", "examples"}
             ):
@@ -403,6 +459,8 @@ def http_fields(method, path, op):
     ):
         raise ValueError("Unsupported HTTP parameters.")
     for param in params:
+        if type(param["schema"].get("type")) is list:
+            raise ValueError("Use nullable fields only in a JSON body.")
         if param["schema"].get("type") == "array" and (
             param["in"] != "query"
             or param.get("explode") is not True
@@ -458,6 +516,20 @@ def _check(kind, value, name):
 
 
 def _annotation(node, types):
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        for null, member in ((node.right, node.left), (node.left, node.right)):
+            if isinstance(null, ast.Constant) and null.value is None:
+                return _plain_annotation(member, types) | None
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
+        and types.get(node.value.id) is Optional
+    ):
+        return _plain_annotation(node.slice, types) | None
+    return _plain_annotation(node, types)
+
+
+def _plain_annotation(node, types):
     if (
         isinstance(node, ast.Subscript)
         and isinstance(node.value, ast.Name)
@@ -469,7 +541,7 @@ def _annotation(node, types):
     if (
         isinstance(node, ast.Name)
         and node.id in types
-        and types[node.id] not in (TypedDict, Required, NotRequired)
+        and types[node.id] not in (TypedDict, Required, NotRequired, Optional)
     ):
         return types[node.id]
     raise TypeError("Use supported scalar annotations in the client stub.")
@@ -484,6 +556,7 @@ def _stub(path):
             permitted = {
                 ("typing", "TypedDict"): TypedDict,
                 ("typing", "Required"): Required,
+                ("typing", "Optional"): Optional,
                 ("typing", "NotRequired"): NotRequired,
                 ("uuid", "UUID"): UUID,
                 ("decimal", "Decimal"): Decimal,
@@ -493,7 +566,7 @@ def _stub(path):
                 kind = permitted.get((node.module, imported.name))
                 if kind is None or imported.asname is not None:
                     raise ValueError(
-                        "Use unaliased TypedDict, Required, NotRequired, UUID, Decimal, date, time or datetime imports in client stubs."
+                        "Use unaliased TypedDict, Required, NotRequired, Optional, UUID, Decimal, date, time or datetime imports in client stubs."
                     )
                 types[imported.name] = kind
             continue
@@ -696,34 +769,36 @@ def install(client, interface, version=None):
             op.sig.return_annotation,
             *(p.annotation for p in op.sig.parameters.values()),
         ):
-            if _record(hint):
+            if _record(hint) or _nullable(hint) is not None:
                 _shape(hint)
-        if (
-            not _record(op.sig.return_annotation)
-            and op.sig.return_annotation not in _JSON
-            and op.sig.return_annotation not in _LISTS
-        ):
+        result = _nullable(op.sig.return_annotation) or op.sig.return_annotation
+        if not _record(result) and result not in _JSON and result not in _LISTS:
             raise TypeError(f"{op.name}: unsupported return contract")
         for k, p in op.sig.parameters.items():
+            inner = _nullable(p.annotation)
+            kind = inner or p.annotation
             if (
                 k.startswith("_")
                 or _hide_default(k)
                 or k in ("url", "method", "headers", "url_params", "self")
                 or (
-                    p.annotation not in _JSON
-                    and (
-                        p.default is not P.empty
-                        or (
-                            p.annotation not in _LISTS
-                            and not (op.method == "post" and _record(p.annotation))
-                        )
-                    )
+                    inner is not None
+                    and (op.method != "post" or "{" + k + "}" in op.path)
+                )
+                or (
+                    kind not in _JSON
+                    and kind not in _LISTS
+                    and not (op.method == "post" and _record(kind))
                 )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
             ):
                 raise TypeError(f"{op.name}: unsupported parameter {k}")
-            if p.default is not P.empty:
-                _check(p.annotation, p.default, k)
+            if p.default is not P.empty and not (
+                inner is not None and p.default is None
+            ):
+                if kind not in _JSON:
+                    raise TypeError(f"{op.name}: unsupported default for {k}")
+                _check(kind, p.default, k)
         if version is not None and op.version != version:
             raise ValueError("Choose an explicitly versioned module contract.")
         selected[op.name] = op

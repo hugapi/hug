@@ -13,9 +13,11 @@ Independent wire converters report all declared field corrections together.
 The archived test for these messages passes on a fresh router. Raw exception
 text stays private. Timed ASGI callbacks retain capacity until cleanup after HTTP 504.
 Mounted versioned operations share their published paths with typed Local and
-HTTP clients. Version diffs retain literal version-like path segments. Typed clients preserve omitted
-record keys and distinguish them from explicit values across Local, HTTP and
-MCP. Nullable record fields, complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
+HTTP clients. Version diffs retain literal version-like path segments.
+Local, HTTP and named MCP clients distinguish omitted keys from nulls,
+including on defaulted record fields. They check nullable results against
+the published schema before dispatch. Complete version parity and full
+legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.

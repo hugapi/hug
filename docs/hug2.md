@@ -177,7 +177,9 @@ For dataclass operations, [declare the public record fields](use.md#share-a-reco
 with `TypedDict` in a client stub. Local, HTTP and MCP check the projected
 shape and restore nested UUID and Decimal values. Use `NotRequired[T]` for
 keys that may be omitted, or `Required[T]` inside a `total=False` record.
-Nullable fields and legacy model reconstruction still need explicit adapters.
+A field typed as `T | None` accepts JSON null. Use `NotRequired[T | None]`
+to allow [both omission and null](use.md#distinguish-omission-from-null).
+Legacy model reconstruction still needs an explicit adapter.
 For public parameters and dataclass inputs annotated with `Decimal` or
 `UUID`, declare native Python defaults such as `Decimal("1.20")` or
 `UUID(int=1)`. Hug publishes text in the schema and leaves omitted values
