@@ -10932,5 +10932,215 @@
       "flutter/test/object_workspace_test.dart::nested JSON overflow stops before review or dispatch"
     ],
     "gap": "Simulated workspace in the Flutter widget runner. No browser or Python execution check."
+  },
+  {
+    "id": "3-provider-graph",
+    "hope": "3",
+    "section": "Hug 3 decision",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Shared request dependencies retain separate application and invocation lifetimes.",
+    "source": [
+      "python/hug/_providers.py",
+      "python/hug/_lifespan.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_provider_graphs.py::ProviderGraphs.test_cached_diamond_and_per_use_values_are_client_local",
+      "tests/test_provider_graphs.py::ProviderGraphs.test_two_users_denial_failure_and_cancellation_over_http"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "6-group-defaults",
+    "hope": "6",
+    "section": "Hug 3 decision",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Command defaults stay local when a resource is included in two applications.",
+    "source": [
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::Groups.test_two_apps_and_nested_aliases"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "303-group-discovery",
+    "hope": "303",
+    "section": "Loading is an explicit boundary",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Source selection recognizes local groups without importing the module.",
+    "source": [
+      "crates/hug-source/src/parse/surfaces.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/authored_surfaces.rs::local_groups_and_method_factories_are_authored_even_without_mount"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-command-options",
+    "hope": "306",
+    "section": "Command behavior",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Nested commands preserve validation, defaults, repeated inputs and the option terminator.",
+    "source": [
+      "python/hug/_commands.py",
+      "crates/hug-python/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_named_commands.py::NamedCommands.test_native_rules_defaults_repetition_and_terminator"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "308-explicit-methods",
+    "hope": "308",
+    "section": "Routing and rendering contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Each method at a shared path dispatches only to its declared handler.",
+    "source": [
+      "crates/hug-python/src/web.rs",
+      "crates/hug-python/src/web/fixture.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_native_http_routes.py::HttpRoutes.test_shared_path_and_explicit_methods",
+      "tests/test_native_http_routes.py::HttpRoutes.test_no_implicit_calls"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-response-envelope",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Transport metadata preserves the selected result contract on creation and replacement.",
+    "source": [
+      "python/hug/_response.py",
+      "python/hug/_projection.py",
+      "crates/hug-python/src/web/response.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_http_responses.py::Contracts.test_public_client_projects_status_specific_contracts",
+      "tests/test_http_responses.py::SocketResponses.test_creation_and_invalid_request"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "318-atomic-conflicts",
+    "hope": "318",
+    "section": "Check at the earliest reliable point",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "A conflicting nested alias fails before publishing any of its group.",
+    "source": [
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::Groups.test_atomic_conflicts"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-http-review",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Runtime diffs flag a change in input source, response status or command alias.",
+    "source": [
+      "python/hug/_snapshot.py",
+      "crates/hug-cli/src/diff/runtime.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_runtime_diff.py::RuntimeDiffTests.test_composed_method_and_command_contracts"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-inventory-parity",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "The in-process client and listener agree on success, denial, correction and errors.",
+    "source": [
+      "python/hug/_client.py",
+      "python/hug/_worker.py",
+      "examples/inventory/inventory/items.py",
+      "crates/hug-python/src/web/fixture.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_first_class.py::Inventory.test_socket_parity"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-selection",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Unmounted handlers are unavailable for implicit serving.",
+    "source": [
+      "python/hug/_registry.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::Groups.test_no_implicit_exposure"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-documentation",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Acceptance",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Keyboard submission is deliberate. Preview does not invoke the handler.",
+    "source": [
+      "python/hug/_api_docs.py",
+      "python/hug/_openapi.py",
+      "crates/hug-python/src/web/docs.rs"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_application_docs.py::ApplicationDocs.test_examples_are_inert_until_keyboard_submission"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-overrides",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Acceptance",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Overridden actors stay local to one test client.",
+    "source": [
+      "python/hug/_client.py",
+      "python/hug/_providers.py",
+      "examples/inventory/inventory/items.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_first_class.py::Inventory.test_isolated_override"
+    ],
+    "gap": ""
   }
 ]

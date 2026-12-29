@@ -163,5 +163,10 @@
     "priority": "P1",
     "conflict": "Removing an incomplete build cannot restore an upgraded launcher or establish schema compatibility.",
     "decision": "Keep fresh output checks separate from the interrupted upgrade and data recovery requirement."
+  },
+  "explicit-api-and-command-groups": {
+    "priority": "P0",
+    "conflict": "An imported group's handlers may look like plain functions to discovery even when a private provider was declared.",
+    "decision": "Track declarations separately from mounted bindings. Use one native route table for tests and serving, and bind installed commands through the same typed plan."
   }
 }

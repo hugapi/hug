@@ -963,5 +963,19 @@
       "Alternatives and scope",
       "Evidence for review"
     ]
+  },
+  "explicit-api-and-command-groups": {
+    "title": "Explicit API and Command Groups",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "e9d0e9888d8cf84737a2cd3a285687c10f71091e",
+    "path": "drafts/HOPE-9999--Explicit-API-and-Command-Groups.md",
+    "sha256": "9fbc4b979ad3d38c4449bde10b5ca5865a4c36659c5203d6c3f667f5bac13514",
+    "sections": [
+      "Motivation",
+      "Proposed contract",
+      "Alternatives and open questions",
+      "Acceptance"
+    ]
   }
 }

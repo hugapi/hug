@@ -234,5 +234,9 @@
   "independent-execution-and-interaction": {
     "purpose": "Choose where a calculation runs independently of the interface used to request it.",
     "next": "Switch execution destinations with a live receiver and check that the old reference is refused without replaying the operation locally."
+  },
+  "explicit-api-and-command-groups": {
+    "purpose": "Compose explicit API and command declarations across files without publishing unrelated functions.",
+    "next": "Compare two independent mounts, then review their runtime snapshots and test the installed entry point."
   }
 }
