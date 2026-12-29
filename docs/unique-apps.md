@@ -808,10 +808,13 @@ No physical phone, production signing or remote HTTPS service was used.
 Both clients now build directly from their existing documents. The public
 Ledger function is unchanged. Build from [Ledger](../examples/unique/ledger/README.md)
 in a disposable APP directory with the server stopped. Use the trusted
-tarball from that build. From the checkout run the following command.
+tarball from that build. First build the service's static files with
+`hug build . --platform web --output site` in APP if absent. From the
+checkout run the following command.
 
 ```sh
-/usr/bin/python3 -I tools/check_surface_forms.py --journal "$(command -v python)" \
+unshare -Urnm bash -c 'ip link set lo up && exec "$@"' _ \
+  /usr/bin/python3 -I tools/check_surface_forms.py --journal "$(command -v python)" \
   "$APP" "$APP/journal/ledger-1.tar.gz" "$RUN/ledger"
 ```
 
@@ -1050,3 +1053,23 @@ in Chromium, then 310 and 306 ms for Canvas and 963 and 948 ms for Pocket
 in Firefox. Each pair lists desktop then narrow. The timer starts at
 navigation and includes the restart assertions and screenshot, excluding
 browser launch. These are observations from a single host.
+
+### Large text and Ledger upgrade
+
+Build 7 on AOSP 35 retained $1,203.25 from build 6. Two presses recorded
+one POST for $1.75 and a force-stop and offline reopen showed $1,205.00.
+Review of dcc887e1 found clipped validation messages at larger font sizes.
+A failing regression reproduced the truncation using Flutter's paragraph
+metrics at a width of 320 logical pixels and a text scale of 1.3.
+
+The installed wheel at f2a43297 passed both browsers' cold restart runs,
+source projection, the package receipt and 42 generated Flutter tests.
+Ledger build 8 on virtual KWin passed local refusal, Python rejection,
+correction, journal reopen, redirect and dropped-response checks. The
+harness now diagnoses a missing web build before starting a compositor.
+The AOSP 35 emulator upgraded from build 7 to build 8, retained $1,205.00
+and showed the entire range over two lines at 130% font size. Correcting
+the amount retained focus and removed the error offline. No transaction
+was submitted in that trial. The disposable v2 signature verified. Linux
+build 8 is unsigned. These tests establish neither physical device behavior
+nor production readiness.

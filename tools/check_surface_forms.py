@@ -32,6 +32,11 @@ def main():
     args = parser.parse_args()
     journal = vars(args).pop("journal")
     python, ledger, binary, capture = (path.absolute() for path in vars(args).values())
+    if not (ledger / "site" / "index.html").is_file():
+        parser.error(
+            "Ledger needs its web client. Run hug build . --platform web "
+            "--output site in the Ledger copy before this check."
+        )
     capture.mkdir()
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         isolate(Path(d), stack, width=1320, height=930)
