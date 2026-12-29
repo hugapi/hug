@@ -138,12 +138,24 @@ class SurfaceTests(unittest.TestCase):
             dest = root / "dest"
             (dest / ".install-lock").mkdir(parents=True)
             (root / "bundle").mkdir()
+            (root / "bundle/.surface").write_text("org.example.demo\n1\n")
             exe = root / "bundle/demo"
             exe.write_text("version one")
             exe.chmod(0o700)
             shutil.copytree(root / "bundle", dest / "1")
             subprocess.run(["sh", script, dest], check=True, capture_output=True)
             self.assertEqual((dest / "current/demo").read_text(), "version one")
+            shutil.copytree(root / "bundle", dest / "2")
+            (dest / "2/.surface").write_text("org.example.demo\n2\n")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["sh", script, dest, "switch", "2"],
+                    check=False,
+                    capture_output=True,
+                ).returncode,
+                0,
+            )
+            self.assertEqual((dest / "current").readlink(), Path("1"))
             exe.write_text("replacement")
             self.assertNotEqual(
                 subprocess.run(

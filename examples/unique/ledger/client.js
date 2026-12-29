@@ -13,7 +13,9 @@ form.onsubmit = async (event) => {
     const item = await response.json();
     result.textContent = response.ok
       ? item.label + " · " + (item.cents / 100).toFixed(2)
-      : "Entry rejected";
+      : [400, 422].includes(response.status)
+        ? "Entry rejected"
+        : "Outcome unknown. Verify before retrying.";
   } catch {
     result.textContent = "No response";
   }

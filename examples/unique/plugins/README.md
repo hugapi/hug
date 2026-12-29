@@ -1,0 +1,37 @@
+# Install a journal stamp
+
+Build this directory with `python -m build --wheel -o WHEELS`. Install the
+result alongside the matching Hug wheel. From a fresh copy of the parent
+examples directory run `python "$ROOT/browser_tests/unique_plugin.py"`.
+The check renders the CLI fallback and authorized badge, builds a browser
+custom element through Python and the installed command, then exercises
+an independent HTML client against the same validation route.
+
+Declare an Extension with a unique name, targets, scalar schema, fallback,
+application trust and version 1. Use exact str, int, float or bool types.
+Call widget with public props to describe a custom element. Use a hyphenated
+tag. The document cannot select a module by path or grant access.
+
+- Web modules register the tag with customElements.define. The host assigns
+  a cloned props object before attachment. Use DOM text and scoped CSS.
+  Bind reviewed bytes via web.build with trusted_modules, or pass
+  `--trusted-widget ledger-stamp=stamp.js` to a web build whose document
+  declares the tag. Missing code displays fallback text.
+- Flutter takes a standalone Dart source exporting
+  `Widget render(Map<String, dynamic> props)`. Bind trusted_widgets to
+  distribution.build or use the same flag with a Dart file. From a fresh
+  empty directory run `python -I /path/to/plugins/native_trial.py` on Linux.
+  The runner selects flutter or a specific native target. Additional SDK
+  dependencies and third-party platform channels require host integration.
+- CLI and TUI hosts call render with target, public props, a bindings map
+  keyed by (name, target) and an explicit allowed set. See Orbit for a
+  curses widget. The renderer returns a value to the host.
+- ASGI and MCP hosts register their own route or tool. After authentication
+  and application authorization, call render with the corresponding target
+  and explicitly granted binding. A missing grant raises PermissionError.
+  Use the ordinary Hug response or tool contract for the result. No
+  automatic registration, user authorization or managed effect is implied.
+
+Scripts and compiled native extensions have the application's privileges.
+Review the actual package and its dependencies before granting either.
+These are local examples with synthetic data.

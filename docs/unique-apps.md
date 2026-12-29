@@ -1,37 +1,37 @@
 # No Two Hug Apps Look Alike
 
 Acceptance ledger for the managed-effects baseline e6624a64 and proposals
-9cf5db6. Every row starts open. A passing subset is recorded separately.
+9cf5db6. Reconciled through managed effects 7e31f7ce. Local Interaction and Renderer Extensions remain HOPE-9999 drafts.
 Use disposable profiles, fictional fixtures and isolated displays. Never
 activate a beta, publish a package or sign with personal keys.
 
 | Gate | Required observation | Evidence |
 | --- | --- | --- |
-| Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Open |
-| Pocket | Search, rich offline edits and restart on web and mobile | Open |
-| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Open |
-| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Open |
-| State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Open |
-| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Open |
-| Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | Open |
-| Ledger | Enter and chart transactions | Open |
-| Bloom | Browse plant photography and schedule reminders on phone | Open |
-| Dispatch | Nested commands, config, progress and automation | Open |
-| Ink | Responsive editorial typography, artwork and search metadata | Open |
-| Pulse | Live updates, disconnect and reconnect | Open |
-| Orbit | Keyboard workspace and custom terminal widget in PTY | Open |
-| Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | Open |
-| Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Open |
-| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Open |
+| Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Native keyboard coverage open. |
+| Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
+| Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The surface projection reads public scalar facts. Existing interfaces still have their own representations. |
+| Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Nested editing and native Studio support open. |
+| State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Derived values use built-in components. No general expression editor. |
+| Extensions | Installed third party, schemas, target, trust, fallback, Flutter, mobile, HTML, TUI, CLI, ASGI, MCP | Installed ledger-stamp wheel rendered on web, CLI and Linux Flutter. TUI ran in a PTY. ASGI and MCP binding denial tested in Python. Platform SDK plugin packaging open. |
+| Progression | Same function through generated form, labels, Studio, components, state, plugin, independent client | See the Ledger walkthrough. Installed browser, Studio, plugin and independent client checks ran separately. A continuous automated journey is open. |
+| Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
+| Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
+| Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
+| Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Search indexing unverified. |
+| Pulse | Live updates, disconnect and reconnect | Stopped and restarted the ASGI service. Live sampling resumed. |
+| Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. |
+| Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | See the platform matrix. Production distribution remains open. |
+| Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Installed CPython 3.11, wheel and sdist, paired Studio, Rust, Flutter, managed effects, six-interface and HOPE subsets exercised. See commands below. |
+| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Integration review requested changes. Regression coverage added. No approval claimed. |
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | — | — | — | — | Open |
-| Windows | — | — | — | — | Open |
-| macOS | — | — | — | — | Open |
-| Android | — | — | — | — | Open |
-| iOS | — | — | — | — | Open |
-| Web | — | — | — | — | Open |
+| Linux | Canvas, plugin | — | private prefix | virtual KWin | Flutter runtime, development OS, GTK supplied by host |
+| Windows | — | — | — | — | requires Windows toolchain |
+| macOS | — | — | — | — | requires macOS and Xcode |
+| Android | Canvas, Pocket, Bloom | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| iOS | — | — | — | — | requires macOS and Xcode |
+| Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
 
 A dash means unverified. Browser viewport emulation never counts as a phone
 install. Track clean-host CI separately from local commands.
@@ -56,7 +56,7 @@ build. From a copied example with the development wheel installed, use
 Use a disposable home and Android debug key. The build host needs a cached
 Flutter SDK, pub packages and native build tools. Launch the path in
 build.json. The tested mobile runner has no network handler or Python service.
-Only package local collections and text with this runner.
+Only package the supported local components with this runner.
 
 On an isolated AOSP 35 x86-64 emulator, a swipe moved the yellow card from
 x=40 to x=207 and it reopened at x=207 after force-stop. Pocket reopened
@@ -73,7 +73,7 @@ installation remain open.
 Use `hug build . --platform web --output NEW_DIRECTORY` for static files.
 For native Flutter, select linux, windows, macos, android or ios on an
 appropriate build host. Native supports text, headings, rows, columns, the
-board, notebook and extension fallback. Other nodes fail before compilation.
+board, notebook, bundled album and reviewed Dart widgets with text fallback. Other nodes fail before compilation.
 Use a cached Flutter 3.50.1 SDK, the host toolchain and an isolated HOME.
 The manual CI matrix builds Canvas, checks for output and never distributes
 it. It has not run on hosted runners. Offline pub resolution requires a
@@ -87,7 +87,7 @@ same directory. Launch "$HOME/MyCanvas/current/canvas". Roll back with
 `./install.sh "$HOME/MyCanvas" switch 1`. Keep applications in separate
 installation directories. Use only data-compatible builds. App files live
 under the user data directory, outside the installation. No migration
-or automatic updater is provided. The installer requires GNU utilities.
+or automatic updater is provided. The installer requires GNU utilities and flock. It compares the application ID and data version marker before switching. Use a fresh prefix for older experimental archives without markers.
 
 The Linux experiment built two numbered archives, installed both and
 switched back to 1. Each launch mapped the Flutter engine, had no Python
@@ -110,3 +110,86 @@ verify the certificate against the prior approved build before upgrade.
 The iOS runner uses --no-codesign. Device signing, notarization, Windows
 installer signing and deployment are unverified. Never put signing material
 in the project, output directory or build log.
+
+
+## Public authoring boundary
+
+See [Ledger](../examples/unique/ledger/README.md) and its
+[factory](../examples/unique/ledger/design.py). Call a component explicitly
+when generating a document. Its decorator returns the same function.
+Composition, slots and variants are Python calls and keyword arguments.
+Source inspection reads the original handler without evaluating it.
+The trusted design script runs separately. Review surface.json before
+sharing. Every string, photo, font, prop and fixture in the projection is
+public. Do not use production records. Blank optional fields are omitted.
+A string default stays private. The numeric hint comes from source facts.
+
+For a row or column root run `hug design --web surface.json` from its
+directory with the matching Studio wheel. Studio previews inert blocks,
+saves surface.style.json after diff review and warns if the base changed.
+Undo is session-local. Empty token fields inherit. Only a root layout
+override is supported. Regenerate the base, inspect the diff and rebuild
+into a new directory. Never run untrusted design scripts or plugin builds.
+
+Use six-digit hex for paper, ink, accent, darkPaper, darkInk, darkAccent,
+hover and focus. Check both foreground/background pairs. Use whole pixels
+for gap, breakpoint, radius and border. The web host also takes font,
+gradient, shadow and duration as constrained CSS values and honors reduced
+motion. Adjacent fontFile TTF and backgroundImage PNG/JPEG assets must be
+regular files up to four MiB. Native supports the palette, packaged TTF,
+gap and responsive breakpoint. It does not reproduce arbitrary CSS.
+
+Browser collections use local storage by origin, app name and stable key.
+Use a private profile and separate origin per app. Register persistence
+is opt-in and suitable only for a personal journal. A stale tab must copy
+edits before reloading. Concurrent write serialization needs Web Locks.
+Wait for save confirmation before closing. Offline installation caches the
+public shell only. The API stays online. A server failure can mean an
+unknown write outcome. Verify it before another attempt. This projection
+does not grant authorization or replace managed action confirmation.
+
+## Repeat the evidence
+
+Use a fresh environment with the built Hug and Studio wheels, Playwright
+Chromium, pexpect, Starlette and uvicorn. Set ROOT to the absolute source
+checkout. Use a new home-backed temporary directory and disposable profiles.
+
+```sh
+export TMPDIR="$HOME/.cache/hug-trials"
+mkdir -p "$TMPDIR"
+trial=$(mktemp -d)
+cp -R "$ROOT/examples/unique" "$trial/apps"
+cd "$trial/apps"
+for name in ledger pulse ink bloom; do
+  (cd "$name" && hug build . --platform web --output site) || exit 1
+done
+python -I "$ROOT/browser_tests/unique_workflows.py" "$trial/proof"
+python -I "$ROOT/browser_tests/unique_apps.py" . "$trial/offline"
+python -I "$ROOT/browser_tests/unique_studio.py" ledger/surface.json
+python "$ROOT/browser_tests/unique_failures.py"
+```
+
+The browser workflows use ports 8731–8734. Use another fresh copy for
+[plugin verification](../examples/unique/plugins/README.md). The second
+offline trial included stale-tab checks. Its four elapsed times were
+356, 202, 876 and 658 ms in the order above. These include automation
+and are observations, not performance budgets.
+
+Run `cargo test --locked --workspace`, `cargo test --locked --manifest-path designer/Cargo.toml`,
+`python -I -m unittest discover -s tests -p 'test_surface_documents.py'`,
+`python -IB tools/check_wheel.py DIST`, `python -I designer/tools/check_install.py PAIR`
+and `python tools/hope_index.py ../HOPE 966e223`. DIST holds the wheel and
+source distribution. PAIR holds the two wheels. The framework Flutter
+suite passed 344 with one skip. Studio passed 479 Flutter tests and built
+on Linux. These suites exercise the existing hosts. They do not substitute
+for the separate application trials.
+
+Blind screenshot reviews identified pocket editor duplication, card
+occlusion, unclear amount units, missing monitoring scale and care
+actions. The revised apps split reading from editing, raise selected cards,
+show USD, label the sample window and add a care action. Independent
+integration review identified private fields in builds, incorrect default
+submission, ambiguous failures and lost stale edits. The installed
+failure and offline scripts and document tests cover these cases.
+A full accessibility audit, clean OS testing, arbitrary Python bundling,
+platform installers outside Linux and unattended updates remain open.

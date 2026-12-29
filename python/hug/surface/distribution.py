@@ -178,6 +178,7 @@ def build(
     artifact = paths[0]
     if platform == "linux":
         (artifact / "icon.png").write_bytes(icon(model, 256))
+        (artifact / ".surface").write_text(model["appId"] + "\n1\n")
         script = (
             (assets / "install.sh")
             .read_text()

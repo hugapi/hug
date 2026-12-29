@@ -1,5 +1,7 @@
 # hug studio evidence
 
+The [surface trial](../docs/unique-apps.md) adds loopback web editing of root layouts and tokens. Installed-wheel tests cover idle connections, keyboard review, undo, reopen, source preservation and stale writes. Nested and native editing remain open.
+
 [Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
 production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
 

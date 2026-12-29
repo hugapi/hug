@@ -11,6 +11,10 @@ exec 9>.update-lock
 flock -n 9 || { echo "Installation busy" >&2; exit 1; }
 stage=$(mktemp -d "$root/.stage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
+test -f "$here/bundle/.surface"
+if test -L current; then
+  cmp -s "$here/bundle/.surface" current/.surface || { echo "Incompatible application or data version" >&2; exit 1; }
+fi
 case "${2-install}" in
 install)
   version=BUILD_NUMBER
@@ -29,6 +33,7 @@ switch)
   ;;
 *) echo "Use install or switch NUMBER" >&2; exit 2;;
 esac
+cmp -s "$here/bundle/.surface" "$version/.surface" || { echo "Incompatible application or data version" >&2; exit 1; }
 ln -s "$version" "$stage/next"
 mv -Tf "$stage/next" current
 printf '%s\n' "$root/current/APP_NAME"

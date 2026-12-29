@@ -1,5 +1,7 @@
 # Implementation status
 
+**Bespoke applications · partial, experimental.** The [acceptance matrix](docs/unique-apps.md) separates the eight local trials, independent review findings, simulated phones and unverified platforms. The two HOPE-9999 proposals are drafts.
+
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and
 draft HOPE are candidates for review. Approval remains in trusted Python.
