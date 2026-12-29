@@ -84,6 +84,7 @@ printf '%s\\n' "${COMPREPLY[@]}"
         self.assertFalse(any(suggest("deploy", "price", "--aws", "--profile", "--")))
         self.assertIn("tasks", suggest("ta"))
         self.assertIn("run", suggest("ru"))
+        self.assertIn("activity", suggest("tasks", "act"))
         self.assertIn("retry", suggest("tasks", "re"))
         self.assertIn("--service", suggest("worker", "--se"))
         self.assertIn("--follow", suggest("tasks", "logs", "--fo"))

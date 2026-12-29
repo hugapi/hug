@@ -198,6 +198,7 @@ def tasks(args):
         "action",
         choices=[
             "list",
+            "activity",
             "inspect",
             "result",
             "logs",
@@ -242,14 +243,14 @@ def tasks(args):
         if options.ui and (options.action != "list" or options.authorization_stdin):
             parser.error("Use --ui with a configured service and interactive stdin")
         command = options.action
-        if command != "list":
+        if command not in ("list", "activity"):
             command += " " + _remote_job(options.id)
         elif options.id is not None:
-            parser.error("List does not take a task ID")
+            parser.error(f"{command} does not take a task ID")
         while True:
             try:
                 action, job = dashboard_command(command)
-                if action != "list":
+                if job is not None:
                     command = action + " " + _remote_job(job)
                 text = _remote(options, "dashboard", command)
                 if type(text) is not str:
@@ -279,8 +280,14 @@ def tasks(args):
     queue = Queue(Path(options.project or ".") / ".hug-tasks/jobs.sqlite3")
     if options.ui:
         return dashboard(queue)
-    if options.action == "list":
-        print(json.dumps(queue.list()))
+    if options.action in ("list", "activity"):
+        if options.id is not None:
+            parser.error(f"{options.action} does not take a task ID")
+        print(
+            json.dumps(
+                queue.activity() if options.action == "activity" else queue.list()
+            )
+        )
         return
     job = options.id
     row = queue.get(job)
@@ -317,14 +324,10 @@ def tasks(args):
 def dashboard(queue):
     """Keyboard-operated local view. Never expose payloads on refresh."""
     while True:
-        jobs = queue.list()
+        jobs = queue.activity()
         print(" #  Task                State         Attempt  Progress  ID")
         for index, job in enumerate(jobs, 1):
-            events = queue.events(job["id"])
-            value = next(
-                (e["fraction"] for e in reversed(events) if e["kind"] == "progress"),
-                None,
-            )
+            value = job["fraction"]
             percent = "—" if value is None else f"{value:.0%}"
             print(
                 f"{index:2}  {job['name']:18}  {job['state']:12}  {job['attempt']:7}  {percent:8}  {job['id']}"

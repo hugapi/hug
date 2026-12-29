@@ -118,6 +118,13 @@ def dashboard(command:str,*,_actor)->str:
                 self.assertEqual(
                     client.post("/dashboard", command="result " + self.job).data, "3"
                 )
+                activity = observer.post("/dashboard", command="activity").data
+                self.assertIn(self.job + " · progress 100%", activity)
+                self.assertNotIn("private", activity)
+                local = json.loads(self.run_process("hug", "tasks", "activity"))
+                self.assertEqual(
+                    next(row["fraction"] for row in local if row["id"] == self.job), 1
+                )
                 history = client.post("/dashboard", command="logs " + self.job).data
                 self.assertIn("progress 100%", history)
                 self.assertNotIn("private", history)
@@ -149,5 +156,6 @@ def dashboard(command:str,*,_actor)->str:
                 self.assertFalse(result.isError, result)
                 return result.structuredContent["result"]
 
+            self.assertIn(self.job + " · progress —", await call("activity"))
             self.assertIn("fetch · done", await call("dependencies " + self.job))
             self.assertEqual(await call("resume " + self.job), "Resume queued")

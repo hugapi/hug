@@ -344,6 +344,26 @@ class Queue:
                 )
             ]
 
+    def activity(self):
+        """Read job state and last reported progress together, without replaying history."""
+        # A running event starts each attempt with a NULL fraction. A retry
+        # waiting in the queue has no new attempt and must not inherit progress.
+        with self.transaction(read=True) as db:
+            return [
+                dict(row)
+                for row in db.execute("""
+                    SELECT id, name, state, attempt,
+                           CASE WHEN state NOT IN ('queued', 'blocked') THEN (
+                               SELECT fraction FROM events
+                                WHERE job = jobs.id AND kind IN (
+                                    'running', 'progress', 'queued', 'manual_retry', 'blocked'
+                                )
+                                ORDER BY rowid DESC LIMIT 1
+                           ) END AS fraction
+                      FROM jobs ORDER BY rowid
+                """)
+            ]
+
     def event(self, db, job, kind, fraction=None):
         db.execute(
             "insert into events values(?,?,?,?)", (job, time.time(), kind, fraction)

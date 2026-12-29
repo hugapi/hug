@@ -144,8 +144,8 @@ In an async adapter use `await asyncio.to_thread(controls.run, actor, job)`.
 ## Share a dashboard across local clients
 
 Use `controls.dashboard(actor, command)` as a text view in an ordinary
-Hug function. Bind the actor from a trusted session. The input is either
-`list` or an action and a full ID. Row numbers are local to a terminal
+Hug function. Bind the actor from a trusted session. The input is
+`list`, `activity` or an action and a full ID. Row numbers are local to a terminal
 refresh and may change. Use `inspect`, `logs`, `dependencies`, `schedule`
 or `result` for inspection and `cancel`, `retry` or `resume` for changes.
 Logs contain UTC timestamps, event kinds and fractions. The result needs
@@ -201,6 +201,34 @@ open `hug tui overview.py` for a compact summary or
 `hug web --flutter --no-open overview.py` for a headed list. Reopen to
 refresh. Native Studio's F8 dialog explains the installed task plan tool
 without executing it. The panel does not read the job database.
+
+## Watch a running workflow
+
+From the same private dashboard directory, open one of these views.
+
+```sh
+hug tui live.py
+hug web --no-open live.py
+hug web --html --no-open live.py
+hug ui --flutter live.py
+```
+
+The [observer page](examples/dashboard/live.py) refreshes a table every
+second while visible. It shows task names, states, attempts and reported
+progress. A dash means the current attempt has no report. Use the state
+to decide whether a task finished. Retrying clears the displayed fraction
+and preserves the old events in logs. Fast changes between reads may only
+appear in logs. Closing the view leaves the worker alone.
+
+`queue.activity()` and `hug tasks activity` return a local snapshot with
+job IDs. For other callers, `controls.activity(actor)` requires list,
+inspect and events permission for each row on every read. Use the
+`activity` dashboard command through an authorized service, for example
+`hug tasks --service refresh activity --authorization-stdin`. The example
+observer rereads scope.json on each refresh. A missing or malformed scope
+shows no jobs. Revocation affects future reads and cannot recall data a
+client already received. The observer does not send progress messages,
+inputs, results or checkpoints to the table.
 
 ## Optional SQS wakeups
 

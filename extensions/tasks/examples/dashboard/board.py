@@ -8,7 +8,15 @@ from hug_tasks import Controls, Queue
 
 def _controls():
     directory = Path(__file__).resolve().parent / ".hug-tasks"
-    allowed = set(json.loads((directory / "scope.json").read_text()))
+    try:
+        scope = json.loads((directory / "scope.json").read_text())
+    except (OSError, ValueError, RecursionError):
+        scope = []
+    allowed = (
+        set(scope)
+        if isinstance(scope, list) and all(isinstance(job, str) for job in scope)
+        else set()
+    )
     return Controls(
         Queue(directory / "jobs.sqlite3"),
         authorize=lambda actor, action, job: (
@@ -27,5 +35,5 @@ def _controls():
 
 
 def board(command: str) -> str:
-    """Enter list or inspect, logs, dependencies, schedule, result, retry, resume or cancel with an ID."""
+    """Enter list, activity or inspect, logs, dependencies, schedule, result, retry, resume or cancel with an ID."""
     return _controls().dashboard("operator", command)

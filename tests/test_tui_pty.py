@@ -94,6 +94,43 @@ def summary():
     @unittest.skipUnless(
         importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
     )
+    def test_task_live_progress(self):
+        source = Path(__file__).resolve().parents[1] / "extensions/tasks"
+        files = {
+            name: (source / "examples/dashboard" / name).read_text()
+            for name in ("board.py", "live.py", "pyproject.toml")
+        }
+        with self.launch("live.py", files=files):
+            self.expect("No entries on this page.")
+            with subprocess.Popen(
+                [sys.executable, "-I", source / "tests/activity_worker.py"],
+                cwd=self.project,
+                stdin=subprocess.PIPE,
+                text=True,
+            ) as worker:
+                try:
+                    self.expect("partition")
+                    self.expect("27%")
+                    worker.stdin.write("\n")
+                    worker.stdin.flush()
+                    self.expect("63")
+                    scope = self.project / ".hug-tasks/scope.json"
+                    allowed = scope.read_bytes()
+                    scope.unlink()
+                    self.expect("No entries on this page.")
+                    worker.stdin.write("\n")
+                    worker.stdin.flush()
+                    self.assertEqual(worker.wait(timeout=8), 0)
+                    scope.write_bytes(allowed)
+                    self.expect("100%")
+                finally:
+                    if worker.poll() is None:
+                        worker.kill()
+            self.send("q")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("hug_tasks"), "requires installed hug-tasks"
+    )
     def test_task_board(self):
         sample = (
             Path(__file__).resolve().parents[1] / "extensions/tasks/examples/dashboard"

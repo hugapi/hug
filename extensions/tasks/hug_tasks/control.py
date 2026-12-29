@@ -10,6 +10,8 @@ def dashboard_command(command):
     words = command.split()
     if not words or words == ["list"]:
         return "list", None
+    if words == ["activity"]:
+        return "activity", None
     if len(words) != 2 or words[0] not in {
         "inspect",
         "logs",
@@ -21,7 +23,7 @@ def dashboard_command(command):
         "resume",
     }:
         raise ValueError(
-            "Use list or inspect, logs, result, dependencies, schedule, cancel, retry or resume followed by a job ID"
+            "Use list, activity or inspect, logs, result, dependencies, schedule, cancel, retry or resume followed by a job ID"
         )
     return tuple(words)
 
@@ -39,6 +41,17 @@ class Controls:
             for job in self.queue.list()
             if self.authorize(actor, "list", job["id"]) is True
             and self.authorize(actor, "inspect", job["id"]) is True
+        ]
+
+    def activity(self, actor):
+        """Only show jobs whose identity, status and progress may all be read."""
+        return [
+            job
+            for job in self.queue.activity()
+            if all(
+                self.authorize(actor, action, job["id"]) is True
+                for action in ("list", "inspect", "events")
+            )
         ]
 
     def run(self, actor, job: str) -> bool:
@@ -97,6 +110,13 @@ class Controls:
         action, job = dashboard_command(command)
         if action == "list":
             return self._rows(self.list(actor)) or "No visible jobs"
+        if action == "activity":
+            rows = []
+            for row in self.activity(actor):
+                fraction = row["fraction"]
+                progress = "—" if fraction is None else f"{fraction:.0%}"
+                rows.append(f"{self._rows([row])} · progress {progress}")
+            return "\n".join(rows) or "No visible jobs"
         value = self.request(actor, "events" if action == "logs" else action, job)
         if action == "inspect":
             return self._rows([value])

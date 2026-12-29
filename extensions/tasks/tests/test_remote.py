@@ -271,6 +271,10 @@ class NamedService(unittest.TestCase):
                 ):
                     if time.monotonic() > end:
                         self.fail("Live progress unavailable")
+                activity = self.call("tasks", "activity", actor="synthetic-reader")
+                self.assertIn(self.slow + " · progress 25%", activity)
+                self.assertNotIn(self.hidden, activity)
+                self.assertNotIn("private", activity)
                 self.call(
                     "tasks",
                     "cancel",

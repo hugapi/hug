@@ -80,6 +80,7 @@
         "positional": [
           [
             "list",
+            "activity",
             "inspect",
             "result",
             "logs",
