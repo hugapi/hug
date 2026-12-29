@@ -1,0 +1,139 @@
+# Use Hug APIs with an asyncio ASGI client
+
+Use `hug.asgi.Application` when a trusted local ASGI host or test needs an
+existing Hug API. It runs the same Rust router as `hug.TestClient`. A normal
+Hug installation needs no ASGI packages. The example client uses
+`httpx==0.28.1` and `asgi-lifespan==2.1.0`.
+
+Save this as `stock.py`.
+
+```python
+import hug
+from hug.asgi import Application
+
+routes = hug.Group()
+
+
+@routes.get("/items/{sku}")
+def stock(sku: int):
+    return {"sku": sku, "quantity": 2}
+
+
+api = Application(routes, host="testserver")
+
+
+async def app(scope, receive, send):
+    # Ordinary ASGI middleware. Forward lifespan events unchanged.
+    async def mark(message):
+        if message["type"] == "http.response.start":
+            message = dict(message, headers=[*message["headers"], (b"x-shop", b"demo")])
+        await send(message)
+
+    await api(scope, receive, mark)
+```
+
+Run this beside it. HTTPX doesn't drive startup or shutdown on its own.
+
+```python
+import asyncio
+
+import httpx
+from asgi_lifespan import LifespanManager
+from stock import app
+
+
+async def check():
+    async with LifespanManager(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        response = await client.get("/items/7")
+        assert response.json() == {"sku": 7, "quantity": 2}
+        assert response.headers["x-shop"] == "demo"
+        assert (await client.get("/items/bad")).status_code == 400
+
+
+asyncio.run(check())
+```
+
+## Choose the boundary
+
+Pass a group or an imported trusted module with explicit API registrations.
+A module runs its own `@hug.lifespan` hooks. A group only starts providers
+required by its routes. CLI registrations stay private. Pages, UI and
+stream registrations fail startup. Select a smaller group to leave them out.
+No foreign routes, automatic discovery, OpenAPI endpoint or foreign
+dependency injection are added. Other ASGI applications must manage their
+own lifespans, policies, schemas and errors. Run this bridge at the root
+with an empty `root_path`. Prefix mounts are unsupported.
+
+Use one instance per asyncio loop and lifespan. Wait for startup, drain
+requests and sockets, then send shutdown. HTTP outside that lifetime gets
+503. The bridge serializes native calls on one dedicated worker thread.
+Async Hug handlers use the native client's separate asyncio loop. Keep
+ASGI loop objects and request context variables out of handlers. Use Hug
+providers for authorization and Hug return annotations for public projection.
+
+Configure the exact Host including any port. Use local HTTP and WS only.
+Exactly one Host and at most one matching HTTP Origin are accepted.
+The bridge translates those fields to the fixture's local authority after
+checking them. Routes binding either as input fail startup. Forwarded
+headers never select the authority. Configure the host server's own network,
+message and connection limits. This adapter does not terminate TLS or
+support proxy or public deployment. Middleware can see private headers and
+rewrite requests, so use only trusted middleware.
+
+* Up to 16 active exchanges and eight outstanding native calls. Excess HTTP
+  work gets 503. A cancelled queued call is cancelled where possible. A
+  running native call can still finish and commit. Never retry writes blindly.
+* ASCII headers up to 100 fields and 16 KiB combined, target up to 8 KiB.
+  The bridge buffers up to 64 KiB in 1,024 request events within ten seconds.
+  An early disconnect stops dispatch. Native responses are buffered up to
+  16 MiB. Use the native server for streaming. Set handler deadlines separately.
+* Provider cleanup finishes before the ASGI response. Shutdown queues
+  resource cleanup behind outstanding native calls.
+
+## Opt into post-response work and WebSockets
+
+Replace the `api` assignment in the first example with this code.
+
+```python
+completed = []
+
+
+async def record(scope, status):
+    if scope["method"] == "GET":
+        completed.append(status)
+
+
+async def connect(scope):
+    # Fictional credential for this example only. Check each connection.
+    tokens = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
+    if tokens != [b"Bearer demo"]:
+        return None
+
+    async def reply(text):
+        return "pong" if text == "ping" else None
+
+    return reply
+
+
+api = Application(
+    routes, host="testserver", after_response=record, websockets={"/ping": connect}
+)
+```
+
+The optional async callback runs once after the final successful 2xx body
+send returns. It remains part of the ASGI request with a five-second
+cooperative timeout. Exceptions reach the ASGI host after the response has
+been sent. Cancellation, send failure or process exit may prevent completion.
+There is no retry, detached worker or durable queue. Keep this callback
+short, avoid retaining the scope and use a durable outbox for required work.
+
+Only exact, explicitly mapped WebSocket paths can connect. Return `None`
+to deny before acceptance or an async text handler to accept. Returning
+`None` from that handler closes normally. The application owns permission,
+message validation and every byte of the reply. No HTTP providers, public
+projection or schema apply to this separate protocol. Each connection has
+a 60-second cooperative deadline and 64 incoming messages, with 4 KiB of
+UTF-8 per input or reply. Binary messages close with 1003 and oversized
+input with 1009. Handler errors close with 1011 and propagate to the host.

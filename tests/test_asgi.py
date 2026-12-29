@@ -1,0 +1,350 @@
+"""Installed-wheel ASGI contracts, with optional third-party clients."""
+
+import asyncio
+import threading
+import unittest
+from dataclasses import dataclass
+from importlib.util import find_spec
+from types import ModuleType
+
+import hug
+from hug.asgi import Application
+
+HOST = (b"host", b"testserver")
+
+
+@dataclass
+class Item:
+    sku: int
+    _secret: str
+
+
+def api(events):
+    app = hug.Group()
+
+    def identify(request):
+        if request.authorization != "Bearer demo":
+            raise PermissionError
+        return "private"
+
+    @app.post("/items/{sku}", status=201, provide={"_actor": identify})
+    async def stock(sku: int, count: int, *, _actor) -> Item:
+        events.append((sku, count))
+        return hug.Response(
+            Item(sku, _actor), status=201, headers={"Location": f"/items/{sku}"}
+        )
+
+    @app.get("/hello")
+    def hello(name: str = "World"):
+        events.append(name)
+        return name
+
+    @app.cli("hidden")
+    def hidden():
+        raise AssertionError("CLI invoked")
+
+    return app
+
+
+async def exchange(app, scope, *messages, sent=None):
+    messages = iter(messages)
+    output = [] if sent is None else sent
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        output.append(message)
+
+    await app(scope, receive, send)
+    return output
+
+
+def http(app, *messages, path="/hello", headers=(HOST,), **extra):
+    scope = {"type": "http", "method": "GET", "path": path, "headers": headers, **extra}
+    return exchange(app, scope, *messages or ({"type": "http.request"},))
+
+
+class Bridge(unittest.IsolatedAsyncioTestCase):
+    async def start(self, app):
+        incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+        task = asyncio.create_task(
+            app({"type": "lifespan"}, incoming.get, outgoing.put)
+        )
+        await incoming.put({"type": "lifespan.startup"})
+        self.assertEqual(
+            await asyncio.wait_for(outgoing.get(), 5),
+            {"type": "lifespan.startup.complete"},
+        )
+
+        async def stop():
+            await incoming.put({"type": "lifespan.shutdown"})
+            await asyncio.wait_for(task, 5)
+            self.assertEqual(
+                outgoing.get_nowait(), {"type": "lifespan.shutdown.complete"}
+            )
+
+        self.addAsyncCleanup(stop)
+
+    async def test_limits_and_disconnect_precede_dispatch(self):
+        events = []
+        app = Application(api(events), host="testserver")
+        self.assertEqual((await http(app))[0]["status"], 503)
+        await self.start(app)
+        for fields, expected in [
+            ({"headers": []}, 403),
+            ({"headers": [HOST, HOST]}, 403),
+            ({"headers": [HOST, (b"origin", b"http://elsewhere")]}, 403),
+            ({"headers": [HOST, (b"x-data", b"x" * 16384)]}, 400),
+            ({"scheme": "https"}, 403),
+            ({"path": "//hello"}, 400),
+            ({"raw_path": b"/other"}, 400),
+            ({"root_path": "/prefix"}, 400),
+            ({"query_string": b"a" * 8192}, 414),
+            ({"path": "/hidden"}, 404),
+            ({"method": "HEAD"}, 405),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual((await http(app, **fields))[0]["status"], expected)
+        chunk = {"type": "http.request", "body": b"x" * 32769, "more_body": True}
+        self.assertEqual((await http(app, chunk, chunk))[0]["status"], 413)
+        self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
+        self.assertEqual(events, [])
+
+    async def test_cancel_queued_request_and_drain_running_call(self):
+        events = []
+        group = api(events)
+        started, release = threading.Event(), threading.Event()
+
+        @group.get("/slow")
+        def slow():
+            started.set()
+            release.wait(5)
+            events.append("finished")
+            return "ok"
+
+        app = Application(group, host="testserver")
+        await self.start(app)
+        running = asyncio.create_task(http(app, path="/slow"))
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 3))
+            queued = [asyncio.create_task(http(app)) for _ in range(7)]
+            await asyncio.sleep(0)
+            self.assertEqual((await http(app))[0]["status"], 503)
+            for task in [running, *queued]:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        finally:
+            release.set()
+        self.assertEqual((await http(app))[0]["status"], 200)
+        self.assertEqual(events, ["finished", "World"])
+
+    async def test_chunked_body_and_repeated_authorization(self):
+        events = []
+        app = Application(api(events), host="testserver")
+        await self.start(app)
+        auth = (b"authorization", b"Bearer demo")
+        fields = [HOST, (b"content-type", b"application/json"), auth]
+        for headers, expected in [(fields + [auth], 400), (fields, 201)]:
+            result = await http(
+                app,
+                {"type": "http.request", "body": b'{"count":', "more_body": True},
+                {"type": "http.request", "body": b"42}"},
+                method="POST",
+                path="/items/7",
+                headers=headers,
+            )
+            self.assertEqual(result[0]["status"], expected)
+        self.assertEqual(events, [(7, 42)])
+
+    async def test_post_response_failure_is_observable_without_replay(self):
+        sent = []
+
+        async def after(scope, status):
+            self.assertEqual(scope["path"], "/hello")
+            self.assertEqual(status, 200)
+            self.assertEqual(sent[-1]["type"], "http.response.body")
+            raise RuntimeError("outbox offline")
+
+        events = []
+        app = Application(api(events), host="testserver", after_response=after)
+        await self.start(app)
+        scope = {"type": "http", "method": "GET", "path": "/hello", "headers": [HOST]}
+        with self.assertRaisesRegex(RuntimeError, "outbox offline"):
+            await exchange(app, scope, {"type": "http.request"}, sent=sent)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(events, ["World"])
+        self.assertEqual((await http(app, path="/other"))[0]["status"], 404)
+
+    async def test_lifespan_failure_and_unsupported_registrations(self):
+        group = hug.Group()
+
+        @group.stream("/events")
+        def events():
+            yield "no"
+
+        reserved = hug.Group()
+
+        @reserved.get("/host", inputs={"host": ("header", "Host")})
+        def host(host: str):
+            return host
+
+        async def fail():
+            raise ValueError("private")
+            yield
+
+        async def cleanup():
+            yield
+            raise ValueError("private")
+
+        for target, phase in [
+            (group, "startup"),
+            (reserved, "startup"),
+            (api([]), "startup"),
+            (api([]), "shutdown"),
+        ]:
+            target.__hug_lifespans__ = (
+                [fail if phase == "startup" else cleanup]
+                if target not in (group, reserved)
+                else []
+            )
+            output = await exchange(
+                Application(target, host="testserver"),
+                {"type": "lifespan"},
+                {"type": "lifespan.startup"},
+                {"type": "lifespan.shutdown"},
+            )
+            self.assertEqual(output[-1]["type"], f"lifespan.{phase}.failed")
+            self.assertNotIn("private", str(output))
+
+    async def test_websocket_limits_and_denial(self):
+        events = []
+
+        async def connect(scope):
+            async def handle(text):
+                events.append(text)
+                return text
+
+            return handle
+
+        app = Application(api([]), host="testserver", websockets={"/echo": connect})
+        await self.start(app)
+        for path, data, code in [
+            ("/hello", {"text": "skip"}, 1008),
+            ("/echo", {"bytes": b"bytes"}, 1003),
+            ("/echo", {"text": "é" * 2049}, 1009),
+        ]:
+            output = await exchange(
+                app,
+                {"type": "websocket", "path": path, "headers": [HOST]},
+                {"type": "websocket.connect"},
+                {"type": "websocket.receive", **data},
+            )
+            self.assertEqual(output[-1], {"type": "websocket.close", "code": code})
+        self.assertEqual(events, [])
+        output = await exchange(
+            app,
+            {"type": "websocket", "path": "/echo", "headers": [HOST]},
+            {"type": "websocket.connect"},
+            *[{"type": "websocket.receive", "text": "ping"}] * 65,
+        )
+        self.assertEqual(events, ["ping"] * 64)
+        self.assertEqual(output[-1], {"type": "websocket.close", "code": 1000})
+
+    @unittest.skipUnless(
+        find_spec("httpx") and find_spec("asgi_lifespan"),
+        "requires HTTPX and asgi-lifespan",
+    )
+    async def test_httpx_lifespan_middleware_and_projection(self):
+        import httpx
+        from asgi_lifespan import LifespanManager
+
+        events = []
+        target = ModuleType("stock")
+        target.__file__ = "stock.py"
+        target.routes = api(events)
+        target.events = events
+        exec(  # noqa: S102 - fixed application
+            """import hug
+hug.mount(routes)
+@hug.lifespan
+async def live():
+    events.append("open")
+    yield
+    events.append("close")
+""",
+            vars(target),
+        )
+
+        async def after(scope, status):
+            events.append((scope["path"], status))
+
+        app = Application(target, host="testserver", after_response=after)
+
+        async def middleware(scope, receive, send):
+            async def marked(message):
+                if message["type"] == "http.response.start":
+                    message["headers"] = [*message["headers"], (b"x-mark", b"ok")]
+                await send(message)
+
+            await app(scope, receive, marked)
+
+        async with (
+            LifespanManager(middleware),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=middleware),
+                base_url="http://testserver",
+            ) as client,
+        ):
+            path = "/items/5"
+            denied = await client.post(path, json={"count": 3})
+            self.assertEqual(denied.status_code, 403)
+            client.headers.update(
+                {"authorization": "Bearer demo", "origin": "http://testserver"}
+            )
+            invalid = await client.post(path, json={"count": "bad"})
+            self.assertEqual(invalid.status_code, 400)
+            saved = await client.post(path, json={"count": 3})
+            self.assertEqual(saved.status_code, 201)
+            self.assertEqual(saved.headers["location"], path)
+            self.assertEqual(saved.headers["x-mark"], "ok")
+            self.assertEqual(saved.json(), {"sku": 5})
+            self.assertEqual(
+                (await client.get("/hello", params={"name": "Zoë"})).json(), "Zoë"
+            )
+        self.assertEqual(
+            events, ["open", (5, 3), (path, 201), "Zoë", ("/hello", 200), "close"]
+        )
+
+
+@unittest.skipUnless(
+    find_spec("starlette") and find_spec("httpx"), "requires starlette and HTTPX"
+)
+class SocketClient(unittest.TestCase):
+    def test_websocket_handshake(self):
+        from starlette.testclient import TestClient
+        from starlette.websockets import WebSocketDisconnect
+
+        async def connect(scope):
+            if (b"authorization", b"Bearer demo") not in scope["headers"]:
+                return None
+
+            async def echo(text):
+                return text.upper()
+
+            return echo
+
+        with TestClient(
+            Application(api([]), host="testserver", websockets={"/echo": connect})
+        ) as client:
+            with (
+                self.assertRaises(WebSocketDisconnect),
+                client.websocket_connect("/echo"),
+            ):
+                self.fail("accepted without permission")
+            with client.websocket_connect(
+                "/echo", headers={"Authorization": "Bearer demo"}
+            ) as socket:
+                socket.send_text("hello")
+                self.assertEqual(socket.receive_text(), "HELLO")

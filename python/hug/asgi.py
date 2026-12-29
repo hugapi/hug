@@ -1,0 +1,277 @@
+"""Optional, buffered asyncio ASGI adapter for explicitly registered APIs."""
+
+import asyncio
+import re
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, unquote
+
+from ._client import TestClient
+from ._registry import _HTTP, bindings
+
+
+async def _reply(send, status, headers=(), body=b""):
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
+
+
+def _target(scope):
+    path = scope["path"]
+    raw = scope.get("raw_path")
+    if any(
+        len(value) > 8192
+        for value in (path, raw or b"", scope.get("query_string", b""))
+    ):
+        return None
+    target = quote(path, safe="/") if raw is None else raw.decode("ascii")
+    query = scope.get("query_string", b"").decode("ascii")
+    if (
+        not path.startswith("/")
+        or path.startswith("//")
+        or not target.startswith("/")
+        or not re.fullmatch(r"[!-~]+", target + query)
+        or "?" in target
+        or "#" in target + query
+        or unquote(target, errors="strict") != path
+        or scope.get("root_path")
+    ):
+        raise ValueError("Expected an unmounted local path.")
+    return target + ("?" + query if query else "")
+
+
+class Application:
+    """Serve one Hug module or group per asyncio lifespan, behind an exact host."""
+
+    def __init__(self, app, *, host: str, websockets=None, after_response=None):
+        if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]{1,5})?", host):
+            raise ValueError("Supply a host name with optional port, without a scheme.")
+        self._host = host.lower().encode("ascii")
+        self._app = app
+        self._sockets = dict(websockets or {})
+        for path, connect in self._sockets.items():
+            if (
+                not path.startswith("/")
+                or path.startswith("//")
+                or not callable(connect)
+            ):
+                raise ValueError("Map explicit WebSocket paths to connect functions.")
+        if after_response is not None and not callable(after_response):
+            raise TypeError("Supply an async after_response callback.")
+        self._after = after_response
+        self._pool = None
+        self._ready = False
+        self._pending = set()
+        self._active = 0
+
+    async def _lifespan(self, receive, send):
+        if (await receive())["type"] != "lifespan.startup" or self._pool is not None:
+            raise RuntimeError("Expected one ASGI lifespan per application.")
+        loop = asyncio.get_running_loop()
+        for route in bindings(self._app):
+            if route.kind == "cli":
+                continue
+            if route.kind not in _HTTP or any(
+                source == "header" and key.lower() in ("host", "origin")
+                for source, key in route.inputs.values()
+            ):
+                await send(
+                    {
+                        "type": "lifespan.startup.failed",
+                        "message": "Select HTTP API routes without Host or Origin parameters.",
+                    }
+                )
+                return
+        self._pool = ThreadPoolExecutor(max_workers=1)
+        self._client = TestClient(self._app)
+        try:
+            try:
+                await loop.run_in_executor(self._pool, self._client.__enter__)
+            except Exception:  # noqa: BLE001 - keep resource details private
+                await send(
+                    {
+                        "type": "lifespan.startup.failed",
+                        "message": "Hug API startup failed.",
+                    }
+                )
+                return
+            self._ready = True
+            await send({"type": "lifespan.startup.complete"})
+            if (await receive())["type"] != "lifespan.shutdown":
+                raise RuntimeError("Expected ASGI shutdown.")
+        finally:
+            self._ready = False
+            # Queue cleanup behind any native request still in flight, on
+            # the same thread that opened the application resources.
+            try:
+                await loop.run_in_executor(self._pool, self._client.close)
+                closed = True
+            except Exception:  # noqa: BLE001 - keep resource details private
+                closed = False
+            finally:
+                self._pool.shutdown(wait=False)
+                self._pool = None
+        if closed:
+            await send({"type": "lifespan.shutdown.complete"})
+        else:
+            await send(
+                {
+                    "type": "lifespan.shutdown.failed",
+                    "message": "Hug API cleanup failed.",
+                }
+            )
+
+    def _headers(self, scope):
+        hosts, origins, pairs = [], [], []
+        size = 0
+        for index, (name, value) in enumerate(scope.get("headers", ())):
+            size += len(name) + len(value)
+            if index >= 100 or size > 16384:
+                raise ValueError("Too many headers.")
+            name = name.lower()
+            if name == b"host":
+                hosts.append(value.lower())
+            elif name == b"origin":
+                origins.append(value.lower())
+            else:
+                pairs.append((name.decode("ascii"), value.decode("ascii")))
+        if hosts != [self._host] or origins and origins != [b"http://" + self._host]:
+            raise PermissionError
+        # The native in-process transport uses a fixed local authority.
+        # Only translate after checking both external values above.
+        if origins:
+            pairs.append(("origin", "http://127.0.0.1:0"))
+        return pairs
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind == "lifespan":
+            return await self._lifespan(receive, send)
+        if kind not in ("http", "websocket"):
+            raise ValueError("Unsupported ASGI scope.")
+        socket = kind == "websocket"
+        if socket and (await receive())["type"] != "websocket.connect":
+            return
+        try:
+            scheme = "ws" if socket else "http"
+            if scope.get("scheme", scheme) != scheme:
+                raise PermissionError
+            headers = self._headers(scope)
+            target = _target(scope)
+            if target is None or len(target) > 8192:
+                status = 414
+            elif not self._ready or self._active >= 16:
+                status = 503
+            else:
+                status = None
+        except ValueError:
+            status = 400
+        except PermissionError:
+            status = 403
+        if status:
+            if socket:
+                return await send({"type": "websocket.close", "code": 1008})
+            return await _reply(send, status)
+        self._active += 1
+        try:
+            if socket:
+                await self._websocket(scope, receive, send)
+            else:
+                await self._http(scope, receive, send, target, headers)
+        finally:
+            self._active -= 1
+
+    async def _http(self, scope, receive, send, target, headers):
+        body = bytearray()
+        deadline = asyncio.get_running_loop().time() + 10
+        for _ in range(1024):
+            try:
+                async with asyncio.timeout_at(deadline):
+                    event = await receive()
+            except TimeoutError:
+                return await _reply(send, 408)
+            if event["type"] == "http.disconnect":
+                return
+            if event["type"] != "http.request":
+                return await _reply(send, 400)
+            chunk = event.get("body", b"")
+            if len(body) + len(chunk) > 65536:
+                return await _reply(send, 413)
+            body.extend(chunk)
+            if not event.get("more_body"):
+                break
+        else:
+            return await _reply(send, 413)
+        if not self._ready or len(self._pending) >= 8:
+            return await _reply(send, 503)
+        method = scope["method"]
+        if not re.fullmatch("[A-Z]+", method):
+            return await _reply(send, 400)
+        request = self._pool.submit(
+            self._client.request, method, target, headers=headers, content=bytes(body)
+        )
+        future = asyncio.wrap_future(request)
+        self._pending.add(future)
+        future.add_done_callback(self._pending.discard)
+        try:
+            response = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            # Skip queued calls. Running callbacks cannot be interrupted.
+            request.cancel()
+            future.add_done_callback(_observe)
+            raise
+        except ValueError:
+            return await _reply(send, 400)
+        except OSError:
+            return await _reply(send, 500)
+        fields = [
+            (k.lower().encode("ascii"), v.encode("latin1"))
+            for k, v in response.headers.raw_items()
+        ]
+        await _reply(send, response.status_code, fields, response.content)
+        if self._after and 200 <= response.status_code < 300:
+            async with asyncio.timeout(5):
+                await self._after(scope, response.status_code)
+
+    async def _websocket(self, scope, receive, send):
+        connect = self._sockets.get(scope["path"])
+        code = 1008
+        try:
+            async with asyncio.timeout(60):
+                handle = await connect(scope) if connect else None
+                if handle is not None:
+                    await send({"type": "websocket.accept"})
+                    code = await _messages(handle, receive, send)
+        except TimeoutError:
+            code = 1001
+        except Exception:
+            await send({"type": "websocket.close", "code": 1011})
+            raise
+        if code:
+            await send({"type": "websocket.close", "code": code})
+
+
+def _observe(future):
+    if not future.cancelled():
+        future.exception()
+
+
+async def _messages(handle, receive, send):
+    for _ in range(64):
+        event = await receive()
+        if event["type"] == "websocket.disconnect":
+            return None
+        text = event.get("text")
+        if event["type"] != "websocket.receive" or not isinstance(text, str):
+            return 1003
+        if len(text) > 4096 or len(text.encode()) > 4096:
+            return 1009
+        reply = await handle(text)
+        if reply is None:
+            break
+        if (
+            not isinstance(reply, str)
+            or len(reply) > 4096
+            or len(reply.encode()) > 4096
+        ):
+            return 1011
+        await send({"type": "websocket.send", "text": reply})
+    return 1000
