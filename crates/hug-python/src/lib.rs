@@ -803,6 +803,14 @@ fn command_result(
     }
 }
 
+// Use the same stream as the handler so buffered Python output is flushed
+// in order and a closed reader is handled before interpreter shutdown.
+fn print_command(py: Python<'_>, code: u8, text: String) -> PyResult<u8> {
+    py.import("hug._worker")?
+        .call_method1("_print_command", (py.None(), code, text))?
+        .extract()
+}
+
 #[pyfunction]
 fn execute(
     py: Python<'_>,
@@ -821,7 +829,7 @@ fn execute(
                 return Ok(2);
             }
             if args == ["--help"] {
-                println!("{}\n{}", app.plan.name, app.plan.doc);
+                let mut help = format!("{}\n{}", app.plan.name, app.plan.doc);
                 for field in &app.plan.fields {
                     let flag = if field.named() {
                         format!("--{}", field.name.replace('_', "-"))
@@ -889,23 +897,12 @@ fn execute(
                         Some(_) => " (default hidden)".into(),
                         None => " (required)".into(),
                     };
-                    println!("  {flag} {hint}{null}{default}");
+                    help.push_str(&format!("\n  {flag} {hint}{null}{default}"));
                 }
-                return Ok(0);
+                return print_command(py, 0, help);
             }
             let (code, text) = command_result(py, &app, &args, json)?;
-            if code == 0 {
-                use std::io::{ErrorKind, Write};
-
-                let mut out = std::io::stdout().lock();
-                match writeln!(out, "{text}").and_then(|()| out.flush()) {
-                    Err(error) if error.kind() == ErrorKind::BrokenPipe => return Ok(0),
-                    result => result?,
-                }
-            } else {
-                eprintln!("{text}");
-            }
-            return Ok(code);
+            return print_command(py, code, text);
         }
         "ui" => {
             if let Err(error) = apply_presentation(&mut app, settings) {

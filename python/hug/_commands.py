@@ -222,15 +222,23 @@ def _labels(fields, options):
     return positionals, flags
 
 
+def _output(*parts, sep=" "):
+    from ._worker import _print_command
+
+    return _print_command(None, 0, sep.join(map(str, parts)))
+
+
 def _help(plan, options, prog):
     _, name, doc, fields = plan
     positionals, flags = _labels(fields, options)
-    print(f"Usage: {prog} {name} [OPTIONS]", *(line.split()[0] for line in positionals))
+    _output(
+        f"Usage: {prog} {name} [OPTIONS]", *(line.split()[0] for line in positionals)
+    )
     if doc:
-        print("\n" + doc)
+        _output("\n" + doc)
     if positionals:
-        print("\nArguments:", *positionals, sep="\n")
-    print("\nOptions:", *flags, "  -h, --help  Show this help.", sep="\n")
+        _output("\nArguments:", *positionals, sep="\n")
+    _output("\nOptions:", *flags, "  -h, --help  Show this help.", sep="\n")
 
 
 def _prompt(option, simulated):
@@ -352,8 +360,7 @@ def _completion(paths, prog, shell):
         raise _Usage(
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
-    print(script)
-    return 0
+    return _output(script)
 
 
 def _root_options(callback):
@@ -412,17 +419,17 @@ def _select(paths, args, prog, flags):
                     doc.split("\n")[0] if len(parts) == depth + 1 else ""
                 )
         if len(args) == depth or args[depth] in ("--help", "-h"):
-            print(
+            _output(
                 "Usage:",
                 prog,
                 *prefix,
                 "COMMAND [ARGS]..." if depth else "[OPTIONS] COMMAND [ARGS]...",
             )
-            print("\nCommands:")
+            _output("\nCommands:")
             for key, summary in children.items():
-                print(f"  {key}  {summary}".rstrip())
+                _output(f"  {key}  {summary}".rstrip())
             if not depth:
-                print(
+                _output(
                     "\nOptions:",
                     *flags,
                     "  --no-input  Disable prompts.",
@@ -462,8 +469,7 @@ def _dispatch(group, args, overrides, simulated, sig):
         return _completion(paths, prog, args[1])
     root = isinstance(group, Group)
     if root and args == ["--version"]:
-        print(prog, group.version)
-        return 0
+        return _output(prog, group.version)
     with AsyncBridge() as bridge:
         bridge.provider_overrides = overrides
         flags = ["  --version  Show the application version."] if root else []

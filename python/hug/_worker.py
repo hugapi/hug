@@ -992,9 +992,11 @@ def _print_command(bridge, code, text, silent=False):
         code = 1
     if code:
         print(text, file=sys.stderr)
-    elif not silent:
+    else:
         try:
-            print(text, flush=True)
+            if not silent:
+                print(text)
+            sys.stdout.flush()
         except BrokenPipeError:
             if sys.stdout is not sys.__stdout__:
                 raise
