@@ -147,6 +147,20 @@ def home():return "only at runtime"
         for prelude, expr in [
             ("import settings", "settings.API_KEY"),
             (
+                "from settings import customers",
+                "([customers for customers in []], customers[0])[1]",
+            ),
+            (
+                "from settings import customers",
+                "(lambda customers: 0, customers[0])[1]",
+            ),
+            (
+                "from settings import customers",
+                "[customers for customers in customers][0]",
+            ),
+            ("from settings import customers as str", "str[0]"),
+            ("from settings import customers as len", "len[0]"),
+            (
                 "customers=[]\ntry:\n from settings import customers\nexcept ImportError: pass",
                 "customers[0]",
             ),

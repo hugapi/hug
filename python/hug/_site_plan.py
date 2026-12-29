@@ -69,6 +69,51 @@ def reason(fn, dec, path, globals_):
     return inspect_body(fn, explicit, globals_, set())
 
 
+def local_references(parts, parameters):
+    """Identify individual local reads, respecting expression scopes."""
+    local = set()
+
+    def visit(node, names):
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store) or node.id in names:
+                local.add(node)
+            return
+        if isinstance(node, ast.Lambda):
+            visit(node.args, names)
+            visit(
+                node.body,
+                names | {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)},
+            )
+            return
+        if isinstance(
+            node, (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)
+        ):
+            for clause in node.generators:
+                visit(clause.iter, names)
+                visit(clause.target, names)
+                names = names | {
+                    n.id
+                    for n in ast.walk(clause.target)
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                }
+                for test in clause.ifs:
+                    visit(test, names)
+            if isinstance(node, ast.DictComp):
+                visit(node.key, names)
+                visit(node.value, names)
+            else:
+                visit(node.elt, names)
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child, names)
+
+    for part in parts:
+        visit(part, parameters)
+        if isinstance(part, ast.Assign):
+            parameters.update(t.id for t in part.targets if isinstance(t, ast.Name))
+    return local
+
+
 def inspect_body(fn, explicit, globals_, seen):
     # Follow local helpers and module data, including generators. Never
     # evaluate an annotation, call an initializer or resolve an import.
@@ -80,14 +125,12 @@ def inspect_body(fn, explicit, globals_, seen):
     else:
         parts = [fn]
     nodes = [node for part in parts for node in ast.walk(part)]
-    bound = {
-        node.id
-        for node in nodes
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-    }
-    bound.update(node.arg for node in nodes if isinstance(node, ast.arg))
+    parameters = set()
     if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        bound.update(a.arg for a in fn.args.args + fn.args.kwonlyargs)
+        parameters.update(a.arg for a in fn.args.args + fn.args.kwonlyargs)
+        if fn.args.defaults or any(fn.args.kw_defaults):
+            return "unverified helper defaults"
+    bound = local_references(parts, parameters)
     pure = {
         "hug.heading",
         "Path",
@@ -118,13 +161,15 @@ def inspect_body(fn, explicit, globals_, seen):
         and ast.unparse(n.func) == "hug.link"
         and len(n.args) == 2
     }
-    builtins = {"str", "tuple", "list", "dict", "len", "range", "min", "max", "sorted"}
     for node in nodes:
         if node in destinations and isinstance(node, ast.Name):
             continue
         if isinstance(
             node,
             (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.ClassDef,
                 ast.Global,
                 ast.Nonlocal,
                 ast.Delete,
@@ -137,6 +182,10 @@ def inspect_body(fn, explicit, globals_, seen):
             ),
         ):
             return "runtime dependency"
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(
+            node.ctx, ast.Store
+        ):
+            return "mutation"
         if isinstance(node, ast.Assign) and any(
             not isinstance(t, ast.Name) for t in node.targets
         ):
@@ -145,7 +194,7 @@ def inspect_body(fn, explicit, globals_, seen):
             name = node.id if isinstance(node, ast.Name) else node.attr
             if (
                 isinstance(node, ast.Name)
-                and name in bound
+                and node in bound
                 and not name.startswith("_")
             ):
                 continue
@@ -154,14 +203,9 @@ def inspect_body(fn, explicit, globals_, seen):
                 name.lower(),
             ) or (name.startswith("_") and name != "__file__"):
                 return f"private, interactive or effectful dependency {name} at line {node.lineno}"
-            if (
-                isinstance(node, ast.Name)
-                and not explicit
-                and name not in globals_
-                and name not in builtins
-            ):
+            if isinstance(node, ast.Name) and not explicit and name not in globals_:
                 return f"unverified value {name} at line {node.lineno}. Review and declare static=True only for public data"
-        if isinstance(node, ast.Name) and node.id not in bound and node.id in globals_:
+        if isinstance(node, ast.Name) and node not in bound and node.id in globals_:
             value = globals_[node.id]
             if value is None:
                 continue
@@ -293,6 +337,20 @@ def declarations(body):
             for key, value in automatic.items()
             if value is None and key not in duplicate
         }
+    else:
+        for name in (
+            "str",
+            "tuple",
+            "list",
+            "dict",
+            "len",
+            "range",
+            "min",
+            "max",
+            "sorted",
+        ):
+            if name not in known:
+                automatic[name] = None
     return known, automatic
 
 
