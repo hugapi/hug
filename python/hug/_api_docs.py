@@ -6,7 +6,7 @@ import json
 def render(document, schema_url, interactive):
     # Keep user text inert even when a description contains </script>.
     data = json.dumps([document, schema_url, interactive], allow_nan=False)
-    return _PAGE.replace("HUG_DOCUMENT", data.replace("<", r"\u003c"))
+    return _PAGE.replace("HUG_DOCUMENT", json.dumps(data).replace("<", r"\u003c"))
 
 
 _PAGE = r"""<!doctype html>
@@ -21,6 +21,7 @@ h1{font-size:2rem;letter-spacing:-.04em;margin:.4rem 0}h2{font-size:1rem;margin:
 a,b{color:#006256}small{display:block;color:#415965}code,pre,textarea{font:14px/1.55 monospace}
 details{border:1px solid #c8d7d9;background:white;border-radius:.65rem;margin:.7rem 0}
 summary{padding:1rem;cursor:pointer}summary b{display:inline-block;min-width:5.5rem}
+dt{font-weight:600}dd{margin:0 0 .8rem;color:#415965}h3{font-size:1rem}
 summary small{display:inline;margin-left:.75rem}section{padding:0 1rem 1rem}
 input,textarea,button{font:inherit;border:1px solid #81989c;border-radius:.4rem;padding:.6rem .8rem}
 input,textarea{width:100%;margin:.3rem 0 .7rem;color:inherit}textarea{font-family:monospace}
@@ -33,7 +34,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef4f5;padding:.8rem
 <noscript>Enable JavaScript to explore this local API.</noscript></main>
 <script nonce="HUG_SCRIPT_NONCE">
 "use strict";
-const [spec, schemaUrl, interactive] = HUG_DOCUMENT;
+const [spec, schemaUrl, interactive] = JSON.parse(HUG_DOCUMENT);
 const select = name => document.querySelector(name);
 const pretty = value => JSON.stringify(value, null, 2);
 function add(parent, tag, text) {
@@ -62,9 +63,44 @@ function sample(s) {
 }
 const example = item => Object.values(item.examples || {})[0]?.value ?? sample(item.schema);
 const quote = text => "'" + text.replaceAll("'", "'\\''") + "'";
+function reference(panel, op) {
+    const auth = Object.keys(op.security?.[0] || {});
+    if (auth.length) add(panel,"p","Authentication · " + auth.join(" and "));
+    if (op.parameters?.length || op.requestBody) {
+        add(panel,"h3","Inputs");
+        const fields = add(panel,"dl");
+        function describe(name, location, schema, required) {
+            add(fields,"dt",name);
+            const labels = [location, schema.type, required ? "required" : "optional"];
+            if (schema.default !== undefined) labels.push("default " + JSON.stringify(schema.default));
+            if (schema.minimum !== undefined) labels.push("minimum " + schema.minimum);
+            if (schema.maximum !== undefined) labels.push("maximum " + schema.maximum);
+            if (schema.enum) labels.push(schema.enum.join(" / "));
+            add(fields,"dd",labels.join(" · "));
+        }
+        for (const p of op.parameters || []) describe(p.name,p.in,p.schema,p.required);
+        if (op.requestBody) {
+            const media = op.requestBody.content["application/json"];
+            for (const [name, schema] of Object.entries(media.schema.properties))
+                describe(name,"JSON",schema,media.schema.required.includes(name));
+            add(panel,"h3","Example body");
+            add(panel,"pre",pretty(example(media)));
+        }
+    }
+    add(panel,"h3","Responses");
+    const responses = add(panel,"dl");
+    for (const [code,r] of Object.entries(op.responses)) {
+        add(responses,"dt",code + " · " + r.description);
+        for (const [type, value] of Object.entries(r.content || {})) {
+            const fields = Object.keys(value.schema.properties || {});
+            add(responses,"dd",[type, ...fields].join(" · "));
+        }
+    }
+}
 function controls(panel, path, method, op) {
     const inputs = [];
     const headers = [];
+    const queryKeys = [];
     function field(label, value, secret = false) {
         const el = add(add(panel, "label", label), "input");
         el.autocomplete = "off";
@@ -89,6 +125,8 @@ function controls(panel, path, method, op) {
             const key = scheme.type === "http" ? "Authorization" : scheme.name;
             const hint = scheme.scheme === "bearer" ? " · include Bearer prefix" : "";
             headers.push([key, field(name + " · " + key + hint, "", true)]);
+        } else if (scheme.type === "apiKey" && scheme.in === "query") {
+            queryKeys.push([scheme.name,field(name + " · sent in URL", "", true)]);
         } else add(panel, "p", "Requires " + name + " · " + (scheme.in || scheme.type));
     }
     let body;
@@ -97,7 +135,7 @@ function controls(panel, path, method, op) {
         body.value = pretty(example(op.requestBody.content["application/json"]));
         body.rows = Math.min(14, body.value.split("\n").length + 1);
     }
-    function request() {
+    function request(preview = false) {
         let target = path;
         const query = new URLSearchParams();
         const h = new Headers();
@@ -116,6 +154,7 @@ function controls(panel, path, method, op) {
             }
         }
         for (const [key,input] of headers) if (input.value) h.set(key,input.value);
+        for (const [key,input] of queryKeys) if (input.value) query.set(key,preview ? "REPLACE_ME" : input.value);
         const url = new URL(target, location.origin);
         if (url.origin !== location.origin) throw Error("Only this server is available.");
         url.search = query;
@@ -130,7 +169,7 @@ function controls(panel, path, method, op) {
     const code = add(snippets,"pre");
     function refresh() {
         try {
-            const [url, opts] = request();
+            const [url, opts] = request(true);
             const h = Object.fromEntries([...opts.headers].map(([k,v]) => [k, k === "content-type" ? v : "REPLACE_ME"]));
             const args = Object.entries(h).map(([k,v]) => " -H " + quote(k + ": " + v)).join("");
             code.textContent = "curl -i -X " + method + " " + quote(url) + args +
@@ -144,13 +183,19 @@ function controls(panel, path, method, op) {
     refresh();
     const button = add(panel, "button", "Send request");
     button.type = "button";
+    const stop = add(panel, "button", "Stop waiting");
+    stop.hidden = true;
     const out = add(panel, "pre");
     out.setAttribute("role","status");
     button.onclick = async () => {
+        const controller = new AbortController();
         button.disabled = true;
+        stop.hidden = false;
+        stop.onclick = () => controller.abort();
         out.textContent = "Sending…";
         try {
-            const response = await fetch(...request());
+            const [url, options] = request();
+            const response = await fetch(url, {...options, signal:controller.signal});
             if (response.type === "opaqueredirect") {
                 out.textContent = "Redirect returned. Destination was not followed.";
                 return;
@@ -158,20 +203,20 @@ function controls(panel, path, method, op) {
             out.textContent = "HTTP " + response.status + "\n";
             if (!response.body) return;
             const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-            let text = "";
+            const preview = document.createTextNode("");
+            out.append(preview);
             while (true) {
                 const {done,value} = await reader.read();
                 if (done) break;
-                text += value;
-                if (text.length > 65536) {
+                preview.appendData(value.slice(0,65536 - preview.length));
+                if (preview.length >= 65536) {
                     await reader.cancel();
-                    text = text.slice(0,65536) + "\n[preview truncated]";
+                    preview.appendData("\n[preview limit reached]");
                     break;
                 }
             }
-            out.textContent += text;
         } catch (e) { out.textContent = e.message + " · Check the outcome before retrying."; }
-        finally { button.disabled = false; }
+        finally { button.disabled = false; stop.hidden = true; }
     };
 }
 const panels = [];
@@ -186,6 +231,7 @@ for (const [path,methods] of Object.entries(spec.paths)) {
         const panel = add(box,"section");
         add(panel,"h2",op.operationId);
         if (op.description) add(panel,"p",op.description);
+        if (!interactive) reference(panel, op);
         const schema = add(panel,"details");
         add(schema,"summary","Inputs, examples and responses · " + Object.keys(op.responses).join(", "));
         add(schema,"pre",pretty(op));

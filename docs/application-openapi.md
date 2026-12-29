@@ -9,10 +9,12 @@ authorization to see the public result. DELETE returns 204. The next GET
 returns a typed 404. Restarting this example clears its process-local data.
 
 **Opening the page never submits a request to an operation.** Sending uses
-your browser session and can change data. No redirects are followed. Check
-the outcome of an interrupted write before sending again. The browser
+your browser session and can change data. No redirects are followed. The preview shows up to
+65,536 UTF-16 code units. **Stop waiting** closes the browser request. It
+cannot undo a write. Check the outcome before sending again. The browser
 controls cookies. The cURL and Python HTTPX snippets omit browser cookies
-and redact entered header values. Review query and body values before
+and redact entered headers and declared query API keys. Query keys still
+travel in the request URL. Review query and body values before
 sharing. Use the read-only reference at `/redoc` for a walkthrough without
 send controls. Both pages use Hug's own local assets and need JavaScript.
 

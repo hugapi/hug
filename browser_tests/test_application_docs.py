@@ -30,6 +30,9 @@ class ApplicationDocs(DevServerTests):
         page.goto(base + "/redoc")
         expect(page.get_by_role("heading", name="Warehouse")).to_be_visible()
         expect(page.get_by_role("button", name="Send request")).to_have_count(0)
+        page.locator("#operations > details > summary").press("Enter")
+        expect(page.get_by_text("JSON · integer · required")).to_be_visible()
+        expect(page.get_by_text("201 · Function result")).to_be_visible()
         page.goto(base + "/docs")
         expect(page).to_have_title("Warehouse · API reference")
         page.get_by_label("Filter operations").fill("stock")
@@ -54,3 +57,36 @@ class ApplicationDocs(DevServerTests):
         expect(page.get_by_role("status")).to_contain_text("HTTP 400")
         self.assertEqual(requests[2:], [base + "/items/7"] * 2)
         self.assertEqual(errors, [])
+
+    def test_declared_auth_stays_out_of_snippets_and_large_responses_are_bounded(self):
+        self.start_dev("""
+import hug
+app = hug.Group()
+def actor(request):
+    if request.authorization != "Bearer demo":
+        raise PermissionError
+    return "ok"
+
+@app.get("/report", security={"Team": {"type": "http", "scheme": "bearer"}},
+         provide={"_actor": actor})
+def report(*, _actor) -> str:
+    return "Report " + "a" * 70000 + "end-of-report"
+
+hug.mount(app)
+""")
+        page = self.browser.new_page()
+        page.goto(self.url.rstrip("/") + "/docs")
+        page.locator("#operations > details > summary").press("Enter")
+        send = page.get_by_role("button", name="Send request")
+        result = page.get_by_role("status")
+        send.press("Enter")
+        expect(result).to_contain_text("HTTP 403")
+        page.get_by_label("Team · Authorization").fill("Bearer demo")
+        page.get_by_text("cURL and Python", exact=False).press("Enter")
+        preview = page.get_by_text("curl -i", exact=False)
+        expect(preview).to_contain_text("REPLACE_ME")
+        expect(preview).not_to_contain_text("Bearer demo")
+        send.press("Enter")
+        expect(result).to_contain_text("HTTP 200")
+        expect(result).to_contain_text("preview limit reached")
+        expect(result).not_to_contain_text("end-of-report")
