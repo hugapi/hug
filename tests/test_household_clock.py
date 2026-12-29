@@ -1,7 +1,12 @@
 """Run against installed Hug with only a disposable fictional journal."""
 
 import importlib.util
+import json
 import os
+import shutil
+import subprocess
+import sys
+import sysconfig
 import tempfile
 import time
 import unittest
@@ -24,6 +29,77 @@ class ClockTests(unittest.TestCase):
         spec.loader.exec_module(self.app)
         self.app.create_activity("Paint", unit="ml")
         self.activity = self.app.activities.snapshots().items[0].id
+
+    def test_installed_readers_follow_continuations(self):
+        shutil.copyfile(APP, "app.py")
+        hug_cli = Path(sysconfig.get_path("scripts")) / (
+            "hug.exe" if os.name == "nt" else "hug"
+        )
+
+        def run(reader, *args, refused=None):
+            result = subprocess.run(
+                [hug_cli, "run", f"app.py:{reader}", *args],
+                env=dict(os.environ, HOME=str(Path.cwd()), HUG_PYTHON=sys.executable),
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if refused:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{refused} (input_error)", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                return None
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        self.app.create_activity("Water")
+        water = self.app.catalog().items[0]["entry"]
+        for key in (self.activity, water):
+            self.app.record(key, action="Start")
+        for reader, column, expected in (
+            ("catalog", "name", ["Water", "Paint"]),
+            ("recent", "activity", ["★ Water", "★ Paint"]),
+            ("timers", "activity", ["Water", "Paint"]),
+        ):
+            with self.subTest(reader=reader):
+                first = run(reader, "--limit", "1")
+                self.assertEqual(len(first["items"]), 1)
+                cursor = first["next_cursor"]
+                self.assertIsInstance(cursor, str)
+                last = run(reader, "--cursor", cursor, "--limit", "1")
+                self.assertIsNone(last["next_cursor"])
+                rows = first["items"] + last["items"]
+                self.assertEqual([row[column] for row in rows], expected)
+        self.assertEqual(
+            run("timeline", "--review", "Checked"), {"items": [], "next_cursor": None}
+        )
+        run("timeline", "--cursor", "next", refused="cursor")
+        run("recent", "--limit", "101", refused="limit")
+
+    def test_reject_invalid_paging_without_hiding_store_failures(self):
+        app = self.app
+        for read in (app.catalog, app.recent, app.timers, app.timeline):
+            for cursor in ("", "next", "-1", "0", "01", "９", "9" * 5000, 1):
+                with self.subTest(reader=read.__name__, cursor=str(cursor)[:8]):
+                    with self.assertRaises(hug.InputError) as refused:
+                        read(cursor=cursor)
+                    self.assertEqual(refused.exception.field, "cursor")
+            for limit in (0, -1, True, "1"):
+                with self.subTest(reader=read.__name__, limit=limit):
+                    with self.assertRaises(hug.InputError) as refused:
+                        read(limit=limit)
+                    self.assertEqual(refused.exception.field, "limit")
+        for read in (app.catalog, app.recent):
+            with self.assertRaisesRegex(hug.InputError, "limit"):
+                read(limit=101)
+            with self.assertRaisesRegex(hug.InputError, "cursor"):
+                read(cursor="999")
+        with (
+            patch.object(app.events, "snapshots", side_effect=ValueError("schema")),
+            self.assertRaisesRegex(ValueError, "schema"),
+        ):
+            app.recent(cursor="1")
 
     def test_add_review_to_existing_events(self):
         @dataclass
@@ -105,6 +181,7 @@ class ClockTests(unittest.TestCase):
                 log(midnight + timedelta(hours=hour))
             today = rows(day, limit=30)
             self.assertEqual(len(today), hours)
+            self.assertEqual(rows(day, cursor="1", limit=1), today[1:2])
             self.assertEqual(today[0]["time"][:2], "00")
             self.assertEqual(today[-1]["time"][:2], "23")
             repeated = [r["time"] for r in today if r["time"].startswith("01")]

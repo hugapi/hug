@@ -96,8 +96,22 @@ def change_activity(
     return "Activity updated"
 
 
-def catalog(cursor=None, limit=10):
-    return activities.snapshots(cursor, limit).map(
+def _snapshots(collection, cursor, limit):
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise hug.InputError("limit", "Choose a limit from 1 to 100.")
+    try:
+        return collection.snapshots(cursor, limit)
+    except ValueError as error:
+        # Only translate the store's cursor refusal. Schema and data errors must surface.
+        if not str(error).startswith("Invalid cursor."):
+            raise
+        raise hug.InputError(
+            "cursor", "Use the next cursor from the previous page."
+        ) from None
+
+
+def catalog(cursor: str | None = None, limit: int = 10):
+    return _snapshots(activities, cursor, limit).map(
         lambda a: a.row(
             "name", "icon", "unit", "minutes", "repeat", "anchor", with_revision=True
         )
@@ -178,8 +192,8 @@ def _time(value):
     return value.astimezone().isoformat(timespec="seconds", sep=" ")
 
 
-def recent(cursor=None, limit=8):
-    page = events.snapshots(cursor, limit)
+def recent(cursor: str | None = None, limit: int = 8):
+    page = _snapshots(events, cursor, limit)
     related = activities.get_many(e.record.activity for e in page.items)
 
     def row(item):
@@ -263,13 +277,30 @@ def correct(
     return "Entry updated"
 
 
-def _page(rows, cursor, limit):
-    offset = int(cursor or 0)
+def _offset(cursor, limit):
+    if type(limit) is not int or limit < 1:
+        raise hug.InputError("limit", "Choose at least one row.")
+    if cursor is None:
+        return 0
+    if (
+        type(cursor) is not str
+        or not 1 <= len(cursor) <= 19
+        or not cursor.isascii()
+        or not cursor.isdecimal()
+        or cursor.startswith("0")
+        or int(cursor) >= 2**63
+    ):
+        raise hug.InputError("cursor", "Use the next cursor from the previous page.")
+    return int(cursor)
+
+
+def _page(rows, offset, limit):
     after = offset + limit
     return hug.Page(rows[offset:after], str(after) if after < len(rows) else None)
 
 
-def timers(cursor=None, limit=20):
+def timers(cursor: str | None = None, limit: int = 20):
+    offset = _offset(cursor, limit)
     now = datetime.now(UTC)
     due = {}
     rows = []
@@ -299,12 +330,12 @@ def timers(cursor=None, limit=20):
                 "status": "Due " + _time(t + timedelta(minutes=a.repeat)),
             }
         )
-    return _page(rows, cursor, limit)
+    return _page(rows, offset, limit)
 
 
 def timeline(
-    cursor=None,
-    limit=20,
+    cursor: str | None = None,
+    limit: int = 20,
     *,
     period: Literal["Day", "Week", "Month"] = "Day",
     window: Literal["Current", "Previous"] = "Current",
@@ -312,6 +343,7 @@ def timeline(
     review: Literal["All", "Pending", "Checked"] = "All",
 ):
     """Completed entries by local finish time. Keep each original unit separate."""
+    offset = _offset(cursor, limit)
     today = date.today()
     start = {
         "Day": today,
@@ -355,7 +387,7 @@ def timeline(
         }
         for k, (n, total) in sorted(groups.items())
     ]
-    return _page(rows, cursor, limit)
+    return _page(rows, offset, limit)
 
 
 @hug.page("/")

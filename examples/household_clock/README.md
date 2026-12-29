@@ -53,6 +53,26 @@ units. To time a job, use Start with no quantity. In Journal choose Done
 and enter the amount, including zero if appropriate. Running timers must
 finish before you check them. Cancelled entries stay out of totals.
 
+## Read one page from the command line
+
+In the same fictional journal folder, try
+
+```sh
+hug run app.py:recent --limit 1
+hug run app.py:timeline --review Checked --limit 1
+```
+
+Each command prints JSON with `items` and `next_cursor`. If `next_cursor`
+is a string, repeat the command with `--cursor` and that exact value.
+Keep the reader and filters the same. Stop at `null`. Omit `--cursor`
+to start again after a change. The CLI prints the journal fields,
+including notes, so keep its output local.
+
+`catalog` and `recent` read up to 100 stored rows at a time and default
+to 10 and 8 respectively. `timers` and `timeline` default to 20 and
+page through computed rows. A positive limit bounds the rows returned,
+even though computing them can require reading the whole journal.
+
 ## Change units while a timer runs
 
 In a fresh copy, create **Paint** with unit **ml** and **10** minutes.
