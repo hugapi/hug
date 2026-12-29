@@ -52,6 +52,28 @@ void main() {
   TextField field(WidgetTester tester, int index) =>
       tester.widget<TextField>(inputs.at(index));
 
+  testWidgets('a single list editor exposes its own label and typed value', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      page([
+        {
+          'name': 'colors',
+          'label': 'Colors',
+          'kind': 'strings',
+          'max_items': 3,
+        },
+      ], (_) async => {'result': 'Saved'}),
+    );
+    await tester.tap(find.text('Add item to Colors'));
+    await tester.pumpAndSettle();
+    await tester.enterText(inputs, 'red');
+    await tester.pumpAndSettle();
+    final editor = tester.getSemantics(inputs);
+    expect(editor.label, 'Colors 1');
+    expect(editor.value, 'red');
+  });
+
   testWidgets('the submit key target can revisit the end of a long result', (
     tester,
   ) async {

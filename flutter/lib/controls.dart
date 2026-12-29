@@ -1161,16 +1161,19 @@ class _HugFormState extends State<HugForm> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    autofillHints: null,
-                    controller: items[i].text,
-                    focusNode: items[i].focus,
-                    autocorrect: false,
-                    enabled: enabled,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: InputDecoration(labelText: '$label ${i + 1}'),
-                    onChanged: (value) => _edit(name, value),
+                  child: Semantics(
+                    container: true,
+                    child: TextField(
+                      autofillHints: null,
+                      controller: items[i].text,
+                      focusNode: items[i].focus,
+                      autocorrect: false,
+                      enabled: enabled,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(labelText: '$label ${i + 1}'),
+                      onChanged: (value) => _edit(name, value),
+                    ),
                   ),
                 ),
                 _actionIcon(
