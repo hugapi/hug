@@ -977,6 +977,24 @@ fn project_script(path: std::path::PathBuf) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn composition_review(path: std::path::PathBuf, text: &str) -> PyResult<String> {
+    let symbols = hug_source::symbols_from_text(&path, text)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let reviews = symbols.into_iter().filter_map(|symbol| {
+        let c = symbol.composition?;
+        Some((symbol.name,serde_json::json!({
+            "python_signature":symbol.signature,
+            "hug_signature":c.hug_signature,
+            "dependencies":c.dependencies,
+            "local":c.local,
+            "unresolved":c.unresolved,
+            "inputs":symbol.fields.iter().map(|field| (&field.name,field.required)).collect::<Vec<_>>(),
+        })))
+    }).collect::<std::collections::BTreeMap<_,_>>();
+    Ok(serde_json::json!(reviews).to_string())
+}
+
+#[pyfunction]
 fn project_sources(
     root: std::path::PathBuf,
     exclude: Vec<String>,
@@ -1002,6 +1020,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(project_name, module)?)?;
     module.add_function(wrap_pyfunction!(project_script, module)?)?;
+    module.add_function(wrap_pyfunction!(composition_review, module)?)?;
     module.add_function(wrap_pyfunction!(project_sources, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;

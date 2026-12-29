@@ -75,6 +75,7 @@ def _invocation(
     args,
     kwargs,
     *,
+    composed_signature=None,
     directives,
     validate,
     version,
@@ -88,7 +89,7 @@ def _invocation(
 ):
     if getattr(fn, "__hug_provider_inputs__", False):
         raise PermissionError("Use hug.use.Local for routes with providers.")
-    sig = signature(fn)
+    sig = composed_signature or signature(fn)
     result_hint = sig.return_annotation
     if transform is None and result_hint is not sig.empty:
         from typing import Any, get_origin
@@ -269,29 +270,50 @@ def local(
             options["on_invalid"] = transform
 
         def prepare(args, kwargs):
-            return _invocation(fn, args, kwargs, **options)
+            if not getattr(fn, "__hug_inject__", None):
+                return _invocation(fn, args, kwargs, **options), fn, inspect.iscoroutinefunction(fn)
+            from ._composition import Plan
+
+            if getattr(fn, "__hug_provider_inputs__", False):
+                raise PermissionError("Use a registered adapter for private providers.")
+            if not validate:
+                raise ValueError("Composed inputs require validation.")
+            plan = Plan(fn)
+            sig, named, supplied = plan.local_inputs(args, kwargs)
+
+            def execute(**values):
+                return plan.invoke(values, supplied)
+
+            return _invocation(fn, (), named, composed_signature=sig, **options), execute, plan.async_call
+
+        async def asynchronous(context, execute):
+            with context as (bound, step, formatter):
+                if bound is None:
+                    value = step
+                else:
+                    value = await execute(*bound.args, **bound.kwargs)
+                    if step:
+                        value = step(value)
+            return formatter(value) if formatter else value
 
         if inspect.iscoroutinefunction(fn):
 
             @wraps(fn)
             async def wrapper(*args, **kwargs):
-                with prepare(args, kwargs) as (bound, step, formatter):
-                    if bound is None:
-                        value = step
-                    else:
-                        value = await fn(*bound.args, **bound.kwargs)
-                        if step:
-                            value = step(value)
-                return formatter(value) if formatter else value
+                context, execute, _ = prepare(args, kwargs)
+                return await asynchronous(context, execute)
         else:
 
             @wraps(fn)
             def wrapper(*args, **kwargs):
-                with prepare(args, kwargs) as (bound, step, formatter):
+                context, execute, is_async = prepare(args, kwargs)
+                if is_async:
+                    return asynchronous(context, execute)
+                with context as (bound, step, formatter):
                     if bound is None:
                         value = step
                     else:
-                        value = fn(*bound.args, **bound.kwargs)
+                        value = execute(*bound.args, **bound.kwargs)
                         if step:
                             value = step(value)
                 return formatter(value) if formatter else value

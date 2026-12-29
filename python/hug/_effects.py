@@ -172,6 +172,7 @@ def effects(*operations, audit=None, policy=None):
                     return _eager(fn(*args, **kwargs))
 
         call.__hug_effects__ = operations
+        call.__hug_effect_scope__ = enter
         if operations:
             summary = ", ".join(
                 op.__name__

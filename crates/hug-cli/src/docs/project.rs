@@ -250,6 +250,18 @@ pub(super) fn reference(root: &Path, s: Symbol) -> Result<Page, String> {
         escape(&keywords)
     )
     .unwrap();
+    if let Some(c) = &s.composition {
+        write!(
+            html,
+            "<h2>Hug signature</h2><pre>{}{} (local: {})\n{}\n{}</pre>",
+            escape(&s.name),
+            escape(&c.hug_signature),
+            c.local,
+            escape(&c.dependencies.join("\n")),
+            escape(c.unresolved.as_deref().unwrap_or("Source only"))
+        )
+        .unwrap();
+    }
 
     // Both names identify the same public reference in CLI help and search.
     write!(

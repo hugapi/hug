@@ -898,7 +898,8 @@ fn analyze(
         let check_dependencies = ["required_if", "requires_positive", "not_before"]
             .iter()
             .any(|name| text.contains(name));
-        if text.contains('{')
+        if text.contains("inject")
+            || text.contains('{')
             || check_records
             || check_examples
             || check_bounds
@@ -906,6 +907,23 @@ fn analyze(
         {
             let mut bindings = None;
             checks.hints = aliases::collect(body, &exports, &mut bindings);
+            if text.contains("inject") {
+                for f in body.iter().filter_map(Stmt::as_function_def_stmt) {
+                    if let Some(reason) =
+                        super::composition::expand(f, body, &checks.hints, &mut vec![])
+                            .and_then(|c| c.unresolved)
+                    {
+                        checks.report(
+                            "HUG-COMPOSE-001",
+                            "unresolved",
+                            f.name.range(),
+                            None,
+                            reason,
+                            "Use distinct named inputs and local loader definitions.",
+                        );
+                    }
+                }
+            }
             if check_dependencies {
                 for range in super::dependencies::unresolved(body, &checks.hints) {
                     checks.report("HUG-RULE-001","unresolved",range,None,

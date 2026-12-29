@@ -12,6 +12,7 @@ mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
+mod composition;
 mod dependencies;
 mod enums;
 mod exports;
@@ -285,6 +286,7 @@ fn select_body(
         exports::read(body).map_err(|err| format!("{}: {}", path.display(), err.reason))?;
     // A file picker must never offer two different line numbers that would
     // both resolve to the last Python binding after import.
+    let helpers = composition::helpers(body);
     let mut evidence = None;
     let mut lines = std::collections::BTreeMap::new();
     let mut result = Vec::new();
@@ -339,8 +341,15 @@ fn select_body(
         });
         let (signature, mut fields) = signature_with_aliases(function, hints);
         let authored_surfaces = surfaces.remove(name).unwrap_or_default();
+        if !local && helpers.contains(name) && authored_surfaces.is_empty() {
+            continue;
+        }
+        let composition = composition::expand(function, body, hints, &mut fields);
         files::restrict(&mut fields, !authored_surfaces.is_empty());
         let mut warnings = exports.warnings.clone();
+        if let Some(reason) = composition.as_ref().and_then(|c| c.unresolved.as_ref()) {
+            warnings.push(reason.clone());
+        }
         let docstring = documentation(&function.body);
         let examples = if exports.includes(name) {
             crate::examples::collect(
@@ -414,6 +423,7 @@ fn select_body(
                 .to_owned(),
             docstring: docstring.to_owned(),
             signature,
+            composition,
             evidence: "source",
             public: exports.includes(name),
             return_type: return_annotation(function, hints),
