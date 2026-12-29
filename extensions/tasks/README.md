@@ -34,6 +34,8 @@ coalesce missed ticks and skip overlapping jobs. Enqueue and timer advancement
 share a transaction. The scheduler reserves the `tick/` idempotency prefix.
 Check for application keys using this prefix before upgrading. A matching
 legacy occurrence counts as submitted even if the worker actor changes.
+[Review stored timers](#review-stored-timers) before upgrading an existing
+queue or changing a recurrence.
 
 If app.py declares no tasks, the CLI uses Hug's inferred local functions.
 A declared task pins the selection. Explicit dependency parents are also
@@ -69,6 +71,51 @@ exception text and progress messages. A private socket example is in
 tests/test_socket.py. Optional `hug_tasks.sqs.Wakeups` transports only
 IDs to workers sharing the same database. Test it with the local SDK stub
 in tests/test_sqs.py. No queue is provisioned by the wheel.
+
+## Review stored timers
+
+Stop all pollers for this private store before upgrading. Use matching
+versions and task declarations across workers. Older workers do not check
+stored recurrence rules. Opening a queue preserves legacy due times and
+marks their rules unknown. A new timer records its interval in microseconds
+or the five cron fields and zone. Use one recurrence per task.
+
+A worker refuses to poll a missing or changed rule on an existing timer.
+This prevents a new schedule from firing at the old hour. Even a textual
+change to a cron field can require review. From trusted Python in the
+project, inspect the stored timer using the task name, including any
+explicit alias. This example assumes a scheduled function named `publish`.
+
+```python
+from datetime import UTC, datetime
+
+from app import publish
+from hug_tasks import Queue
+from hug_tasks.schedule import inspect_timer, replace_timer
+
+queue = Queue()
+snapshot = inspect_timer(queue, "publish")
+print(snapshot)
+```
+
+A missing timer returns `None`. The first poll initializes it. For an
+existing timer, compare the printed Unix due time and rule with your
+intended schedule. A rule of `None` means the previous worker stored only
+the instant. Inspect outstanding jobs and reconcile uncertain effects first.
+Existing queued jobs remain committed work. Use their original handlers
+and `Queue.run_one` to finish approved jobs independently of polling.
+
+To deliberately skip pending occurrences through the current instant
+and start at the next occurrence, use the same open Python session.
+
+```python
+replace_timer(queue, snapshot, publish, after=datetime.now(UTC))
+```
+
+This local operator action never runs the task. It refuses a different
+queue handle, a changed snapshot, or a graph with active or uncertain work.
+Review again if the timer moved. Restart the pollers with the chosen
+declaration. See [the recovery tests](tests/test_recurrence.py).
 
 ## Account isolation
 

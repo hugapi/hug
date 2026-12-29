@@ -231,8 +231,14 @@ class Queue:
             )
             db.execute("CREATE INDEX IF NOT EXISTS events_job ON events(job)")
             db.execute(
-                "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL)"
+                "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL,rule TEXT)"
             )
+            # Legacy timers recorded an instant but no recurrence or zone.
+            # Keep the old due time for review. Never infer a rule from it.
+            if not any(
+                col["name"] == "rule" for col in db.execute("pragma table_info(timers)")
+            ):
+                db.execute("alter table timers add column rule TEXT")
 
         db = self._connect()
         try:

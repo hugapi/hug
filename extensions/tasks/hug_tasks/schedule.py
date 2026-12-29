@@ -1,9 +1,23 @@
 """Foreground recurrence with persisted occurrence identity."""
 
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from hug.schedule import next_due
+
+from .queue import Queue
+
+
+def _recurrence(rule, next_time):
+    def mark(fn):
+        if hasattr(fn, "__hug_next__"):
+            raise ValueError("Choose one recurrence per task")
+        fn.__hug_next__ = next_time
+        fn.__hug_recurrence__ = rule
+        return fn
+
+    return mark
 
 
 def every(seconds):
@@ -11,13 +25,10 @@ def every(seconds):
     if interval <= timedelta():
         raise ValueError("Choose a positive interval")
 
-    def mark(fn):
-        fn.__hug_next__ = lambda after: next_due(
-            datetime(1970, 1, 1, tzinfo=UTC), every=interval, after=after
-        )
-        return fn
+    def next_time(after):
+        return next_due(datetime(1970, 1, 1, tzinfo=UTC), every=interval, after=after)
 
-    return mark
+    return _recurrence(f"every {interval // timedelta(microseconds=1)}us", next_time)
 
 
 def cron(expression, *, zone):
@@ -90,11 +101,83 @@ def cron(expression, *, zone):
                         return candidate
         raise ValueError("No occurrence in nine years")
 
-    def mark(fn):
-        fn.__hug_next__ = next_time
-        return fn
+    return _recurrence(f"cron {' '.join(fields)} {tz.key}", next_time)
 
-    return mark
+
+@dataclass(frozen=True)
+class Timer:
+    """One local scheduler snapshot. Legacy rows have no recorded rule."""
+
+    name: str
+    due: float
+    rule: str | None
+    _queue: Queue = field(repr=False)
+
+
+def _timer(queue, db, name):
+    row = db.execute(
+        "select name,due,rule from timers where name=?", (name,)
+    ).fetchone()
+    return Timer(*row, _queue=queue) if row else None
+
+
+def inspect_timer(queue: Queue, name: str) -> Timer | None:
+    """Inspect a private timer by task name, even before the first job."""
+    with queue.transaction(read=True) as db:
+        return _timer(queue, db, name)
+
+
+def _busy(db, name):
+    return db.execute(
+        """with recursive previous(id) as (
+            select id from jobs where name=?
+            union
+            select parent.value from previous
+            join jobs on jobs.id=previous.id
+            join json_each(jobs.request,'$[2]') as parent
+            union
+            select submissions.child from previous
+            join submissions on submissions.parent=previous.id
+        )
+        select 1 from previous join jobs using(id)
+        where state in ('running','queued','uncertain') limit 1""",
+        (name,),
+    ).fetchone()
+
+
+def replace_timer(queue: Queue, expected: Timer, fn, *, after: datetime) -> Timer:
+    """Replace a reviewed timer, explicitly skipping through the given instant."""
+    if not isinstance(expected, Timer) or expected._queue is not queue:
+        raise ValueError("Review the timer on this queue first")
+    policy = getattr(fn, "__hug_task__", None)
+    if (
+        not policy
+        or not hasattr(fn, "__hug_recurrence__")
+        or policy.name != expected.name
+    ):
+        raise ValueError("Supply the scheduled task matching the reviewed timer")
+    following = fn.__hug_next__(after).timestamp()
+    replacement = Timer(expected.name, following, fn.__hug_recurrence__, queue)
+    with queue.transaction() as db:
+        if _timer(queue, db, expected.name) != expected:
+            raise ValueError("Timer changed. Review it again before replacing it")
+        if _busy(db, expected.name):
+            raise ValueError(
+                "Resolve active or uncertain work before replacing a timer"
+            )
+        db.execute(
+            "update timers set due=?, rule=? where name=?",
+            (following, replacement.rule, expected.name),
+        )
+    return replacement
+
+
+def _check_rule(timer, rule):
+    if timer.rule != rule:
+        raise ValueError(
+            f"Review timer for {timer.name} with hug_tasks.schedule.inspect_timer. "
+            "The stored schedule is missing or differs. Use replace_timer to change it."
+        )
 
 
 def tick(queue, now):
@@ -104,46 +187,31 @@ def tick(queue, now):
     for name, fn in tuple(queue.functions.items()):
         if not hasattr(fn, "__hug_next__"):
             continue
-        with queue.transaction(read=True) as db:
-            current = db.execute(
-                "select due from timers where name=?", (name,)
-            ).fetchone()
-        if current and current[0] > now.timestamp():
-            continue
+        rule = fn.__hug_recurrence__
+        current = inspect_timer(queue, name)
+        if current:
+            _check_rule(current, rule)
+            if current.due > now.timestamp():
+                continue
         following = fn.__hug_next__(now).timestamp()
         with queue.transaction() as db:
-            saved = db.execute(
-                "select due from timers where name=?", (name,)
-            ).fetchone()
+            saved = _timer(queue, db, name)
             if not saved:
                 db.execute(
-                    "insert into timers values(?,?)",
-                    (name, following),
+                    "insert into timers(name,due,rule) values(?,?,?)",
+                    (name, following, rule),
                 )
                 continue
-            due = saved[0]
+            # Another operator may have replaced the timer since our read.
+            _check_rule(saved, rule)
+            due = saved.due
             if now.timestamp() < due:
                 continue
-            busy = db.execute(
-                """with recursive previous(id) as (
-                    select id from jobs where name=?
-                    union
-                    select parent.value from previous
-                    join jobs on jobs.id=previous.id
-                    join json_each(jobs.request,'$[2]') as parent
-                    union
-                    select submissions.child from previous
-                    join submissions on submissions.parent=previous.id
-                )
-                select 1 from previous join jobs using(id)
-                where state in ('running','queued','uncertain') limit 1""",
-                (name,),
-            ).fetchone()
             key = f"tick/{name}/{due}"
             # Older workers could commit the graph before advancing the timer.
             # An occurrence belongs to the schedule even after its actor changes.
             if (
-                not busy
+                not _busy(db, name)
                 and not db.execute(
                     """select 1 from jobs where name=? and json_extract(dedup,'$[1]')=?
                    and json_extract(dedup,'$[2]')=? limit 1""",
