@@ -522,6 +522,26 @@ def probe(key, old):
                 [result.status, None if data == b"" else data, fields, list(invoked)]
             )
         return replies
+    if key == "local_variadic":
+        calls = []
+
+        @hug.local()
+        def amounts(*items: int, **charges: int):
+            calls.append([items, charges])
+            return [items, charges]
+
+        replies = []
+        for args, kwargs in [
+            ((), {}),
+            (("1", "2"), {}),
+            ((), {"fee": "3"}),
+            (("1",), {"fee": "3"}),
+        ]:
+            try:
+                replies.append(amounts(*args, **kwargs))
+            except IndexError as error:
+                replies.append(type(error).__name__)
+        return [replies, calls]
     if key == "local_options":
         events = []
 
@@ -889,6 +909,7 @@ def main():
             "exports",
             "local",
             "local_options",
+            "local_variadic",
             "cors_preflight",
             "type_suite",
             "isolated_invalid_args",

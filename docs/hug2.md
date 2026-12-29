@@ -39,6 +39,29 @@ Python binding still rejects duplicate arguments and unknown keywords. Missing r
 fields and failed conversions normally return an `errors` mapping. Local errors can
 contain the original input. Never relay them as public diagnostics.
 
+For a managed Python call, annotate each extra argument with its element type.
+
+```python
+import hug
+
+@hug.local()
+def invoice(*prices: int, **fees: int):
+    return sum(prices) + sum(fees.values())
+
+assert invoice("4", "5", shipping="2") == 11
+issues = invoice("4", "oops", shipping="bad")["errors"]
+assert 1 in issues["prices"] and "shipping" in issues["fees"]
+```
+
+Each annotated group accepts up to 4,096 values. Errors use zero-based
+indexes within `*prices` and the original keys within `**fees`.
+`raise_on_invalid=True` raises the first conversion failure.
+`validate=False` leaves values untouched. Use named parameters for
+directives and `map_params` aliases. This is a managed Python feature.
+For interfaces with a fixed field list, declare a collection parameter.
+Hug 2 raised `IndexError` on extra positional values and passed extra
+keyword values through unchanged.
+
 Managed calls also apply `@hug.require` before the handler and `@hug.ensure`
 to its public result. You can opt in for a single bound method call without
 changing other callers.
@@ -875,8 +898,9 @@ modules and examples without an independent probe.
 | Request, response, class and generator middleware | Three requests match on hook order, status, selected headers and resource presence. The bad integer body differs. Hug 3 returns `n must be an integer.` without repeating the input. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-53 of 59 observations match, including six local probes, a converter
-comparison, eight local and HTTP version selections, and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
+53 of 60 observations match, including six local probes, a converter
+comparison, eight local and HTTP version selections, and eleven requests covering versioned exception and 404 handlers. A seventh local probe records the variadic difference above and compares the handler call log.
+The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.

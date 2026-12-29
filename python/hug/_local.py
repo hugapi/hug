@@ -72,6 +72,44 @@ def _supply(fn, values, *args):
     return result
 
 
+def _convert_argument(
+    parameter, value, context, cache, errors, public, raise_on_invalid
+):
+    hint = parameter.annotation
+
+    def convert(item, issues, key):
+        try:
+            return _convert(hint, item, context, cache)
+        except UnsupportedSchema:
+            raise
+        except Exception as error:
+            if raise_on_invalid:
+                raise
+            if isinstance(error, InvalidTypeData):
+                issues[key] = error.reasons or str(error)
+            else:
+                issues[key] = error.args[0] if error.args else str(error)
+
+    if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+        return convert(value, errors, public)
+    if hint is parameter.empty:
+        return value
+    if len(value) > 4096:
+        message = "Expected at most 4096 items"
+        if raise_on_invalid:
+            raise ValueError(message)
+        errors[public] = message
+        return
+    issues = {}
+    if parameter.kind == parameter.VAR_POSITIONAL:
+        result = tuple(convert(item, issues, index) for index, item in enumerate(value))
+    else:
+        result = {key: convert(item, issues, key) for key, item in value.items()}
+    if issues:
+        errors[public] = issues
+    return result
+
+
 @contextmanager
 def _invocation(
     fn,
@@ -163,7 +201,12 @@ def _invocation(
 
                     hint = api_version
                 if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                    continue
+                    if getattr(hint, "directive", False):
+                        raise TypeError(
+                            "Declare directives on named parameters, not variadic arguments."
+                        )
+                    if name not in bound.arguments:
+                        continue
                 if getattr(hint, "directive", False):
                     if directives and name not in bound.arguments:
                         value = _supply(
@@ -177,19 +220,15 @@ def _invocation(
 
                             stack.push(cleanup)
                 elif validate and name in bound.arguments:
-                    try:
-                        bound.arguments[name] = _convert(
-                            hint, bound.arguments[name], context, converters
-                        )
-                    except UnsupportedSchema:
-                        raise
-                    except Exception as error:
-                        if raise_on_invalid:
-                            raise
-                        if isinstance(error, InvalidTypeData):
-                            errors[public] = error.reasons or str(error)
-                        else:
-                            errors[public] = error.args[0] if error.args else str(error)
+                    bound.arguments[name] = _convert_argument(
+                        p,
+                        bound.arguments[name],
+                        context,
+                        converters,
+                        errors,
+                        public,
+                        raise_on_invalid,
+                    )
                 if validate and name not in bound.arguments and p.default is p.empty:
                     errors[public] = f"Required parameter '{public}' not supplied"
             if not errors and callable(validate):
@@ -218,11 +257,17 @@ def _invocation(
                     output_invalid if output_invalid is not None else output,
                 )
                 return
-            evaluate(
-                requirements(fn),
-                lambda k: bound.arguments.get(k, sig.parameters[k].default),
-            )
+
             from ._postconditions import guarantees, postconditions
+
+            rules = requirements(fn)
+            has_guarantees = bool(guarantees(fn))
+            if rules or has_guarantees:
+                # Rules see the function's effective defaults, including () and
+                # {} for variadics. Keep the actual caller's omissions intact.
+                inputs = inspect.BoundArguments(sig, bound.arguments.copy())
+                inputs.apply_defaults()
+                evaluate(rules, inputs.arguments.__getitem__)
 
             if type(transform) is MarshmallowReturnSchema:
                 from ._marshmallow import with_context
@@ -232,7 +277,7 @@ def _invocation(
                 )
             if marshmallow_schema(transform):
                 transform = local_dump(transform, context)
-            if guarantees(fn):
+            if has_guarantees:
                 from ._projection import compile_result
 
                 ensure = postconditions(
@@ -244,7 +289,7 @@ def _invocation(
                 def transform(value):
                     # BoundArguments.args also contains positional-or-keyword
                     # values. Rules need the full name mapping even for those.
-                    ensure(project(value), bound.args, bound.arguments)
+                    ensure(project(value), inputs.args, inputs.arguments)
                     return step(value) if step else value
 
             yield bound, transform, output
@@ -293,6 +338,14 @@ def local(
             ):
                 raise ValueError(
                     "Use one distinct public alias per declared parameter."
+                )
+            if any(
+                parameters[name].kind
+                in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+                for name in mapping.values()
+            ):
+                raise ValueError(
+                    "Use map_params for named parameters only. A variadic parameter cannot be renamed."
                 )
         if transform is not None and on_invalid is None:
             options["on_invalid"] = transform

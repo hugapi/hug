@@ -1357,6 +1357,123 @@ def price(main:Line,others:list[Line])->int:
             hug.local(raise_on_invalid=True)(add)("a", 1)
         self.assertEqual(hug.local(validate=False)(add)("1", "2"), "12")
 
+    def test_local_variadic_binding(self):
+        seen = []
+
+        def number(value):
+            seen.append(value)
+            return int(value)
+
+        def amounts(base: int, /, *items: number, tax: int = 0, **charges: number):
+            return base, items, tax, charges
+
+        values = ("1", "2", "3")
+        charges = {"base": "4", "tax": "5", "items": "6"}
+        expected = (1, (2, 3), 5, {"base": 4, "items": 6})
+        managed = hug.local()(amounts)
+        self.assertEqual(hug.call(managed, *values, **charges), expected)
+        self.assertEqual(seen, ["2", "3", "4", "6"])
+        self.assertEqual(managed("1"), (1, (), 0, {}))
+        raw = ("1", ("2", "3"), "5", {"base": "4", "items": "6"})
+        self.assertEqual(managed.raw(*values, **charges), raw)
+        self.assertEqual(hug.local(validate=False)(amounts)(*values, **charges), raw)
+        self.assertEqual(seen, ["2", "3", "4", "6"])
+
+    def test_variadic_errors_and_cleanup(self):
+        events = []
+
+        class Resource:
+            def cleanup(self, exception):
+                events.append(("cleanup", type(exception).__name__))
+
+        @hug.directive()
+        def resource():
+            return Resource()
+
+        def number(value):
+            if value == "bad":
+                raise ValueError("Enter a number.")
+            return int(value)
+
+        async def add(*items: number, handle: resource, **charges: number):
+            events.append("handler")
+            return sum(items) + sum(charges.values())
+
+        self.assertEqual(asyncio.run(hug.call(add, "2", tip="3")), 5)
+        self.assertEqual(events, ["handler", ("cleanup", "NoneType")])
+        events.clear()
+        invalid = asyncio.run(hug.call(add, "bad", "1", "bad", fee="bad"))
+        self.assertEqual(
+            invalid,
+            {
+                "errors": {
+                    "items": {0: "Enter a number.", 2: "Enter a number."},
+                    "charges": {"fee": "Enter a number."},
+                }
+            },
+        )
+        self.assertEqual(events, [("cleanup", "NoneType")])
+        with self.assertRaisesRegex(ValueError, "Enter a number"):
+            asyncio.run(hug.local(raise_on_invalid=True)(add)(fee="bad"))
+        self.assertEqual(events[-1], ("cleanup", "ValueError"))
+
+    def test_variadic_predicates_and_options(self):
+        @hug.local()
+        @hug.require(
+            lambda items: all(i > 0 for i in items),
+            field="items",
+            message="Use positive values.",
+        )
+        def total(*items: int):
+            return sum(items)
+
+        self.assertEqual(total(), 0)
+        self.assertEqual(total("1", "2"), 3)
+        with self.assertRaises(hug.InputError):
+            total("-1")
+        with self.assertRaisesRegex(ValueError, "variadic"):
+            hug.local(map_params={"values": "items"})(total.raw)
+
+    def test_variadic_defaults_and_guarantees(self):
+        seen = []
+
+        def check(result, base, items, charges):
+            seen.append((base, items, charges))
+            return result == base + sum(items) + sum(charges.values())
+
+        @hug.ensure(check)
+        @hug.local()
+        def total(base: int = 5, /, *items: int, **charges: int) -> int:
+            return base + sum(items) + sum(charges.values())
+
+        self.assertEqual(total(), 5)
+        self.assertEqual(total(fee="2"), 7)
+        self.assertEqual(total("1", "4", fee="2"), 7)
+        self.assertEqual(
+            seen, [(5, (), {}), (5, (), {"fee": 2}), (1, (4,), {"fee": 2})]
+        )
+
+    def test_variadic_bound_precedes_conversion(self):
+        seen = []
+
+        def convert(value):
+            seen.append(value)
+            return value
+
+        @hug.local()
+        def echo(*items: convert, **charges: convert):
+            return len(items) + len(charges)
+
+        many = ["a"] * 4097
+        too_many = "Expected at most 4096 items"
+        self.assertEqual(
+            echo(*many, **{str(i): v for i, v in enumerate(many)}),
+            {"errors": {"items": too_many, "charges": too_many}},
+        )
+        self.assertEqual(seen, [])
+        self.assertEqual(echo(*many[:-1]), 4096)
+        self.assertEqual(len(seen), 4096)
+
     def test_hooks(self):
         events = []
 
