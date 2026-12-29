@@ -24,11 +24,19 @@ def identify(request):
     return "Ada"
 
 
-items = hug.Group(prefix="/items", tags=["Stock"], provide={"_actor": identify})
+def local_editor(request):
+    """This command only edits the fictional process-local stockroom."""
+    return "Local editor"
+
+
+items = hug.Group(
+    "items", prefix="/items", tags=["Stock"], provide={"_actor": identify}
+)
 stockroom: dict[int, Item] = {}
 bearer = {"Demo": {"type": "http", "scheme": "bearer"}}
 
 
+@items.cli("show", provide={"_actor": local_editor}, output="json")
 @items.get("/{sku}", responses={404: Problem}, security=bearer)
 def read(sku: int, *, _actor) -> Item | hug.Response[Problem]:
     """Read the current stock."""
@@ -37,6 +45,7 @@ def read(sku: int, *, _actor) -> Item | hug.Response[Problem]:
     return stockroom[sku]
 
 
+@items.cli("set", provide={"_actor": local_editor}, output="json")
 @items.put(
     "/{sku}",
     status=201,

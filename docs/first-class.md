@@ -13,13 +13,21 @@ source tree, install the fictional shop and try its command.
 python -m pip install ./examples/inventory
 inventory users list --help
 inventory users ls -s active
+inventory items set 7 5
 cd examples/inventory
 hug run app.py users list -s active
 hug inspect --runtime app.py --openapi > inventory.json
 hug dev app.py
 ```
 
-Both commands print `["Ada"]`. In a browser, append `/docs` to the printed
+Both ways of listing active users print `["Ada"]`. The set command uses the
+same function as PUT. Its local provider identifies the editor in the
+fictional stockroom. It prints only the SKU and stock. Each command starts
+a new process, so `inventory items show 7` in a new shell invocation reports
+an unknown item on stderr and exits 1. HTTP requests share their worker's
+stockroom while it runs.
+
+In a browser, append `/docs` to the printed
 loopback address. Select GET, enter SKU 7 and send without credentials.
 Expect 403. For PUT, enter SKU 7, authorization `Bearer demo` and JSON
 `{"stock":5}`. Send once. Look for 201, Location `/items/7` and only

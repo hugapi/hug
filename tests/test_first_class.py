@@ -89,6 +89,22 @@ class Inventory(unittest.TestCase):
                     finally:
                         conn.close()
 
+    def test_shared_response_in_both_directions(self):
+        runner = hug.CliRunner(self.app)
+        headers = {"Authorization": "Bearer demo"}
+        with hug.TestClient(self.app) as client:
+            added = runner.invoke(["items", "set", "7", "3"])
+            self.assertEqual(added.exit_code, 0, added.stderr)
+            self.assertEqual(json.loads(added.stdout), {"sku": 7, "stock": 3})
+            self.assertEqual(client.get("/items/7").status_code, 403)
+            read = client.get("/items/7", headers=headers)
+            self.assertEqual(read.json(), json.loads(added.stdout))
+            changed = client.put("/items/7", headers=headers, json={"stock": 5})
+            shown = runner.invoke(["items", "show", "7"])
+            self.assertEqual(shown.exit_code, 0, shown.stderr)
+            self.assertEqual(json.loads(shown.stdout), changed.json())
+            self.assertEqual(changed.json(), {"sku": 7, "stock": 5})
+
     def test_named_entry(self):
         runner = hug.CliRunner(self.app)
         for args, code in [

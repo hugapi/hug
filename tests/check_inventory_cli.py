@@ -24,6 +24,8 @@ class InstalledInventory(unittest.TestCase):
         for args, expected, fragment in (
             (["--help"], 0, "users"),
             (["--version"], 0, app.version),
+            (["items", "set", "7", "5"], 0, '"stock":5'),
+            (["items", "show", "8"], 1, "Unknown item"),
             (["users", "ls", "-sactive"], 0, '["Ada"]'),
             (["users", "--help"], 0, "list"),
             (["users", "list", "--help"], 0, "-s, --status"),

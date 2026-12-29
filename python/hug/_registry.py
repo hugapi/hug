@@ -75,6 +75,7 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
+    command_response: Literal["shared", "ambiguous"] | None = None
 
     @property
     def cli_output(self) -> str:
@@ -105,7 +106,12 @@ class _RegistrationConflict(ValueError):
 
 def bindings(module: ModuleType) -> tuple[Registration, ...]:
     """Return a snapshot without triggering module-level attribute hooks."""
-    return tuple(vars(module).get("__hug_bindings__", ()))
+    entries = tuple(vars(module).get("__hug_bindings__", ()))
+    if not any(entry.kind == "cli" for entry in entries):
+        return entries
+    from ._response import command_bindings
+
+    return command_bindings(entries)
 
 
 def declarations(module):

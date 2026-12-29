@@ -11391,5 +11391,25 @@
       "tests/test_group_diagnostics.py::GroupDiagnostics.test_external_group_does_not_disclose_its_path"
     ],
     "gap": ""
+  },
+  {
+    "id": "api-command-responses",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "A shared command projects the declared body and reports HTTP errors without exposing transport metadata.",
+    "source": [
+      "python/hug/_registry.py",
+      "python/hug/_worker.py",
+      "python/hug/_response.py",
+      "python/hug/_commands.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_command_responses.py::CommandResponses.test_union_through_http_cli_and_cli_only_inclusion",
+      "tests/test_first_class.py::Inventory.test_shared_response_in_both_directions"
+    ],
+    "gap": ""
   }
 ]
