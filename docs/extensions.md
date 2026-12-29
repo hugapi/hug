@@ -148,6 +148,13 @@ decorator in place, `hug.submit(double, 21)` returns a future and starts
 a local worker. Only declare a task repeatable when it is safe
 to repeat interrupted work. Investigate uncertain writes before retrying.
 
+An extension that dispatches trusted Python calls can check their argument
+shape with `hug.extensions.validate_call(fn, *args, **kwargs)`. This uses
+the same argument aliases, directives and composed inputs as local calls.
+For ordered adapter fields, first use `hug.extensions.bind_inputs(fn, values)`.
+Perform runtime inspection only after selecting trusted code. The worker
+still calls `hug.extensions.invoke` for conversion, policy and execution.
+
 ## Inspect, disable and remove
 
 - `hug extensions` and `hug extensions list` show available hooks.

@@ -218,7 +218,7 @@ class Plan:
                 )
         self.steps.append(Step(fn, path, inputs, children, sig.return_annotation))
 
-    def local_inputs(self, args, kwargs):
+    def local_inputs(self, args, kwargs, *, check_values=True):
         if any(k.startswith("_") for k in kwargs) or any(
             k.startswith("_") for k in self.fields
         ):
@@ -248,7 +248,7 @@ class Plan:
                     raise TypeError(
                         f"{name}: annotate the object before supplying a shortcut"
                     )
-                if not isinstance(value, hint):
+                if check_values and not isinstance(value, hint):
                     raise TypeError(f"{name}: supply an existing {hint.__name__}")
                 if any(self.groups.get(k) == name for k in named):
                     raise TypeError(f"{name}: choose the object or its loader inputs")

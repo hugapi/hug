@@ -21,7 +21,11 @@ Use one private trusted directory per principal. The SQLite database includes
 plaintext JSON arguments, checkpoints and results. Never serve the directory.
 
 Use `Queue.submit` for explicit durable dispatch and `Queue.drain(workers=4)`
-for a thread pool. Pass futures directly as arguments. Automatic retries
+for a thread pool. Pass futures directly as arguments. Before enqueueing,
+Hug checks the argument names and required fields of every node, including
+the prerequisites declared with `@hug.depends`. A missing argument stops
+the whole submission. Workers still need to check resolved values and
+permissions. Automatic retries
 require explicit repeatability. Managed writes are quarantined after failure.
 Unmanaged writes are invisible. Only mark repeatable work when interrupted
 attempts are safe to repeat. Timeouts are cooperative. Inspect uncertain

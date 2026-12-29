@@ -60,6 +60,35 @@ class ComposedJobs(unittest.TestCase):
             {"cancel": "cancelled", "timeout": "failed", "lease": "uncertain"}[stop],
         )
 
+    def test_future_shortcut_is_checked_after_resolution(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "store")
+        calls = []
+
+        @hug.task()
+        def source(value):
+            return value
+
+        def load(code: int) -> int:
+            calls.append("load")
+            return code
+
+        @hug.task()
+        @hug.inject(item=load)
+        def add(item: int) -> int:
+            calls.append("add")
+            return item + 1
+
+        with self.assertRaisesRegex(ValueError, "code"):
+            queue.submit(add)
+        self.assertEqual(queue.list(), [])
+        good = queue.submit(add, item=queue.submit(source, 41))
+        bad = queue.submit(add, item=queue.submit(source, "wrong type"))
+        queue.drain()
+        self.assertEqual(good.result(0), 42)
+        self.assertEqual(bad.status(), "failed")
+        self.assertEqual(calls, ["add"])
+
     def test_stop_between_steps(self):
         for stop in ("cancel", "timeout", "lease"):
             for asynchronous in (False, True):

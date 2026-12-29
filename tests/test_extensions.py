@@ -385,6 +385,39 @@ def shadowed(n: hug.units): ...
                     with self.assertRaisesRegex(ValueError, "demo: invalid Python"):
                         extensions.documentation("demo")
 
+    def test_runtime_shape_check_uses_local_binding_without_invoking(self):
+        def unexpected(*args, **kwargs):
+            raise AssertionError("Validation must not run application code")
+
+        @hug.local(map_params={"value": "n"}, requires=unexpected)
+        def example(n: int, hug_timer):
+            unexpected()
+
+        extensions.validate_call(example, value=object())
+        extensions.validate_call(example, 3)
+        with self.assertRaises(TypeError):
+            extensions.validate_call(example, n=1, value=2)
+        with self.assertRaises(TypeError):
+            extensions.validate_call(example)
+
+        @hug.local(directives=False)
+        def plain(hug_timer):
+            unexpected()
+
+        with self.assertRaises(TypeError):
+            extensions.validate_call(plain)
+
+        def lookup(number: int) -> int:
+            unexpected()
+
+        @hug.inject(value=lookup)
+        def composed(value: int):
+            unexpected()
+
+        extensions.validate_call(composed, number=object())
+        with self.assertRaisesRegex(TypeError, "number"):
+            extensions.validate_call(composed)
+
     def test_ordered_inputs_preserve_private_defaults(self):
         def example(number: int, _actor=None):
             raise AssertionError("binding must never run the handler")

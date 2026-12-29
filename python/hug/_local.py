@@ -2,6 +2,7 @@
 
 import inspect
 import sys
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -91,6 +92,43 @@ def _supply(fn, values, *args):
     return result
 
 
+def _bind(sig, args, kwargs, map_params):
+    named = {}
+    for k, v in kwargs.items():
+        name = map_params.get(k, k)
+        if name in named:
+            raise TypeError(f"Multiple values for {name}")
+        named[name] = v
+    return sig.bind_partial(*args, **named)
+
+
+def validate_call(function: Callable, /, *args, **kwargs) -> None:
+    """Check a trusted Python call's shape without running its handler or loaders.
+
+    Values may still be unresolved. Conversion and authorization run at
+    invocation. Static inspection must never call this runtime helper.
+    """
+    fn = raw(function)
+    sig = signature(fn)
+    mapping, directives = (
+        function.__hug_local_binding__ if fn is not function else ({}, True)
+    )
+    if hasattr(sig, "plan"):
+        if mapping:
+            raise ValueError("Use hug.bind aliases for composed inputs.")
+        sig, kwargs, _ = sig.plan.local_inputs(args, kwargs, check_values=False)
+        args = ()
+    bound = _bind(sig, args, kwargs, mapping)
+    for name, p in sig.parameters.items():
+        if (
+            name not in bound.arguments
+            and p.default is p.empty
+            and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+            and not (directives and getattr(directive_hint(p), "directive", False))
+        ):
+            raise TypeError(f"Missing required argument {name!r}")
+
+
 @contextmanager
 def _invocation(
     fn,
@@ -132,13 +170,7 @@ def _invocation(
         ):
             transform = result_hint
     aliases = {internal: public for public, internal in map_params.items()}
-    named = {}
-    for k, v in kwargs.items():
-        name = map_params.get(k, k)
-        if name in named:
-            raise TypeError(f"Multiple values for {name}")
-        named[name] = v
-    bound = sig.bind_partial(*args, **named)
+    bound = _bind(sig, args, kwargs, map_params)
     module = sys.modules.get(fn.__module__) or inspect.getmodule(fn)
     if module is None:
         raise ValueError("Load the declaring module before managed invocation.")
@@ -358,6 +390,7 @@ def local(
         if requires is not None:
             add_checks(fn, hooks(requires))
         wrapper.__hug_local__ = wrapper
+        wrapper.__hug_local_binding__ = mapping, options["directives"]
         wrapper.raw = fn
         return wrapper
 

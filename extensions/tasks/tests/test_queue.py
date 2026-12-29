@@ -153,6 +153,40 @@ class Jobs(unittest.TestCase):
         self.q.drain()
         self.assertEqual(future.status(), "failed")
 
+    def test_invalid_workflow_never_queues_a_prerequisite(self):
+        calls = []
+
+        @hug.task()
+        def prepare():
+            calls.append("prepare")
+
+        @hug.workflow()
+        @hug.depends(prepare)
+        def publish(*, count: int):
+            calls.append(count)
+
+        @hug.task()
+        @hug.depends(prepare)
+        def requires_input(dataset: str):
+            calls.append(dataset)
+
+        @hug.workflow()
+        @hug.depends(requires_input)
+        def finish():
+            calls.append("finish")
+
+        for fn, args in [(publish, ()), (publish, (1,)), (finish, ())]:
+            with self.subTest(fn=fn, args=args):
+                with self.assertRaisesRegex(ValueError, "Invalid arguments"):
+                    self.q.submit(fn, *args)
+                self.q.drain()
+                self.assertEqual(self.q.list(), [])
+                self.assertEqual(calls, [])
+        valid = self.q.submit(publish, count="42")
+        self.q.drain()
+        self.assertEqual(valid.status(), "done")
+        self.assertEqual(calls, ["prepare", 42])
+
     def test_cycle(self):
         @hug.task()
         def read():

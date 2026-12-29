@@ -15,6 +15,8 @@ from enum import StrEnum
 from importlib import import_module, metadata
 from pathlib import Path
 
+from ._local import validate_call as validate_call  # noqa: PLC0414 - public API
+
 API = 1
 _COMMANDS = {
     "extensions",

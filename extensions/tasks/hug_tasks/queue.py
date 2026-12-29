@@ -26,6 +26,7 @@ from hug.extensions import (
     check_cancelled,
     execution,
     invoke,
+    validate_call,
 )
 
 from .outbox import Outbox, _pending
@@ -385,14 +386,16 @@ class Queue:
             )
             for parent in parents:
                 visit(parent, (*trail, node))
-            if project:
-                args, _ = inputs.get(node, ((), {}))
-                try:
-                    inputs[node] = bind_inputs(node, args)
-                except TypeError as error:
-                    raise ValueError(
-                        f"Invalid arguments for {node.__hug_task__.name}: {error}"
-                    ) from None
+            args, kwargs = inputs.get(node, ((), {}))
+            try:
+                if project:
+                    args, kwargs = bind_inputs(node, args)
+                    inputs[node] = args, kwargs
+                validate_call(node, *args, **kwargs)
+            except TypeError as error:
+                raise ValueError(
+                    f"Invalid arguments for {node.__hug_task__.name}: {error}"
+                ) from None
             order[node] = parents
 
         visit(fn, ())
