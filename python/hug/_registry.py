@@ -600,7 +600,7 @@ def _extend(namespace, additions):
                         label, kind, previous.name, previous.kind
                     ):
                         raise _RegistrationConflict(
-                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths.",
+                            f"Overlapping routes at lines {previous.line} and {line}. Use distinct paths or matching parameter names for different methods.",
                             previous,
                             entry,
                         )
@@ -825,10 +825,8 @@ def mount(group, *, http=True, cli=True):
     selected = _selected(group, http, cli)
     http = any(entry.kind != "cli" for entry in selected)
     settings = group.__hug_docs__
-    if http and "__hug_docs__" in namespace:
-        previous = namespace["__hug_docs__"]
-        if previous is not None:
-            previous = {k: v for k, v in previous.items() if k != "bindings"}
+    if http and settings and (previous := namespace.get("__hug_docs__")):
+        previous = {k: v for k, v in previous.items() if k != "bindings"}
         if previous != settings:
             raise ValueError("Configure documentation on one root group.")
     _extend(namespace, selected)
@@ -839,5 +837,5 @@ def mount(group, *, http=True, cli=True):
         if settings is not None:
             existing = namespace.get("__hug_docs__", {}).get("bindings", ())
             settings = {**settings, "bindings": (*existing, *selected)}
-        namespace["__hug_docs__"] = settings
+            namespace["__hug_docs__"] = settings
     group._sealed = True

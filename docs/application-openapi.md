@@ -40,7 +40,9 @@ an individual URL to `None` to remove that route. The HTML pages embed the
 schema even when the JSON route is disabled. Set `docs=False` on the
 mounted root group to disable all three. Paths must be fixed and must
 avoid other registered routes. Direct module decorators alone do not add
-documentation routes.
+documentation routes. When mounting multiple groups, groups mounted with
+`docs=False` stay out of the served document. They remain callable. A
+single parent group's settings apply to all operations copied by `include`.
 
 Use `hug.openapi(app)` in Python to obtain an independent OpenAPI 3.1
 document even with serving disabled. Use

@@ -93,6 +93,20 @@ hug.mount(api)
         self.assertEqual(module.__hug_docs__["title"], "Items")
         self.assertEqual([b.name for b in module.__hug_docs__["bindings"]], ["/items"])
 
+    def test_document_selection_is_independent_of_mount_order(self):
+        first, second = hug.Group(), hug.Group(docs=False)
+        first.get("/published")(lambda: "listed")
+        second.get("/unlisted")(lambda: "omitted")
+        for pair in [(first, second), (second, first)]:
+            module = ModuleType("shop")
+            module.groups = pair
+            exec("import hug\nfor group in groups: hug.mount(group)", vars(module))  # noqa: S102
+            with hug.TestClient(module) as client:
+                self.assertEqual(client.get("/unlisted").json(), "omitted")
+                self.assertEqual(
+                    list(client.get("/openapi.json").json()["paths"]), ["/published"]
+                )
+
     def test_command_cannot_hide_subcommands(self):
         outer, inner = hug.Group(), hug.Group("users")
         outer.cli("users")(str)

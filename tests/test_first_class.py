@@ -137,6 +137,24 @@ class Inventory(unittest.TestCase):
 
 
 class Client(unittest.TestCase):
+    def test_query_encodes_booleans_and_omits_none(self):
+        app = hug.Group()
+
+        @app.get("/search")
+        def search(active: bool, limit: int = 10):
+            return [active, limit]
+
+        with hug.TestClient(app) as client:
+            for flag in (True, False):
+                response = client.get("/search", params={"active": flag, "limit": None})
+                self.assertEqual(response.json(), [flag, 10])
+            self.assertEqual(
+                client.get(
+                    "/search", params=[("active", False), ("active", True)]
+                ).status_code,
+                400,
+            )
+
     def test_media_declaration(self):
         app = hug.Group()
 

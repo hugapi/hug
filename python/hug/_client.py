@@ -42,6 +42,14 @@ def _routes(app, bridge):
     return _worker._http_routes(app, plans, bridge)
 
 
+def _query(params):
+    pairs = params.items() if hasattr(params, "items") else params
+    for key, value in pairs:
+        for item in value if isinstance(value, (list, tuple)) else (value,):
+            if item is not None:
+                yield key, str(item).lower() if type(item) is bool else item
+
+
 class TestClient:
     """Use as a context manager to start and close application resources."""
 
@@ -93,8 +101,8 @@ class TestClient:
     ):
         if not path.startswith("/") or path.startswith("//") or "#" in path:
             raise ValueError("Use a local path without a fragment.")
-        if params:
-            path += ("&" if "?" in path else "?") + urlencode(params, doseq=True)
+        if params and (query := urlencode(list(_query(params)))):
+            path += ("&" if "?" in path else "?") + query
         pairs = list(headers.items() if hasattr(headers, "items") else headers or ())
         keys = {key.lower() for key, _ in pairs}
         pairs.extend((k, v) for k, v in self.headers.items() if k.lower() not in keys)

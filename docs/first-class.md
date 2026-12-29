@@ -147,9 +147,13 @@ def test_shop():
         assert result.stdout == '["Ada"]\n'
 ```
 
+Return the command result for stdout. Diagnostic prints go to stderr.
+A named command returning None is silent unless JSON is explicitly requested.
+
 The context manager shuts down resources even when assertions fail.
 Use `params`, `headers`, `cookies` and either `json` or `content` on
-requests. Test streaming, disconnects and real network headers separately
+requests. Query parameters encode booleans as lowercase text and omit None.
+Test streaming, disconnects and real network headers separately
 over loopback. Runner stream and directory changes are process-wide.
 Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
 also check a clean installation to catch entry-point packaging mistakes.

@@ -58,8 +58,8 @@ asyncio.run(check())
 ## Choose the boundary
 
 Pass a group or an imported trusted module with explicit API registrations.
-A module runs its own `@hug.lifespan` hooks. A group only starts providers
-required by its routes. CLI registrations stay private. Pages, UI and
+A module runs its own `@hug.lifespan` hooks. A group runs its explicit
+`@group.lifespan` hooks and the providers required by its routes. CLI registrations stay private. Pages, UI and
 stream registrations fail startup. Select a smaller group to leave them out.
 Group documentation settings apply to the mounted HTTP routes. No
 foreign routes, automatic discovery or foreign
