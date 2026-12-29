@@ -262,7 +262,7 @@ def _fields(
                 schema, converters[name] = request(
                     annotation,
                     name,
-                    codec_context=codec_context() if codec_context else None,
+                    codec_context=codec_context(name) if codec_context else None,
                 )
             else:
                 schema, converters[name] = request_model(annotation, name, model)
@@ -337,7 +337,12 @@ def _fields(
                     raise ValueError(f"{name}: email addresses require a single line")
                 choices = [str(controls[0].rows)]
                 kind = "nonempty_textarea" if kind else "textarea"
-        from .types import Mapping, OneOf, convert, number, wire_codec
+        from .types import Codec, Mapping, OneOf, convert, number, wire_codec
+
+        if isinstance(annotation, type) and issubclass(annotation, Codec):
+            raise TypeError(
+                f"{name}: instantiate the converter, for example hug.types.DelimitedList[int]()."
+            )
 
         if isinstance(annotation, Multiple) and annotation.items in (
             int,
@@ -356,7 +361,9 @@ def _fields(
             from .types import uses_context
 
             variable = (
-                codec_context() if codec_context and uses_context(annotation) else None
+                codec_context(name)
+                if codec_context and uses_context(annotation)
+                else None
             )
 
             def parse(value, hint=annotation, key=field_path or name, context=variable):
@@ -1552,12 +1559,13 @@ def _handler(
     # Allocate once when a leaf needs context, including dataclass members.
     codec_context = None
 
-    def request_context():
+    def request_context(field):
         nonlocal codec_context
         if binding and binding.kind in ("stream", "page", "ui"):
             raise ValueError(
-                "Streams, pages and HTTP forms cannot supply request context to converters. "
-                "Use a plain input type and an explicit provider."
+                f"{field}: streams, pages and HTTP forms cannot supply request context to converters. "
+                "Use a plain input or a converter that does not require context. "
+                "Move identity checks to a provider."
             )
         if codec_context is None:
             codec_context = ContextVar("hug_codec_context", default=None)

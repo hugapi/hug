@@ -265,8 +265,18 @@ def actor(request):
                     self.fail("Module policy must not be skipped")
 
     def test_contextual_inputs_require_request_metadata(self):
-        for route in ("stream", "page", "ui"):
-            for annotation in ("Row", "offset"):
+        for route in ("stream", "page", "ui", "protected"):
+            declaration = (
+                'ui("/sample", provide={"_actor": actor})'
+                if route == "protected"
+                else f'{route}("/sample")'
+            )
+            actor = ", *, _actor" if route == "protected" else ""
+            for annotation, field in (
+                ("Row", r"item\.amount"),
+                ("offset", "item"),
+                ("list[Row]", r"item\[\]\.amount"),
+            ):
                 mod = ModuleType("contextual_inputs")
                 with (
                     self.subTest(route=route, annotation=annotation),
@@ -281,19 +291,33 @@ def offset(value,context):return value
 @dataclass
 class Row:
     amount:offset
-@hug.{route}("/sample")
-def sample(item:{annotation}):
+def actor(request):raise AssertionError
+@hug.{declaration}
+def sample(item:{annotation}{actor}):
     raise AssertionError
 """,
                         vars(mod),
                     )
                     with (
                         self.assertRaisesRegex(
-                            ValueError, "cannot supply request context"
+                            ValueError, rf"^{field}: .*cannot supply request context"
                         ),
                         hug.TestClient(mod),
                     ):
                         self.fail("Reject incompatible input before dispatch")
+
+    def test_converter_class_requires_instantiation(self):
+        app = hug.Group()
+
+        @app.get("/items")
+        def items(values: hug.types.DelimitedList[int]):
+            raise AssertionError
+
+        with (
+            self.assertRaisesRegex(TypeError, "values: instantiate the converter"),
+            hug.TestClient(app),
+        ):
+            self.fail("Uninstantiated converter passed planning")
 
     def test_converter_override(self):
         app = hug.Group()
