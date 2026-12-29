@@ -124,14 +124,21 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
   Widget build(BuildContext context) {
     final inputs = widget.options['inputs'] as List;
     return AlertDialog(
+      // Each step has its own scroll position, even after editing a late input.
+      key: ValueKey((preview != null, saved != null)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       scrollable: true,
-      title: Text(
-        saved != null
-            ? 'Saved $saved'
-            : preview == null
-            ? 'Save as function'
-            : 'Review function',
-      ),
+      title: saved != null
+          ? Text('Saved $saved')
+          : preview == null
+          ? const Text('Save as function')
+          : const Focus(
+              autofocus: true,
+              skipTraversal: true,
+              child: Text('Review function'),
+            ),
       content: SizedBox(
         width: 520,
         child: Column(
@@ -139,9 +146,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
           spacing: 14,
           children: [
             if (widget.options['prefix'] == true)
-              const Text(
-                'Only steps before the first failure or replay stop are included.',
-              ),
+              const Text('Only steps before the first failure or replay stop.'),
             if (saved != null) ...[
               const Text(
                 'Created in the launch folder. Review the file before running it. Each call repeats the steps.',
