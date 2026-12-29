@@ -8,7 +8,7 @@ activate a beta, publish a package or sign with personal keys.
 | Gate | Required observation | Evidence |
 | --- | --- | --- |
 | Canvas | Pointer and touch drag, keyboard move, persist, undo and reload on web and mobile | Chromium touch, mouse, keys and history passed. Android swipe and force-stop passed. Flutter widget test passed keyboard movement and undo. |
-| Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. Android Alpine note, search and upgrade passed. |
+| Pocket | Search, rich offline edits and restart on web and mobile | Chromium offline restart, two-tab refusal and focus passed. AOSP upgrades 5 through 9, cold boots, search, delete, Undo and continued typing passed. |
 | Contract | Inference, component identity, slots, variants, responsive tokens, Python and static review agree | Partial. The CLI and Python share a Rust projection into hug.surface/1 for public scalar fields. Existing interfaces still have their own representations. |
 | Studio | Edit layout and tokens, review diff, undo, save, reopen, reject stale writes, preserve Python | Browser Studio passed token and root layout review, undo, reopen, changed base and stale rejection. Named layout edits and missing key warnings passed. Flutter Studio uses the same review session on Linux. See the native rehearsal below. |
 | State | Local derived charts, filters, focus, history, optimistic failure and authoritative validation | Web collection workflows passed. Ledger uses declarative arithmetic with local inputs in addition to collection filters and charts. Flutter tested the same calculation primitive. No visual expression editor. |
@@ -17,16 +17,16 @@ activate a beta, publish a package or sign with personal keys.
 | Ledger | Enter and chart transactions | Accepted $1.25, filtered total, rejected zero and rolled back. Personal browser journal only. |
 | Bloom | Browse plant photography and schedule reminders on phone | Photo upload and date persisted in a phone viewport. Android bundled photo rescheduled to 19 January 2027 and reopened. No OS notifications. |
 | Dispatch | Nested commands, config, progress and automation | Two parcels listed, one packed, JSON and stderr progress checked. |
-| Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Search indexing unverified. |
+| Ink | Responsive editorial typography, artwork and search metadata | Switched illustrated essays and checked description metadata in Chromium. Native Linux and Android emulator switched essays. Search indexing unverified. |
 | Pulse | Live updates, disconnect and reconnect | Stopped and restarted the ASGI service. Live sampling resumed. |
 | Orbit | Keyboard workspace and custom terminal widget in PTY | PTY recorded movement, toggle, exit and persisted mission. |
 | Distribution | Branded launcher, icon, splash, runtime, installer, clean launch, upgrade, data and rollback | See the platform matrix. Production distribution remains open. |
 | Verification | Installed wheel outside source, Rust, Python, Flutter, Studio, proposals, six interfaces and managed effects | Installed CPython 3.11, wheel and sdist, paired Studio, Rust, Flutter, managed effects, six-interface and HOPE subsets exercised. See commands below. |
-| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Review approved c483286e at its documented scope after fixes. Subsequent refinements and local calculations are separately tested. |
+| Review | Screenshots, accessibility, timings, blind design review, fixes, canonical sync and independent integration review | Two independent screenshot critiques informed changes. Review approved c483286e at its documented scope after fixes. Follow-up review found no blocking regressions in 1f440f07 through 7c1859df. See the verification record. |
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Ledger entry, plugin | Pocket 10 and 11 detached test signatures | private prefix | virtual KWin | Verified installs in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
@@ -698,3 +698,57 @@ with the additional suffix `.sig`. Run the following on a supported host.
 ```sh
 /usr/bin/python3 -I tools/check_pocket_linux.py pocket-10.tar.gz pocket-11.tar.gz "$TMPDIR/signed-check" --previous-build 10 --current-build 11 --verify-key "$scratch/trial.pem" --without-python
 ```
+
+### Verification record through 7c1859df
+
+Local hug3 at 1f25d646 is an ancestor. HOPE 966e223 adds two indexed
+drafts. The latest independent review found no blocking regression in
+the editor and packaging follow-up. It identified an extra undo step
+in a simulated composition sequence where the final text arrives after
+compositionend. Chromium passed real composition events via its debugging
+protocol. Firefox, Safari and physical keyboards on Android remain
+unverified. The earlier emulator key injection did not demonstrate
+Ctrl+Z. The Android toolbar and Flutter keyboard tests are separate.
+
+The installed Linux trial verified four release signatures in order
+10, 11, 10 and 11. The two archives used one disposable identity.
+No private key was retained. All four runs preserved the note.
+The trial also exercised conflicting edits and damaged-file recovery.
+The fresh Ink Linux install opened both essays with Python hidden.
+The AOSP build 1 accepted title taps and retained selection on rotation.
+Those captures predate the assistive-technology fix that labels the
+selected button and separates the title announcement. The updated
+25-test suite checks the labeled controls in both Linux release runners.
+
+The combined local checks covered 748 Rust tests and Clippy with warnings
+denied. The installed wheels passed the 38 surface, 84 managed, 12 storage
+uniqueness, 42 HOPE, 18 use-contract, four parity, nine bundle and three
+Studio session tests. Run the session fixtures once with the app and MCP
+extras, then exercise the missing-app case without the renderer. The Flutter
+clients passed 344 tests plus the separately run installed-wheel document
+test, 63 runtime tests and 11 picker tests. Studio passed 483 Flutter tests
+and compiled on Linux. The paired installation passed an inert Studio
+preview and live quote. The Studio wheel in the trials was the earlier
+compatible build. To repeat the additional checks on Linux, follow
+[Flutter build preparation](../flutter/BUILD.md) and use disposable output
+directories with the installed packages on PATH.
+
+```sh
+cargo test --workspace --locked -j4
+cargo clippy --workspace --all-targets --locked -j4 -- -D warnings
+for pattern in surface managed unique hope use_contracts parity_matrix bundle fixture_sessions; do
+  python -I -m unittest discover -s tests -p "test_$pattern*.py" || exit 1
+done
+python -I tools/hope_index.py ../HOPE 966e223
+(cd flutter && HUG_PYTHON="$(command -v python)" flutter test --no-pub)
+python -IB designer/flutter/build.py --controls flutter/lib/controls.dart --out "$TMPDIR/studio-check" --platform linux
+python -IB flutter/test_runtime.py
+python -IB flutter/test_project_picker.py
+```
+
+The combined checks do not establish a production release. The public
+scalar projection still covers a subset of the existing application
+contracts. Richer projects continue to use their existing interfaces.
+Native builds require supported node kinds and separate services for
+connected actions. There is no automatic updater. The platform table
+distinguishes local results from hosted and physical-device checks.
