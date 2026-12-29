@@ -136,7 +136,7 @@ class _Card(QFrame):
             )
             return
 
-        from hug._desktop import form_widget
+        from hug.rendering import form_widget
 
         form = _form(opened, opened.get("overrides", {}))
         self.view = form_widget(form, heading_level=2)

@@ -21,9 +21,8 @@ from pathlib import Path
 from typing import get_origin
 
 import hug
-from hug import _adaptive, _native, _pages, _worker
-from hug._projection import ProjectionError
-from hug._registry import bindings
+from hug import rendering
+from hug.rendering import ProjectionError, bindings
 
 ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__" and __package__ == "hug":
@@ -199,7 +198,7 @@ class Session:
                     )
                 upload = {
                     "item_fields": self._controls(key, choices, {}, row=True),
-                    "max_items": _native.MAX_ROWS,
+                    "max_items": rendering.MAX_ROWS,
                 }
                 choices = []
             if kind == "file":
@@ -213,7 +212,7 @@ class Session:
                 # Keep the usual scalar budget plus the bounded base64 payload.
                 self.request_limit += 4 * ((int(size) + 2) // 3)
             if kind in ("range_int", "range_float", "length_str"):
-                from hug._invariants import control
+                from hug.rendering import control
 
                 kind, choices, rule_hint = control(kind, choices)
             options = settings.get("fields", {}).get(field, {})
@@ -277,7 +276,7 @@ class Session:
                     "label": options.get(
                         "label", " · ".join(map(title, field.split(".")))
                     ),
-                    **({"max_items": _native.MAX_ITEMS} if kind == "strings" else {}),
+                    **({"max_items": rendering.MAX_ITEMS} if kind == "strings" else {}),
                     "hint": hint,
                     "rows": rows,
                     "required": required,
@@ -392,7 +391,7 @@ class Session:
         raise Unsupported("Choose a supported hug page component for Flutter.")
 
     def _authorize(self, message, *, full=False):
-        from hug._page_guard import PageAccount
+        from hug.rendering import PageAccount
 
         route, binding, aw = self.protected
         if message == {"action": "open"}:
@@ -416,7 +415,7 @@ class Session:
         if full:
             # Only an identified member may learn that the app has no free
             # places. Do not build a page or displace an existing session.
-            from hug._providers import identify
+            from hug.rendering import identify
 
             try:
                 identify(binding.provide["_actor"], value)
@@ -459,15 +458,15 @@ class Session:
             or not self.guard.account.accepts(target)
         ):
             return item
-        params = _worker.shape(target.function).parameters
+        params = rendering.shape(target.function).parameters
         if set(params) != {"_actor"} or params["_actor"].kind not in (
             inspect.Parameter.KEYWORD_ONLY,
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
         ):
             return item
         try:
-            _native.check_route(path, "page", None)
-        except _native.PlanError:
+            rendering.check_route(path, "page", None)
+        except rendering.PlanError:
             return item
         # A destination can impose its own checks in the page factory.
         # Link labels are authored content, but never disclose the route.
@@ -501,10 +500,10 @@ class Session:
             # one to a new audience or silently suppress requested notices.
             guard.check(layout=False)
             return {"error": "Open this page separately with --sign-in."}
-        build = _pages.describe(
+        build = rendering.describe(
             binding.function,
             account.await_result,
-            _worker._handler,
+            rendering.handler,
             desktop=True,
             session=guard,
             destinations=self.destinations,
@@ -591,7 +590,7 @@ class Session:
                 # Page readers and reference searches run outside the prepared
                 # form adapter. Keep operator guidance out of the reply.
                 if type(exc) is ValueError:
-                    _worker._report_store_issue(exc)
+                    rendering.report_store_issue(exc)
                 reply = {"error": UNKNOWN}
             if self.account is not None and self.account.expired_or_closed:
                 self._clear_protected()
@@ -738,11 +737,11 @@ class Session:
                 and key not in self.record_columns
             ):
                 if self.preview_images:
-                    from hug._image_proof import capture_images
+                    from hug.rendering import capture_images
 
                     images = stack.enter_context(capture_images())
                 if self.preview_tables:
-                    from hug._table_proof import capture_table
+                    from hug.rendering import capture_table
 
                     records = stack.enter_context(capture_table())
             # The native adapter deliberately collapses exceptions to "failed".
@@ -834,9 +833,7 @@ def select(
         )
     import ast
 
-    from hug._flutter_project import catalog, module_name
-    from hug._requirements import verify
-    from hug._signatures import _hide_default
+    from hug.rendering import catalog, hide_default, module_name, verify
 
     if reviewed is not None:
         try:
@@ -893,8 +890,7 @@ def select(
         and path.is_file()
         and not path.is_symlink()
     ):
-        from hug._surfaces import scan
-        from hug._surfaces import select as select_surface
+        from hug.rendering import scan, select_surface
 
         try:
             if project:
@@ -979,8 +975,7 @@ def select(
     # Managed functions use the same source/registration reconciliation as
     # explicit tools. Do not confer general wrapper eligibility.
     if surface and reviewed is None and not page and not project:
-        from hug._surfaces import scan
-        from hug._surfaces import select as select_surface
+        from hug.rendering import scan, select_surface
 
         scanned = scan(path)
         managed = scanned.managed
@@ -1035,7 +1030,7 @@ def select(
         if (
             not review.get("selected_text_review")
             or data["name"] not in review.get("selected_text_functions", ())
-            or not hasattr(_worker, "selected_signature")
+            or not hasattr(rendering, "selected_signature")
         ):
             raise refusal("Check the selected function and its visible inputs.")
     elif not selected_stub and not review.get("module_review"):
@@ -1094,7 +1089,7 @@ def select(
         if (
             args.vararg
             or args.kwarg
-            or any(p.arg.startswith("_") or _hide_default(p.arg) for p in params)
+            or any(p.arg.startswith("_") or hide_default(p.arg) for p in params)
         ):
             return False
         for default in args.defaults + args.kw_defaults:
@@ -1205,7 +1200,7 @@ def select(
     if whole and reviewed is None and not layout.exists() and len(names) < len(items):
         # Keep working tools available. Avoid reporting private members,
         # curated omissions, or the names of unresolved controls.
-        from hug._diagnostics import record_hint
+        from hug.rendering import record_hint
 
         visible = set(names)
         if any(
@@ -1322,8 +1317,7 @@ def _direct_list(module, fn):
     """Only a direct global list load is passive. Never execute a reader to find out."""
     import dis
 
-    from hug._invariants import requirements
-    from hug._postconditions import guarantees
+    from hug.rendering import guarantees, requirements
 
     # A snapshot bypasses the invocation pipeline. Custom predicates must
     # neither be bypassed nor run merely because a list was discovered.
@@ -1351,8 +1345,7 @@ def _records(
     from datetime import datetime
     from typing import get_args
 
-    from hug._projection import _public_hints, compile_result
-    from hug._signatures import _hide_default
+    from hug.rendering import compile_result, hide_default, public_hints
 
     def call(function, /, **kwargs):
         value = function(**kwargs)
@@ -1363,7 +1356,7 @@ def _records(
         hint = signature.return_annotation
         declared = vars(fn).get("__hug_refresh__")
         filters = ()
-        paged = declared is not None and get_origin(hint) is _pages.Page
+        paged = declared is not None and get_origin(hint) is rendering.Page
         page_size = 10
         if paged:
             try:
@@ -1377,7 +1370,7 @@ def _records(
                     or not 1 <= page_size <= 100
                 ):
                     raise ValueError
-                read_page, _, actor, filters = _pages._table_reader(
+                read_page, _, actor, filters = rendering.table_reader(
                     fn, signature, names, call, local_datetime=True
                 )
                 if actor:
@@ -1388,7 +1381,9 @@ def _records(
                 ) from None
         elif declared is not None and signature.parameters:
             try:
-                filters = tuple(_pages._table_filters(signature, signature.parameters))
+                filters = tuple(
+                    rendering.table_filters(signature, signature.parameters)
+                )
             except ValueError:
                 raise Unsupported(
                     f"{fn.__name__} — use only public keyword-only string Literal filters with defaults on a refresh reader."
@@ -1416,7 +1411,7 @@ def _records(
         generated = {f.name for f in fields(record) if not f.init}
         timestamps = {
             name
-            for name, kind in _public_hints(record, "result[]", generated)
+            for name, kind in public_hints(record, "result[]", generated)
             if kind is datetime or kind == (datetime | None)
         }
         form = forms[index]
@@ -1435,7 +1430,7 @@ def _records(
         safe = (
             writers
             and (paged or not signature.parameters or filters)
-            and not any(map(_hide_default, columns))
+            and not any(map(hide_default, columns))
         )
         if paged:
             if not safe:
@@ -1489,7 +1484,7 @@ def _prefills(forms, readers, presentation):
     """Recheck live control types without reading a row or preparing a new action."""
     from dataclasses import fields
 
-    from hug._projection import _public_hints
+    from hug.rendering import public_hints
 
     design = presentation["visual"]["design"]
     if not design.get("prefills"):
@@ -1515,7 +1510,7 @@ def _prefills(forms, readers, presentation):
         }
         columns = {
             name
-            for name, hint in _public_hints(record, "result[]", public)
+            for name, hint in public_hints(record, "result[]", public)
             if hint is str
         }
         inputs = {
@@ -1546,7 +1541,7 @@ def _declared_reader(prepared, columns, timestamps):
     """One explicit read through the reviewed handler and public projection."""
 
     def read(cursor, limit, filters):
-        from hug._effects import reading
+        from hug.rendering import reading
 
         with reading():
             reply = prepared.submit(filters)
@@ -1586,7 +1581,7 @@ def _snapshot(module, source, project, columns, timestamps):
 
 def _startup_hint(exc):
     """Match only framework failure sites. Never format a project exception."""
-    from hug import _components, _pages, _records, store
+    from hug import store
 
     if (
         type(exc) not in (TypeError, ValueError)
@@ -1605,19 +1600,19 @@ def _startup_hint(exc):
         reason.startswith("Use str, int,") or reason == "Use string Literal choices."
     ):
         return "Check stored field types. Use scalars, string choices or aware timestamps. Store a reference ID for a related record."
-    if code is _records.describe.__code__ and reason.endswith(
+    if code is rendering.record_describe.__code__ and reason.endswith(
         ": default_factory requires a callable"
     ):
         return "Pass a callable to default_factory. Use datetime.now instead of datetime.now() for a local clock."
-    if code is _components.Form.from_row.__code__:
+    if code is rendering.Form.from_row.__code__:
         return "Check from_row on a non-destructive form. Map every public input once. Keep identity and revision separate from editable fields."
     if (
-        code is _components.table.__code__
+        code is rendering.table.__code__
         and reason == "Include all correction columns in the displayed columns."
     ):
         return "Include the identity, revision and all columns used by from_row in the displayed table columns."
     if (
-        any(code is child for child in _pages.describe.__code__.co_consts)
+        any(code is child for child in rendering.describe.__code__.co_consts)
         and "row corrections" in reason
     ):
         return "For row corrections, use non-null text, numbers or string choices. Keep identity and revision free of choices."
@@ -1653,24 +1648,24 @@ def _local_form(plan):
                 )
             raise
 
-    return _native.desktop_form((invoke, name, doc, fields))
+    return rendering.desktop_form((invoke, name, doc, fields))
 
 
 def _local_plan(fn, path, aw, text_review):
     location = f"{path.name}:{fn.__name__}"
     try:
         signature = (
-            _worker.selected_signature(fn, path, fn.__name__, text_review)
+            rendering.selected_signature(fn, path, fn.__name__, text_review)
             if text_review
-            else _worker.resolved_signature(fn)
+            else rendering.resolved_signature(fn)
         )
         if (
             "__hug_refresh__" in vars(fn)
-            and get_origin(signature.return_annotation) is _pages.Page
+            and get_origin(signature.return_annotation) is rendering.Page
         ):
             # Only the table transport owns cursor and limit.
             return signature, None
-        return signature, _worker._handler(
+        return signature, rendering.handler(
             fn, signature, "ui", None, aw, local_form=True
         )
     except ProjectionError as exc:
@@ -1724,7 +1719,7 @@ def _manual_form(session, form, functions, forms):
     """Recheck the live counterpart of a statically independent placement."""
     from dataclasses import is_dataclass
 
-    from hug._signatures import _hide_default
+    from hug.rendering import hide_default
 
     key = form["id"]
     fields = form.get("fields")
@@ -1744,7 +1739,7 @@ def _manual_form(session, form, functions, forms):
         if (
             "." in name
             or name.startswith("_")
-            or _hide_default(name)
+            or hide_default(name)
             or (key, name) in session.references
             or field["kind"]
             not in {
@@ -2211,7 +2206,7 @@ def _numeric_root(session, module, binding, argument, entries, aw):
         raise Unsupported(
             "The registered page changed. Review its public definition again."
         )
-    params = _worker.shape(fn).parameters
+    params = rendering.shape(fn).parameters
     slot = params.get(parameter)
     if (
         len(params) != 1
@@ -2228,8 +2223,8 @@ def _numeric_root(session, module, binding, argument, entries, aw):
         )
     ):
         raise Unsupported("The page ID must be one required public integer.")
-    build = _pages.describe(
-        fn, aw, _worker._handler, desktop=True, destinations=entries, row_edits=True
+    build = rendering.describe(
+        fn, aw, rendering.handler, desktop=True, destinations=entries, row_edits=True
     )
     session.root = session.component(build(**{parameter: value}))
     if expected:
@@ -2261,15 +2256,15 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             or ("{" in route) != (argument is not None)
         ):
             raise Unsupported("Select an existing fixed component route with --page.")
-        _worker.prepare_site(module)
-        session.images = _native.desktop_images(
+        rendering.prepare_site(module)
+        session.images = rendering.desktop_images(
             vars(module).get("__hug_assets__", []),
             [entry.name for entry in entries if entry.http],
         )
         binding = pages[0]
         if argument is not None:
             return _numeric_root(session, module, binding, argument, entries, aw)
-        params = _worker.shape(binding.function).parameters
+        params = rendering.shape(binding.function).parameters
         if binding.provide or sign_in:
             if (
                 not sign_in
@@ -2286,7 +2281,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             raise Unsupported(
                 "Use a parameterless page or a protected page with --sign-in."
             )
-        from hug._flutter_navigation import Navigation
+        from hug.rendering import Navigation
 
         site = vars(module).get("__hug_site__")
         navigation = Navigation(
@@ -2308,16 +2303,16 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         return
     forms = []
     functions = []
-    with _worker.planning():
+    with rendering.planning():
         if selection := (presentation or {}).get("surface_plan"):
-            from hug._surfaces import resolve
+            from hug.rendering import resolve
 
             try:
                 selected = resolve(module, selection)
             except ValueError as exc:
                 raise Unsupported(str(exc)) from None
         else:
-            selected = [(fn, None) for fn in _adaptive.select(module, names)]
+            selected = [(fn, None) for fn in rendering.adaptive_select(module, names)]
         for fn, entry in selected:
             signature, plan = _local_plan(fn, path, aw, text_review)
             functions.append((fn, signature))
@@ -2335,7 +2330,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             if plan is None:
                 name = fn.__name__
                 settings = json.loads(
-                    _native.presentation(
+                    rendering.presentation(
                         path,
                         name,
                         [
@@ -2355,7 +2350,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 continue
             _, name, doc, fields = plan
             settings = json.loads(
-                _native.presentation(path, name, [f[0] for f in fields])
+                rendering.presentation(path, name, [f[0] for f in fields])
             )
             if entry:
                 name = entry.name
@@ -2808,7 +2803,7 @@ def web(session, no_open):
 
     accounts = None
     if isinstance(session, Session) and session.protected is not None:
-        from hug._page_guard import PageSession
+        from hug.rendering import PageSession
 
         if not hasattr(PageSession, "peer_channels"):
             raise Unsupported(
@@ -2888,7 +2883,7 @@ def web(session, no_open):
 
 
 def _library_session(args, aw):
-    from hug._flutter_project import reviewed_library
+    from hug.rendering import reviewed_library
 
     types = {}
     for pair in args.types:
@@ -2910,14 +2905,14 @@ def _library_session(args, aw):
 
 
 def _library_form(function, aw):
-    with _worker.planning():
-        plan = _worker._handler(
-            function, _worker.resolved_signature(function), "ui", None, aw
+    with rendering.planning():
+        plan = rendering.handler(
+            function, rendering.resolved_signature(function), "ui", None, aw
         )
         _, name, doc, fields = plan
         session = Session()
         session.root = session.form(
-            name, (_native.desktop_form(plan), name, doc, fields), {}
+            name, (rendering.desktop_form(plan), name, doc, fields), {}
         )
     return session
 
@@ -2949,10 +2944,8 @@ def main(*, terminal=None, project=None):
         for word in sys.argv[1:]
     )
     if remote:
-        from hug import _destination
-
         parser.allow_abbrev = False
-        _destination.options(parser)
+        rendering.destination_options(parser)
     parser.add_argument(
         "--sign-in",
         action="store_true",
@@ -3067,7 +3060,7 @@ def main(*, terminal=None, project=None):
         parser.error("Page selection and sign-in need a local application.")
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
-    _worker._handshake("3.0.0-alpha.2+protocol.28")
+    rendering.handshake("3.0.0-alpha.2+protocol.28")
     if terminal is not None:
         if remote or library or args.web or args.browse_library is not None:
             raise Unsupported("Choose a local Python function or page.")
@@ -3096,14 +3089,14 @@ def main(*, terminal=None, project=None):
         )
     if remote:
         try:
-            plan, settings, reply = _destination.connect(args, args.target)
+            plan, settings, reply = rendering.destination_connect(args, args.target)
         except (OSError, ValueError) as exc:
             raise Unsupported(str(exc)) from None
         _, name, doc, fields = plan
         session = Session()
         session.root = session.form(
             name,
-            (_native.desktop_form(plan), name, doc, fields),
+            (rendering.desktop_form(plan), name, doc, fields),
             json.loads(settings),
             selected_text=reply["contract"]["text"],
         )
@@ -3114,7 +3107,7 @@ def main(*, terminal=None, project=None):
             if library:
                 session = _library_session(args, aw)
             else:
-                from hug._flutter_library import Library
+                from hug.rendering import Library
 
                 session = Library(
                     args.browse_library,
@@ -3123,8 +3116,8 @@ def main(*, terminal=None, project=None):
                 )
             return web(session, args.no_open) if args.web else desktop(session)
 
-        return _worker._async_worker(launch_library)
-    from hug._diagnostics import record_hint
+        return rendering.async_worker(launch_library)
+    from hug.rendering import record_hint
 
     try:
         selection = (
@@ -3196,7 +3189,7 @@ def main(*, terminal=None, project=None):
                     module = (
                         project.load(str(path.absolute().relative_to(project.root)))
                         if project
-                        else _worker._load(path)
+                        else rendering.load(path)
                     )
                 except Exception as exc:  # noqa: BLE001 - no application text
                     line = _app_line(path, exc)
@@ -3211,8 +3204,8 @@ def main(*, terminal=None, project=None):
                         f"Could not import {path.name}{line}. {advice}"
                     ) from None
                 stack.enter_context(
-                    _worker.resources(
-                        _worker.registered(module, http=names is None), aw
+                    rendering.resources(
+                        rendering.registered(module, http=names is None), aw
                     )
                 )
                 session = Session(
@@ -3248,11 +3241,11 @@ def main(*, terminal=None, project=None):
                 return session
 
             if project is not None and selection is None:
-                from hug._flutter_project import Directory
+                from hug.rendering import Directory
 
                 session = Directory(project, activate)
             elif selection is None:
-                from hug._flutter_project import Project
+                from hug.rendering import Project
 
                 session = Project(
                     lambda file, revision: activate(select(file, reviewed=revision)),
@@ -3264,7 +3257,7 @@ def main(*, terminal=None, project=None):
                 return terminal(session)
             return web(session, args.no_open) if args.web else desktop(session)
 
-    return _worker._async_worker(execute)
+    return rendering.async_worker(execute)
 
 
 def _check_pending(directory):

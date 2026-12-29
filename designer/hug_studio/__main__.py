@@ -56,7 +56,7 @@ def main():
     if mode == "native":
         check_native(binary, args)
         try:
-            from hug._desktop import form_widget, page_widget
+            from hug.rendering import form_widget, page_widget
 
             from .desktop import run
         except (ImportError, OSError):

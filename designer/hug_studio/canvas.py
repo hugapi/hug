@@ -356,10 +356,10 @@ class Canvas(QScrollArea):
 
     def _update_inputs(self, form, selection):
         """Keep unchanged disabled fields and their selection buttons in place."""
-        from hug import _desktop
+        from hug import rendering
 
         previous = self._form
-        if previous is None or not hasattr(_desktop, "field_widget"):
+        if previous is None or not hasattr(rendering, "field_widget"):
             return False
         if any(previous[k] != value for k, value in form.items() if k != "fields"):
             return False
@@ -389,7 +389,7 @@ class Canvas(QScrollArea):
             return False
         for field, group, handle, stack, index in changed:
             key = field["name"]
-            replacement = _desktop.field_widget(field)
+            replacement = rendering.field_widget(field)
             group.removeEventFilter(self)
             stack.removeWidget(group)
             group.hide()
@@ -416,7 +416,7 @@ class Canvas(QScrollArea):
         *,
         example_inputs=None,
     ):
-        from hug._desktop import form_widget, page_widget
+        from hug.rendering import form_widget, page_widget
 
         self._reset_page()
         labels = {}
