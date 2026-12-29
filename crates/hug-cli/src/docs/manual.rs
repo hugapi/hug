@@ -30,6 +30,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/async-workflows.md",
     "docs/author-suggestions.md",
     "docs/authored-app.md",
+    "docs/authoring.md",
     "docs/browser-launch.md",
     "docs/change-review.md",
     "docs/commands.md",

@@ -39,7 +39,7 @@ where = ["python"]
 include = ["hug", "hug.*"]
 
 [tool.setuptools.package-data]
-hug = ["py.typed", "*.pyi", "_typeshed/**/*.pyi"]
+hug = ["SKILL.md", "py.typed", "*.pyi", "_typeshed/**/*.pyi"]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "hug._native"

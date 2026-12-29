@@ -4,6 +4,7 @@ use serde_json::json;
 use std::{env, path::Path};
 
 const CHECK: &str = "Usage: hug check [--strict] [--json] [--stdin | --runtime | --examples] FILE.py
+Use hug check [FILE.py | .] --readability [--json] for offline review questions.
 Check syntax, exports, duplicate functions, discarded registrations, literal routes and hug.form fields.
 For imported functions use both calls, e.g. hug.ui(\"/calculator\")(calculate_shipping).
 Source checks recognize direct hug.<name> declarations without running Python.

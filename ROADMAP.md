@@ -1,5 +1,12 @@
 # Hug 3 delivery plan
 
+## Draft · human-first authoring
+
+Try [local guidance and static review](docs/authoring.md) under the
+[draft proposal](../HOPE/drafts/HOPE-9999--Human-First-AI-Assisted-Development.md).
+Keep the [evaluation](ai/BENCHMARK.md) separate from acceptance.
+Measure human predictions and independent maintenance before claiming a benefit.
+
 Review the [draft file-selection changes](docs/six-interfaces.md#draft-proposal-changes) across M1–M4 before updating proposal status.
 
 ## Priority · first-class APIs and commands

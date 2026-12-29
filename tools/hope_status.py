@@ -138,7 +138,10 @@ def wheel_identity(path, files, binary):
             name: digest(wheel.read(name))
             for name in names
             if name.startswith("hug/")
-            and Path(name).suffix in (".py", ".so", ".pyd", ".pyi")
+            and (
+                Path(name).suffix in (".py", ".so", ".pyd", ".pyi")
+                or name == "hug/SKILL.md"
+            )
         }
         scripts = [
             name for name in names if name.endswith(".data/scripts/" + binary.name)
@@ -214,7 +217,10 @@ def installed(row, wheel, renderer_wheel=None):
         path = Path(dist.locate_file(f))
         if (
             str(f).startswith("hug/")
-            and path.suffix in (".py", ".so", ".pyd", ".pyi")
+            and (
+                path.suffix in (".py", ".so", ".pyd", ".pyi")
+                or str(f) == "hug/SKILL.md"
+            )
             or path.name in ("hug", "hug.exe")
             and path.is_file()
         ):

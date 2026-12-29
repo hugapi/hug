@@ -21,6 +21,8 @@ from ._local import validate_call as validate_call  # noqa: PLC0414 - public API
 MIN_API = 1
 API = 2
 _COMMANDS = {
+    "agents",
+    "init",
     "extensions",
     "build",
     "install",

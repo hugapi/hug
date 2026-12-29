@@ -985,6 +985,45 @@ fn project_script(path: std::path::PathBuf) -> PyResult<String> {
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
 }
 
+/// Project only inert public metadata. The path labels a buffer and grants no disk access.
+#[pyfunction]
+fn development_report(path: std::path::PathBuf, text: &str) -> String {
+    let diagnostics = hug_source::check_text(&path, text);
+    let parsed = !diagnostics.iter().any(|d| d.code == "HUG-SOURCE-001");
+    let findings: Vec<_> = diagnostics
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "code": d.code, "severity": d.severity,
+                "line": d.span.line, "column": d.span.column,
+                "end_line": d.span.end_line, "end_column": d.span.end_column,
+            })
+        })
+        .collect();
+    // An unresolved export must never fall back to all non-underscore names.
+    let functions = hug_source::symbols_from_text(&path, text)
+        .ok()
+        .map(|symbols| {
+            symbols
+                .into_iter()
+                .filter(|s| s.public)
+                .map(|s| {
+                    serde_json::json!({
+                        "name": s.name, "line": s.line, "asynchronous": s.is_async,
+                        "private_inputs_required": s.requires_private_input,
+                        "surfaces": s.authored_surfaces,
+                        "parameters": s.fields.iter().map(|field| serde_json::json!({
+                            "name": field.name, "required": field.required,
+                            "binding": field.binding, "control": field.control,
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+    serde_json::json!({"parsed": parsed, "diagnostics": findings, "functions": functions})
+        .to_string()
+}
+
 #[pyfunction]
 fn composition_review(path: std::path::PathBuf, text: &str) -> PyResult<String> {
     let symbols = hug_source::symbols_from_text(&path, text)
@@ -1029,6 +1068,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(project_name, module)?)?;
     module.add_function(wrap_pyfunction!(project_script, module)?)?;
+    module.add_function(wrap_pyfunction!(development_report, module)?)?;
     module.add_function(wrap_pyfunction!(composition_review, module)?)?;
     module.add_function(wrap_pyfunction!(project_sources, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;

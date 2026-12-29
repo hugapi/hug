@@ -230,7 +230,7 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
     sources = {
         path.relative_to(checkout / "python").as_posix(): path
         for path in (checkout / "python/hug").rglob("*")
-        if path.suffix in (".py", ".pyi") or path.name == "py.typed"
+        if path.suffix in (".py", ".pyi") or path.name in ("py.typed", "SKILL.md")
     }
     if "class ApplicationSources(" in (checkout / "setup.py").read_text():
         sources["hug/_app_session.py"] = checkout / "flutter/runtime.py"
@@ -321,6 +321,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "python/hug/**/*.py",
             "python/hug/**/*.pyi",
             "python/hug/py.typed",
+            "python/hug/SKILL.md",
             "tests/**/*.py",
             "artwork/hug-3/banner.png",
             "artwork/hug-3/logo.png",

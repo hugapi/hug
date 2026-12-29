@@ -150,6 +150,14 @@ jobs:
           python -I -c 'import mcp, boto3'
           python -I tools/check_community.py --base-only --tasks --live "$RUNNER_TEMP/task-source"
           python -I -m unittest discover -s tests -p test_mcp.py -v
+          python -I -m unittest discover -s tests -p test_authoring.py -v
+          python -I -m unittest discover -s ai/tests -p test_trials.py -v
+          python -I -m unittest discover -s ai/tests -p test_local_trial.py -v
+          cp -R extensions/review "$RUNNER_TEMP/review"
+          python -m build --wheel "$RUNNER_TEMP/review" -o "$RUNNER_TEMP/review-dist"
+          python -m pip install --no-index --no-deps "$RUNNER_TEMP"/review-dist/*.whl
+          python -I -m unittest discover -s "$RUNNER_TEMP/review/tests"
+          python -m pip uninstall -y hug-review
           python -I -m unittest discover -s "$RUNNER_TEMP/task-source/tests"
           python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task
           python -m pip uninstall -y hug-tasks
