@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `1c5cd78c38f23ef79931d2d8ca01f8797dc57b21`. Both remain drafts.
+at HOPE revision `1196d5bb02dbdb01348cbdeb5ad6f95992a8386a`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -70,8 +70,14 @@ cover public loader inputs, runtime timers, Ctrl+C and EOF. The MCP suite
 checks cancellation during a loader whose cleanup returns a value.
 Cross-host scheduling and production tenant isolation remain unverified.
 The live page samples progress.
-Use event replay for full history. Named service dashboards return
-snapshots on demand. The optional service operation for
+Use event replay for full history. Dashboard lists are snapshots. In
+`hug tasks --ui`, `watch N [OFFSET]` follows a job from the displayed
+list. Named services take a full ID. The [local](extensions/tasks/tests/test_cli.py)
+and [service tests](extensions/tasks/tests/test_remote.py) use a
+[private terminal](extensions/tasks/tests/dashboard_pty.py) for interruption
+and resumption. The POSIX session reads its header from a pipe and commands
+from the terminal. A cancel typed during a watch must never run after the
+job finishes. The optional service operation for
 `hug tasks logs ID --follow --after COUNT` resumes across pages and
 stops after a denial. Tests withhold an entire malformed page, revoke
 access while a worker runs and cancel a remote follower via MCP without

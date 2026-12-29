@@ -429,6 +429,14 @@ a page. The observer validates every line before displaying the first.
 Resume from the last complete event. Heartbeats leave that offset unchanged.
 Stopping observation never authorizes job cancellation or another attempt.
 
+A dashboard watch captures a job ID before reading events. A named
+session holds one service client so configuration edits cannot redirect
+a retained header. The typed client still checks the operation
+contract and the service checks the caller's grant on each request.
+When stdin carries authorization, only the controlling terminal can supply
+dashboard commands. Discard pending input after a watch so a control
+cannot run after the view changes.
+
 The foreground scheduler checks overlap, inserts the dependency graph
 and advances the timer in one SQLite write transaction. An older worker
 could leave a committed occurrence with a stale timer. The scheduler
