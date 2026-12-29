@@ -18,6 +18,11 @@ from ._explorer_call import _hidden
 from ._signatures import _hide_default
 
 
+_ARRAY_AND_COLUMNS = (
+    "--result array for tolist() or --result columns for to_dict(orient='list')."
+)
+
+
 def _identifier(name):
     if not name.isascii() or not name.isidentifier() or keyword.iskeyword(name):
         raise ValueError("Choose a public Python name with ASCII identifiers.")
@@ -403,8 +408,6 @@ def _result(hint, notes, byte_format, result, field):
             "",
             "({0}.mode, {0}.size, {0}.getpixel((0, 0)) if {0}.width and {0}.height else None)",
         )
-    if result in ("records", "columns"):
-        notes.append(_TABLE_GUIDANCE)
     if result == "records":
         notes.append(
             "Export all rows as records. Review size, column names and sensitive data."
@@ -573,8 +576,7 @@ def _render(
                 [
                     "The result passes through unchanged. For non-plain data, choose one option.",
                     "--result text for str() or --field PUBLIC_NAME for one public attribute.",
-                    "--result array calls tolist(). Both --result columns and --result records call to_dict().",
-                    _TABLE_GUIDANCE,
+                    _ARRAY_AND_COLUMNS,
                     "--result items for the first 100 iterable items or --bytes hex for bytes.",
                     "Check the result type first. Conversions may run code or expose private data.",
                 ]
@@ -731,6 +733,10 @@ def main():
                 required_only=args.required_only,
                 tips=tips,
             )
+        # Keep the preview identical to the reviewed file. Advice goes to
+        # the terminal even when stdout is redirected to a Python file.
+        if args.result in ("records", "columns") or _ARRAY_AND_COLUMNS in tips:
+            print(_TABLE_GUIDANCE, file=sys.stderr)
         if args.preview:
             sys.stdout.write(source)
             return

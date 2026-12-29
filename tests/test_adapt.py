@@ -42,6 +42,31 @@ class AdaptTests(unittest.TestCase):
             sys.executable, "-IB", "-m", "hug._adapt", *args, status=status
         )
 
+    @unittest.skipUnless(importlib.util.find_spec("pandas"), "requires pandas")
+    def test_table_guidance_keeps_preview_and_file_identical(self):
+        for choice in ("records", "columns"):
+            with self.subTest(choice=choice):
+                path = self.root / f"{choice}.py"
+                args = [self.hug, "adapt", "pandas.DataFrame", "--result", choice]
+                for flags in (["--preview"], ["--output", str(path)]):
+                    reply = subprocess.run(
+                        [*args, *flags],
+                        check=False,
+                        cwd=self.root,
+                        capture_output=True,
+                        timeout=30,
+                        env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    )
+                    self.assertEqual(reply.returncode, 0, reply)
+                    self.assertIn(b"omit the DataFrame index", reply.stderr)
+                    self.assertIn(b".reset_index()", reply.stderr)
+                    if "--preview" in flags:
+                        self.assertFalse(path.exists())
+                        preview = reply.stdout
+                self.assertEqual(path.read_bytes(), preview)
+                self.assertNotIn(b"omit the DataFrame index", preview)
+                ast.parse(preview)
+
     def test_target_help_explains_table_index_loss(self):
         help_text = self.command(self.hug, "adapt", "pandas.DataFrame", "--help")
         self.assertIn("omit the DataFrame index", " ".join(help_text.split()))

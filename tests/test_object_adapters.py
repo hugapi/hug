@@ -110,8 +110,6 @@ class ResultAdapters(unittest.TestCase):
         ]:
             with self.subTest(choice=choice):
                 source = _render(__name__, form, result=choice)
-                self.assertIn("omit the DataFrame index", source)
-                self.assertIn(".reset_index()", source)
                 self.assertEqual(self.saved(source)["inventory"](), expected)
                 edited = source.replace(
                     "_result.to_dict", "_result.reset_index().to_dict"
