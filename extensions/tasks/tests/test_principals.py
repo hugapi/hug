@@ -1,6 +1,7 @@
 """Independent private stores behind a single local worker service."""
 
 import json
+import runpy
 import shutil
 import sqlite3
 import subprocess
@@ -10,6 +11,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from hug_tasks import Queue, defer, task
 from hug_tasks.schedule import every, tick
@@ -144,6 +146,20 @@ class Principals(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "this queue"):
             Wakeups(b, client=None, url="unused").notify(future)
         self.assertEqual(b.list(), [])
+
+    def test_activity_uses_one_snapshot(self):
+        source = Path(__file__).resolve().parents[1] / "examples/accounts.py"
+        example = runpy.run_path(shutil.copy(source, self.root))
+        Queue.provision(example["_files"]["north"], principal="north")
+        member = ("north", "observer")
+        controls = example["_controls"](member)
+        queue = controls.queue
+        for index in range(5):
+            queue.submit(example["partition"], str(index), index)
+        with patch.object(queue, "transaction", wraps=queue.transaction) as read:
+            self.assertEqual(len(controls.activity(member)), 5)
+            read.assert_called_once_with(read=True)
+        self.assertEqual(controls.activity(("south", "operator")), [])
 
     def test_service(self):
         source = Path(__file__).resolve().parents[1] / "examples/accounts.py"

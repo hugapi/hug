@@ -48,16 +48,9 @@ def _controls(member):
     def authorize(actor, action, job):
         if actor != member:
             return False
-        if action not in {"list", "inspect", "events", "dependencies", "schedule"} and (
-            actor[1] != "operator" or action not in {"result", "run", "cancel"}
-        ):
-            return False
-        # A missing ID and one assigned to another account look the same.
-        try:
-            queue.get(job)
-        except LookupError:
-            return False
-        return True
+        return action in {"list", "inspect", "events", "dependencies", "schedule"} or (
+            actor[1] == "operator" and action in {"result", "run", "cancel"}
+        )
 
     return Controls(
         queue, authorize=authorize, project_result=lambda actor, value: value["rows"]
@@ -74,12 +67,20 @@ def refresh(batch: str, rows: int, *, _member) -> str:
 
 @hug.post("/run_job", provide={"_member": _identity})
 async def run_job(job: str, *, _member) -> bool:
-    return await asyncio.to_thread(_controls(_member).run, _member, job)
+    try:
+        return await asyncio.to_thread(_controls(_member).run, _member, job)
+    except LookupError:
+        raise PermissionError("Task access denied") from None
 
 
 @hug.post("/dashboard", provide={"_member": _identity})
 def dashboard(command: str, *, _member) -> str:
-    return _controls(_member).dashboard(_member, command)
+    # The private queue supplies the visible rows in one snapshot. Only
+    # addressed commands need to distinguish a missing ID internally.
+    try:
+        return _controls(_member).dashboard(_member, command)
+    except LookupError:
+        raise PermissionError("Task access denied") from None
 
 
 if __name__ == "__main__":
