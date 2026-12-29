@@ -75,7 +75,10 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
-    command_response: Literal["shared", "ambiguous"] | None = None
+    command_response: tuple | Literal["ambiguous"] | None = field(
+        default=None, repr=False
+    )
+    command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
 
     @property
     def cli_output(self) -> str:
@@ -290,9 +293,11 @@ def cli(
     name: str | None = None,
     defaults: _Defaults | None = None,
     output: _Output = None,
+    *,
+    provide: Mapping[str, Callable] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
-    return _register("cli", name, defaults=defaults, output=output)
+    return _register("cli", name, defaults=defaults, output=output, provide=provide)
 
 
 def route(

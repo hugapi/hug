@@ -165,8 +165,9 @@ def openapi(path, name, load, select, handler):
 
 
 def output_shape(signature, entry, *, for_openapi=False):
-    from ._response import body_annotation, primary_annotation
+    from ._response import body_annotation, command_contract, primary_annotation
 
+    entry = command_contract(signature.return_annotation, entry)
     annotation = body_annotation(primary_annotation(signature.return_annotation, entry))
     if entry.kind == "stream":
         from ._streams import item_type

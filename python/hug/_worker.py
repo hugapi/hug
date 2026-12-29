@@ -1136,6 +1136,9 @@ def _inspect(selected, app_path):
                 )
             if entry.provide:
                 print(f"    Request providers: {len(entry.provide)} (private)")
+            from ._response import command_contract
+
+            entry = command_contract(signature.return_annotation, entry)
             if entry.include is not None:
                 print(f"    Public selection: {', '.join(entry.include) or '(empty)'}")
             for _, names, _, _ in requirements(function):
@@ -1179,6 +1182,15 @@ def _handler(
     from ._providers import plan as provider_plan
 
     providers = binding.provide if binding else {}
+    if binding and binding.kind == "cli":
+        missing = binding.command_requires.difference(providers).intersection(
+            signature.parameters
+        )
+        if missing:
+            raise ValueError(
+                f"Declare CLI provide= for {', '.join(sorted(missing))}. "
+                "HTTP providers cannot supply a command."
+            )
     roots, blocking, asynchronous = provider_plan(
         providers,
         await_result,

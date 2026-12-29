@@ -11370,7 +11370,9 @@
     "suite": "installed",
     "tests": [
       "tests/test_groups.py::Groups.test_command_cannot_default_a_group_provider",
-      "tests/test_groups.py::Groups.test_command_has_independent_provider"
+      "tests/test_groups.py::Groups.test_command_has_independent_provider",
+      "tests/test_command_responses.py::CommandResponses.test_module_providers_and_plain_command_output",
+      "tests/test_command_responses.py::CommandResponses.test_route_provider_requires_an_explicit_command_provider"
     ],
     "gap": ""
   },
@@ -11408,7 +11410,8 @@
     "suite": "installed",
     "tests": [
       "tests/test_command_responses.py::CommandResponses.test_union_through_http_cli_and_cli_only_inclusion",
-      "tests/test_first_class.py::Inventory.test_shared_response_in_both_directions"
+      "tests/test_first_class.py::Inventory.test_shared_response_in_both_directions",
+      "tests/test_command_responses.py::CommandResponses.test_plain_result_keeps_independent_cli_selection"
     ],
     "gap": ""
   }

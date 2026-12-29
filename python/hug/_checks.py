@@ -178,6 +178,10 @@ def _validate(path, load, handler):
                 advice = "Install the hug[templates] extra in the selected Python environment and check the Jinja2 installation."
             elif entry.kind == "ui" and isinstance(exc, _native.PlanError):
                 advice = "Check web inputs. For choices with CR or LF, use names such as 'lf' and 'crlf' instead."
+            elif entry.kind == "cli" and entry.command_requires.difference(
+                entry.provide
+            ):
+                advice = "Declare CLI provide= for shared private parameters. HTTP providers do not authorize a command."
             elif entry.provide and isinstance(exc, TypeError):
                 advice = "Bind each provider to a private parameter and accept one request. Use async providers last on async JSON routes."
             else:

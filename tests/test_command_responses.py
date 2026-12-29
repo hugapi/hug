@@ -179,6 +179,98 @@ class CommandResponses(unittest.TestCase):
         self.assertIn("conflicting HTTP response contracts", result.stderr)
         self.assertEqual(calls, [])
 
+    def test_plain_result_keeps_independent_cli_selection(self):
+        for multiple in (False, True):
+            app = hug.Group()
+
+            @app.cli("read", output="json")
+            @app.get("/small", include=["sku"])
+            def read() -> Item:
+                return Item(1, 50, "private")
+
+            if multiple:
+                app.get("/full")(read)
+                app.post("/stock")(read)
+                app.put("/stock", status=201)(read)
+            result = hug.CliRunner(app).invoke(["read"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(json.loads(result.stdout), {"sku": 1, "cost": 50})
+            with hug.TestClient(app) as client:
+                self.assertEqual(client.get("/small").json(), {"sku": 1})
+
+    def test_route_provider_requires_an_explicit_command_provider(self):
+        calls = []
+        for command_first in (True, False):
+            app = hug.Group()
+
+            def purge(n: int, *, _actor=None) -> str:
+                calls.append(n)
+                return str(_actor)
+
+            route = app.delete("/u/{n}", provide={"_actor": lambda request: "web"})
+            command = app.cli("purge")
+            if command_first:
+                route(command(purge))
+            else:
+                command(route(purge))
+            selected = hug.Group()
+            selected.include(app, http=False)
+            for target in (app, selected):
+                result = hug.CliRunner(target).invoke(["purge", "3"])
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn("CLI provide=", result.stderr)
+                self.assertEqual(calls, [])
+
+    def test_module_providers_and_plain_command_output(self):
+        with hug.CliRunner(hug.Group()).isolated_filesystem() as directory:
+
+            def run(*args):
+                return subprocess.run(
+                    [HUG, *args],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            source = """
+from dataclasses import dataclass
+from pathlib import Path
+import hug
+@dataclass
+class Item:
+    sku: int
+    cost: int
+    _editor: str
+def deny(request):
+    raise PermissionError
+def local(request):
+    return "local"
+@hug.get("/small", include=["sku"], provide={"_actor":deny})
+@hug.get("/full", provide={"_actor":deny})
+@hug.cli("read", output="json")
+def read(*, _actor=None) -> Item:
+    Path("called").write_text(str(_actor))
+    return Item(1, 50, str(_actor))
+"""
+            path = directory / "read.py"
+            path.write_text(source)
+            checked = run("check", "--runtime", "read.py")
+            self.assertNotEqual(checked.returncode, 0, checked)
+            self.assertIn("CLI provide=", checked.stderr + checked.stdout)
+            self.assertNotEqual(run("run", "read.py", "read").returncode, 0)
+            self.assertFalse(Path("called").exists())
+            path.write_text(
+                source.replace(
+                    'output="json"', 'output="json",provide={"_actor":local}'
+                )
+            )
+            result = run("run", "read.py", "read")
+            self.assertEqual(result.returncode, 0, result)
+            self.assertEqual(json.loads(result.stdout), {"sku": 1, "cost": 50})
+            self.assertEqual(Path("called").read_text(), "local")
+
     def test_installed_inspection_and_dispatch(self):
         with hug.CliRunner(hug.Group()).isolated_filesystem() as directory:
             (directory / "inventory.py").write_text("""

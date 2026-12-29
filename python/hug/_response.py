@@ -122,43 +122,70 @@ def command_bindings(entries):
     """Copy only the body contract, before a CLI-only inclusion drops routes."""
     from dataclasses import replace
 
+    from ._registry import _HTTP
+
     contracts = {}
+    required = {}
     for entry in entries:
-        if entry.kind in ("get", "post", "put", "patch", "delete", "head", "options"):
+        if entry.kind in _HTTP:
+            key = id(entry.function)
             contract = (entry.include, entry.status, entry.responses, entry.media_type)
-            contracts.setdefault(id(entry.function), []).append(contract)
+            contracts.setdefault(key, []).append(contract)
+            required.setdefault(key, set()).update(entry.provide)
 
     def resolve(entry):
-        routes = contracts.get(id(entry.function))
-        if entry.kind != "cli" or not routes or entry.command_response == "ambiguous":
+        key = id(entry.function)
+        routes = contracts.get(key)
+        if entry.kind != "cli" or not routes:
             return entry
-        include, status, responses, media = routes[0]
-        if entry.command_response == "shared":
-            # A child may already have selected only its commands.
-            previous = (entry.include, entry.status, entry.responses, entry.media_type)
-            if previous != routes[0]:
-                return replace(entry, command_response="ambiguous")
-        if any(other != routes[0] for other in routes[1:]):
-            return replace(entry, command_response="ambiguous")
+        previous = entry.command_response or routes[0]
         return replace(
             entry,
-            command_response="shared",
-            include=include,
-            status=status,
-            responses=responses,
-            media_type=media,
+            command_response=previous
+            if all(route == previous for route in routes)
+            else "ambiguous",
+            command_requires=entry.command_requires.union(required[key]),
         )
 
     return tuple(map(resolve, entries))
 
 
-def primary_annotation(annotation, binding):
-    """Remove only explicitly mapped response envelopes from a return union."""
-    if getattr(binding, "command_response", None) == "ambiguous":
+def command_contract(annotation, binding):
+    """Plain Python return types keep their own CLI projection."""
+    contract = getattr(binding, "command_response", None)
+    if contract is None:
+        return binding
+    hints = (
+        get_args(annotation)
+        if get_origin(annotation) in (UnionType, Union)
+        else (annotation,)
+    )
+    if (
+        annotation is not inspect.Signature.empty
+        and annotation is not Any
+        and not any(hint is Response or get_origin(hint) is Response for hint in hints)
+    ):
+        return binding
+    if contract == "ambiguous":
         raise ProjectionError(
-            f"{binding.name}: conflicting HTTP response contracts. "
+            "conflicting HTTP response contracts. "
             "Use a separate command wrapper or matching route declarations."
         )
+    from dataclasses import replace
+
+    include, status, responses, media = contract
+    return replace(
+        binding,
+        include=include,
+        status=status,
+        responses=responses,
+        media_type=media,
+        command_response=None,
+    )
+
+
+def primary_annotation(annotation, binding):
+    """Remove only explicitly mapped response envelopes from a return union."""
     if binding is None or get_origin(annotation) not in (UnionType, Union):
         return annotation
     choices = get_args(annotation)
@@ -171,6 +198,11 @@ def primary_annotation(annotation, binding):
         if get_origin(t) is not Response or body_annotation(t) not in mapped
     ]
     if len(remaining) != 1:
+        if getattr(binding, "kind", None) == "cli":
+            raise ProjectionError(
+                "The command cannot see the alternate responses. Register the route "
+                "and command together with a distinct status for each envelope."
+            )
         raise ProjectionError(
             "Declare a distinct response status for each alternate envelope."
         )
@@ -306,6 +338,9 @@ def _encoding(public, media, headers, *, empty, download):
 
 def compile_response(annotation, include, ensure, binding, bridge=None):
     """Compile the body contract once and check it while providers are open."""
+    if getattr(binding, "kind", None) == "cli":
+        binding = command_contract(annotation, binding)
+        include = binding.include
     annotation = primary_annotation(annotation, binding)
     hint = body_annotation(annotation)
     default = binding.status if binding else 200
@@ -325,7 +360,9 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
     command = getattr(binding, "kind", None) == "cli"
     binary = hint is bytes
     if command and binary:
-        raise ProjectionError("Use a separate command for HTTP downloads or bytes.")
+        raise ProjectionError(
+            "Commands cannot return downloads or bytes. Return a path or text."
+        )
     dynamic = hint is Any or hint is inspect.Signature.empty
     if binary and include is not None:
         raise ProjectionError("Use include only on record results.")

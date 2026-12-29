@@ -59,13 +59,23 @@ to see the item. DELETE it for an empty 204. A later GET returns 404.
 Add `@hug.cli("show", output="json")` above `@hug.get("/items/{sku}", ...)`
 on `read`. Run `hug run app.py show 7`. Each process starts with an empty
 dictionary, so this command writes `{"reason":"Unknown SKU"}` to stderr and
-exits 1. For a persistent example, use the [inventory app](first-class.md).
+exits 1. For a runnable example, use the [inventory app](first-class.md).
 
-A command registered on the same function in a module or group uses the
-route's default status, alternate bodies, media type and `include` selection.
-These declarations survive a CLI-only inclusion. If routes disagree on
-them, give the command a separate wrapper. Select command providers
-separately. HTTP providers do not authorize a command.
+If the return annotation includes `hug.Response`, a command registered on
+the same function uses the route's default status, alternate bodies, media
+type and `include` selection. This also applies to unannotated and `Any`
+results that could return an envelope. These declarations survive CLI-only
+inclusion. If the routes disagree, give the command a separate wrapper.
+
+A plain typed result keeps the command's own public projection. For example,
+`-> Item` can expose both public fields to a command while GET selects
+only `sku`. Keep private fields private in the record itself.
+
+Declare command providers separately. When an HTTP route supplies a private
+parameter, the corresponding command must explicitly bind it too, even
+when the Python parameter has a default. For example, use
+`@hug.cli("show", provide={"_actor": local_identity})` for a local
+identity. HTTP providers do not authorize a command.
 
 Only the projected body reaches the command formatter. A status from 400
 through 599 sends the result to stderr and exits 1. Other statuses use
