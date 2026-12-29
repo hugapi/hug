@@ -771,21 +771,27 @@ sh "$UPDATER" "$PREFIX" "$KEY" switch 15
   older than the highest stored build is refused.
 - **Switch** rechecks a cached signature and bundle before activating an
   explicitly chosen build. Choosing an older build puts updates on hold,
-  even when a new release arrives. Switch to the highest stored build
-  to resume. App data stays outside the prefix. Only data version 1 is
+  even when a new release arrives. While held, apply verifies and caches
+  the release or repairs a damaged copy, then exits with a hold message
+  and leaves the launcher alone. Switch to the highest stored build to
+  resume. App data stays outside the prefix. Only data version 1 is
   supported. No data migration or key rotation is performed.
 
 **Moving an existing installation.** Include the currently installed
 release and its signature in FEED alongside the newer signed release.
 The updater compares the older signed files with the installed bundle
 and saves a rollback copy before activating the new one. The old release
-can predate the discovery floor. An unsigned prior build with no matching
+can predate the discovery floor. If a higher build was already installed
+before adoption, the older active build is treated as a deliberate hold.
+An older cache without an identity marker needs a matching public key and
+active application marker for adoption. An unsigned prior build with no matching
 signed archive cannot be adopted. Keep its original directory separate
 and use a fresh private prefix for the signed installation.
 
 **Recovery.** Retry apply after an interrupted update. A damaged cached
 pair can be replaced from a valid signed feed. If the active build directory
-is missing, switch to a verified cached build. If existing files differ,
+is missing, switch to a verified cached build. If both the active directory
+and its cache were lost, apply a matching signed release from the feed. If existing files differ,
 close the app, preserve the suspect numbered folder outside the prefix,
 then switch to that cached number to recreate it. Never move user data
 or the key pin. An unexpected application or data version requires

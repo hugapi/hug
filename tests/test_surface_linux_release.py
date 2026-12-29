@@ -323,8 +323,7 @@ class UpdateTests(LinuxBundle):
         self.assertIn("held=yes verified=11", self.update("check"))
         self.update(error="held")
         self.active(9)
-        self.update("switch", 10)
-        self.update()
+        self.update("switch", 11)
         self.active(11)
 
     def test_restore_missing_build_and_repair_invalid_cache(self):
@@ -425,3 +424,55 @@ exec "$REAL_MV" "$@"
         self.assertTrue(list(self.prefix.glob(".hug-update-stage.*")))
         self.update()
         self.active(10)
+
+    def test_held_cache_repair_and_missing_active_bundle(self):
+        self.publish(9)
+        self.update()
+        self.publish(10)
+        self.update()
+        self.update("switch", 9)
+        cached = self.prefix / ".updates/10/archive"
+        cached.write_bytes(b"broken")
+        self.update("switch", 10, error="verification failed")
+        self.update(error="Cached verified build 10")
+        self.active(9)
+        self.update("switch", 10)
+        self.active(10)
+        cached.write_bytes(b"broken")
+        shutil.rmtree(self.prefix / "10")
+        self.update()
+        self.active(10)
+
+    def test_adopt_legacy_rollback_and_unmarked_cache(self):
+        for number in (8, 9):
+            archive = self.publish(number)
+            subprocess.run(
+                [
+                    "sh",
+                    ASSETS / "verify-install.sh",
+                    "org.example.demo",
+                    str(number),
+                    archive,
+                    str(archive) + ".sig",
+                    self.public,
+                    self.prefix,
+                ],
+                check=True,
+                capture_output=True,
+            )
+        subprocess.run(
+            ["sh", self.script, self.prefix, "switch", "8"],
+            check=True,
+            capture_output=True,
+        )
+        self.update(error="held")
+        self.active(8)
+        cache = self.prefix / ".updates"
+        (cache / "identity").unlink()
+        (cache / "hold").unlink()
+        self.update(error="held")
+        self.active(8)
+        self.update("switch", 9)
+        self.active(9)
+        self.update("switch", 8)
+        self.active(8)

@@ -43,7 +43,12 @@ printf '%s\n1\n' "$app" > "$stage/identity"
 cache="$root/.updates"
 if [ -e "$cache" ]; then
   cmp -s "$cache/publisher" "$stage/publisher" || fail "Publisher key changed"
-  cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
+  if [ -e "$cache/identity" ]; then
+    cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
+  else
+    cmp -s "$root/current/.surface" "$stage/identity" ||
+      fail "Cannot identify legacy cache. Use a fresh private prefix."
+  fi
 fi
 current=0
 if [ -L "$root/current" ]; then
@@ -51,7 +56,7 @@ if [ -L "$root/current" ]; then
   number "$current" || fail "Invalid installed build link"
   # A missing active directory does not prevent restoring a signed cached
   # copy. An existing conflicting marker always blocks switching.
-  if [ -e "$root/current/.surface" ] || [ "$action" != switch ]; then
+  if [ -e "$root/current/.surface" ] || [ ! -f "$cache/identity" ]; then
     cmp -s "$stage/identity" "$root/current/.surface" ||
       fail "Incompatible application or data version"
   fi
@@ -125,6 +130,9 @@ if [ -f "$cache/hold" ] && [ "$current" -gt 0 ] &&
    printf '%s\n' "$current" | cmp -s - "$cache/hold"; then
   held=yes
 fi
+if [ ! -e "$cache/identity" ] && [ "$current" -gt 0 ] && [ "$current" -lt "$highest" ]; then
+  held=yes
+fi
 if [ "$action" != switch ]; then
   # Migrate an older install only with a verified rollback path. The
   # previous release can be below the floor, but must match current.
@@ -139,17 +147,26 @@ if [ "$action" != switch ]; then
     echo "$app current=$current held=$held verified=$version"
     exit 0
   fi
-  [ "$held" = no ] || fail "Build $current held. Use switch to resume a cached newer build."
 fi
 
 # Publish cache entries before activation. Keep the durable release pair
 # available for recovery even if the process stops before the final rename.
+if [ "$action" != switch ] && [ "$held" = yes ]; then
+  printf '%s\n' "$current" > "$stage/hold"
+  sync "$stage/hold"
+fi
 if [ ! -d "$cache" ]; then
   mkdir "$stage/cache"
+  if [ -f "$stage/hold" ]; then mv -T -- "$stage/hold" "$stage/cache/hold"; fi
   cp -- "$stage/publisher" "$stage/identity" "$stage/cache/"
   sync "$stage/cache/publisher" "$stage/cache/identity" "$stage/cache"
   mv -T -- "$stage/cache" "$cache"
   sync "$root"
+elif [ ! -f "$cache/identity" ]; then
+  if [ -f "$stage/hold" ]; then mv -T -- "$stage/hold" "$cache/hold"; fi
+  sync "$stage/identity" "$cache"
+  mv -T -- "$stage/identity" "$cache/identity"
+  sync "$cache"
 fi
 remember() {
   if verified "$1" "$cache/$1" 2>/dev/null; then return; fi
@@ -162,6 +179,9 @@ remember() {
 }
 if [ "$current" != "$version" ] && [ -d "$stage/$current" ]; then remember "$current"; fi
 remember "$version"
+if [ "$action" != switch ] && [ "$held" = yes ]; then
+  fail "Build $current held. Cached verified build $version. Use switch $version to resume."
+fi
 if [ ! -e "$root/$version" ]; then
   mv -T -- "$stage/package-$version/bundle" "$root/$version"
   sync "$root"
