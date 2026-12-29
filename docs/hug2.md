@@ -309,7 +309,8 @@ it retains its own declared `api_version` query input or `X-API-Version`
 header. A path or JSON field of that name still binds from its own source.
 Stream and page query inputs retain their values. For a native page form,
 submit the same query used to render the page. Changing its scope rejects
-the write with 409. Explicit HEAD bindings take precedence over GET fallback.
+the write with 409. Declare HEAD separately when needed. A GET-only route
+returns 405 for HEAD. When both exist, HEAD uses its own declared inputs.
 An explicit mounted URL wins over an implicit capture in another group.
 If two mounts have the same implicit path, use the explicit versioned URL
 and compare their groups separately with `version_diff`.

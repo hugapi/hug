@@ -7,16 +7,31 @@ import socket
 import sys
 import threading
 import unittest
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Annotated
-from unittest.mock import patch
 from uuid import UUID
 
 import hug
+
+
+@contextmanager
+def fixture_modules(*modules):
+    # Restore just the fixture names. Rolling back all of sys.modules can
+    # orphan a lazily imported formatter still referenced by its package.
+    with ExitStack() as stack:
+        for module in modules:
+            name = module.__name__
+            if name in sys.modules:
+                stack.callback(sys.modules.__setitem__, name, sys.modules[name])
+            else:
+                stack.callback(sys.modules.pop, name, None)
+            sys.modules[name] = module
+        yield
 
 
 class Managed(unittest.TestCase):
@@ -217,7 +232,7 @@ class Managed(unittest.TestCase):
     def test_startup_and_legacy_commands(self):
         mod = ModuleType("legacy_callbacks")
         parent = ModuleType("command_parent")
-        with patch.dict(sys.modules, {mod.__name__: mod, parent.__name__: parent}):
+        with fixture_modules(mod, parent):
             exec(  # noqa: S102 - test module
                 """import hug
 events=[]
@@ -239,7 +254,7 @@ def count():
                     self.assertEqual(client.get("/count").json(), 2)
             self.assertEqual(mod.events, ["legacy_callbacks", "ready"])
             commands = ModuleType("nested_commands")
-            with patch.dict(sys.modules, {commands.__name__: commands}):
+            with fixture_modules(commands):
                 exec(  # noqa: S102 - test module
                     """import hug
 @hug.cli(version="2.3")
@@ -409,7 +424,7 @@ def include():
 
     def test_stream_requires_explicit_context_policy(self):
         mod = ModuleType("context_stream")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - isolated application module
                 """import hug
 from typing import Iterator
@@ -437,7 +452,7 @@ def private()->Iterator[int]:
             mod = ModuleType("guarded_forms")
             with (
                 self.subTest(registration=registration),
-                patch.dict(sys.modules, {mod.__name__: mod}),
+                fixture_modules(mod),
             ):
                 exec(  # noqa: S102 - isolated registration
                     """import hug
@@ -474,7 +489,7 @@ def actor(request):
                 mod = ModuleType("contextual_inputs")
                 with (
                     self.subTest(route=route, annotation=annotation),
-                    patch.dict(sys.modules, {mod.__name__: mod}),
+                    fixture_modules(mod),
                 ):
                     exec(  # noqa: S102 - isolated registrations
                         f"""import hug
@@ -973,7 +988,7 @@ def sample(item:{annotation}{actor}):
 
     def test_schema_context(self):
         mod = ModuleType("mutable_context")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - isolated application
                 """import hug
 events=[]
@@ -1080,7 +1095,7 @@ def add(orders:list[Order])->int:
 
     def test_startup_rejects_late_middleware(self):
         mod = ModuleType("late_middleware")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - test module
                 """import hug
 @hug.startup()
@@ -1164,7 +1179,7 @@ def later():
 
     def test_codec_context(self):
         module = ModuleType("converter_context")
-        with patch.dict(sys.modules, {module.__name__: module}):
+        with fixture_modules(module):
             exec(  # noqa: S102 - test module
                 """import hug
 events=[]
@@ -1246,7 +1261,7 @@ def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nul
 
     def test_record_codec_context_and_errors(self):
         mod = ModuleType("contextual_records")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - isolated application
                 """import hug
 from dataclasses import dataclass
@@ -1716,7 +1731,7 @@ def price(main:Line,others:list[Line])->int:
     def test_legacy_context_and_challenges(self):
         api = ModuleType("mounted_legacy_api")
         parent = ModuleType("mounted_legacy_parent")
-        with patch.dict(sys.modules, {api.__name__: api, parent.__name__: parent}):
+        with fixture_modules(api, parent):
             exec(  # noqa: S102 - test module
                 """import hug
 events=[]
@@ -1800,7 +1815,7 @@ def apis():
 
     def test_legacy_requirement_before_field_errors(self):
         mod = ModuleType("auth_before_fields")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - explicit lifecycle fixture
                 """import hug
 events=[]
@@ -2187,7 +2202,7 @@ def reserve(count:int,*,_db)->int:
             return n
 
         mod.secret = secret
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - explicit fixture
                 """import hug
 @hug.request_middleware()
@@ -2225,7 +2240,7 @@ hug.mount(routes)
         from urllib.parse import urlencode
 
         module = ModuleType("versioned_views")
-        with patch.dict(sys.modules, {module.__name__: module}):
+        with fixture_modules(module):
             exec(  # noqa: S102 - isolated app
                 """from typing import Iterator
 import hug
@@ -2608,7 +2623,7 @@ def page(api_version:int=0):
 
     def test_session_form_preflight_and_logs(self):
         mod = ModuleType("shop_session")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - explicit module fixture
                 """import hug
 class Store(dict):
@@ -2701,7 +2716,7 @@ def count(n:int,session:hug.directives.session):
 
     def test_scoped_formats(self):
         mod = ModuleType("format_demo")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - explicit module fixture
                 """import hug
 @hug.default_input_format("text/number")
@@ -2747,7 +2762,7 @@ def explicit()->int:return 2
 
     def test_fallback(self):
         mod = ModuleType("example_fallback")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - fixed fixture
                 """import hug
 @hug.get("/existing")
@@ -3004,7 +3019,7 @@ def other(request):return request.path
         from hug.wsgi import Application
 
         mod = ModuleType("demo_hooks")
-        with patch.dict(sys.modules, {mod.__name__: mod}):
+        with fixture_modules(mod):
             exec(  # noqa: S102 - explicit test application
                 """import hug
 events=[]
