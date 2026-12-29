@@ -391,15 +391,27 @@ class UpdateTests(LinuxBundle):
         self.update(error="held")
         self.active(9)
         self.interrupt_activation("switch", "10")
+        cache = self.prefix / ".updates"
+        # Older launchers infer a hold only without a published identity.
+        self.assertFalse((cache / "identity").exists())
+        self.assertTrue((cache / "switch-identity").is_file())
+        self.assertIn("held=yes", self.update("check"))
         self.update(error="held")
         self.active(9)
         self.update("switch", 10)
         self.update(error="held")
         self.active(10)
+        self.assertEqual((cache / "hold").read_bytes(), b"10\n")
+        self.assertTrue((cache / "identity").is_file())
+        self.assertFalse((cache / "switch-identity").exists())
+        self.interrupt_activation("switch", "9", active=10)
+        shutil.rmtree(self.prefix / "10")
+        self.update("switch", 10)
+        self.active(10)
         self.update("switch", 11)
         self.active(11)
 
-    def interrupt_activation(self, action, target):
+    def interrupt_activation(self, action, target, active=9):
         import selectors
         import signal
 
@@ -439,13 +451,13 @@ exec "$REAL_MV" "$@"
                 events.register(process.stdout, selectors.EVENT_READ)
                 self.assertTrue(events.select(timeout=20))
                 self.assertEqual(process.stdout.readline(), b"before switch\n")
-                self.active(9)
+                self.active(active)
                 self.assertTrue((self.prefix / "10/demo").exists())
             finally:
                 process.kill()
                 process.communicate(timeout=5)
             self.assertEqual(process.returncode, -signal.SIGKILL)
-        self.active(9)
+        self.active(active)
         self.assertTrue(list(self.prefix.glob(".hug-update-stage.*")))
 
     def test_held_cache_repair_and_missing_active_bundle(self):

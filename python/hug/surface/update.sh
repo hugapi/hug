@@ -41,10 +41,14 @@ trap 'rm -rf -- "$stage"' EXIT
 cp -- "$key" "$stage/publisher"
 printf '%s\n1\n' "$app" > "$stage/identity"
 cache="$root/.updates"
+identity="$cache/identity"
+if [ ! -e "$identity" ] && [ -f "$cache/switch-identity" ]; then
+  identity="$cache/switch-identity"
+fi
 if [ -e "$cache" ]; then
   cmp -s "$cache/publisher" "$stage/publisher" || fail "Publisher key changed"
-  if [ -e "$cache/identity" ]; then
-    cmp -s "$cache/identity" "$stage/identity" || fail "Incompatible application or data version"
+  if [ -e "$identity" ]; then
+    cmp -s "$identity" "$stage/identity" || fail "Incompatible application or data version"
   else
     cmp -s "$root/current/.surface" "$stage/identity" ||
       fail "Cannot identify legacy cache. Use a fresh private prefix."
@@ -56,7 +60,7 @@ if [ -L "$root/current" ]; then
   number "$current" || fail "Invalid installed build link"
   # A missing active directory does not prevent restoring a signed cached
   # copy. An existing conflicting marker always blocks switching.
-  if [ -e "$root/current/.surface" ] || [ ! -f "$cache/identity" ]; then
+  if [ -e "$root/current/.surface" ] || [ ! -f "$identity" ]; then
     cmp -s "$stage/identity" "$root/current/.surface" ||
       fail "Incompatible application or data version"
   fi
@@ -126,10 +130,9 @@ prepare() {
 
 prepare "$version" "$archive" "$signature"
 held=no
-if [ -f "$cache/hold" ] && [ "$current" -gt 0 ]; then
-  while IFS= read -r pinned; do
-    if [ "$pinned" = "$current" ]; then held=yes; fi
-  done < "$cache/hold"
+if [ -f "$cache/hold" ] && [ "$current" -gt 0 ] &&
+   printf '%s\n' "$current" | cmp -s - "$cache/hold"; then
+  held=yes
 fi
 if [ ! -e "$cache/identity" ] && [ "$current" -gt 0 ] && [ "$current" -lt "$highest" ]; then
   held=yes
@@ -170,6 +173,7 @@ elif [ ! -f "$cache/identity" ]; then
   sync "$stage/identity" "$cache"
   mv -T -- "$stage/identity" "$cache/identity"
   sync "$cache"
+  rm -f -- "$cache/switch-identity"
 fi
 remember() {
   if verified "$1" "$cache/$1" 2>/dev/null; then return; fi
@@ -191,17 +195,23 @@ if [ ! -e "$root/$version" ]; then
 fi
 if [ "$action" = switch ] && [ "$version" -lt "$highest" ]; then
   printf '%s\n' "$version" > "$stage/hold"
-  # Either side of the atomic link change can be a held build. Keep both
-  # numbers until the next switch. Only the active number has any effect.
-  if [ "$held" = yes ] && [ "$current" != "$version" ]; then
-    printf '%s\n' "$current" >> "$stage/hold"
-  fi
   sync "$stage/hold"
+  # Older updaters require exactly one number in hold. Until both renames
+  # commit, let both generations infer the hold from the active link as
+  # for a legacy cache. Retain the identity for missing-bundle recovery.
+  if [ "$held" = yes ] && [ "$current" != "$version" ]; then
+    mv -Tf -- "$cache/identity" "$cache/switch-identity"
+    sync "$cache"
+  fi
   mv -Tf -- "$stage/hold" "$cache/hold"
   sync "$cache"
 fi
 ln -s "$version" "$stage/next"
 mv -Tf -- "$stage/next" "$root/current"
 sync "$root"
+if [ ! -f "$cache/identity" ]; then
+  mv -T -- "$cache/switch-identity" "$cache/identity"
+  sync "$cache"
+fi
 if [ "$version" -eq "$highest" ]; then rm -f -- "$cache/hold"; fi
 printf '%s\n' "$root/current/$name"
