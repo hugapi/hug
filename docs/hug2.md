@@ -73,6 +73,27 @@ A class method receives the class through which it was called, including
 subclasses. For raw access, pass the receiver explicitly just as you would
 to the original unbound function, for example `Account.credit.raw(Account, "5")`.
 
+For a prefilled call, register the original function and then create a
+plain `functools.partial`. Pass that partial to `hug.call` to convert both
+prefilled and supplied arguments and run the original checks once.
+
+```python
+from functools import partial
+import hug
+
+def subtotal(count: int, price: int):
+    return count * price
+
+pair = partial(subtotal, "2")
+assert hug.call(pair, "4") == 8
+```
+
+If you use `@hug.local()`, apply it before creating the partial. Normal
+Python keyword overrides still work. Hug rejects direct registration of
+partials because their reduced signatures can hide inputs used by policy.
+Keep the original function's checks and signature on that function.
+The separate `hug.form` resource binding rules are unchanged.
+
 Managed calls also apply `@hug.require` before the handler and `@hug.ensure`
 to its public result. You can opt in for a single bound method call without
 changing other callers.

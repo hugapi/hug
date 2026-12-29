@@ -3,7 +3,7 @@
 import inspect
 import sys
 from contextlib import ExitStack, contextmanager
-from functools import wraps
+from functools import partial, wraps
 
 from ._invariants import evaluate, requirements
 from ._marshmallow import UnsupportedSchema, local_dump
@@ -363,6 +363,10 @@ def local(
     options["map_params"] = dict(map_params or {})
 
     def decorate(fn):
+        if isinstance(fn, partial):
+            raise TypeError(
+                "Apply @hug.local() before functools.partial, or use hug.call on the partial."
+            )
         if type(fn) in (classmethod, staticmethod):
             return type(fn)(decorate(fn.__func__))
         if raw(fn) is not fn:
@@ -430,6 +434,16 @@ def local(
 
 
 def call(fn, /, *args, **kwargs):
+    if isinstance(fn, partial):
+        if type(fn) is not partial or any(
+            name.startswith("__hug_") or name == "__signature__" for name in vars(fn)
+        ):
+            raise TypeError(
+                "Use a plain functools.partial and declare policy on its original function."
+            )
+        # Let Python combine prefilled values, overrides and placeholders.
+        # Bind and check the full signature once, on the original operation.
+        return partial(call, fn.func, *fn.args, **fn.keywords)(*args, **kwargs)
     return (local()(fn) if raw(fn) is fn else fn)(*args, **kwargs)
 
 

@@ -1597,6 +1597,72 @@ def price(main:Line,others:list[Line])->int:
 
         self.assertEqual(hug.call(names, 1, label="x"), ((1,), {"label": "x"}))
 
+    def test_partial_observes_original_rules_and_converts_once(self):
+        from functools import partial
+
+        events = []
+
+        def number(value):
+            events.append(("convert", value))
+            return int(value)
+
+        @hug.ensure(lambda result, a, b: result == a + b)
+        @hug.require(lambda b: b > 0, field="b", message="Use positive values.")
+        def add(a: number, b: number) -> int:
+            events.append("handler")
+            return a + b
+
+        first = partial(add, "1")
+        self.assertEqual(first("2"), "12")
+        events.clear()
+        with self.assertRaises(hug.InputError):
+            hug.call(first, "-1")
+        self.assertEqual(events, [("convert", "1"), ("convert", "-1")])
+        events.clear()
+        managed = hug.local(output=str, requires=lambda: events.append("checked"))(add)
+        self.assertEqual(hug.call(partial(managed, "1", b="3"), b="2"), "3")
+        self.assertEqual(
+            events, ["checked", ("convert", "1"), ("convert", "2"), "handler"]
+        )
+        events.clear()
+        app = hug.Group()
+        app.get("/sum", requires=lambda: False)(add)
+        with self.assertRaises(PermissionError):
+            hug.call(first, "2")
+        self.assertEqual(events, ["checked"])
+
+    def test_partial_bound_methods_providers_and_registration(self):
+        from functools import partial
+
+        class Account:
+            async def reserve(self, amount: int, *, fee: int = 1):
+                return amount + fee
+
+        reserve = partial(Account().reserve, "3", fee="2")
+        self.assertEqual(asyncio.run(hug.call(reserve)), 5)
+
+        app = hug.Group()
+
+        @app.get("/read", provide={"_db": lambda: 1})
+        def read(value: int, *, _db):
+            self.fail("provider must be resolved by the route")
+
+        action = partial(read, "1")
+        with self.assertRaisesRegex(PermissionError, "providers"):
+            hug.call(action, _db=3)
+        with self.assertRaisesRegex(TypeError, "before.*partial"):
+            hug.local()(action)
+        action.__name__ = "other"
+        with self.assertRaisesRegex(TypeError, "partial"):
+            app.get("/other")(action)
+
+        class Override(partial):
+            def __call__(self):
+                raise AssertionError
+
+        with self.assertRaisesRegex(TypeError, "plain functools.partial"):
+            hug.call(Override(read))
+
     def test_hooks(self):
         events = []
 

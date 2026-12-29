@@ -5,6 +5,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from types import MappingProxyType, ModuleType
 from typing import Any, Literal, TypedDict, TypeVar, Unpack
 
@@ -382,6 +383,10 @@ def _register(
         )
 
     def attach(function: _F) -> _F:
+        if isinstance(function, partial):
+            raise TypeError(
+                "Register the original function so all inputs and policies are visible. Use functools.partial with hug.call."
+            )
         original = function
         function = raw(function)
         if not callable(function):
