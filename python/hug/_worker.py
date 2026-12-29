@@ -1560,8 +1560,12 @@ def _handler(
     ):
         raise ValueError("Use provide= for page, stream and form identity.")
     if providers and binding.kind == "ui":
+        from ._local import http_context_owner
         from ._providers import protected_form
 
+        http_context_owner(
+            function, binding, getattr(await_result, "context_owner", None)
+        )
         return protected_form(handler), name, doc, fields
     page = binding and binding.kind == "page" and not binding.template
     from ._compat import error_boundary

@@ -112,7 +112,7 @@ def uses_context(hint):
     origin = get_origin(hint)
     if origin is Annotated:
         return uses_context(get_args(hint)[0])
-    if origin in (UnionType, Union):
+    if origin in (UnionType, Union, list, tuple, set, dict):
         return any(uses_context(part) for part in get_args(hint))
     return getattr(hint, "__hug_context__", False) is True
 
@@ -123,7 +123,7 @@ class _Composite(Codec):
     @property
     def __hug_context__(self):
         items = self.items if isinstance(self.items, tuple) else (self.items,)
-        return any(
+        required = any(
             uses_context(item)
             for item in (
                 *items,
@@ -132,6 +132,16 @@ class _Composite(Codec):
                 getattr(self, "convert", None),
             )
         )
+        if required:
+            from inspect import signature
+
+            try:
+                signature(type(self).__call__).bind(self, object(), context=None)
+            except (TypeError, ValueError):
+                raise TypeError(
+                    "Accept and forward context= in a contextual converter override."
+                ) from None
+        return required
 
 
 class DelimitedList(_Composite):

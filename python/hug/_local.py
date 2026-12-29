@@ -325,16 +325,12 @@ class _LegacyContext(dict):
     basic_verified = False
 
 
-def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
-    """Apply the same requirements before any provider or handler runs."""
-    checks = getattr(fn, "__hug_checks__", ())
+def http_context_owner(fn, binding, owner):
     from ._registry import _HTTP
 
     module = sys.modules.get(fn.__module__)
     hooks = ("__hug_context_factory__", "__hug_delete_context__")
-    context_module = module
-    http_hooks = False
-    if binding and (binding.kind in _HTTP or binding.kind == "stream"):
+    if binding and binding.http:
         declaring = sys.modules.get(binding.declaring_namespace.get("__name__"))
         parents = (sys.modules.get(name) for name in binding.context_parents)
         owners = {
@@ -342,15 +338,25 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
             for m in (module, declaring, *parents, owner)
             if m and any(name in vars(m) for name in hooks)
         }
-        if owners and binding.kind == "stream":
+        if owners and binding.kind not in _HTTP:
             raise ValueError(
-                "Streams cannot use module context hooks. Separate the stream and use provide= for its lifetime."
+                "Streams, pages and HTTP forms cannot use module context hooks. Separate the route and use provide= for its lifetime."
             )
         if len(owners) > 1:
             raise ValueError("Choose one context owner when extending an API.")
         if owners:
-            context_module = owners.pop()
-            http_hooks = True
+            return owners.pop()
+    return None
+
+
+def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
+    """Apply the same requirements before any provider or handler runs."""
+    checks = getattr(fn, "__hug_checks__", ())
+    module = sys.modules.get(fn.__module__)
+    context_module = http_context_owner(fn, binding, owner)
+    http_hooks = context_module is not None
+    if not http_hooks:
+        context_module = module
     if not checks and not injections and not http_hooks and codec_context is None:
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)

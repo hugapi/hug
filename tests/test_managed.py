@@ -229,12 +229,40 @@ def private()->Iterator[int]:
                 vars(mod),
             )
             with (
-                self.assertRaisesRegex(
-                    ValueError, "Streams cannot use module context hooks"
-                ),
+                self.assertRaisesRegex(ValueError, "cannot use module context hooks"),
                 hug.TestClient(mod),
             ):
                 self.fail("Must fail before serving")
+
+    def test_page_and_form_context_denial(self):
+        for registration in (
+            '@hug.page("/p")\ndef page(): return hug.text("private")',
+            '@hug.ui("/p")\ndef form(value:str)->str: return value',
+            '@hug.ui("/p",provide={"_actor":actor})\ndef form(value:str,*,_actor)->str: return value',
+        ):
+            mod = ModuleType("guarded_forms")
+            with (
+                self.subTest(registration=registration),
+                patch.dict(sys.modules, {mod.__name__: mod}),
+            ):
+                exec(  # noqa: S102 - isolated registration
+                    """import hug
+@hug.context_factory()
+def deny():
+    raise PermissionError
+def actor(request):
+    raise AssertionError
+"""
+                    + registration,
+                    vars(mod),
+                )
+                with (
+                    self.assertRaisesRegex(
+                        ValueError, "cannot use module context hooks"
+                    ),
+                    hug.TestClient(mod),
+                ):
+                    self.fail("Module policy must not be skipped")
 
     def test_converter_override(self):
         app = hug.Group()
@@ -442,6 +470,10 @@ def increment(value):
 @hug.local()
 def extended(value:increment):
     return value
+@hug.type(extend=list[dict[str,tuple[offset,set[offset]]]])
+def records(value):return value
+@hug.local()
+def compound(value:records):return value
 @hug.get("/nested")
 @hug.local()
 def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nullable(offset), d:hug.types.multi(offset), e:hug.types.DelimitedList[offset]()):
@@ -477,6 +509,16 @@ def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nul
             self.assertEqual(module.extended("4"), 6)
             with hug.TestClient(module) as client:
                 self.assertEqual(client.get("/extended?value=4").json(), 8)
+
+            module.events.clear()
+            self.assertEqual(module.compound([{"x": ("3", ["4"])}]), [{"x": (4, {5})}])
+
+            class MissingContext(hug.types.DelimitedList[module.offset]):
+                def __call__(self, value):
+                    return super().__call__(value)
+
+            with self.assertRaisesRegex(TypeError, "forward context="):
+                hug.types.Chain(MissingContext())("1,2", context={"n": 1})
 
     def test_old_command_spelling(self):
         api = hug.API("shop")

@@ -143,6 +143,8 @@ class Service:
         query = method in ("get", "delete")
 
         def input_type(spec):
+            if type(spec.get("type")) is list:
+                raise ValueError("Use an explicit client for nullable or union inputs.")
             if spec.get("type") == "array":
                 for option in _LISTS:
                     if _matches(option, spec, query=query):

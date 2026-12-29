@@ -80,9 +80,12 @@ Use `hug.types.accept(converter)` for an existing callable. With
 the same operation share its invocation context, including converters inside
 `Chain`, `Nullable`, `multi`, delimited lists and `Annotated`. Every ordinary
 HTTP operation runs the declaring module's context hooks, even without a
-directive. A stream cannot share module context hooks. Declare it in a
-separate module with explicit stream providers so permission and cleanup
-cover iteration. Use `requires=` or a provider for explicit authorization. Keep application exceptions
+directive. Streams, pages and HTTP forms cannot share module context
+hooks. Give these routes their own module and explicit providers so that
+permission and cleanup cover their full lifetime. A subclass overriding
+a converter with contextual items must accept and forward `context=`.
+Local converters propagate context through list, tuple, set and dictionary
+annotations used with `extend=` as well. Use `requires=` or a provider for explicit authorization. Keep application exceptions
 private and use `error_text=` for public validation messages.
 
 ## Port a module

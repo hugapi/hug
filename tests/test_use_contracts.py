@@ -283,6 +283,17 @@ def booking(day:date,start:time,*,entered:datetime)->datetime:
 """)
         self.check_calendar(self.select("mcp", 'script="booking.py"'))
 
+    def test_nullable_description_diagnostic(self):
+        app = hug.Group()
+
+        @app.post("/labels")
+        def labels(values: list[int] | None = None) -> int:
+            return len(values or ())
+
+        doc = hug.openapi(app)
+        with self.assertRaisesRegex(ValueError, "nullable"):
+            Local(app).operation(doc, doc["paths"]["/labels"]["post"]["operationId"])
+
     def test_scalar_lists(self):
         app = hug.Group()
         calls = []
