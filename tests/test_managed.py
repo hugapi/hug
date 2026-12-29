@@ -500,6 +500,11 @@ def sample(item:{annotation}{actor}):
                     result = client.post(path, json=body)
                     self.assertEqual(result.status_code, 400, result.text)
                     self.assertNotIn("private-input", result.text)
+            for units in ("bad", 11):
+                invalid = dict(good, line={"title": "a", "units": units})
+                problem = client.post("/bulk", json=[good, invalid]).json()["errors"][0]
+                self.assertEqual(problem["field"], "orders")
+                self.assertIn("orders[1].line.units", problem["message"])
             self.assertEqual(client.post("/bulk", json=[good] * 129).status_code, 400)
             self.assertEqual(client.get("/account").json(), {"name": "Ada"})
             for path in ("/unvalidated", "/incomplete"):
@@ -515,6 +520,44 @@ def sample(item:{annotation}{actor}):
 
         with self.assertRaisesRegex(ValueError, "nonsensitive"):
             hug.openapi(forbidden)
+
+    def test_schema_declarations(self):
+        class Line(hug.types.Schema):
+            title = hug.types.text
+
+        @hug.type(extend=hug.types.InRange)
+        def quantity(value):
+            return value
+
+        for hint in (int, quantity, hug.types.InRange):
+            with self.subTest(hint=hint), self.assertRaisesRegex(TypeError, "units:"):
+
+                class Broken(hug.types.Schema):
+                    units = hint
+
+        for hint in (
+            hug.types.Multiple[Line](),
+            hug.types.Nullable(Line),
+            hug.types.Nullable(hug.types.text),
+            hug.types.one_of([1, 2]),
+            hug.types.in_range(0, float("inf"), hug.types.float_number),
+            hug.types.in_range(Decimal(1), Decimal(5)),
+        ):
+
+            class Item(hug.types.Schema):
+                value = hint
+
+            app = hug.Group()
+
+            @app.post("/save")
+            def save(item: Item) -> int:
+                raise AssertionError
+
+            with (
+                self.subTest(hint=hint),
+                self.assertRaisesRegex(ValueError, r"item\.value:"),
+            ):
+                hug.openapi(app)
 
     def test_schema_context(self):
         mod = ModuleType("mutable_context")

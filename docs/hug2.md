@@ -356,9 +356,16 @@ so validation runs in that call's context. Reconstruct the record to
 change a contextual field.
 
 Send `{"item":{"title":"tools","units":3}}` to POST `/line`. JSON requires
-all declared fields and the documented scalar types. The upper limit is
-exclusive. Invalid input returns 400 before the handler runs. Custom
-converters without a known scalar shape receive text. For output, select
+all declared fields and the documented scalar types. Use increasing finite
+numeric bounds for JSON ranges. The upper limit is exclusive. Invalid
+input returns 400 before the handler runs. Corrections identify the
+declared field and list index, such as `items[1].units`.
+
+Use `hug.types.number` for an integer field. Bare Python types and
+uncalled converter factories raise declaration errors. Custom functions
+decorated with `@hug.type` receive text on the wire. Built-in composites
+such as `Nullable`, `Multiple`, `Chain` and `one_of` remain local to Python.
+Use nested records, a top-level list, or a typed model for structured JSON. For output, select
 fields with supported result types or return an explicit public record.
 Sensitive field names are refused on input and omitted from public results.
 The JSON plan accepts up to 16 nested levels and 512 expanded fields.

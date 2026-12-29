@@ -58,6 +58,7 @@ def create(
                     accept_context,
                 )(fn)
 
+            construct.__hug_codec_factory__ = True
             return construct
         return cast
 
