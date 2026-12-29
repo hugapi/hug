@@ -218,6 +218,7 @@ SURFACE_ASSETS = (
     "main.dart",
     "collection_store.dart",
     "notebook.dart",
+    "story.dart",
     "widget_test.dart",
     "surface.js",
     "offline.js",

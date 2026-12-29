@@ -627,3 +627,22 @@ The follow-up uses fresh focus nodes per field generation, checks that
 text input reaches the file after two New note shortcuts and after a
 toolbar Undo, and drops empty history entries. Use builds newer than 8
 for these fixes.
+
+### Native reading and notebook evidence
+
+The Flutter story renderer displays the public paragraphs and alt text
+alongside two-colour tidal prints. It retains selection across width
+changes and offers numbered buttons and Left and Right navigation.
+The narrow layout puts the print above the text. A wide spread needs
+at least 740 logical pixels and the configured breakpoint (default 760).
+The illustration is specific to coastal stories. There is no automatic
+image synthesis from descriptions.
+
+Linux Pocket 9 passed upgrade from 5 and rollback with Python hidden.
+A separate installed Xwayland trial saved two titles after consecutive
+Ctrl+N commands and focused search with Ctrl+F. AOSP upgraded 8 to 9.
+Toolbar Undo left the software keyboard open, the next text arrived
+without refocusing, and switching notes kept the keyboard active.
+The next edit reopened after an orderly cold boot. The browser rehearsal
+also checks deletion and undo across notes, retained formatting selection,
+65 typed characters, stale drafts and refusal of malformed or newer data.

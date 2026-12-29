@@ -750,4 +750,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(fields.first).focusNode!.hasFocus, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  testWidgets('story buttons, arrows and narrow layouts use the same issue', (
+    tester,
+  ) async {
+    final directory = notes().parent;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1110, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Surface({
+        'title': 'Issue',
+        'tokens': <String, dynamic>{},
+        'root': {
+          'kind': 'story',
+          'items': [
+            {
+              'title': 'Day',
+              'alt': 'Orange sun',
+              'paragraphs': ['Light'],
+            },
+            {
+              'title': 'Night',
+              'alt': 'Green disc',
+              'paragraphs': ['Dark'],
+            },
+          ],
+        },
+      }, directory),
+    );
+    expect(find.text('Day'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.text('Night'), findsOneWidget);
+    expect(find.bySemanticsLabel('Green disc'), findsOneWidget);
+    tester.view.physicalSize = const Size(350, 690);
+    await tester.pumpAndSettle();
+    expect(find.text('Night'), findsOneWidget);
+    await tester.tap(find.text('01   Day'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Orange sun'), findsOneWidget);
+    expect(directory.listSync(), isEmpty);
+  });
 }

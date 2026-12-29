@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'collection_store.dart';
 import 'notebook.dart';
+import 'story.dart';
 import 'widgets.dart' as plugins;
 
 typedef Node = Map<String, dynamic>;
@@ -123,6 +124,12 @@ class Surface extends StatelessWidget {
           throw const FormatException('Unbound native action');
         }
         return PreviewForm(spec, endpoint: url == null ? null : Uri.parse(url));
+      case 'story':
+        return StoryReader(
+          spec['items'],
+          breakpoint: pixels('breakpoint', 760),
+          family: model['tokens']['fontFile'] == null ? 'serif' : 'Custom',
+        );
       case 'calculation':
         return Calculation(spec);
       case 'board':
