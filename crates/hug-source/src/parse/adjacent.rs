@@ -33,7 +33,7 @@ fn declarations(path: &Path) -> Option<super::ModModule> {
     Some(parse_source(&stub, &text).ok()?.0.into_syntax())
 }
 
-/// For saved example checks only. Parse the stub once for the file and
+/// For inspection and saved example checks. Parse the stub once per file and
 /// commit a function's annotations only if the entire declaration matches.
 pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
     let declarations = declarations(path)?;
@@ -93,6 +93,11 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
     )
     .ok()?
     .pop()?;
+    mark_fields(&mut result, original);
+    Some(result)
+}
+
+pub(super) fn mark_fields(result: &mut Symbol, original: &Symbol) {
     for (field, prior) in result.fields.iter_mut().zip(&original.fields) {
         if prior.annotation != field.annotation
             || prior.inferred_from_default && !field.inferred_from_default
@@ -101,7 +106,6 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
             field.reason.push_str(" from adjacent .pyi");
         }
     }
-    Some(result)
 }
 
 /// Resolve only explicit, unique bindings in the stub's own namespace.

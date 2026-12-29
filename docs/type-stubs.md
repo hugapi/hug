@@ -81,6 +81,11 @@ look. Check each field's `type_source` in the type review before relying
 on a declaration. A type inferred from a default can survive a rejected
 stub. Trusted help can report a different live binding.
 
+Project and file listings (`hug inspect .` and `hug inspect file.py`)
+use the same checked local declarations for example warnings and input
+types as named inspection. A stub does not add functions to discovery or
+enable automatic registration.
+
 For local example checks, use one matching top-level declaration with
 the same names, parameter kinds and default presence. The static reader
 fills missing scalar annotations, one nullable scalar layer and

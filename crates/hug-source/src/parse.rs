@@ -195,7 +195,38 @@ pub(super) fn index(
     path: &Path,
     classes: &mut Vec<crate::ClassDeclaration>,
 ) -> Result<Vec<Symbol>, String> {
-    select_text(path, &source::read(path)?, false, |_| true, Some(classes))
+    // This inventory is for inspection only. Discover and register from
+    // source as before, regardless of adjacent type information.
+    let text = source::read(path)?;
+    let (parsed, script) = parse_source(path, &text)?;
+    let body = &parsed.syntax().body;
+    let mut raw = select_body(
+        path,
+        &text,
+        body,
+        script.clone(),
+        false,
+        |_| true,
+        Some(classes),
+    )?;
+    let Some(typed) = adjacent::example_body(path, body) else {
+        return Ok(raw);
+    };
+    // A rejected hint must not make the underlying module disappear.
+    if let Ok(checked) = select_body(path, &text, &typed, script, false, |_| true, None) {
+        for (original, mut symbol) in raw.iter_mut().zip(checked) {
+            if original.name == symbol.name
+                && original.line == symbol.line
+                && original.public
+                && !original.has_private_input
+                && original.evidence == "source"
+            {
+                adjacent::mark_fields(&mut symbol, original);
+                *original = symbol;
+            }
+        }
+    }
+    Ok(raw)
 }
 
 fn select_text(

@@ -66,6 +66,32 @@ class AdjacentConsistency(unittest.TestCase):
         self.assertFalse((self.root / "imported").exists())
         return static, review
 
+    def test_inspection_lists_use_checked_stubs_without_importing(self):
+        with self.source.open("a") as f:
+            f.write("\ndef other(value): return value\n")
+        for hint in (STUB, ALIASED, STUB.replace("weight", "mass"), STUB + "\n" + STUB):
+            self.stub.write_text(hint)
+            selected = self.command("inspect", "quote")
+            for target in (".", "file.py"):
+                with self.subTest(hint=hint, target=target):
+                    quote, other = self.command("inspect", target)["functions"]
+                    for key in (
+                        "fields",
+                        "examples",
+                        "warnings",
+                        "signature",
+                        "return_type",
+                    ):
+                        self.assertEqual(quote.get(key), selected.get(key), key)
+                    self.assertIsNone(other["fields"][0]["type"])
+                    self.command("inspect", target, machine=False)
+                    if hint in (STUB, ALIASED):
+                        self.assertNotIn("Example at line", self.stderr)
+                        self.assertEqual(quote["fields"][0]["type_source"], "adjacent")
+                    else:
+                        self.assertIsNone(quote["fields"][0]["type"])
+        self.assertFalse((self.root / "imported").exists())
+
     def test_aliases_preserve_explicit_false_and_the_python_default(self):
         self.source.write_text(DOMESTIC)
         self.stub.write_text(ALIASED)
