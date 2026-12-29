@@ -174,7 +174,8 @@ for gap, breakpoint, radius and border. The web host also takes font,
 gradient, shadow and duration as constrained CSS values and honors reduced
 motion. Adjacent fontFile TTF and backgroundImage PNG/JPEG assets must be
 regular files up to four MiB. Native supports the palette, packaged TTF,
-gap and responsive breakpoint. It does not reproduce arbitrary CSS.
+font fallback list, background image, gap and responsive breakpoint.
+See the portable control styles below for the supported CSS subset.
 
 Browser collections use local storage by origin, app name and stable key.
 Use a private profile and separate origin per app. Register persistence
@@ -907,3 +908,22 @@ reopened offline with a balance of $1,190.00. The choice format excludes
 nonprintable characters including zero-width joiners. An option consisting
 only of spaces, combining marks or blank fillers is invalid. A combining
 accent after a visible letter is preserved.
+
+### Portable control styles
+
+Ledger's Python document sets the same tokens editable in Studio.
+A native backdrop accepts an adjacent PNG or JPEG. The image fills the
+viewport and takes precedence over a gradient. For a two-color gradient
+use integer degrees and two six-digit colors as in
+`linear-gradient(135deg, #102d36, #164747)`. A packaged custom font comes
+first, followed by the comma-separated font family names available on
+the device. Installed typefaces vary by platform.
+
+Use whole pixels for border and radius. Native controls apply these
+to buttons and input outlines. Hover and focus take six-digit colors.
+A shadow such as `0px 3px 6px #081d25` supplies a native button's shadow
+color and elevation from the blur value. Material positions the shadow.
+Use whole milliseconds such as `140ms` for the transition. Native button
+and palette transitions use zero duration when animations are disabled.
+Other CSS expressions retain the platform defaults. Use Preview and
+test the resulting contrast at each size when changing these settings.

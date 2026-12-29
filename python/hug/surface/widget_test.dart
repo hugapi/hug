@@ -12,6 +12,104 @@ import 'package:APP_NAME/feed.dart';
 class _LocalTransport extends HttpOverrides {}
 
 void main() {
+  testWidgets(
+    'theme honors control geometry, interaction colors and reduced motion',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final doc = <String, dynamic>{
+        'title': 'Proof',
+        'tokens': <String, dynamic>{
+          'font': 'Georgia, serif',
+          'paper': '#f7f0e8',
+          'ink': '#103744',
+          'hover': '#fcffe0',
+          'focus': '#099366',
+          'radius': '16px',
+          'border': '3px',
+          'duration': '125ms',
+          'shadow': '0px 4px 10px #504020',
+          'gradient': 'linear-gradient(90deg, #fffeee, #fffddd)',
+        },
+        'root': {
+          'kind': 'form',
+          'fields': [
+            {
+              'label': 'Name',
+              'name': 'memo',
+              'type': 'str',
+              'control': 'text',
+              'required': true,
+            },
+          ],
+          'button': 'Review',
+          'action': null,
+        },
+      };
+      Future<ThemeData> show(bool reduced) async {
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Surface(doc, dir),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return Theme.of(tester.element(find.byType(FilledButton)));
+      }
+
+      final theme = await show(false);
+      final style = theme.filledButtonTheme.style!;
+      expect(style.animationDuration, const Duration(milliseconds: 125));
+      expect(
+        style.backgroundColor!.resolve({WidgetState.hovered}),
+        color('#fcffe0'),
+      );
+      expect(
+        style.side!.resolve({WidgetState.focused})!.color,
+        color('#099366'),
+      );
+      expect(style.shadowColor!.resolve({}), color('#504020'));
+      expect(style.elevation!.resolve({}), 5);
+      final border =
+          theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+      expect(border.borderRadius, BorderRadius.circular(16));
+      expect(border.borderSide.width, 3);
+      final backdrop = tester
+          .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+          .map((e) => e.decoration)
+          .whereType<BoxDecoration>()
+          .where((e) => e.gradient != null)
+          .single;
+      final gradient = backdrop.gradient! as LinearGradient;
+      expect((gradient.end as Alignment).x, closeTo(1, 0.001));
+      expect(gradient.colors, [color('#fffeee'), color('#fffddd')]);
+      await tester.enterText(find.byType(TextField), 'Draft');
+      expect(
+        (await show(true)).filledButtonTheme.style!.animationDuration,
+        Duration.zero,
+      );
+      expect(find.text('Draft'), findsOneWidget);
+    },
+  );
+
+  test('custom font and adjacent image override token fallbacks', () {
+    const style = SurfaceStyle({
+      'fontFile': 'book.ttf',
+      'font': 'Georgia, serif',
+      'backgroundImage': 'paper.jpg',
+      'gradient': 'linear-gradient(45deg, #123456, #ffffff)',
+    });
+    expect(style.fonts, ['Custom', 'Georgia', 'serif']);
+    final image = style.backdrop(const Size(200, 500)).image!;
+    expect((image.image as AssetImage).assetName, 'paper.jpg');
+    expect(image.fit, BoxFit.cover);
+    expect(
+      const SurfaceStyle({'gradient': 'radial-gradient(red,blue)'})
+          .backdrop(const Size(100, 100))
+          .gradient,
+      isNull,
+    );
+  });
   testWidgets('public choices preserve strings, required fields and omission', (
     tester,
   ) async {

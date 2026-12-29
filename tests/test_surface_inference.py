@@ -218,6 +218,24 @@ class FormProjection(unittest.TestCase):
                 build(self.root, platform, self.root / "out", trusted_actions=[url])
             self.assertFalse((self.root / "out").exists())
 
+    def test_reject_invalid_background_before_native_staging(self):
+        from hug.surface import document, node
+
+        model = document(
+            "scene",
+            "Scene",
+            node("column"),
+            tokens={"backgroundImage": "sky.png"},
+            app_id="org.hugtrial.scene",
+        )
+        save(model, self.root / "surface.json")
+        with self.assertRaisesRegex(ValueError, "regular asset"):
+            build(self.root, "linux", self.root / "runner")
+        (self.root / "sky.png").write_bytes(b"not an image")
+        with self.assertRaisesRegex(ValueError, "signature"):
+            build(self.root, "linux", self.root / "runner")
+        self.assertFalse((self.root / "runner").exists())
+
     def test_journal_requires_granted_action_even_with_a_matching_feed(self):
         ledger = Path(__file__).resolve().parents[1] / "examples/unique/ledger"
         for grants in ({}, {"trusted_feeds": ["http://127.0.0.1:8731/api/record"]}):

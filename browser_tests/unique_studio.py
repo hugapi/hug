@@ -49,6 +49,10 @@ def check(page, root):
                 "combobox", name="control · record.label", exact=True
             ).select_option("textarea")
             page.get_by_label("icon", exact=True).fill("leaf")
+            page.get_by_label("gradient", exact=True).fill(
+                "linear-gradient(60deg, #112222, #223333)"
+            )
+            page.get_by_label("duration", exact=True).fill("250ms")
             page.get_by_label("gap", exact=True).fill("28px")
             page.get_by_label("gap", exact=True).press("Enter")
             page.locator("pre").filter(has_text="28px").wait_for()
@@ -59,6 +63,11 @@ def check(page, root):
             page.get_by_text("Saved", exact=True).wait_for()
             assert load(root / "surface.json")["root"]["kind"] == "row"
             assert load(root / "surface.json")["tokens"]["icon"] == "leaf"
+            saved_tokens = load(path)["tokens"]
+            assert (
+                saved_tokens["gradient"] == "linear-gradient(60deg, #112222, #223333)"
+            )
+            assert saved_tokens["duration"] == "250ms"
             field = load(path)["root"]["children"][1]["fields"][0]
             assert (
                 field["label"] == "Line item"

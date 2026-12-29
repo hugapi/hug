@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'feed.dart';
 import 'widgets.dart' as plugins;
 
 part 'register.dart';
+part 'style.dart';
 
 typedef Node = Map<String, dynamic>;
 
@@ -180,6 +182,8 @@ class Surface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = model['tokens'];
+    final style = SurfaceStyle(tokens);
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     ThemeData palette(bool dark) {
       final paper = color(
         dark ? tokens['darkPaper'] : tokens['paper'] ?? '#fafafa',
@@ -197,10 +201,16 @@ class Surface extends StatelessWidget {
       final base = ThemeData(
         colorScheme: scheme,
         scaffoldBackgroundColor: paper,
-        fontFamily: tokens['fontFile'] != null ? 'Custom' : null,
+        fontFamily: style.fonts.firstOrNull,
+        fontFamilyFallback: style.fonts.length > 1
+            ? style.fonts.skip(1).toList()
+            : null,
       );
-      return base.copyWith(
-        textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+      return style.decorate(
+        base.copyWith(
+          textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+        ),
+        reduced,
       );
     }
 
@@ -209,11 +219,20 @@ class Surface extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: palette(false),
       darkTheme: tokens['darkPaper'] == null ? null : palette(true),
+      themeAnimationDuration:
+          style.duration(reduced) ?? kThemeAnimationDuration,
       home: Scaffold(
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: render(model['root']),
+        body: LayoutBuilder(
+          builder: (context, box) => SizedBox.expand(
+            child: DecoratedBox(
+              decoration: style.backdrop(box.biggest),
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: render(model['root']),
+                ),
+              ),
+            ),
           ),
         ),
       ),

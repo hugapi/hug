@@ -85,6 +85,8 @@ def build(
     widgets = {}
     native_tags = set()
     photos = {}
+    if background := model["tokens"].get("backgroundImage"):
+        photos[background] = token_asset(source, background)
     routes = set()
     feeds = set()
 
@@ -183,6 +185,7 @@ def build(
         "story.dart",
         "feed.dart",
         "register.dart",
+        "style.dart",
     ):
         shutil.copyfile(assets / module, runner / "lib" / module)
     (runner / "test").mkdir(exist_ok=True)

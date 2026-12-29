@@ -8,7 +8,14 @@
     "icon": "angle",
     "paper": "#102d36",
     "ink": "#f5faf3",
-    "accent": "#87e4b3"
+    "accent": "#87e4b3",
+    "gradient": "linear-gradient(135deg, #102d36, #164747)",
+    "hover": "#b5f1cf",
+    "focus": "#ffcd8f",
+    "radius": "12px",
+    "border": "1px",
+    "shadow": "0px 3px 6px #081d25",
+    "duration": "140ms"
   },
   "root": {
     "kind": "column",
