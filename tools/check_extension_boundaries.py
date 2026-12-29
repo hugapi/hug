@@ -98,7 +98,7 @@ def _archive(path):
 def _sources(root, patterns):
     if not patterns:
         yield "flutter/runtime.py", (root / "flutter/runtime.py").read_bytes()
-        for directory in ("designer/hug_studio", "extensions"):
+        for directory in ("designer/hug_studio", "designer/flutter", "extensions"):
             for path in (root / directory).rglob("*"):
                 if path.suffix in {".py", ".pyi"} and path.is_file():
                     yield path.relative_to(root), path.read_bytes()
