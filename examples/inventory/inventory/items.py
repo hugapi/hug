@@ -1,0 +1,54 @@
+"""A fictional, process-local inventory. The application owns access decisions."""
+
+from dataclasses import dataclass
+from typing import Annotated
+
+import hug
+
+
+@dataclass(frozen=True)
+class Item:
+    sku: int
+    stock: int
+    _editor: str
+
+
+@dataclass(frozen=True)
+class Problem:
+    detail: str
+
+
+def identify(request):
+    if request.authorization != "Bearer demo":
+        raise PermissionError
+    return "Ada"
+
+
+items = hug.Group(prefix="/items", tags=["Stock"], provide={"_actor": identify})
+stockroom: dict[int, Item] = {}
+bearer = {"Demo": {"type": "http", "scheme": "bearer"}}
+
+
+@items.get("/{sku}", responses={404: Problem}, security=bearer)
+def read(sku: int, *, _actor) -> Item:
+    """Read the current stock."""
+    if sku not in stockroom:
+        return hug.Response(Problem("Unknown item"), status=404)
+    return stockroom[sku]
+
+
+@items.put("/{sku}", status=201, responses={200: Item}, security=bearer)
+def replace(sku: int, stock: Annotated[int, hug.Range(ge=0)], *, _actor) -> Item:
+    """Create an item or replace its stock."""
+    created = sku not in stockroom
+    item = Item(sku, stock, _actor)
+    stockroom[sku] = item
+    return hug.Response(
+        item, status=201 if created else 200, headers={"Location": f"/items/{sku}"}
+    )
+
+
+@items.delete("/{sku}", status=204, security=bearer)
+def remove(sku: int, *, _actor) -> None:
+    """Remove the item if present."""
+    stockroom.pop(sku, None)

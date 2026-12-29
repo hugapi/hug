@@ -64,6 +64,7 @@ from ._unique import Unique
 
 __all__ = [
     "Busy",
+    "CliRunner",
     "Duration",
     "Email",
     "File",
@@ -72,6 +73,7 @@ __all__ = [
     "InputError",
     "Length",
     "NonEmpty",
+    "Option",
     "Page",
     "Range",
     "Reference",
@@ -124,10 +126,16 @@ if TYPE_CHECKING:
     from . import schedule as schedule
     from . import store as store
     from ._client import TestClient as TestClient
+    from ._commands import CliRunner as CliRunner
+    from ._commands import Option as Option
     from ._openapi import openapi as openapi
 else:
 
     def __getattr__(name: str):
+        if name in ("CliRunner", "Option"):
+            from . import _commands
+
+            return getattr(_commands, name)
         if name == "TestClient":
             from ._client import TestClient
 
