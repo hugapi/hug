@@ -797,7 +797,7 @@ fn parameter(
     let control = if prefix.is_empty() && !blocked && (!file_hint || file.is_some()) {
         match kind.as_deref() {
             Some("bytes") if file.is_some() && required => Some("file"),
-            Some(t) if scalar_sequence(t) => Some("repeatable_text"),
+            Some(t) if scalar_sequence(t) && required => Some("repeatable_text"),
             Some("date") => Some("date"),
             Some("time") => Some("time"),
             Some("datetime") => Some("datetime-local"),
@@ -810,7 +810,10 @@ fn parameter(
                 Some("textarea") => "nullable_textarea",
                 _ => "nullable_text",
             }),
-            Some(t) if t.strip_suffix(" | None").is_some_and(scalar_sequence) => {
+            Some(t)
+                if t.strip_suffix(" | None").is_some_and(scalar_sequence)
+                    && (required || literal_default == Some("None")) =>
+            {
                 Some("nullable_repeatable_text")
             }
             Some("int | None" | "float | None") => Some("nullable_number"),
@@ -838,6 +841,9 @@ fn parameter(
         _ if file_hint && file.is_none() => "Unresolved hug.File hint. Use Annotated[bytes, hug.File(max_bytes=24_000)] with a limit from 1 to 49,152 and an optional MIME hint such as image/png.".into(),
         _ if file.is_some() && !required => {
             "Use a required hug.File input without a default.".into()
+        }
+        (Some(t), None) if default.is_some() && scalar_sequence(t.trim_end_matches(" | None")) => {
+            "Cannot infer a repeated control with this default. Omit the default or use a nullable collection with default None.".into()
         }
         (Some(t), Some(_)) if inferred => format!("{t} inferred from default"),
         (Some(t), Some(_)) if !required => format!("{t} with a default"),

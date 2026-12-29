@@ -138,3 +138,33 @@ def delete_posts(cursor: str | None = None, limit: int = 20): pass
     assert!(result.relationships.is_empty());
     assert!(result.candidates.iter().all(|c| c.kind != "read"));
 }
+
+#[test]
+fn repeated_controls_need_supported_defaults_and_describe_scalar_items() {
+    let source =
+        fixture("def collect(counts: tuple[int, ...], tags: list[str] | None = None): pass\n");
+    let result = suggest(&source);
+    let form = &result.candidates[0];
+    assert_eq!(form.kind, "form");
+    assert_eq!(form.controls.len(), 2);
+    for field in &form.controls {
+        assert_eq!(field.reason, "Repeated scalar values");
+    }
+    for signature in [
+        "values: tuple[int, ...] = ()",
+        "values: list[int] = []",
+        "values: tuple[str, ...] | None = ('private-canary',)",
+        "values: list[str] = None",
+        "values: list[str] | None = choose()",
+    ] {
+        let symbols = fixture(&format!("def collect({signature}): pass\n"));
+        let field = &symbols[0].fields[0];
+        assert_eq!(field.control, None, "{signature}");
+        assert!(field.reason.contains("nullable collection"));
+        let result = suggest(&symbols);
+        assert_eq!(result.candidates[0].kind, "review");
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("private-canary"));
+    }
+}
