@@ -318,7 +318,7 @@ class Plan:
                     from concurrent.futures import CancelledError
 
                     raise CancelledError
-            value = function(**arguments)
+            value = _checked_call(function, arguments)
             if inspect.iscoroutinefunction(function):
                 return bridge(value)
             return value
@@ -334,6 +334,15 @@ class Plan:
             return finish(call(fn, root.arguments(values, results)))
 
 
+def _checked_call(function, arguments):
+    # An earlier loader may have finished normally after its caller stopped.
+    # Check at dispatch, including inside a queued executor thread.
+    from .extensions import check_cancelled
+
+    check_cancelled()
+    return function(**arguments)
+
+
 async def _call_async(function, arguments):
     """Keep blocking steps off the event loop without abandoning leased resources."""
     import asyncio
@@ -342,8 +351,8 @@ async def _call_async(function, arguments):
     if task.cancelling():
         raise asyncio.CancelledError
     if inspect.iscoroutinefunction(function):
-        return await function(**arguments)
-    work = asyncio.create_task(asyncio.to_thread(function, **arguments))
+        return await _checked_call(function, arguments)
+    work = asyncio.create_task(asyncio.to_thread(_checked_call, function, arguments))
     try:
         return await asyncio.shield(work)
     except asyncio.CancelledError:
@@ -358,4 +367,11 @@ async def _call_async(function, arguments):
                 break
         if not work.cancelled():
             work.exception()
+        elif not task.cancelling():
+            # asyncio translates concurrent.futures.CancelledError from an
+            # executor into task cancellation. Restore a stopped invocation
+            # only when the enclosing asyncio task was not itself cancelled.
+            from .extensions import check_cancelled
+
+            check_cancelled()
         raise

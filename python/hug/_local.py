@@ -70,6 +70,15 @@ def raw(fn):
     return original.__get__(fn.__self__) if inspect.ismethod(fn) else original
 
 
+def directive_hint(parameter):
+    """Resolve implicit timers and explicitly annotated invocation values."""
+    if parameter.name == "hug_timer" and parameter.annotation is parameter.empty:
+        from .directives import Timer
+
+        return Timer
+    return parameter.annotation
+
+
 def _supply(fn, values, *args):
     params = inspect.signature(fn).parameters
     if not any(p.kind == p.VAR_KEYWORD for p in params.values()):
@@ -162,11 +171,7 @@ def _invocation(
             errors = {}
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
-                hint = p.annotation
-                if name == "hug_timer" and hint is p.empty and directives:
-                    from .directives import Timer
-
-                    hint = Timer
+                hint = directive_hint(p) if directives else p.annotation
                 if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                     continue
                 if getattr(hint, "directive", False):

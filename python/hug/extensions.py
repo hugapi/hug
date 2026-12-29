@@ -520,7 +520,9 @@ def bind_inputs(
     expanded public field names through to invoke(), including across a
     process boundary. Conversion and policy checks still run at invocation.
     """
-    from ._local import raw
+    from inspect import BoundArguments
+
+    from ._local import directive_hint, raw
     from ._signatures import signature
 
     sig = signature(raw(function))
@@ -533,10 +535,20 @@ def bind_inputs(
         named = dict(zip(names, values))
         sig.bind(**named)
         return (), named
-    bound = sig.bind(*values)
+    public = sig.replace(
+        parameters=[
+            p
+            for p in sig.parameters.values()
+            if not getattr(directive_hint(p), "directive", False)
+        ]
+    )
+    bound = public.bind(*values)
     if any(name.startswith("_") for name in bound.arguments):
         raise PermissionError("Private inputs cannot be supplied by an adapter.")
-    return values, {}
+    # Restore the original slots. Fields after an omitted directive must
+    # travel by name so a caller's value cannot occupy the directive slot.
+    call = BoundArguments(sig, bound.arguments)
+    return call.args, call.kwargs
 
 
 def invoke(function, /, *args, **kwargs):

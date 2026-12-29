@@ -26,6 +26,33 @@ class Commands(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result)
         return result.stdout.strip()
 
+    def test_runtime_directives(self):
+        (self.root / "app.py").write_text("""import hug
+from hug.directives import Timer
+
+@hug.task()
+def timed(n: int, hug_timer) -> int:
+    assert isinstance(hug_timer, Timer)
+    return n
+
+@hug.task()
+def custom(clock: Timer, n: int) -> int:
+    assert isinstance(clock, Timer)
+    return n
+""")
+        self.config.write_text(
+            self.config.read_text()
+            + """
+[tool.hug.commands.task.custom]
+args=[7]
+"""
+        )
+        self.assertEqual(self.cli("task", "timed", "3"), "3")
+        self.assertEqual(self.cli("task", "custom", "5"), "5")
+        self.assertEqual(self.cli("task", "@custom"), "7")
+        self.cli("task", "timed", "3", "spoof", "--enqueue", ok=False)
+        self.assertEqual(len(json.loads(self.cli("tasks"))), 3)
+
     def test_composed_worker_and_plan(self):
         (self.root / "app.py").write_text("""from dataclasses import dataclass
 from pathlib import Path

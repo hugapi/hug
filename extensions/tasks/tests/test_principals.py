@@ -49,6 +49,20 @@ class Principals(unittest.TestCase):
         self.assertFalse(second.exists())
         self.assertEqual(Queue(self.path, principal="south").list(), [])
 
+    def test_concurrent_cold_start(self):
+        gate = threading.Barrier(8, timeout=10)
+
+        def start(path):
+            gate.wait()
+            queue = Queue(path)
+            with queue.transaction(read=True) as db:
+                return db.execute("pragma journal_mode").fetchone()[0]
+
+        with ThreadPoolExecutor(8) as pool:
+            for index in range(6):
+                store = self.root / str(index)
+                self.assertEqual(list(pool.map(start, [store] * 8)), ["wal"] * 8)
+
     def test_journal_upgrade_retries_only_busy(self):
         connect = sqlite3.connect
         errors = [sqlite3.SQLITE_BUSY]

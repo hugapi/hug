@@ -187,10 +187,48 @@ def ready()->bool:
                 self.assertEqual(result.structuredContent, {"result": True})
                 self.assertFalse((self.root / "completed").exists())
 
-        for subscribe in (False, True):
-            with self.subTest(subscribe=subscribe):
-                if subscribe:
-                    self.script.write_text("import asyncio\n" + async_source)
+        composed_source = """import atexit, time
+from concurrent.futures import CancelledError
+from dataclasses import dataclass
+from pathlib import Path
+import hug
+from hug.extensions import check_cancelled
+
+atexit.register(Path("closed").touch)
+
+@dataclass
+class Item:
+    value: int
+
+def load() -> Item:
+    Path("started").touch()
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        try:
+            check_cancelled()
+        except CancelledError:
+            Path("clean").touch()
+            return Item(1)
+        time.sleep(.01)
+    raise TimeoutError
+
+@hug.mcp()
+@hug.inject(item=load)
+def slow(item: Item) -> int:
+    Path("completed").touch()
+    return item.value
+
+@hug.mcp()
+def ready() -> bool:
+    return Path("clean").exists()
+"""
+        for kind, subscribe, source in (
+            ("sync", False, sync_source),
+            ("async", True, "import asyncio\n" + async_source),
+            ("composed", True, composed_source),
+        ):
+            with self.subTest(kind=kind):
+                self.script.write_text(source)
                 for name in ("started", "clean", "closed", "completed"):
                     (self.root / name).unlink(missing_ok=True)
                 asyncio.run(exercise(subscribe))
