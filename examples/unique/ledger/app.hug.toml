@@ -1,0 +1,8 @@
+[record]
+button = "Record entry"
+
+[record.fields.cents]
+label = "Amount in cents"
+
+[record.fields.label]
+label = "Description"

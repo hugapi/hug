@@ -1,0 +1,36 @@
+{
+  "version": "hug.surface/1",
+  "name": "pulse",
+  "title": "Pulse",
+  "description": "",
+  "tokens": {
+    "paper": "#101215",
+    "ink": "#effff1",
+    "accent": "#8aff8c",
+    "font": "monospace"
+  },
+  "root": {
+    "kind": "column",
+    "key": null,
+    "children": [
+      {
+        "kind": "text",
+        "value": "PULSE   /   LOCAL HOST",
+        "level": null,
+        "children": []
+      },
+      {
+        "kind": "heading",
+        "value": "System load",
+        "level": 1,
+        "children": []
+      },
+      {
+        "kind": "feed",
+        "action": "/api/sample",
+        "unit": "· 1 min average",
+        "children": []
+      }
+    ]
+  }
+}

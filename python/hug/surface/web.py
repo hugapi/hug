@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from html import escape
 from pathlib import Path
 
@@ -13,11 +14,37 @@ def build(source, output):
     output.mkdir(parents=True)
     root = Path(__file__).parent
     files = {name: (root / name).read_bytes() for name in ("surface.css", "surface.js")}
+
+    def public_content(item):
+        if item["kind"] == "album":
+            for row in item["items"]:
+                name = row["photo"]
+                if (
+                    not re.fullmatch(r"[a-zA-Z0-9_-]+\.jpg", name)
+                    or (source / name).is_symlink()
+                ):
+                    raise ValueError("Use an adjacent JPEG photo")
+                data = (source / name).read_bytes()
+                if not data.startswith(b"\xff\xd8"):
+                    raise ValueError("Expected JPEG")
+                files[name] = data
+        if item["kind"] == "story":
+            return "".join(
+                "<article><h2>"
+                + escape(story["title"])
+                + "</h2>"
+                + "".join("<p>" + escape(p) + "</p>" for p in story["paragraphs"])
+                + "</article>"
+                for story in item["items"]
+            )
+        return "".join(map(public_content, item["children"]))
+
+    content = public_content(model["root"])
     files["surface.json"] = json.dumps(model, ensure_ascii=False).encode()
     files["index.html"] = f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(model["title"])}</title><meta name="description" content="{escape(model["description"])}">
-<link rel="stylesheet" href="./surface.css"><main></main><output role="status"></output>
+<link rel="stylesheet" href="./surface.css"><main></main><noscript>{content}</noscript><output role="status"></output>
 <script type="module" src="./surface.js"></script></html>""".encode()
     digest = hashlib.sha256()
     for name, data in files.items():
@@ -30,3 +57,23 @@ def build(source, output):
         .replace("REVISION", digest.hexdigest())
     )
     (output / "offline.js").write_text(worker)
+
+
+def application(routes, directory, *, host):
+    """Mount only the built static site next to the existing Hug ASGI router."""
+    from starlette.staticfiles import StaticFiles
+
+    from hug.asgi import Application
+
+    api = Application(routes, host=host)
+    site = StaticFiles(directory=directory, html=True)
+
+    async def serve(scope, receive, send):
+        if scope["type"] != "http" or scope["path"].startswith("/api/"):
+            return await api(scope, receive, send)
+        if [v for k, v in scope["headers"] if k == b"host"] != [host.encode("ascii")]:
+            await send({"type": "http.response.start", "status": 400, "headers": []})
+            return await send({"type": "http.response.body", "body": b""})
+        return await site(scope, receive, send)
+
+    return serve

@@ -1,0 +1,42 @@
+{
+  "version": "hug.surface/1",
+  "name": "bloom",
+  "title": "Bloom",
+  "description": "",
+  "tokens": {
+    "paper": "#e5eadb",
+    "ink": "#233925",
+    "accent": "#39592d",
+    "font": "Georgia, serif"
+  },
+  "root": {
+    "kind": "column",
+    "key": null,
+    "children": [
+      {
+        "kind": "text",
+        "value": "THE WINDOW GARDEN   /   CARE JOURNAL",
+        "level": null,
+        "children": []
+      },
+      {
+        "kind": "heading",
+        "value": "Bloom",
+        "level": 1,
+        "children": []
+      },
+      {
+        "kind": "album",
+        "key": "plants",
+        "items": [
+          {
+            "title": "Monstera · leaf study",
+            "date": "2027-01-05",
+            "photo": "leaf.jpg"
+          }
+        ],
+        "children": []
+      }
+    ]
+  }
+}

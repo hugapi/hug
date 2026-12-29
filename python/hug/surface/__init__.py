@@ -55,11 +55,49 @@ def validate(model):
             "text",
             "board",
             "notebook",
+            "form",
+            "register",
+            "album",
+            "feed",
+            "story",
+            "extension",
         ):
             raise ValueError("Unknown surface component")
         key = item.get("key")
-        if key or item["kind"] in ("board", "notebook"):
-            if not isinstance(key, str) or not key or key in keys:
+        kind = item["kind"]
+        if (
+            kind in ("feed", "form", "register")
+            and item.get("action") is not None
+            and not re.fullmatch(r"/api/[a-z][a-z0-9_-]*", item["action"])
+        ):
+            raise ValueError("Use an explicit same-origin /api/ action")
+        if kind in ("board", "notebook", "register", "album"):
+            if not isinstance(item.get("items"), list) or (
+                kind in ("notebook", "album") and not item["items"]
+            ):
+                raise ValueError("Supply collection items")
+            for row in item["items"]:
+                if not isinstance(row, dict):
+                    raise TypeError("Use named fields")
+                if kind == "board" and not all(
+                    type(row.get(k)) in (int, float) and 0 <= row[k] <= 100
+                    for k in ("x", "y")
+                ):
+                    raise ValueError("Use board percentages between 0 and 100")
+                for field in {
+                    "board": ["title", "detail"],
+                    "notebook": ["title", "body"],
+                    "register": ["label"],
+                    "album": ["title", "date"],
+                }[kind]:
+                    if not isinstance(row.get(field), str):
+                        raise TypeError(f"Missing {field}")
+        if key or kind in ("board", "notebook", "register", "album"):
+            if (
+                not isinstance(key, str)
+                or not re.fullmatch("[a-zA-Z0-9_-]+", key)
+                or key in keys
+            ):
                 raise ValueError("Give each stateful component a unique key")
             keys.add(key)
         for child in item["children"]:
@@ -78,4 +116,38 @@ def save(model, path):
     Path(path).write_text(
         json.dumps(validate(model), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+    )
+
+
+def inferred(facts, *, action=None):
+    """Project hug inspect TARGET --json --presentation without importing TARGET."""
+    if (
+        facts.get("version") != 1
+        or facts.get("public") is not True
+        or facts.get("evidence") != "source"
+    ):
+        raise ValueError("Select a public source function with presentation evidence")
+    presentation = facts["presentation"]
+    fields = {f["name"]: f for f in facts["fields"]}
+    controls = []
+    for name in presentation["order"]["value"]:
+        entry = fields[name]
+        if name.startswith("_") or entry["type"] not in ("int", "str"):
+            raise ValueError("Choose public text or integer fields")
+        style = presentation["fields"][name]
+        controls.append(
+            {
+                "name": name,
+                "label": style["label"]["value"],
+                "control": entry["control"],
+                "type": entry["type"],
+                "required": entry["required"],
+            }
+        )
+    return node(
+        "form",
+        key=facts["name"],
+        fields=controls,
+        button=presentation["button"]["value"],
+        action=action,
     )

@@ -1,0 +1,60 @@
+{
+  "version": "hug.surface/1",
+  "name": "ledger",
+  "title": "Ledger",
+  "description": "",
+  "tokens": {
+    "paper": "#102d36",
+    "ink": "#f5faf3",
+    "accent": "#87e4b3"
+  },
+  "root": {
+    "kind": "column",
+    "key": null,
+    "children": [
+      {
+        "kind": "heading",
+        "value": "Studio ledger",
+        "level": 1,
+        "children": []
+      },
+      {
+        "kind": "register",
+        "key": "record",
+        "fields": [
+          {
+            "name": "label",
+            "label": "Description",
+            "control": "text",
+            "type": "str",
+            "required": true
+          },
+          {
+            "name": "cents",
+            "label": "Amount in cents",
+            "control": "number",
+            "type": "int",
+            "required": true
+          }
+        ],
+        "button": "Record entry",
+        "action": "/api/record",
+        "children": [],
+        "items": [
+          {
+            "label": "Illustration",
+            "cents": 180000
+          },
+          {
+            "label": "Paper",
+            "cents": -16000
+          },
+          {
+            "label": "Studio rent",
+            "cents": -46000
+          }
+        ]
+      }
+    ]
+  }
+}

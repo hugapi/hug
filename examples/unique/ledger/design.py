@@ -1,0 +1,33 @@
+import json
+import subprocess
+
+import hug
+from hug.surface import document, inferred, save
+
+facts = json.loads(
+    subprocess.check_output(
+        ["hug", "inspect", "app.py:record", "--json", "--presentation"]
+    )
+)
+form = inferred(facts, action="/api/record")
+rows = [
+    {"label": "Illustration", "cents": 180000},
+    {"label": "Paper", "cents": -16000},
+    {"label": "Studio rent", "cents": -46000},
+]
+
+
+@hug.component
+def journal(header, entry, *, variant="register"):
+    return hug.column(header, {**entry, "kind": variant, "items": rows})
+
+
+save(
+    document(
+        "ledger",
+        "Ledger",
+        journal(hug.heading("Studio ledger"), form),
+        tokens={"paper": "#102d36", "ink": "#f5faf3", "accent": "#87e4b3"},
+    ),
+    "surface.json",
+)

@@ -78,6 +78,7 @@ def exercise(browser, base, profile, output, name, phone):
     if name == "canvas":
         assert abs(page.locator(".board button").first.bounding_box()["x"] - end) < 1
     else:
+        page.get_by_text("Read", exact=True).click()
         assert (
             page.locator(".preview strong").inner_text()
             == "Collect seed from the meadow."

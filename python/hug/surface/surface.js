@@ -77,7 +77,7 @@ function board(spec, parent) {
   const data = store(spec, tools, draw);
   const entry = el("form", tools),
     input = el("input", entry);
-  input.placeholder = "New card";
+  input.placeholder = "Card title…";
   input.setAttribute("aria-label", "New card");
   input.required = true;
   el("button", entry, "Add");
@@ -94,16 +94,21 @@ function board(spec, parent) {
       area.lastChild.focus();
     }
   };
-  el(
+  const hint = el(
     "small",
     parent,
     "Drag a card or focus it and use the arrow keys. Hold Shift for larger steps.",
   );
+  if (matchMedia("(pointer: coarse)").matches)
+    hint.textContent = "Drag a card to move it. Tap to bring it forward.";
+  parent.insertBefore(hint, area);
+  let top = 1;
   function draw(rows) {
     const focus = [...area.children].indexOf(document.activeElement);
     area.replaceChildren();
     rows.forEach((card, i) => {
       const b = button(area, "", null);
+      b.onfocus = () => (b.style.zIndex = String(++top));
       el("small", b, String(i + 1).padStart(2, "0"));
       el("strong", b, card.title);
       el("span", b, card.detail);
@@ -191,7 +196,18 @@ function notebook(spec, parent) {
   body.setAttribute("aria-label", "Note");
   let index = 0;
   const data = store(spec, tools, draw);
-  button(side, "+ New note", () => {
+  let reading = false;
+  function view(read) {
+    reading = read;
+    body.hidden = read;
+    preview.hidden = !read;
+    toggle.textContent = read ? "Write" : "Read";
+    for (const b of tools.querySelectorAll(".format")) b.hidden = read;
+  }
+  const toggle = button(tools, "Read", () => view(!reading));
+  preview.hidden = true;
+  const add = button(side, "+ New note", () => {
+    view(false);
     if (data.change((rows) => rows.unshift({ title: "", body: "" }))) {
       index = 0;
       search.value = "";
@@ -199,6 +215,7 @@ function notebook(spec, parent) {
       title.focus();
     }
   });
+  side.insertBefore(add, list);
   function results() {
     list.replaceChildren();
     data.items.forEach((n, i) => {
@@ -211,7 +228,7 @@ function notebook(spec, parent) {
       const b = button(list, n.title || "Untitled", () => {
         index = i;
         draw();
-        body.focus();
+        if (!reading) body.focus();
       });
       b.setAttribute("aria-current", String(i === index));
     });
@@ -245,20 +262,262 @@ function notebook(spec, parent) {
     ["Bold", "**"],
     ["Italic", "_"],
   ]) {
-    button(tools, label, () => {
+    const format = button(tools, label, () => {
       const a = body.selectionStart,
         b = body.selectionEnd;
       body.setRangeText(mark + body.value.slice(a, b) + mark, a, b, "end");
       body.focus();
       edit();
     });
+    format.className = "format";
+    format.title = label + " (Ctrl / ⌘ + " + label[0] + ")";
   }
+  body.onkeydown = (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const index = ["b", "i"].indexOf(e.key.toLowerCase());
+    if (index >= 0) {
+      e.preventDefault();
+      tools.querySelectorAll(".format")[index].click();
+    }
+  };
   search.oninput = results;
   title.oninput = body.oninput = edit;
   draw();
 }
+function fields(spec, parent, submit) {
+  const form = el("form", parent);
+  const entries = spec.fields.map((f) => {
+    const label = el("label", form, f.label);
+    const input = el(f.control === "textarea" ? "textarea" : "input", label);
+    input.name = f.name;
+    input.required = f.required;
+    if (f.type === "int") {
+      input.type = "number";
+      input.step = "1";
+    }
+    return [f, input];
+  });
+  const send = el("button", form, spec.button);
+  send.disabled = !spec.action;
+  const result = el("div", parent);
+  result.setAttribute("role", "status");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (send.disabled) return;
+    const values = Object.fromEntries(
+      entries.map(([f, i]) => [
+        f.name,
+        f.type === "int" ? Number(i.value) : i.value,
+      ]),
+    );
+    send.disabled = true;
+    result.textContent = "Checking…";
+    const finish = submit?.(values);
+    try {
+      const r = await fetch(spec.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      if (!r.ok) throw Error("Rejected");
+      const row = await r.json();
+      if (finish) {
+        finish(row);
+        result.textContent = "Recorded";
+        form.reset();
+        entries[0][1].focus();
+      } else result.textContent = JSON.stringify(row);
+    } catch (err) {
+      finish?.(null);
+      result.textContent =
+        err.message === "Rejected"
+          ? "Check the values. Entry rejected."
+          : "Connection lost. Check the result before retrying.";
+    } finally {
+      send.disabled = false;
+    }
+  };
+}
+function register(spec, parent) {
+  const panel = el("section", parent, null, "register");
+  const total = el("strong", panel);
+  const filter = el("input", panel);
+  filter.type = "search";
+  filter.placeholder = "Filter transactions";
+  filter.setAttribute("aria-label", filter.placeholder);
+  const chart = el("div", panel, null, "chart");
+  const tools = el("div", panel, null, "tools");
+  const data = store(spec, tools, draw);
+  let pending = null;
+  const money = (n) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    }).format(n / 100);
+  function draw() {
+    const rows = (pending ? [pending, ...data.items] : data.items).filter((r) =>
+      r.label.toLowerCase().includes(filter.value.toLowerCase()),
+    );
+    total.textContent = money(rows.reduce((a, r) => a + r.cents, 0));
+    chart.replaceChildren();
+    const max = Math.max(1, ...rows.map((r) => Math.abs(r.cents)));
+    for (const r of rows) {
+      const line = el("div", chart);
+      el("span", line, r.label);
+      el("b", line, money(r.cents));
+      const bar = el("i", line);
+      bar.style.width = (100 * Math.abs(r.cents)) / max + "%";
+      if (r.cents < 0) bar.style.background = "#ea996c";
+    }
+  }
+  filter.oninput = draw;
+  fields(spec, panel, (values) => {
+    pending = values;
+    draw();
+    return (row) => {
+      pending = null;
+      if (row) data.change((items) => items.unshift(row));
+      draw();
+    };
+  });
+  draw();
+}
+function album(spec, parent) {
+  const tools = el("div", parent, null, "tools"),
+    gallery = el("div", parent, null, "album");
+  const data = store(spec, tools, draw);
+  function draw() {
+    gallery.replaceChildren();
+    data.items.forEach((row, i) => {
+      const tile = el("article", gallery),
+        img = el("img", tile);
+      img.alt = row.title;
+      img.src = row.photo;
+      el("h2", tile, row.title);
+      const date = el("input", el("label", tile, "Next care date "));
+      date.type = "date";
+      date.value = row.date;
+      const summary = el("strong", tile);
+      const update = () =>
+        (summary.textContent = !date.value
+          ? "Unscheduled"
+          : new Date(date.value + "T23:59:59") < new Date()
+            ? "Care overdue"
+            : "Next visit · " + date.value);
+      update();
+      date.onchange = () => {
+        if (!data.change((rows) => (rows[i].date = date.value)))
+          date.value = row.date;
+        update();
+      };
+    });
+  }
+  const form = el("form", parent),
+    name = el("input", form),
+    photo = el("input", form);
+  name.required = photo.required = true;
+  name.placeholder = "Plant name";
+  name.setAttribute("aria-label", name.placeholder);
+  photo.type = "file";
+  photo.accept = "image/png,image/jpeg";
+  photo.setAttribute("aria-label", "Plant photograph");
+  el("button", form, "Add plant");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const file = photo.files[0];
+    if (
+      !["image/jpeg", "image/png"].includes(file.type) ||
+      file.size > 1024 * 1024
+    ) {
+      statusLine.textContent = "Choose a JPEG or PNG up to 1 MiB";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (
+        data.change((rows) =>
+          rows.push({ title: name.value, photo: reader.result, date: "" }),
+        )
+      ) {
+        draw();
+        form.reset();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  draw();
+}
+function feed(spec, parent) {
+  const stream = el("section", parent, null, "feed"),
+    state = el("span", stream),
+    value = el("strong", stream),
+    history = el("div", stream);
+  state.setAttribute("role", "status");
+  let delay = 1000;
+  async function sample() {
+    try {
+      const r = await fetch(spec.action, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!r.ok) throw Error();
+      const n = (await r.json()).value;
+      if (!Number.isFinite(n)) throw Error();
+      value.textContent = n + " " + spec.unit;
+      state.textContent = "● Live";
+      const bar = el("i", history);
+      bar.style.height = Math.min(100, Math.max(1, n)) + "%";
+      bar.title = String(n);
+      if (history.children.length > 60) history.firstChild.remove();
+      delay = 1000;
+    } catch {
+      state.textContent = "Reconnecting…";
+      delay = Math.min(delay * 2, 8000);
+    }
+    setTimeout(sample, delay);
+  }
+  sample();
+}
+function story(spec, parent) {
+  const page = el("article", parent, null, "story");
+  const nav = el("nav", page);
+  for (const [i, entry] of spec.items.entries())
+    button(nav, entry.title, () => show(i));
+  function show(i) {
+    while (page.lastChild !== nav) page.lastChild.remove();
+    const item = spec.items[i];
+    el("h2", page, item.title);
+    const art = el("div", page, null, "print");
+    art.setAttribute("role", "img");
+    art.setAttribute("aria-label", item.alt);
+    art.style.setProperty("--angle", i * 55 + "deg");
+    for (const p of item.paragraphs) el("p", page, p);
+    for (const [j, b] of [...nav.children].entries())
+      b.setAttribute("aria-current", String(i === j));
+  }
+  show(0);
+}
+
 function mount(spec, parent) {
   switch (spec.kind) {
+    case "form":
+      return fields(spec, parent);
+    case "register":
+      return register(spec, parent);
+    case "album":
+      return album(spec, parent);
+    case "feed":
+      return feed(spec, parent);
+    case "story":
+      return story(spec, parent);
+    case "extension": {
+      const ctor = customElements.get(spec.tag);
+      if (!ctor) return el("p", parent, spec.fallback);
+      const widget = new ctor();
+      widget.props = structuredClone(spec.props);
+      parent.append(widget);
+      return widget;
+    }
     case "board":
       return board(spec, parent);
     case "notebook":

@@ -119,7 +119,9 @@ class _CollectionState extends State<Collection> {
   final title = TextEditingController(), body = TextEditingController();
   int current = 0;
   String filter = '';
-  String message = '';
+  String message = 'Stored on this device';
+  bool reading = false;
+  int? raised;
   Future<void> pending = Future.value();
   @override
   void initState() {
@@ -138,6 +140,7 @@ class _CollectionState extends State<Collection> {
 
   void select(int i) {
     current = i;
+    reading = false;
     title.text = items[i]['title'];
     body.text = items[i]['body'];
   }
@@ -191,12 +194,14 @@ class _CollectionState extends State<Collection> {
             final item = items[i];
             void shift(Offset delta) {
               setState(() {
+                raised = i;
                 item['x'] = (item['x'] + 100 * delta.dx / dx).clamp(0, 100);
                 item['y'] = (item['y'] + 100 * delta.dy / dy).clamp(0, 100);
               });
             }
 
             return Positioned(
+              key: ValueKey(i),
               left: item['x'] * dx / 100,
               top: item['y'] * dy / 100,
               width: width,
@@ -257,7 +262,12 @@ class _CollectionState extends State<Collection> {
           }
 
           return Stack(
-            children: [for (var i = 0; i < items.length; i++) card(i)],
+            children: [
+              const Positioned.fill(child: CustomPaint(painter: BoardPaper())),
+              for (var i = 0; i < items.length; i++)
+                if (i != raised) card(i),
+              if (raised != null && raised! < items.length) card(raised!),
+            ],
           );
         },
       ),
@@ -346,53 +356,68 @@ class _CollectionState extends State<Collection> {
           controller: title,
           onChanged: edit,
           decoration: const InputDecoration(labelText: 'Title'),
-          style: const TextStyle(fontSize: 24),
+          style: const TextStyle(fontSize: 24, fontFamily: "serif"),
         ),
-        TextField(
-          controller: body,
-          onChanged: edit,
-          decoration: const InputDecoration(labelText: 'Note'),
-          minLines: 3,
-          maxLines: null,
+        TextButton(
+          onPressed: () => setState(() => reading = !reading),
+          child: Text(reading ? 'Write' : 'Read'),
         ),
-        Row(
-          children: [
-            TextButton(onPressed: () => mark('**'), child: const Text('Bold')),
-            TextButton(onPressed: () => mark('_'), child: const Text('Italic')),
-          ],
-        ),
-        Text.rich(
-          TextSpan(
-            children: body.text
-                .splitMapJoin(
-                  RegExp(r'\*\*[^*]+\*\*|_[^_]+_'),
-                  onMatch: (m) => '\u0000${m[0]}\u0000',
-                )
-                .split('\u0000')
-                .map((s) {
-                  final bold =
-                          s.length > 4 &&
-                          s.startsWith('**') &&
-                          s.endsWith('**'),
-                      italic =
-                          s.length > 2 && s.startsWith('_') && s.endsWith('_');
-                  final n = bold
-                      ? 2
-                      : italic
-                      ? 1
-                      : 0;
-                  return TextSpan(
-                    text: s.substring(n, s.length - n),
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: bold ? FontWeight.bold : null,
-                      fontStyle: italic ? FontStyle.italic : null,
-                    ),
-                  );
-                })
-                .toList(),
+        if (!reading)
+          TextField(
+            controller: body,
+            onChanged: edit,
+            decoration: const InputDecoration(labelText: 'Note'),
+            minLines: 3,
+            maxLines: null,
           ),
-        ),
+        if (!reading)
+          Row(
+            children: [
+              TextButton(
+                onPressed: () => mark('**'),
+                child: const Text('Bold'),
+              ),
+              TextButton(
+                onPressed: () => mark('_'),
+                child: const Text('Italic'),
+              ),
+            ],
+          ),
+        if (reading)
+          Text.rich(
+            TextSpan(
+              children: body.text
+                  .splitMapJoin(
+                    RegExp(r'\*\*[^*]+\*\*|_[^_]+_'),
+                    onMatch: (m) => '\u0000${m[0]}\u0000',
+                  )
+                  .split('\u0000')
+                  .map((s) {
+                    final bold =
+                            s.length > 4 &&
+                            s.startsWith('**') &&
+                            s.endsWith('**'),
+                        italic =
+                            s.length > 2 &&
+                            s.startsWith('_') &&
+                            s.endsWith('_');
+                    final n = bold
+                        ? 2
+                        : italic
+                        ? 1
+                        : 0;
+                    return TextSpan(
+                      text: s.substring(n, s.length - n),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: bold ? FontWeight.bold : null,
+                        fontStyle: italic ? FontStyle.italic : null,
+                      ),
+                    );
+                  })
+                  .toList(),
+            ),
+          ),
       ],
     );
   }
@@ -425,9 +450,31 @@ class _CollectionState extends State<Collection> {
             ),
           ],
         ),
+        if (spatial)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('Drag to move · Tap to edit · Arrow keys to nudge'),
+          ),
         if (spatial) board() else notebook(),
         Semantics(liveRegion: true, child: Text(message)),
       ],
     );
   }
+}
+
+class BoardPaper extends CustomPainter {
+  const BoardPaper();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()..color = const Color(0xffc4c6bf);
+    for (double x = 8; x < size.width; x += 16) {
+      for (double y = 8; y < size.height; y += 16) {
+        canvas.drawCircle(Offset(x, y), 1, pen);
+      }
+    }
+    canvas.drawRect(Offset.zero & size, pen..style = PaintingStyle.stroke);
+  }
+
+  @override
+  bool shouldRepaint(BoardPaper oldDelegate) => false;
 }
