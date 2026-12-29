@@ -106,6 +106,8 @@ class Installer(unittest.TestCase):
             pe[132:134] = machine.to_bytes(2, "little")
             members = {
                 script: bytes(pe),
+                "hug_studio/icon.png": (DESIGNER / "hug_studio/icon.png").read_bytes(),
+                "hug_studio/logo.png": (DESIGNER / "hug_studio/logo.png").read_bytes(),
                 f"{info}/METADATA": "\n".join(metadata).encode(),
                 f"{info}/WHEEL": f"Root-Is-Purelib: false\nTag: {tag}\n".encode(),
                 f"{info}/licenses/LICENSE": (DESIGNER / "LICENSE").read_bytes(),

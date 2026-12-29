@@ -90,6 +90,7 @@ def verify_editor(wheel):
             f"hug_studio/{part}.py": DESIGNER / f"hug_studio/{part}.py"
             for part in (
                 "desktop",
+                "panels",
                 "canvas",
                 "overview",
                 "overview_settings",
