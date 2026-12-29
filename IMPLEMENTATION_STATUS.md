@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `d49c908472c91c2215b5724213d712383c8d1b6e`. Both remain drafts.
+at HOPE revision `7536a0b47b7cb1daffaa1b1d226c00bd8033d876`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -16,7 +16,11 @@ checks projected output on seven interfaces. The [management example](extensions
 exercises cancellation, history and resume there with a new private queue
 per call. Use `hug test manage --interfaces` from the examples directory.
 Installed CLI tests cover project plans and job-specific Unix claims.
-Loopback HTTP tests use synthetic identities. A persistent shared dashboard,
+Loopback HTTP tests use synthetic identities. Queue tests also cover nested
+dispatch after a lost acknowledgment, abandoned input leases and event-loop
+refusal before claim. The [Flutter source build](extensions/flutter/README.md)
+and [Studio archive](designer/tools/source.md) produce separate wheels
+from unpacked sources. A persistent shared dashboard,
 hosts for all hook kinds and distributed scheduling remain open.
 
 **Signature composition · draft.** The [tutorial](docs/signature-composition.md) follows the [unnumbered proposal](../HOPE/drafts/HOPE-9999--Function-Signature-Composition.md). Tests in `tests/test_composition.py` and `tests/test_composition_interfaces.py` compare Python binding, static review, command dispatch, service contracts, HTTP and MCP. The terminal PTY and `flutter/check_composition.py` exercise the article form. The initial scope covers literal same-module loaders with concrete return classes.
