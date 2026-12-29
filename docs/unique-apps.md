@@ -161,8 +161,8 @@ python -I -m unittest discover -s designer/tests -p test_surface_session.py
 ```
 
 The rehearsal runs on a private virtual compositor and session bus. It edits a
-copy, saves a palette change, reviews and applies undo, saves again, reopens
-and refuses a stale save. It compares source bytes and a handwritten Python
+copy, saves a nested layout and palette change, reviews and applies undo,
+saves again, reopens, retains a refused draft and rejects a stale save. It compares source bytes and a handwritten Python
 file. The preview shows structure and palette only. Save before closing the
 native window. Unsaved drafts and undo history do not survive exit.
 
@@ -329,3 +329,28 @@ application archives predate this calculation component.
 
 Use descriptive output labels such as `Year 2027` in calculations. Bare
 JavaScript array indices are rejected because the browser would reorder them.
+
+## Linux Studio and distribution follow-up
+
+The installed Linux pair with Studio d5c883ba passed the native rehearsal
+above, both session tests, browser Studio and the Ledger progression. The
+staged Flutter suite passed 480 tests, including repeated Ctrl+S after
+asynchronous review and refusal of an unreviewed save. Rust passed 746
+framework and 316 editor tests. Python surface, managed and uniqueness
+suites ran 28, 84 and 12 tests with 1, 6 and 3 skips respectively.
+
+The independent review of c483286e through a4e038de requested focus,
+slider announcements and hover contrast fixes. These landed in d5c883ba
+after review. Widget semantics now report the slider's label, integer value
+and next value. Chromium exercised selected and unselected navigation,
+reset contrast and negative ranges with two independent calculations.
+The four repeated Canvas and Pocket browser offline trials took 107, 95,
+290 and 308 ms. All six workflows and twelve initial axe views passed again.
+The Windows missing-compiler check used a simulated host only.
+
+To rehearse Android signing from a trusted unsigned build directory run
+`python -I tools/check_surface_android.py OUTPUT "$ANDROID_HOME/build-tools/36.0.0"`.
+This checks the package ID and version against build.json, aligns a copy,
+signs it with an ephemeral key and verifies alignment and v2/v3 signatures.
+The command discards its key and signed copy. The local run used the earlier
+Canvas build 6. The manual workflow includes this check but has not run.

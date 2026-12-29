@@ -20,7 +20,11 @@ def main():
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args()
     launcher = args.launcher.absolute()
-    document = args.document.read_bytes()
+    model = json.loads(args.document.read_bytes())
+    model["root"]["children"].append(
+        {"kind": "row", "key": "proof_footer", "children": []}
+    )
+    document = json.dumps(model).encode()
     screenshot = args.screenshot.absolute() if args.screenshot else None
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         isolate(Path(d), stack, width=1320, height=930)
@@ -49,7 +53,12 @@ def main():
             wait(lambda: visible("Check the diff"), "Missing review")
 
         with running(launcher, "design", "surface.json"):
+            tap("proof_footer\nInherit (row)")
+            wait(lambda: visible("Popup menu"), "Missing layout menu")
+            tap("Column")
+            wait(lambda: visible("proof_footer\nColumn"), "Nested selection failed")
             review("#123456")
+            wait(lambda: visible("column · proof_footer"), "Missing nested preview")
             if screenshot:
                 subprocess.run(
                     ["spectacle", "-b", "-n", "-f", "-o", screenshot],
@@ -58,13 +67,16 @@ def main():
                 )
             tap("Save")
             wait(sidecar.exists, "No sidecar")
-            assert json.loads(sidecar.read_bytes())["tokens"]["paper"] == "#123456"
+            saved = json.loads(sidecar.read_bytes())
+            assert saved["tokens"]["paper"] == "#123456"
+            assert saved["layouts"]["proof_footer"] == "column"
             wait(lambda: visible("Saved"), "Missing save confirmation")
             tap("Review undo")
             wait(lambda: visible("Check the diff"), "Missing undo diff")
             tap("Save")
             wait(lambda: not sidecar.exists(), "Undo failed")
             wait(lambda: visible("Saved"), "Missing undo confirmation")
+            wait(lambda: visible("row · proof_footer"), "Undo lost inheritance")
             review("#234567")
             tap("Save")
             wait(sidecar.exists, "No second save")
@@ -72,6 +84,10 @@ def main():
         assert source.read_bytes() == document
         with running(launcher, "design", "--native", "surface.json"):
             wait(lambda: ui.value("paper") == "#234567", "Reopen lost value")
+            ui.enter("paper", "invalid")
+            tap("Review changes")
+            wait(lambda: visible("six-digit"), "Missing token error")
+            assert ui.value("paper") == "invalid"
             review("#345678")
             source.write_bytes(document + b"\n")
             tap("Save")

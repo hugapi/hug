@@ -61,8 +61,16 @@ jobs:
       - name: Generate and check a real artifact
         shell: bash
         run: |
-          hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial
+          options=()
+          if [[ "${{ matrix.target }}" == android ]]; then options+=(--unsigned); fi
+          hug build examples/unique/canvas --platform ${{ matrix.target }} --output trial "${options[@]}"
           python -c "import pathlib,json; root=pathlib.Path('trial'); path=root/('index.html' if '${{ matrix.target }}'=='web' else json.loads((root/'build.json').read_text())['artifact']); assert path.exists()"
+      - name: Verify an ephemeral Android signature without publishing
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          sdkmanager "build-tools;36.0.0"
+          python -I tools/check_surface_android.py trial "$ANDROID_HOME/build-tools/36.0.0"
       - name: Check generated native runner
         if: matrix.target != 'web'
         working-directory: trial/runner
