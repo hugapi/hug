@@ -789,7 +789,19 @@ fn dispatch() -> Result<u8, String> {
         } else if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
         }
-        if !preview_only && !html && (desktop || action == "web") {
+        // The project browser reviewed a scoped alias, not the ordinary
+        // library catalog. Keep it on the scoped verification path below.
+        if project_alias
+            && (!desktop
+                || action != "ui"
+                || builtin
+                || target.ends_with(".py")
+                || sign_in
+                || page.is_some())
+        {
+            return Err("Use a reviewed project alias with its desktop project.".into());
+        }
+        if !project_alias && !preview_only && !html && (desktop || action == "web") {
             if sign_in && !target.ends_with(".py") {
                 return Err("Use --sign-in with a local page file.".into());
             }

@@ -225,7 +225,12 @@ class Surface extends StatelessWidget {
         body: LayoutBuilder(
           builder: (context, box) => SizedBox.expand(
             child: DecoratedBox(
-              decoration: style.backdrop(box.biggest),
+              decoration:
+                  tokens['darkPaper'] != null &&
+                      MediaQuery.platformBrightnessOf(context) ==
+                          Brightness.dark
+                  ? const BoxDecoration()
+                  : style.backdrop(box.biggest),
               child: SafeArea(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),

@@ -927,3 +927,28 @@ Use whole milliseconds such as `140ms` for the transition. Native button
 and palette transitions use zero duration when animations are disabled.
 Other CSS expressions retain the platform defaults. Use Preview and
 test the resulting contrast at each size when changing these settings.
+
+### Follow-up to the portable control review
+
+The independent review of 38e3e846 through 2b925e29 identified contrast
+and shape changes on validation and submission. An explicit dark paper
+now replaces decorative backgrounds when the system requests dark mode.
+Transparent and disabled native buttons receive no token elevation. Native
+input outlines keep their radius on errors and while disabled. The Pocket
+body stays borderless. The generated tests exercise an invalid select,
+dark mode and button elevation. The Chromium projection test changes
+appearance while the form is open.
+
+The desktop host trial checks process exits while waiting for each
+instrumented frame. The signal proves widget layout, not visible pixels.
+After rollback it installs the ordinary build too and checks the document,
+the retained board and ten seconds of process survival. This last check
+does not establish a usable window. Hosted execution remains outstanding.
+
+For the legacy Qt project browser, install the native extra in an isolated
+wheel environment and run the following command. It exercises the scoped
+alias selection, including stale and unscoped review rejection.
+
+```sh
+QT_QPA_PLATFORM=offscreen python -I -m unittest discover -s tests -p test_project_alias.py
+```

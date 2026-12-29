@@ -107,11 +107,17 @@ class SurfaceStyle {
         }
         return hover.computeLuminance() > .179 ? Colors.black : Colors.white;
       }),
-      shadowColor: shade == null ? null : WidgetStatePropertyAll(shade.color),
-      elevation: shade == null
-          ? null
-          : WidgetStatePropertyAll(shade.blurRadius / 2),
     );
+    final filled = shade == null
+        ? style
+        : style.copyWith(
+            shadowColor: WidgetStatePropertyAll(shade.color),
+            elevation: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? 0.0
+                  : shade.blurRadius / 2,
+            ),
+          );
     OutlineInputBorder outline(Color stroke, double weight) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(radius ?? 8),
@@ -122,10 +128,19 @@ class SurfaceStyle {
     return base.copyWith(
       hoverColor: hover?.withValues(alpha: .16),
       focusColor: focus?.withValues(alpha: .18),
-      filledButtonTheme: FilledButtonThemeData(style: style),
+      filledButtonTheme: FilledButtonThemeData(style: filled),
       outlinedButtonTheme: OutlinedButtonThemeData(style: style),
       textButtonTheme: TextButtonThemeData(style: style),
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
+        errorBorder: width == null && radius == null && focus == null
+            ? null
+            : outline(base.colorScheme.error, math.max(1, width ?? 0)),
+        focusedErrorBorder: width == null && radius == null && focus == null
+            ? null
+            : outline(base.colorScheme.error, math.max(2, width ?? 0)),
+        disabledBorder: width == null && radius == null
+            ? null
+            : outline(ink.withValues(alpha: .32), width ?? 1),
         enabledBorder: width == null && radius == null
             ? null
             : outline(ink.withValues(alpha: .6), width ?? 1),

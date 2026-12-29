@@ -10,6 +10,7 @@ for (const [name, value] of Object.entries(model.tokens))
   document.documentElement.style.setProperty("--" + name, value);
 function accentText() {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  document.body.classList.toggle("dark-paper", dark && !!model.tokens.darkPaper);
   const hex =
     (dark && model.tokens.darkAccent) || model.tokens.accent || "#4140c9";
   const foreground = (color) => {

@@ -42,11 +42,13 @@ def retained(file, first=False):
         raise RuntimeError("The installed application changed the previous board")
 
 
-def ready(locations, signal, index, timeout=90):
+def ready(locations, signal, index, timeout=90, *, process=None):
     """A stale process or file cannot satisfy a new launch."""
     expected = ("1:fixture", "2:retained", "1:retained")[index]
     deadline = time.monotonic() + timeout
     while True:
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(f"Canvas exited during launch ({code})")
         for board in locations:
             path = board.with_name("ready-" + signal)
             if path.is_file() and path.read_bytes():
@@ -107,7 +109,7 @@ def desktop(platform, first, second):
         raise RuntimeError("Expected an unused Canvas installation and profile")
 
     board = None
-    for index, root in enumerate([first, second, first]):
+    for index, root in enumerate([first, second, first, Path("trial").absolute()]):
         receipt = json.loads((root / "build.json").read_bytes())
         version = 2 if index == 1 else 1
         suffix = "exe" if windows else "pkg"
@@ -151,11 +153,22 @@ def desktop(platform, first, second):
             if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV", "HUG_"))
         }
         signal = secrets.token_hex(16)
-        env["HUG_CANVAS_TRIAL"] = signal
+        if index < 3:
+            env["HUG_CANVAS_TRIAL"] = signal
         env["PATH"] = ""
         with subprocess.Popen([executable], cwd=bundle, env=env) as process:
             try:
-                current = ready(locations, signal, index)
+                if index == 3:
+                    # The normal build has no probe. This is a survival check
+                    # only, separate from the three instrumented launches.
+                    try:
+                        code = process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        retained(board)
+                        print("Ordinary installer verified, process alive after 10s")
+                        continue
+                    raise RuntimeError(f"Ordinary Canvas exited during launch ({code})")
+                current = ready(locations, signal, index, process=process)
                 if board is not None and current != board:
                     raise RuntimeError("Canvas changed profile")
                 board = current
@@ -245,8 +258,13 @@ def ios(first, second):
             )
             try:
                 ready([board], signal, index)
-            finally:
-                sim("terminate", device, APP)
+            except Exception:
+                try:
+                    sim("terminate", device, APP)
+                except subprocess.SubprocessError:
+                    pass
+                raise
+            sim("terminate", device, APP)
             retained(board, first=index == 0)
             print(f"Simulator installation {index + 1} launched and board verified")
 

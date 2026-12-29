@@ -40,6 +40,12 @@ class TestTrial(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "changed"):
                 hosts.retained(board)
 
+    def test_exit_precedes_timeout(self):
+        with patch("subprocess.Popen") as child:
+            child.poll.return_value = 17
+            with self.assertRaisesRegex(RuntimeError, "exited during launch .*17"):
+                hosts.ready([], "unused", 0, timeout=0, process=child)
+
     def test_fresh_frame_for_each_build_and_card(self):
         with tempfile.TemporaryDirectory() as d:
             board = Path(d) / "trip.json"

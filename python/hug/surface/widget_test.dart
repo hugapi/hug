@@ -22,6 +22,7 @@ void main() {
         'tokens': <String, dynamic>{
           'font': 'Georgia, serif',
           'paper': '#f7f0e8',
+          'darkPaper': '#111111',
           'ink': '#103744',
           'hover': '#fcffe0',
           'focus': '#099366',
@@ -49,7 +50,10 @@ void main() {
       Future<ThemeData> show(bool reduced) async {
         await tester.pumpWidget(
           MediaQuery(
-            data: MediaQueryData(disableAnimations: reduced),
+            data: MediaQueryData(
+              disableAnimations: reduced,
+              platformBrightness: tester.platformDispatcher.platformBrightness,
+            ),
             child: Surface(doc, dir),
           ),
         );
@@ -70,6 +74,9 @@ void main() {
       );
       expect(style.shadowColor!.resolve({}), color('#504020'));
       expect(style.elevation!.resolve({}), 5);
+      expect(style.elevation!.resolve({WidgetState.disabled}), 0);
+      expect(theme.textButtonTheme.style!.elevation, isNull);
+      expect(theme.outlinedButtonTheme.style!.elevation, isNull);
       final border =
           theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
       expect(border.borderRadius, BorderRadius.circular(16));
@@ -83,6 +90,22 @@ void main() {
       final gradient = backdrop.gradient! as LinearGradient;
       expect((gradient.end as Alignment).x, closeTo(1, 0.001));
       expect(gradient.colors, [color('#fffeee'), color('#fffddd')]);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await show(false);
+      expect(
+        Theme.of(tester.element(find.byType(FilledButton)))
+            .scaffoldBackgroundColor,
+        color('#111111'),
+      );
+      expect(
+        tester
+            .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+            .map((e) => e.decoration)
+            .whereType<BoxDecoration>()
+            .where((e) => e.gradient != null),
+        isEmpty,
+      );
       await tester.enterText(find.byType(TextField), 'Draft');
       expect(
         (await show(true)).filledButtonTheme.style!.animationDuration,
@@ -616,6 +639,8 @@ void main() {
     final endpoint = Uri.parse('https://example.org/api/estimate');
     await tester.pumpWidget(
       MaterialApp(
+        theme: const SurfaceStyle({'radius': '13px', 'border': '2px'})
+            .decorate(ThemeData(), false),
         home: Scaffold(
           body: SingleChildScrollView(
             child: ResponsiveGroup(
@@ -678,6 +703,19 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.text('Required'), findsOneWidget);
+    final invalid = tester
+        .widgetList<InputDecorator>(find.byType(InputDecorator))
+        .singleWhere((field) => field.decoration.errorText == 'Required');
+    for (final border in [
+      invalid.decoration.errorBorder,
+      invalid.decoration.focusedErrorBorder,
+      invalid.decoration.disabledBorder,
+    ]) {
+      expect(
+        (border! as OutlineInputBorder).borderRadius,
+        BorderRadius.circular(13),
+      );
+    }
     expect(calls, isEmpty);
     await tester.tap(find.text('Choose yes or no'));
     await tester.pumpAndSettle();

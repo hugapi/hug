@@ -383,6 +383,9 @@ textarea {
 body {
   background-image: var(--gradient, none);
 }
+body.dark-paper {
+  background-image: none;
+}
 select {
   font: inherit;
   padding: 8px;

@@ -196,6 +196,16 @@ mod tests {
     }
 
     #[test]
+    fn choice_needs_a_visible_base_character() {
+        for value in [
+            " ", "\u{0301}", "\u{115f}", "\u{1160}", "\u{2800}", "\u{3164}", "\u{ffa0}",
+        ] {
+            assert!(!visible_choice(value));
+        }
+        assert!(visible_choice("e\u{0301}"));
+    }
+
+    #[test]
     fn incomplete_order_secret_control_and_runtime_are_rejected() {
         let mut input = facts();
         input["presentation"]["order"]["value"] = json!([]);

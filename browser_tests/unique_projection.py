@@ -87,6 +87,11 @@ def exercise(root, output):
     assert from_inspection(inspect("--json", "--presentation")) == model
     assert not (root / "imported").exists()
     doc = root / "surface.json"
+    model["tokens"].update(
+        gradient="linear-gradient(45deg, #ffffff, #ffeeee)",
+        darkPaper="#111111",
+        darkInk="#ffffff",
+    )
     save(model, doc)
     site = root / "site"
     build(root, site)
@@ -106,6 +111,19 @@ def exercise(root, output):
         with serve(hug.Group(), site) as url:
             page.goto(url)
             page.get_by_text("Preview only.", exact=False).wait_for()
+            body = page.locator("body")
+            page.emulate_media(color_scheme="dark")
+            page.wait_for_function(
+                "getComputedStyle(document.body).backgroundImage === 'none'"
+            )
+            assert (
+                body.evaluate("b => getComputedStyle(b).backgroundColor")
+                == "rgb(17, 17, 17)"
+            )
+            page.emulate_media(color_scheme="light")
+            page.wait_for_function(
+                "getComputedStyle(document.body).backgroundImage.startsWith('linear-gradient')"
+            )
             assert page.get_by_role("button", name="Calculate").is_disabled()
             page.get_by_label("Project").fill("Paper")
             page.get_by_label("Price").fill("1.25")
