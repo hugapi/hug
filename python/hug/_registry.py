@@ -666,13 +666,17 @@ def mount(group, *, http=True, cli=True):
     """Publish the selected group in this entry module."""
     namespace = sys._getframe(1).f_globals
     selected = _selected(group, http, cli)
-    if (
-        http
-        and "__hug_docs__" in namespace
-        and namespace["__hug_docs__"] != group.__hug_docs__
-    ):
-        raise ValueError("Configure documentation on one root group.")
+    settings = group.__hug_docs__
+    if http and "__hug_docs__" in namespace:
+        previous = namespace["__hug_docs__"]
+        if previous is not None:
+            previous = {k: v for k, v in previous.items() if k != "bindings"}
+        if previous != settings:
+            raise ValueError("Configure documentation on one root group.")
     _extend(namespace, selected)
     if http:
-        namespace["__hug_docs__"] = group.__hug_docs__
+        if settings is not None:
+            existing = namespace.get("__hug_docs__", {}).get("bindings", ())
+            settings = {**settings, "bindings": (*existing, *selected)}
+        namespace["__hug_docs__"] = settings
     group._sealed = True
