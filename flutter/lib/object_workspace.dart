@@ -30,6 +30,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     'pint.Quantity': '[3, "meter"]',
   };
   final target = TextEditingController();
+  final targetFocus = FocusNode();
   final args = TextEditingController();
   final kwargs = TextEditingController();
   final label = TextEditingController();
@@ -240,6 +241,36 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     );
   }
 
+  // Flutter web exposes the editable value only after focus. Describe the
+  // presence of text on the existing field without copying arbitrary Python
+  // arguments into announcements or participating in browser autofill.
+  Widget _draftInput(
+    TextEditingController field,
+    FocusNode focus,
+    Widget child,
+  ) {
+    if (!kIsWeb) return child;
+    return ListenableBuilder(
+      listenable: Listenable.merge([field, focus]),
+      child: child,
+      builder: (context, child) => Semantics(
+        // Keep the same browser input when the hint changes on focus.
+        container: true,
+        hint: !focus.hasFocus && field.text.isNotEmpty
+            ? 'Contains text. Focus to read or edit.'
+            : '',
+        child: child,
+      ),
+    );
+  }
+
+  Widget _argumentInput(ExplorerData p) {
+    final name = p['name'];
+    final child = _field(p);
+    if (p['control'] == 'boolean' || p['control'] == 'choice') return child;
+    return _draftInput(arguments[name]!, inputs[name]!, child);
+  }
+
   Widget _parameter(ExplorerData p) {
     final String name = p['name'];
     final object = namedObjects[name];
@@ -248,7 +279,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       children: [
         Expanded(
           child: object == null
-              ? _field(p)
+              ? _argumentInput(p)
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -349,6 +380,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   @override
   void dispose() {
     _disposeFields();
+    targetFocus.dispose();
     attributeFocus.dispose();
     recoveryFocus.dispose();
     for (final field in [target, args, kwargs, label, attribute, filter]) {
@@ -1091,34 +1123,39 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     children: [
       if (method == null) ...[
         Text('Call Python', style: Theme.of(context).textTheme.titleLarge),
-        TextField(
-          autofillHints: null,
-          controller: target,
-          readOnly: busy,
-          onSubmitted: (_) => _describe(),
-          onChanged: (_) => setState(() {
-            description = null;
-            _disposeFields();
-            references.clear();
-            namedObjects.clear();
-            args.text = '[]';
-            kwargs.text = '{}';
-            error = null;
-          }),
-          decoration: InputDecoration(
-            labelText: 'Module and callable',
-            hintText: 'PIL.Image.new',
-            suffixIcon: PopupMenuButton<String>(
-              tooltip: 'Load example',
-              icon: const Icon(
-                Icons.auto_stories_outlined,
-                semanticLabel: kIsWeb ? null : 'Load example',
+        _draftInput(
+          target,
+          targetFocus,
+          TextField(
+            focusNode: targetFocus,
+            autofillHints: null,
+            controller: target,
+            readOnly: busy,
+            onSubmitted: (_) => _describe(),
+            onChanged: (_) => setState(() {
+              description = null;
+              _disposeFields();
+              references.clear();
+              namedObjects.clear();
+              args.text = '[]';
+              kwargs.text = '{}';
+              error = null;
+            }),
+            decoration: InputDecoration(
+              labelText: 'Module and callable',
+              hintText: 'PIL.Image.new',
+              suffixIcon: PopupMenuButton<String>(
+                tooltip: 'Load example',
+                icon: const Icon(
+                  Icons.auto_stories_outlined,
+                  semanticLabel: kIsWeb ? null : 'Load example',
+                ),
+                onSelected: (name) => _select(name),
+                itemBuilder: (_) => [
+                  for (final name in examples.keys)
+                    PopupMenuItem(value: name, child: Text(name)),
+                ],
               ),
-              onSelected: (name) => _select(name),
-              itemBuilder: (_) => [
-                for (final name in examples.keys)
-                  PopupMenuItem(value: name, child: Text(name)),
-              ],
             ),
           ),
         ),
