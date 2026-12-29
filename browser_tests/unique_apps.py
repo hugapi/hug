@@ -12,21 +12,25 @@ from playwright.sync_api import sync_playwright
 from hug.surface.web import build
 
 
-def exercise(browser, base, profile, output, name, phone):
+def exercise(browser, server, profile, output, name, phone):
     size = {"width": 390, "height": 844} if phone else {"width": 1320, "height": 930}
     options = {
         "viewport": size,
-        "has_touch": phone,
-        "is_mobile": phone,
         "reduced_motion": "reduce",
     }
-    url = f"{base}/{name}/"
+    chromium = browser.name == "chromium"
+    if chromium:
+        options.update(has_touch=phone, is_mobile=phone)
+    url = f"http://127.0.0.1:{server.server_port}/{name}/"
     context = browser.launch_persistent_context(profile, **options)
     page = context.pages[0]
     page.goto(url)
     page.wait_for_selector("h1")
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null")
+    # Remove the origin entirely, including for the second browser process.
+    server.shutdown()
+    server.server_close()
     context.set_offline(True)
     requests = []
     page.on("request", lambda req: requests.append(req.url))
@@ -34,7 +38,7 @@ def exercise(browser, base, profile, output, name, phone):
         card = page.locator(".board button").first
         before = card.bounding_box()
         x, y = before["x"] + 20, before["y"] + 20
-        if phone:
+        if phone and chromium:
             client = context.new_cdp_session(page)
             for kind, points in (
                 ("touchStart", [{"x": x, "y": y}]),
@@ -104,21 +108,22 @@ def exercise(browser, base, profile, output, name, phone):
         note.press_sequentially("x" * 65)
         note.press("ControlOrMeta+z")
         assert note.input_value() == "**Collect seed from the meadow.**"
-        ime = context.new_cdp_session(page)
-        for _ in range(8):
-            for size in range(1, 9):
-                ime.send(
-                    "Input.imeSetComposition",
-                    {
-                        "text": "x" * size,
-                        "selectionStart": size,
-                        "selectionEnd": size,
-                    },
-                )
-            ime.send("Input.insertText", {"text": "x" * 8})
-        for _ in range(8):
-            click("Undo")
-        assert note.input_value() == "**Collect seed from the meadow.**"
+        if chromium:
+            ime = context.new_cdp_session(page)
+            for _ in range(8):
+                for size in range(1, 9):
+                    ime.send(
+                        "Input.imeSetComposition",
+                        {
+                            "text": "x" * size,
+                            "selectionStart": size,
+                            "selectionEnd": size,
+                        },
+                    )
+                ime.send("Input.insertText", {"text": "x" * 8})
+            for _ in range(8):
+                click("Undo")
+            assert note.input_value() == "**Collect seed from the meadow.**"
         click("Undo")
         assert title.input_value() == "Reading list"
         click("Redo")
@@ -161,6 +166,8 @@ def exercise(browser, base, profile, output, name, phone):
         page.get_by_text("Undo", exact=True).click()
         page.get_by_text("Read", exact=True).click()
     label = name + ("-phone" if phone else "-desktop")
+    if not chromium:
+        label = "firefox-" + label.replace("-phone", "-narrow")
     page.screenshot(path=output / (label + ".png"), full_page=True)
     print(label, "offline restart passed", page.evaluate("performance.now()"), "ms")
     if name == "pocket":
@@ -179,25 +186,27 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("examples", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--browser", choices=("chromium", "firefox"), default="chromium"
+    )
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as work, sync_playwright() as playwright:
         root = Path(work) / "site"
         handler = partial(SimpleHTTPRequestHandler, directory=root)
-        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-            Thread(target=server.serve_forever, daemon=True).start()
-            for name in ("canvas", "pocket"):
-                build(args.examples / name, root / name)
-                for phone in (False, True):
+        for name in ("canvas", "pocket"):
+            build(args.examples / name, root / name)
+            for phone in (False, True):
+                with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                    Thread(target=server.serve_forever, daemon=True).start()
                     exercise(
-                        playwright.chromium,
-                        f"http://127.0.0.1:{server.server_port}",
+                        getattr(playwright, args.browser),
+                        server,
                         Path(work) / f"{name}{phone}",
                         args.output,
                         name,
                         phone,
                     )
-            server.shutdown()
 
 
 if __name__ == "__main__":

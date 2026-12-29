@@ -31,7 +31,7 @@ activate a beta, publish a package or sign with personal keys.
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
-| Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
+| Web | six sites | — | offline cache on two | headless Chromium and Firefox | simulated phone and desktop, no hosted deployment |
 
 A dash means unverified. Browser viewport emulation never counts as a phone
 install. Track clean-host CI separately from local commands.
@@ -1030,3 +1030,23 @@ python -I browser_tests/unique_studio.py examples/unique/ledger/surface.json "$T
 /usr/bin/python3 -I designer/flutter/rehearse_surface_native.py "$(command -v hug)" examples/unique/ledger/surface.json --screenshot "$TMPDIR/studio-history.png"
 python -I -m unittest discover -s designer/tests -p test_surface_session.py
 ```
+
+### Cold restart with the origin shut down
+
+The installed dcc887e1 wheel passed all four Canvas and Pocket cases in
+each browser. The test now closes the HTTP listener after the service worker
+takes control, before making any edits. It keeps the listener closed when
+a second browser process opens the same profile. Both widths in Firefox
+use a mouse. Chromium also covers touch at phone width and IME composition
+in Pocket. Use a new output directory for each run.
+
+```sh
+python -I browser_tests/unique_apps.py examples/unique "$TMPDIR/chromium-offline"
+python -I browser_tests/unique_apps.py examples/unique "$TMPDIR/firefox-offline" --browser firefox
+```
+
+One run measured 180 and 115 ms for Canvas and 398 and 351 ms for Pocket
+in Chromium, then 310 and 306 ms for Canvas and 963 and 948 ms for Pocket
+in Firefox. Each pair lists desktop then narrow. The timer starts at
+navigation and includes the restart assertions and screenshot, excluding
+browser launch. These are observations from a single host.
