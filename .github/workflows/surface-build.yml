@@ -29,6 +29,10 @@ jobs:
       - if: matrix.target == 'windows'
         shell: pwsh
         run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw "Missing x64 VC runtime" }
+          Add-Content -Path $env:GITHUB_ENV -Value "HUG_MSVC_RUNTIME=$($crt.FullName)"
           if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
             choco install innosetup --yes --no-progress
             Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\Inno Setup 6"

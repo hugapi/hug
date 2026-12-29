@@ -252,3 +252,23 @@ copy was never installed and has a different identity from the emulator
 upgrade tests. The Android journal trial displayed US Dollar from Kotlin
 on an AOSP 35 emulator. The server extension trial used MCP 1.30.0, a
 real stdio client, ASGI lifespan and the installed CLI.
+
+## Reviewed scope and follow-up
+
+Independent integration review approved c483286e within the documented
+scope. The following refinements came after that review. Windows packaging
+now requires HUG_MSVC_RUNTIME set to the matching licensed x64 Microsoft
+CRT redistributable directory. It copies the three runtime DLLs before
+running Inno Setup. The macOS component manifest disables relocation and
+bundle version checks for explicit replacement. Neither change has run on
+a target host. Check upgrade and rollback on clean VMs before relying on
+either. The selected story inherits its foreground and navigation hover
+colors use the configured token.
+
+For an automated scan, serve from a fresh copy with a site directory built
+for each graphical example. Run
+`python "$ROOT/browser_tests/unique_access.py" /path/to/axe.min.js NEW_DIRECTORY`.
+The local trial used axe-core 4.14.1, headless Chromium, reduced motion,
+one Tab and widths 390 and 1320. The twelve initial views had no reported
+violations or horizontal overflow. This does not test screen reader speech,
+other browsers or every workflow state.

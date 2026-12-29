@@ -418,6 +418,8 @@ button:enabled:hover {
   background: transparent;
 }
 .story nav button[aria-current="true"] {
+  color: inherit;
+  background: transparent;
   border-bottom: 3px solid;
 }
 .story .print {
@@ -461,8 +463,8 @@ nav button:not([aria-current="true"]) {
   color: inherit;
 }
 nav button:not([aria-current="true"]):enabled:hover {
-  color: #202328;
-  background: #e8e6da;
+  color: var(--onHover, #202328);
+  background: var(--hover, #e8e6da);
 }
 .album article {
   color: #202328;

@@ -69,11 +69,25 @@ def insecure_notebook(page):
     site = Path("pocket/site")
     build(site.parent, site)
 
+    story = False
+
     def respond(route):
         name = route.request.url.rsplit("/", 1)[-1] or "index.html"
         if name == "surface.json":
             model = json.loads((site / name).read_text())
-            model["tokens"] = {"darkPaper": "#101215", "darkInk": "#f5f5f5"}
+            model["tokens"] = {
+                "darkPaper": "#101215",
+                "darkInk": "#f5f5f5",
+                "hover": "#ffcc00",
+            }
+            if story:
+                model["root"] = {
+                    "kind": "story",
+                    "children": [],
+                    "items": [
+                        {"title": "Reed", "paragraphs": ["One."], "alt": "Lines"}
+                    ],
+                }
             route.fulfill(json=model)
         elif name in (
             "index.html",
@@ -87,7 +101,7 @@ def insecure_notebook(page):
             route.abort()
 
     page.route("http://lan.test/**", respond)
-    page.emulate_media(color_scheme="dark")
+    page.emulate_media(color_scheme="dark", reduced_motion="reduce")
     page.goto("http://lan.test/")
     assert not page.evaluate("isSecureContext")
     note = page.get_by_label("Note", exact=True)
@@ -97,12 +111,25 @@ def insecure_notebook(page):
     assert note.input_value() == "Keeps a draft"
     unselected = page.locator('nav button[aria-current="false"]').first
     assert unselected.evaluate("e=>getComputedStyle(e).color") == "rgb(245, 245, 245)"
+    unselected.hover()
+    assert (
+        unselected.evaluate("e=>getComputedStyle(e).backgroundColor")
+        == "rgb(255, 204, 0)"
+    )
     assert note.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
     assert (
         page.locator("aside > button").evaluate(
             "e=>getComputedStyle(e).backgroundColor"
         )
         == "rgb(65, 64, 201)"
+    )
+    story = True
+    page.reload()
+    assert (
+        page.locator('.story [aria-current="true"]').evaluate(
+            "e=>getComputedStyle(e).color"
+        )
+        == "rgb(245, 245, 245)"
     )
 
 

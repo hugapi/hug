@@ -1,6 +1,8 @@
 """Generate an isolated Flutter runner. Never import the packaged project."""
 
 import json
+import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -257,10 +259,27 @@ def desktop_installer(platform, output, artifact, model, build_number):
     stem = f"{name}-{build_number}"
     if platform == "macos":
         dest = output / (stem + ".pkg")
+        payload = output / "payload"
+        shutil.copytree(artifact, payload / artifact.name, symlinks=True)
+        components = output / "components.plist"
+        components.write_bytes(
+            plistlib.dumps(
+                [
+                    {
+                        "RootRelativeBundlePath": artifact.name,
+                        "BundleIsRelocatable": False,
+                        "BundleIsVersionChecked": False,
+                        "BundleOverwriteAction": "upgrade",
+                    }
+                ]
+            )
+        )
         args = [
             "pkgbuild",
-            "--component",
-            str(artifact),
+            "--root",
+            str(payload),
+            "--component-plist",
+            str(components),
             "--install-location",
             "/Applications",
             "--identifier",
@@ -276,6 +295,16 @@ def desktop_installer(platform, output, artifact, model, build_number):
         compiler = shutil.which("ISCC.exe")
         if not compiler:
             raise ValueError("Install Inno Setup 6 and put ISCC.exe on PATH")
+        runtime = os.environ.get("HUG_MSVC_RUNTIME")
+        if not runtime:
+            raise ValueError(
+                "Set HUG_MSVC_RUNTIME to the matching Microsoft x64 CRT redistributable directory"
+            )
+        for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+            path = Path(runtime) / dll
+            if not path.is_file() or path.is_symlink():
+                raise ValueError(f"Missing regular Microsoft runtime file {dll}")
+            shutil.copyfile(path, artifact / dll)
         parts = artifact.relative_to(output)
         script = output / "install.iss"
         script.write_text(

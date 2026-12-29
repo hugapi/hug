@@ -12,14 +12,18 @@ function accentText() {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const hex =
     (dark && model.tokens.darkAccent) || model.tokens.accent || "#4140c9";
-  const [r, g, b] = hex
-    .slice(1)
-    .match(/../g)
-    .map((v) => parseInt(v, 16) / 255)
-    .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4));
+  const foreground = (color) => {
+    const [r, g, b] = color
+      .slice(1)
+      .match(/../g)
+      .map((v) => parseInt(v, 16) / 255)
+      .map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+  };
+  document.documentElement.style.setProperty("--onAccent", foreground(hex));
   document.documentElement.style.setProperty(
-    "--onAccent",
-    0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff",
+    "--onHover",
+    foreground(model.tokens.hover || "#e8e6da"),
   );
   document.documentElement.style.setProperty("--activeAccent", hex);
 }
