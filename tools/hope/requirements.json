@@ -11391,6 +11391,9 @@
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_managed.py::Managed.test_bare_and_numbered_routes",
+      "tests/test_managed.py::Managed.test_unversioned_only",
+      "tests/test_surfaces.py::Surfaces.test_versioned_path_aliases",
       "tests/test_managed.py::Managed.test_version_stream_and_page_query",
       "tests/test_managed.py::Managed.test_version_head_input_precedence",
       "tests/test_managed.py::Managed.test_version_input_locations",

@@ -285,6 +285,37 @@ def probe(key, old):
                 ]
             )
         return [observations, events]
+    if key == "version_inputs":
+
+        @hug.local(version=2)
+        def local_version(hug_api_version):
+            return hug_api_version
+
+        @hug.get("/echo", versions=False)
+        def plain(text):
+            return ["plain", text]
+
+        @hug.get("/echo", versions=range(1, 4))
+        def numbered(text, api_version, hug_api_version):
+            return [text, api_version, hug_api_version]
+
+        @hug.get("/release", versions=(False, 2))
+        def release(hug_api_version):
+            return [hug_api_version]
+
+        results = [local_version(), local_version(4)]
+        for path, options in [
+            ("/echo", {"text": "bare"}),
+            ("/v1/echo", {"text": "url"}),
+            ("/echo", {"text": "query", "api_version": 3}),
+            ("/echo", {"text": "header", "headers": {"X-API-Version": "2"}}),
+            ("/release", {}),
+            ("/v2/release", {}),
+        ]:
+            reply = hug.test.get(sys.modules[__name__], path, **options)
+            results.append([reply.status, reply.data])
+        return results
+
     if key == "version_handlers":
         events = []
 
@@ -815,6 +846,7 @@ def main():
             "isolated_invalid_args",
             "isolated_converter_errors",
             "codecs",
+            "version_inputs",
             "version_handlers",
             "middleware",
             "local_context",

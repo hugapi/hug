@@ -2625,6 +2625,95 @@ def reserve(count:int,*,_db)->int:
             {"errors": {"value": "Invalid value."}},
         )
 
+    def test_bare_and_numbered_routes(self):
+        from hug import _worker
+        from hug._registry import bindings
+
+        app = hug.Group()
+        calls = []
+
+        @app.get("/item", versions=(False, 0, "2"))
+        def item(hug_api_version, api_version) -> int:
+            self.assertEqual(api_version, hug_api_version)
+            calls.append(api_version)
+            return -1 if api_version is None else api_version
+
+        @app.get("/{a}/{b}", versions=False)
+        def bare_capture(a: str, b: str):
+            calls.append("capture")
+            return a + b
+
+        @app.get("/v2/literal", versions=False)
+        def literal() -> int:
+            return 1
+
+        with self.assertRaisesRegex(ValueError, "asgi"):
+            _worker._check_transport(app, bindings(app))
+        with hug.TestClient(app) as c:
+            self.assertEqual(c.get("/item").json(), -1)
+            self.assertEqual(c.get("/v0/item").json(), 0)
+            self.assertEqual(c.get("/item?api_version=2").json(), 2)
+            self.assertEqual(c.get("/item", headers={"X-API-Version": "0"}).json(), 0)
+            self.assertEqual(c.get("/item?api_version=3").status_code, 404)
+            self.assertEqual(c.get("/v3/item").status_code, 404)
+            self.assertEqual(c.get("/v3/item?api_version=2").status_code, 400)
+            self.assertEqual(c.get("/v2/item?api_version=0").status_code, 400)
+            self.assertEqual(
+                c.get("/v2/literal", headers={"X-API-Version": "2"}).status_code, 404
+            )
+            self.assertEqual(c.get("/v2/item?hug_api_version=3").status_code, 400)
+        self.assertEqual(calls, [None, 0, 2, 0])
+        document = hug.openapi(app)
+        self.assertTrue(document["paths"]["/item"]["get"]["x-hug-unversioned-only"])
+        self.assertFalse(document["paths"]["/v2/item"]["get"].get("parameters"))
+        with hug.use.Local(app, version=2) as service:
+            self.assertEqual(service.item(), 2)
+            with self.assertRaisesRegex(ValueError, "selected version"):
+                service.operation(document, "get_v2_literal")
+        self.assertEqual(calls, [None, 0, 2, 0, 2])
+        with self.assertRaisesRegex(ValueError, "wildcard"):
+            app.get("/other", versions=(None, 2))
+        for values in (True, (False, False), (2, "02")):
+            with self.assertRaises(ValueError):
+                app.get("/other", versions=values)
+
+    def test_unversioned_only(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get("/plain", versions=False)
+        def plain():
+            calls.append("plain")
+            return "ok"
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/plain").json(), "ok")
+            self.assertEqual(client.get("/plain?api_version=1").status_code, 404)
+            self.assertEqual(
+                client.get("/plain", headers={"X-API-Version": "2"}).status_code, 404
+            )
+            self.assertEqual(
+                client.get(
+                    "/plain?api_version=1", headers={"X-API-Version": "2"}
+                ).status_code,
+                400,
+            )
+        self.assertEqual(calls, ["plain"])
+
+        @hug.local(version=3)
+        def selected(hug_api_version):
+            return hug_api_version
+
+        self.assertEqual(selected(), 3)
+        self.assertEqual(selected(4), 4)
+        self.assertEqual(selected.__wrapped__(5), 5)
+
+        @hug.local(version=3, skip_directives=True)
+        def ordinary(hug_api_version):
+            return hug_api_version
+
+        self.assertIn("errors", ordinary())
+
     def test_version_and_description(self):
         app = hug.Group()
 

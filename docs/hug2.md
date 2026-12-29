@@ -311,6 +311,44 @@ routes. Use distinct function names for import-free review. X-API-Version and
 api_version select a version in TestClient and ASGI. Conflicts return 400.
 Choose `default_version=` explicitly. A registration accepts up to 100
 versions, each a nonnegative integer of at most nine decimal digits.
+
+Use `False` to register the bare URL alongside numbered versions. It is
+distinct from numeric zero, which publishes `/v0`. For example, serve this
+module through ASGI or use the test client.
+
+```python
+import sys
+import hug
+
+@hug.get("/release", versions=(False, 0, 2))
+def release(hug_api_version):
+    return {"version": hug_api_version}
+
+with hug.TestClient(sys.modules[__name__]) as client:
+    assert client.get("/release").json() == {"version": None}
+    assert client.get("/v0/release").json() == {"version": 0}
+    assert client.get("/release?api_version=2").json() == {"version": 2}
+    assert client.get("/release?api_version=3").status_code == 404
+```
+
+A bare-only registration rejects a requested version that has no matching
+numbered operation. Use ASGI for these registrations. The native listener
+cannot enforce query and header selection and refuses them. OpenAPI marks
+the bare path with `x-hug-unversioned-only`. Import-free file inspection
+expands literal path tuples and version ranges in registration order.
+
+On explicitly versioned routes, the unannotated names `api_version` and
+`hug_api_version` receive the selected version unless explicitly bound
+to an input or path. The caller does not supply an extra field. Use
+`version: hug.directives.api_version` for another spelling. For managed
+Python calls, `@hug.local(version=2)` supplies a missing `hug_api_version`.
+Ordinary Python calls retain the original signature.
+
+A Hug 2 list such as `versions=(None, 1)` accepts unspecified future
+versions. Hug 3 rejects this wildcard. List the supported numbers and add
+`False` for the bare URL. Standalone `versions=None` is the ordinary
+unversioned registration.
+
 Version selectors follow the group prefix and precede the authored route.
 A default for GET leaves a POST-only sibling alone. A versioned capture
 cannot take over a more specific unversioned endpoint. When the same fixed
@@ -750,8 +788,8 @@ modules and examples without an independent probe.
 | Request, response, class and generator middleware | Three requests match on hook order, status, selected headers and resource presence. The bad integer body differs. Hug 3 returns `n must be an integer.` without repeating the input. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-51 of 57 observations match, including six local probes, a converter
-comparison and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
+52 of 58 observations match, including six local probes, a converter
+comparison, eight local and HTTP version selections, and eleven requests covering versioned exception and 404 handlers. The archived type suite counts as a single differing observation.
 Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.

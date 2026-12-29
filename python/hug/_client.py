@@ -104,7 +104,11 @@ def _routes(app, bridge, version_inputs=None):
                 source == "header" and key.lower() == "x-api-version"
                 for source, key in entry.inputs.values()
             )
-            version_inputs[entry.kind, entry.name] = (query, header)
+            if entry.unversioned_only and (query or header):
+                raise ValueError("Keep API selectors out of versions=False operations.")
+            version_inputs[entry.kind, entry.name] = (
+                None if entry.unversioned_only else (query, header)
+            )
         plans.append((entry, plan))
     return _worker._http_routes(app, plans, bridge)
 
@@ -232,15 +236,18 @@ class TestClient:
 
             entries = bindings(self.app)
             self._versioned = tuple(e for e in entries if e.version is not None)
+            self._select_versions = bool(self._versioned) or any(
+                e.unversioned_only for e in entries
+            )
             version_inputs = {}
             routes = _routes(
-                self.app, bridge, version_inputs if self._versioned else None
+                self.app, bridge, version_inputs if self._select_versions else None
             )
             self._version_prefixes = sorted(
                 {e.version_prefix for e in self._versioned}, key=len, reverse=True
             )
             self._missing_router = None
-            if self._versioned:
+            if self._select_versions:
                 root = vars(self.app).get("__hug_fallbacks__", {}).get("/")
                 if root and root[0] == "missing":
                     # Validate retired-version requests with the native router
@@ -357,7 +364,7 @@ class TestClient:
                 path = base + sep + query
         unavailable = None
         try:
-            if self._versioned:
+            if self._select_versions:
                 selection = method.lower()
                 if selection == "options":
                     for key, value in pairs:

@@ -194,6 +194,8 @@ def _document(entries, title, version):
                     schema["properties"][name].pop("default", None)
         if entry.version is not None:
             op["x-hug-version"] = entry.version
+        elif entry.unversioned_only:
+            op["x-hug-unversioned-only"] = True
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
         if entry.tags:

@@ -25,6 +25,9 @@ lazy schema, validator identity and nested HTTP validators.
 Legacy request, response, class and generator hooks share native route
 metadata. A three-request differential keeps the private integer error
 difference visible. ASGI concurrency is opt-in and bounded to eight calls.
+Version selection now covers bare-only routes, numeric zero, version
+injection and import-free path alias expansion. Eight additional calls
+match the frozen oracle. Wildcard version lists require migration.
 Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 

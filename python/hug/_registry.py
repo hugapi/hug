@@ -44,7 +44,7 @@ class _Operation(_StreamOptions, total=False):
     raise_on_invalid: bool
     requires: Callable | tuple[Callable, ...]
     output: Callable
-    versions: int | str | range | tuple[int, ...]
+    versions: int | str | range | tuple[int | str, ...] | list[int | str] | None
     examples: str
     deprecated: bool
     timeout_ms: int | None
@@ -92,6 +92,7 @@ class Registration:
     # Original decorator path, retained through nested mounts. A literal
     # /v2/ in the path is not the segment introduced by versions=.
     version_route: str = ""
+    unversioned_only: bool = False
 
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     raise_on_invalid: bool = False
@@ -178,6 +179,22 @@ def _selection(include):
     return tuple(include)
 
 
+def _route_paths(paths):
+    if (
+        not paths
+        or len(paths) > 64
+        or any(
+            type(path) is not str
+            or not path.startswith("/")
+            or any(c.isspace() for c in path)
+            for path in paths
+        )
+        or len(set(paths)) != len(paths)
+    ):
+        raise ValueError("Use one to 64 distinct route paths starting with '/'.")
+    return paths
+
+
 def _version_number(value):
     if isinstance(value, int) and not isinstance(value, bool):
         number = int.__int__(value)
@@ -193,7 +210,7 @@ def _version_number(value):
     raise ValueError("Choose nonnegative integer versions of at most nine digits.")
 
 
-def _versions(versions):
+def _versions(versions, *, route=False):
     if versions is not None:
         if isinstance(versions, (int, str)):
             versions = (versions,)
@@ -202,7 +219,15 @@ def _versions(versions):
             or not 1 <= len(versions[:101]) <= 100
         ):
             raise ValueError("Choose 1 to 100 versions.")
-        versions = tuple(_version_number(v) for v in versions)
+        if route and any(v is None for v in versions):
+            raise ValueError(
+                "None in versions is a Hug 2 wildcard. List supported versions explicitly and use False for the bare route."
+            )
+        versions = tuple(
+            None if route and v is False else _version_number(v) for v in versions
+        )
+        if route and len(set(versions)) != len(versions):
+            raise ValueError("Choose distinct route versions.")
 
     return versions
 
@@ -285,19 +310,7 @@ def _register(
     selection = _selection(include)
     paths = None
     if kind in _HTTP and type(name) is tuple:
-        paths = name
-        if (
-            not paths
-            or len(paths) > 64
-            or any(
-                type(path) is not str
-                or not path.startswith("/")
-                or any(c.isspace() for c in path)
-                for path in paths
-            )
-            or len(set(paths)) != len(paths)
-        ):
-            raise ValueError("Use one to 64 distinct route paths starting with '/'.")
+        paths = _route_paths(name)
         if len(paths) > 1 and operation_id:
             raise ValueError("Omit operation_id for multiple paths.")
         name = paths[0]
@@ -347,7 +360,7 @@ def _register(
     checks = hooks(requires)
     if not all(callable(check) for check in checks):
         raise TypeError("Use callable requirements.")
-    versions = _versions(versions)
+    versions = _versions(versions, route=kind in _HTTP)
     if versions and len(versions) > 1 and operation_id:
         raise ValueError(
             "Choose distinct operation IDs or omit operation_id for multiple versions."
@@ -448,7 +461,9 @@ def _register(
         )
         if versions is not None:
             entries = [
-                replace(
+                replace(item, unversioned_only=True)
+                if v is None
+                else replace(
                     item, name=f"/v{v}{item.name}", version=v, version_route=item.name
                 )
                 for v in versions

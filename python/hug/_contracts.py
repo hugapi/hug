@@ -452,7 +452,7 @@ def check_version(path, op, version):
         declared = op["x-hug-version"]
         if type(declared) is int and declared == version and f"/v{version}/" in path:
             return
-    elif path.startswith(f"/v{version}/"):
+    elif "x-hug-unversioned-only" not in op and path.startswith(f"/v{version}/"):
         return
     raise ValueError("Description does not match the selected version.")
 

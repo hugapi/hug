@@ -343,6 +343,16 @@ def version_path(target, pairs, default, entries, method, ordinary) -> str | int
             raise ValueError("Use the literal operation path.")
         return chosen
 
+    def ordinary_target(winner, *, use_default=False):
+        # A False registration accepts the bare route, never a requested
+        # version. Numeric zero is a distinct, explicitly published URL.
+        inputs = winner[1]
+        if inputs is None:
+            return (
+                int(_selected_version(values)) if values and not use_default else target
+            )
+        return target if inputs[0] else path + suffix
+
     # A concrete versioned registration owns its URL even if a broader
     # capture in another group could consume it as an implicit spelling.
     if explicit:
@@ -353,7 +363,18 @@ def version_path(target, pairs, default, entries, method, ordinary) -> str | int
         ]
         winner = ordinary_owner(path, max(exact)[0] if exact else ())
         if winner:
-            return target if winner[1][0] else path + suffix
+            if winner[1] is None and not exact:
+                # A broad unversioned-only capture must not turn a retired
+                # version into a successful call. Keep literal vN paths.
+                parts = winner[0].split("/")
+                retired = [
+                    number
+                    for entry, number in explicit
+                    if parts[len(entry.version_prefix.split("/"))].startswith("{")
+                ]
+                if retired:
+                    return int(_selected_version(values + retired))
+            return ordinary_target(winner)
         if exact:
             values.append(max(exact)[1])
         else:
@@ -361,13 +382,15 @@ def version_path(target, pairs, default, entries, method, ordinary) -> str | int
     elif not implicit:
         # No versioned operation competes here. An ordinary header is
         # application data and need not be a numeric API version.
-        if not has_selector:
+        if not values:
             return target
         winner = ordinary_owner(path)
-        return target if not winner or winner[1][0] else path + suffix
+        return ordinary_target(winner) if winner else target
     elif values:
         winner = ordinary_owner(path, max(rank for _, rank in implicit))
         if winner:
+            if winner[1] is None:
+                return ordinary_target(winner)
             query_input, header_input = winner[1]
             if query_input:
                 return target
@@ -387,7 +410,7 @@ def version_path(target, pairs, default, entries, method, ordinary) -> str | int
     best = max(rank for _, rank in selected or implicit)
     winner = ordinary_owner(path, () if use_default and not selected else best)
     if winner:
-        return target if winner[1][0] else path + suffix
+        return ordinary_target(winner, use_default=use_default)
     if not selected:
         # An integer signals an unavailable version of a known operation.
         # Never dispatch the unversioned spelling to a sibling operation.

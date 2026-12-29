@@ -158,6 +158,10 @@ def _invocation(
                     from .directives import Timer
 
                     hint = Timer
+                if name == "hug_api_version" and hint is p.empty and directives:
+                    from .directives import api_version
+
+                    hint = api_version
                 if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                     continue
                 if getattr(hint, "directive", False):

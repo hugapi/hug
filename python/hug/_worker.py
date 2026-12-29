@@ -1440,7 +1440,7 @@ def _handler(
             "HTTP raise_on_invalid=True requires hug.test without providers. For serving, omit it and handle validation responses."
         )
     if binding and binding.http and getattr(await_result, "legacy_http", False):
-        from .directives import Timer, _Status, request
+        from .directives import Timer, _Status, api_version, request
 
         params = tuple(signature.parameters.values())
         if (
@@ -1501,7 +1501,12 @@ def _handler(
 
         signature = signature.replace(
             parameters=[
-                p.replace(annotation=Timer)
+                p.replace(annotation=api_version)
+                if p.name == "hug_api_version"
+                and p.annotation is p.empty
+                and p.name not in binding.inputs
+                and "{" + p.name + "}" not in binding.name.split("/")
+                else p.replace(annotation=Timer)
                 if p.name == "hug_timer"
                 and p.annotation is p.empty
                 and p.name not in binding.provide
@@ -1726,7 +1731,9 @@ def _adapter(
     if (
         binding
         and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
-        and (binding.examples or binding.version is not None)
+        and (
+            binding.examples or binding.version is not None or binding.unversioned_only
+        )
     ):
         signature = signature.replace(
             parameters=[
@@ -2136,6 +2143,10 @@ def _async_worker(execute):
 
 
 def _check_transport(target, entries, *, in_process=False):
+    if not in_process and any(e.unversioned_only for e in entries):
+        raise ValueError(
+            "Use hug.asgi.Application for versions=False so header and query selectors are checked."
+        )
     namespace = vars(target)
     for ns in (
         namespace,

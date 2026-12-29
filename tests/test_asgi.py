@@ -145,6 +145,10 @@ def item():
     events.append("live")
     raise KeyError("private")
 hug.mount(shop)
+@hug.get("/api/unversioned", versions=False)
+def bare():
+    events.append("bare")
+    return "bare"
 @hug.get("/api/item")
 def sibling():
     events.append("unversioned")
@@ -169,6 +173,9 @@ def sink():
         server = Application(mod, host="testserver", default_version=1)
         await self.start(server)
         for path, query, version, status, body in [
+            ("/api/unversioned", b"", None, 200, "bare"),
+            ("/api/unversioned", b"api_version=3", None, 404, {"missing": 3}),
+            ("/api/unversioned", b"", b"2", 404, {"missing": 2}),
             ("/api/v3/item", b"", None, 404, {"missing": 3}),
             ("/api/v2/none", b"", None, 404, {"missing": 2}),
             ("/api/item", b"", b"3", 404, {"missing": 3}),
@@ -188,7 +195,7 @@ def sink():
                 self.assertEqual(reply[0]["status"], status)
                 if body is not None:
                     self.assertEqual(json.loads(reply[1]["body"]), body)
-        self.assertEqual(mod.events, [3, 2, 3, 3, "live", "live"])
+        self.assertEqual(mod.events, ["bare", 3, 2, 3, 2, 3, 3, "live", "live"])
 
     async def test_legacy_auth_field_rejections(self):
         app = hug.Group()
