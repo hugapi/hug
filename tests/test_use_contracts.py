@@ -5,6 +5,7 @@ import importlib.util
 import inspect
 import json
 import os
+import selectors
 import shutil
 import socket
 import subprocess
@@ -315,6 +316,38 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.apply(item)
             send.assert_not_called()
+
+        class Status(Enum):
+            NEW = "new"
+            OLD = "used"
+            USED = OLD
+
+        for raw in (False, True):
+
+            class Tag(BaseModel):
+                model_config = {"use_enum_values": raw}
+                kind: Literal["item"]
+                status: Status
+
+            tags = hug.Group()
+
+            @tags.post("/tag")
+            def tag(value: Tag) -> str:
+                return value.status if type(value.status) is str else value.status.value
+
+            with self.subTest(use_enum_values=raw):
+                tagged = Local(tags)
+                self.assertEqual(
+                    tagged.tag(Tag(kind="item", status=Status.USED)), "used"
+                )
+                schema = hug.openapi(tags)
+                operation = schema["paths"]["/tag"]["post"]["operationId"]
+                send_tag = tagged.operation(schema, operation)
+                self.assertEqual(
+                    send_tag(value={"kind": "item", "status": "new"}).data, "new"
+                )
+                with self.assertRaises(TypeError):
+                    send_tag(value={"kind": "other", "status": "new"})
 
         class Private(BaseModel):
             internal: str = Field(exclude=True)
@@ -1592,19 +1625,15 @@ def order(items: list[Input]) -> list[Output]: ...
                         endpoint,
                     ],
                     cwd=self.root,
-                    stderr=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
                 )
             )
             self.addCleanup(process.terminate)
-            deadline = time.monotonic() + 8
-            while (
-                not endpoint.exists()
-                and process.poll() is None
-                and time.monotonic() < deadline
-            ):
-                time.sleep(0.02)
-            if process.poll() is not None:
-                self.fail(process.stderr.read().decode())
+            with selectors.DefaultSelector() as ready:
+                ready.register(process.stdout, selectors.EVENT_READ)
+                self.assertTrue(ready.select(8), "No socket startup message")
+            self.assertIn(f"Serving {name} on ".encode(), process.stdout.readline())
             self.assertTrue(endpoint.exists())
         self.exercise(self.select("socket", 'socket="."'))
         discovered = use.Socket(self.root)

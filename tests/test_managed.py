@@ -4031,10 +4031,10 @@ def missing(*,_db)->int:
     @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "Unix execution socket")
     def test_execution_destination(self):
         import os
+        import selectors
         import subprocess
         import sysconfig
         import tempfile
-        import time
 
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
@@ -4046,18 +4046,15 @@ def missing(*,_db)->int:
                 [binary, "serve", "quote", "--socket", endpoint],
                 cwd=root,
                 env={**os.environ, "HUG_PYTHON": sys.executable},
-                stderr=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
             ) as child:
                 try:
-                    deadline = time.monotonic() + 8
-                    while (
-                        not endpoint.exists()
-                        and child.poll() is None
-                        and time.monotonic() < deadline
-                    ):
-                        time.sleep(0.025)
-                    if child.poll() is not None:
-                        self.fail(child.stderr.read().decode())
+                    # bind creates the path before chmod and listen complete.
+                    with selectors.DefaultSelector() as ready:
+                        ready.register(child.stdout, selectors.EVENT_READ)
+                        self.assertTrue(ready.select(8), "No socket startup message")
+                    self.assertIn(b"Serving quote on ", child.stdout.readline())
                     remote = hug.use.Execution("quote", on=endpoint, remote_only=True)
                     app = hug.Group()
 

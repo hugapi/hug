@@ -94,8 +94,10 @@ def _model_contract(kind):
             raise TypeError("Use public model inputs without aliases.")
         if hint not in _TYPES.values() and not _choice(hint):
             raise TypeError(f"{name}: use scalar or string choice model inputs.")
-        if not field.is_required():
-            fields[name] = NotRequired[hint]
+        if isinstance(hint, EnumType) and kind.model_config.get("use_enum_values"):
+            # Validated instances hold strings under this model setting.
+            hint = Literal[tuple(Choices(hint, name).members)]
+        fields[name] = hint if field.is_required() else NotRequired[hint]
     return TypedDict("Input", fields)
 
 
@@ -247,6 +249,13 @@ def described_type(spec, *, result=False, model_input=False):
                     raise ValueError("Expected a nullable choice.")
                 concrete["enum"] = [v for v in values if v is not None]
             return read(concrete, depth + 1) | None
+        if (
+            model_input
+            and set(clean) == {"type", "const"}
+            and tags == "string"
+            and type(clean["const"]) is str
+        ):
+            return Literal[clean["const"]]
         if (
             set(clean) == {"type", "enum"}
             and tags == "string"
