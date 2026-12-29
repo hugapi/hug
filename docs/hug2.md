@@ -62,10 +62,14 @@ For interfaces with a fixed field list, declare a collection parameter.
 Hug 2 raised `IndexError` on extra positional values and passed extra
 keyword values through unchanged.
 
-For forwarding functions, `Unpack`, starred tuples, `ParamSpec`, type variables,
-`object`, `Any`, callable signatures and unions with several possible element
-types preserve the supplied values without runtime type checking. An
-optional element such as `int | None` still converts non-null values to integers.
+In managed Python inputs, forwarding annotations preserve supplied values
+without runtime type checking. These include `Unpack`, starred tuples,
+`ParamSpec`, type variables, `object`, `Any`, `Self`, `LiteralString`,
+`type[User]`, protocols, abstract collection interfaces, callable signatures
+and unions with several non-null alternatives. This also applies inside
+collections, type aliases, `Annotated` and optional inputs. Concrete converters
+and constraints still run. For instance, `int | None` converts non-null values
+to integers, and `Annotated[int, hug.Range(ge=1)]` rejects zero.
 Use an explicit converter when you need validation for a forwarded value.
 
 You can put `@hug.local()` above or below `@classmethod` or `@staticmethod`.

@@ -1663,6 +1663,76 @@ def price(main:Line,others:list[Line])->int:
         with self.assertRaisesRegex(TypeError, "plain functools.partial"):
             hug.call(Override(read))
 
+    def test_local_open_hints_preserve_values_inside_concrete_types(self):
+        from collections.abc import Awaitable, Callable, Iterable, Sequence
+        from typing import LiteralString, Protocol, Self, TypeVar
+
+        class User:
+            pass
+
+        class Subscriber(Protocol):
+            def notify(self) -> None: ...
+
+        T = TypeVar("T")
+
+        def register(*models: type[User], **meta: Annotated[object, "doc"]):
+            return models, meta
+
+        def dispatch(*callbacks: Callable[[str], str] | None, **payload: T | None):
+            return callbacks, payload
+
+        def relay(*values: Annotated[int | str, "id"], **sources: Sequence[int]):
+            return values, sources
+
+        def nested(models: list[type[User]], *, handler: Subscriber, target: type):
+            return models, handler, target
+
+        user = User()
+        self.assertEqual(hug.call(register, User, key=User), ((User,), {"key": User}))
+        self.assertEqual(
+            hug.call(dispatch, str.upper, None, user=user),
+            ((str.upper, None), {"user": user}),
+        )
+        self.assertEqual(hug.call(relay, "01", 3, ids=(2,)), (("01", 3), {"ids": (2,)}))
+        self.assertEqual(
+            hug.call(nested, [User], handler=user, target=User), ([User], user, User)
+        )
+        for annotation in (
+            Self,
+            LiteralString,
+            Iterable[str],
+            Awaitable[int],
+            Subscriber,
+            type,
+        ):
+
+            def forward(*values: annotation):
+                return values
+
+            self.assertEqual(hug.call(forward, User), (User,))
+
+        def limits(*values: Annotated[int, hug.Range(ge=1)] | None):
+            return values
+
+        self.assertEqual(hug.call(limits, "1", None), (1, None))
+        self.assertIn(1, hug.call(limits, "1", "0")["errors"]["values"])
+
+    @unittest.skipIf(sys.version_info < (3, 12), "type statements require Python 3.12")
+    def test_local_type_aliases(self):
+        from typing import Any, TypeAliasType
+
+        Id = TypeAliasType("Id", int | str)
+        Payload = TypeAliasType("Payload", Any)
+        Positive = TypeAliasType("Positive", Annotated[int, hug.Range(ge=1)])
+
+        def send(*ids: Id, count: Positive, **meta: Payload):
+            return ids, count, meta
+
+        self.assertEqual(
+            hug.call(send, "02", count="1", kind=str), (("02",), 1, {"kind": str})
+        )
+        self.assertIn("count", hug.call(send, count="0")["errors"])
+
     def test_hooks(self):
         events = []
 

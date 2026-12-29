@@ -72,36 +72,6 @@ def _supply(fn, values, *args):
     return result
 
 
-def _forwarded(hint):
-    """These annotations describe a call shape or leave the item type open."""
-    from collections.abc import Callable
-    from types import UnionType
-    from typing import (
-        Any,
-        ParamSpecArgs,
-        ParamSpecKwargs,
-        TypeVar,
-        Union,
-        Unpack,
-        get_args,
-        get_origin,
-    )
-
-    origin = get_origin(hint)
-    if origin in (Union, UnionType):
-        args = get_args(hint)
-        # Optional[T] has a single concrete converter for non-null values.
-        return len(args) != 2 or type(None) not in args
-    return (
-        hint is object
-        or hint is Any
-        or hint is Callable
-        or isinstance(hint, (ParamSpecArgs, ParamSpecKwargs, TypeVar))
-        or origin in (Unpack, Callable)
-        or getattr(hint, "__unpacked__", False) is True
-    )
-
-
 def _convert_argument(
     parameter, value, context, cache, errors, public, raise_on_invalid
 ):
@@ -109,7 +79,7 @@ def _convert_argument(
 
     def convert(item, issues, key):
         try:
-            return _convert(hint, item, context, cache)
+            return _convert(hint, item, context, cache, local=True)
         except UnsupportedSchema:
             raise
         except Exception as error:
@@ -134,8 +104,6 @@ def _convert_argument(
             raise ValueError(message)
         errors[public] = message
         return
-    if _forwarded(hint):
-        return value
     issues = {}
     if parameter.kind == parameter.VAR_POSITIONAL:
         result = tuple(convert(item, issues, index) for index, item in enumerate(value))

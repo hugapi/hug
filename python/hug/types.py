@@ -1,5 +1,6 @@
 """Explicit, reusable input conversions. No implicit object serialization."""
 
+import typing
 from datetime import date, datetime, time
 from decimal import Decimal
 from functools import wraps
@@ -461,9 +462,51 @@ def convert(hint, value, context=None):
     return _convert(hint, value, context, {})
 
 
-def _convert(hint, value, context, cache):
+_alias_type = getattr(typing, "TypeAliasType", ())
+
+
+def _local_hint(hint):
+    """Keep forwarding annotations out of the constructor path on Python calls."""
+    for _ in range(16):
+        if not isinstance(hint, _alias_type):
+            break
+        hint = hint.__value__
+    else:
+        raise ValueError("Use a nonrecursive type alias with fewer than 16 layers.")
+
+    origin = get_origin(hint)
+    if origin in (Union, UnionType):
+        args = get_args(hint)
+        # Only Optional[T] has a single converter for every non-null value.
+        if len(args) != 2 or type(None) not in args:
+            return Any
+    target = origin or hint
+    if (
+        target is type
+        or target is object
+        or target is typing.Unpack
+        or target is typing.Self
+        or target is typing.LiteralString
+        or isinstance(
+            hint, (typing.ParamSpecArgs, typing.ParamSpecKwargs, typing.TypeVar)
+        )
+        or isinstance(target, type)
+        and (
+            target.__module__ == "collections.abc"
+            or getattr(target, "_is_protocol", False)
+        )
+        or origin is tuple
+        and getattr(hint, "__unpacked__", False)
+    ):
+        return Any
+    return hint
+
+
+def _convert(hint, value, context, cache, *, local=False):
     from ._schema import as_input, is_schema
 
+    if local:
+        hint = _local_hint(hint)
     if is_schema(hint):
         return as_input(hint, value, context)
     if hint is Parameter.empty or hint is Any:
@@ -472,7 +515,7 @@ def _convert(hint, value, context, cache):
     if origin is Annotated:
         from ._invariants import bounds
 
-        result = _convert(args[0], value, context, cache)
+        result = _convert(args[0], value, context, cache, local=local)
         rule = bounds(args[0], args[1:], "value")
         if rule and not rule[0].accepts(result):
             raise ValueError(rule[2][1])
@@ -482,7 +525,11 @@ def _convert(hint, value, context, cache):
             None
             if value is None
             else _convert(
-                next(t for t in args if t is not type(None)), value, context, cache
+                next(t for t in args if t is not type(None)),
+                value,
+                context,
+                cache,
+                local=local,
             )
         )
     if origin is Literal:
@@ -492,17 +539,21 @@ def _convert(hint, value, context, cache):
             raise ValueError("Expected at most 4096 items")
         if origin is tuple and args and args[-1] is not Ellipsis:
             return tuple(
-                _convert(t, v, context, cache) for t, v in zip(args, value, strict=True)
+                _convert(t, v, context, cache, local=local)
+                for t, v in zip(args, value, strict=True)
             )
         return origin(
-            _convert(args[0] if args else Any, v, context, cache) for v in value
+            _convert(args[0] if args else Any, v, context, cache, local=local)
+            for v in value
         )
     if origin is dict:
         if not isinstance(value, dict) or len(value) > 4096:
             raise ValueError("Expected at most 4096 entries")
         k, v = args or (Any, Any)
         return {
-            _convert(k, key, context, cache): _convert(v, item, context, cache)
+            _convert(k, key, context, cache, local=local): _convert(
+                v, item, context, cache, local=local
+            )
             for key, item in value.items()
         }
     if hint in (date, time, datetime):
