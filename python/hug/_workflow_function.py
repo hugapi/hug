@@ -79,14 +79,24 @@ def _plan(source):
         args.extend((k.arg, k.value) for k in call.keywords)
         for key, arg in args:
             for node, path, value in _literals(arg, key):
-                if len(inputs) >= 100 or len(path) > 256 or len(repr(value)) > 256:
+                if len(inputs) >= 100 or len(path) > 256:
                     continue
-                inputs[str(len(inputs) + 1)] = (
-                    node,
-                    f"{label} · {path}",
-                    value,
-                    operation,
-                )
+                identifier = str(len(inputs) + 1)
+                option = {
+                    "id": identifier,
+                    "label": f"{label} · {path}",
+                    "operation": operation,
+                    "type": type(value).__name__,
+                }
+                default = repr(value)
+                if len(default) <= 256:
+                    option["default"] = default
+                elif type(value) is str:
+                    option["required_only"] = True
+                    option["default"] = f"Required only · {len(value)} characters"
+                else:
+                    continue
+                inputs[identifier] = node, value, option
     if not assignments:
         raise ValueError("Run a call first, then choose Save as function.")
     return names, assignments, inputs, runner
@@ -103,16 +113,7 @@ def draft(source, message):
                 "revision": revision,
                 "results": labels,
                 "projections": list(_PROJECTIONS),
-                "inputs": [
-                    {
-                        "id": key,
-                        "label": label,
-                        "default": repr(value),
-                        "operation": operation,
-                        "type": type(value).__name__,
-                    }
-                    for key, (_, label, value, operation) in inputs.items()
-                ],
+                "inputs": [option for _, _, option in inputs.values()],
             }
         }
     if message.get("revision") != revision:
@@ -152,9 +153,14 @@ def draft(source, message):
                 "Use distinct public input names, separate from modules and results."
             )
         names.add(param)
-        node, _, value, _ = inputs[key]
+        node, value, option = inputs[key]
         declaration = f"{param}: {type(value).__name__}"
         if not require_inputs:
+            if option.get("required_only"):
+                raise ValueError(
+                    "Long text cannot be a default. Choose Require named inputs "
+                    "or Preview without defaults in the terminal."
+                )
             defaults[param] = value
             declaration += f" = {value!r}"
         params.append(declaration)
