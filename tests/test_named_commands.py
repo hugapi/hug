@@ -274,3 +274,72 @@ class NamedCommands(unittest.TestCase):
             2,
         )
         self.assertEqual(self.events, [])
+
+
+class TerminalPrompts(unittest.TestCase):
+    program = """
+from typing import Annotated
+import hug
+
+app = hug.Group()
+@app.cli("register")
+def register(answer: Annotated[str, hug.Option(prompt="Answer", hide_input=True, confirmation=True)]):
+    return len(answer)
+raise SystemExit(app.main())
+"""
+
+    def launch(self, *args):
+        return [sys.executable, "-I", "-c", self.program, *args, "register"]
+
+    def test_redirected_input_never_prompts(self):
+        import subprocess
+
+        result = subprocess.run(
+            self.launch(),
+            input="fictional\nfictional\n",
+            text=True,
+            env={k: v for k, v in os.environ.items() if k != "CI"},
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2, result)
+        self.assertNotIn("Answer:", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    @unittest.skipUnless(hasattr(os, "openpty"), "requires a terminal")
+    def test_masked_confirmation_and_noninteractive_mode(self):
+        import select
+        import subprocess
+
+        for args in ([], ["--no-input"]):
+            master, slave = os.openpty()
+            self.addCleanup(os.close, master)
+            self.addCleanup(os.close, slave)
+            with subprocess.Popen(
+                self.launch(*args),
+                start_new_session=True,
+                stdin=slave,
+                stderr=slave,
+                stdout=subprocess.PIPE,
+                env={k: v for k, v in os.environ.items() if k != "CI"},
+            ) as child:
+                transcript = b""
+                try:
+                    if not args:
+                        for label in (b"Answer: ", b"Repeat to confirm: "):
+                            while label not in transcript:
+                                self.assertTrue(
+                                    select.select([master], [], [], 5)[0], transcript
+                                )
+                                transcript += os.read(master, 4096)
+                            os.write(master, b"fictional\n")
+                    output, _ = child.communicate(timeout=10)
+                    while select.select([master], [], [], 0)[0]:
+                        transcript += os.read(master, 4096)
+                    self.assertNotIn(b"fictional", transcript)
+                    self.assertEqual(child.returncode, 2 if args else 0, transcript)
+                    self.assertEqual(output, b"" if args else b"9\n")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
