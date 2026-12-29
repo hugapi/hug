@@ -3871,6 +3871,7 @@
       "tests/test_static_sites.py::Sites.test_hybrid_http",
       "tests/test_static_sites.py::Sites.test_composed_navigation_and_image",
       "tests/test_static_sites.py::Sites.test_local_modules_and_collections",
+      "tests/test_static_sites.py::Sites.test_form_destinations_require_the_right_method",
       "tests/test_static_sites.py::Sites.test_dynamic_links_and_state"
     ],
     "gap": "Atomic replacement tested on Linux."

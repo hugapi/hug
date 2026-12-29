@@ -200,7 +200,14 @@ class Handler(BaseHTTPRequestHandler):
                 200, data, mimetypes.guess_type(name)[0] or "application/octet-stream"
             )
         if not site.client or not any(
-            r["mode"] == "dynamic" and matches(r["pattern"], url)
+            r["mode"] == "dynamic"
+            and matches(r["pattern"], url)
+            and (
+                "methods" not in r
+                or self.command in r["methods"]
+                or self.command == "HEAD"
+                and "GET" in r["methods"]
+            )
             for r in site.info["routes"]
         ):
             present = (
@@ -208,7 +215,12 @@ class Handler(BaseHTTPRequestHandler):
             )
             return self.send_error(
                 405
-                if present in site.info["files"] or name in site.info["files"]
+                if present in site.info["files"]
+                or name in site.info["files"]
+                or any(
+                    r["mode"] == "dynamic" and matches(r["pattern"], url)
+                    for r in site.info["routes"]
+                )
                 else 404
             )
         length = self.headers.get("Content-Length", "0")
@@ -238,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             headers,
         )
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_GET
+    do_OPTIONS = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_GET
 
 
 def serve(args):

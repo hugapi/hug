@@ -101,7 +101,7 @@ def expand(binding):
 
 def routes(app, path, rows, hybrid):
     from ._lifespan import registered
-    from ._registry import bindings
+    from ._registry import _METHODS, bindings
 
     guard = any(
         vars(app).get(k)
@@ -147,6 +147,7 @@ def routes(app, path, rows, hybrid):
         result.append(
             {
                 "pattern": b.name,
+                "methods": list(_METHODS[b.kind]) if why else ["GET", "HEAD"],
                 "kind": b.kind,
                 "reason": why,
                 "mode": "dynamic" if why else row["mode"],
@@ -451,7 +452,10 @@ def build(args):
         raise ValueError("Output overlaps an asset mount")
     assets = mounted(app, config)
     pages = {}
-    dynamic = {r["pattern"] for r in table if r["mode"] == "dynamic"}
+    dynamic = {}
+    for route in table:
+        if route["mode"] == "dynamic":
+            dynamic.setdefault(route["pattern"], set()).update(route["methods"])
     for route in table:
         for url in route["paths"]:
             if url in pages or url in assets:
@@ -467,11 +471,11 @@ def build(args):
         "/robots.txt",
     }
     if (
-        reserved.intersection(pages.keys() | dynamic | assets.keys())
+        reserved.intersection(pages.keys() | dynamic.keys() | assets.keys())
         or manual
         and any(
             p == "/manual" or p.startswith("/manual/")
-            for p in pages.keys() | dynamic | assets.keys()
+            for p in pages.keys() | dynamic.keys() | assets.keys()
         )
     ):
         raise ValueError("Route conflicts with generated website files")

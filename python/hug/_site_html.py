@@ -16,8 +16,8 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
     index = []
     files = {}
 
-    def link(value, source):
-        if not value:
+    def link(value, source, method="GET"):
+        if not value and method == "GET":
             return value
         url = urlsplit(value)
         if url.scheme in ("https", "http", "mailto", "tel", "data") or url.netloc:
@@ -30,10 +30,17 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
             raise ValueError(f"Unsafe URL on {source}")
         initial = source if source in assets else source.rstrip("/") + "/"
         target = unquote(urljoin(initial, url.path)).rstrip("/") or "/"
-        if any(matches(pattern, target) for pattern in dynamic):
+        if any(
+            method in methods and matches(pattern, target)
+            for pattern, methods in dynamic.items()
+        ):
             if any(part in (".", "..") for part in target.split("/")):
                 raise ValueError(f"Unsafe URL on {source}")
             return url._replace(path=base + target).geturl()
+        if method != "GET":
+            raise ValueError(
+                f"{source} needs a {method} handler for {target}. Declare the operation and build with --hybrid."
+            )
         local(target)
         if target in docs:
             if url.fragment and not docs[target].find(id=unquote(url.fragment)):
@@ -47,10 +54,11 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
                 target += "/"
             elif key not in manual:
                 raise ValueError(f"Broken manual link {value} on {source}")
-        elif (
-            target not in assets
-            and target not in dynamic
-            and target not in ("/search.html", "/rss.xml", "/atom.xml", "/sitemap.xml")
+        elif target not in assets and target not in (
+            "/search.html",
+            "/rss.xml",
+            "/atom.xml",
+            "/sitemap.xml",
         ):
             raise ValueError(f"Broken link {value} on {source}")
         return url._replace(path=base + target).geturl()
@@ -99,12 +107,34 @@ def publish(pages, assets, dynamic, base, origin, config, reused, manual):
             continue
         if doc.find("base"):
             raise ValueError("Use --base-path instead of <base>")
+        actions = {id(form): form.get("action", "") for form in doc.find_all("form")}
         for tag in doc.find_all(True):
             if tag.name == "style" and "composed" in doc.body.get("class", []):
                 tag.attrs.pop("nonce", None)
-            for attr in ("href", "src", "action", "poster", "formaction"):
+            for attr in ("href", "src", "poster"):
                 if attr in tag.attrs:
                     tag[attr] = link(tag[attr], path)
+            if (
+                tag.name == "form"
+                or "formaction" in tag.attrs
+                or "formmethod" in tag.attrs
+            ):
+                if tag.name == "form":
+                    form, attr = tag, "action"
+                else:
+                    form = (
+                        doc.find("form", id=tag["form"])
+                        if "form" in tag.attrs
+                        else tag.find_parent("form")
+                    )
+                    attr = "formaction"
+                default = form.get("method", "get") if form else "get"
+                method = tag.get("formmethod", default).upper()
+                if method != "DIALOG":
+                    action = tag.get(attr, actions.get(id(form), ""))
+                    target = link(action, path, method)
+                    if attr in tag.attrs:
+                        tag[attr] = target
             if "srcset" in tag.attrs:
                 tag["srcset"] = ", ".join(
                     " ".join([link(p[0], path), *p[1:]])

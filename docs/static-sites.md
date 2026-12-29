@@ -52,7 +52,9 @@ Fixed public pages with simple returns work directly. Use `static=True`
 to assert that a reviewed helper is deterministic and public. Choose
 `static=False` for request-dependent reads. Guards, providers, query
 inputs, managed effects and runtime forms belong on the backend. A
-purely static build rejects runtime routes. Only use `generate` for an
+purely static build rejects runtime routes. A local POST form must
+resolve to a matching POST handler. Links need a readable destination.
+The route manifest records the allowed methods for each path. Only use `generate` for an
 explicit, public finite enumeration of named path fields. The native
 router converts the concrete fields before the handler sees them.
 
@@ -148,6 +150,8 @@ use `hug dev . --hybrid` or retain existing project discovery.
 ## Edit visually
 
 Run `hug design . --site` and open the printed private loopback URL.
+With the Flutter Studio wheel, `hug design . --site --native` opens the
+same source editing and export workflow in a desktop window.
 Edit literal headings and text or add a fixed page. The preview shows
 text without loading project code or assets. Save, reopen and review
 the source before checking trust and exporting the saved revision.
@@ -195,8 +199,8 @@ Do not put application state or secrets under dist.
 Use the Studio website editor for literal headings and paragraphs in a
 named template as well as component text. Save one file per change.
 Jinja expressions and inherited fragments remain handwritten. Studio
-does not render scripts or evaluate Jinja for a preview. Browser export
-is separate from the native Flutter editor.
+does not render scripts or evaluate Jinja for a preview. Both editors check for project source changes before saving or exporting.
+Reopen after an external edit. Trust is cleared after each export attempt.
 
 The local host supports ordinary buffered HTTP requests. Keep streaming,
 WebSockets and root PWA installation on the standard Hug host. Site assets

@@ -223,6 +223,24 @@ def home():return hug.text(label()+notes[0].body)
         self.build(".", "--hybrid", "--clean", "--output", "fresh")
         self.assertEqual(files(self.out), files(self.root / "fresh"))
 
+    def test_form_destinations_require_the_right_method(self):
+        for html in (
+            '<form method="post"></form>',
+            '<form action="/" method="post"></form>',
+            '<form><button formmethod="post">Send</button></form>',
+        ):
+            self.app.write_text(
+                f'import hug\n@hug.page("/")\ndef home(): return hug.html({html!r})'
+            )
+            self.assertIn("POST handler", self.build(".", "--static", ok=False))
+        self.app.write_text("""import hug
+@hug.page("/")
+def home():return hug.html('<a href="/send">Open</a>')
+@hug.post("/send")
+def contact():return "received"
+""")
+        self.assertIn("Broken link", self.build(".", "--hybrid", ok=False))
+
     def test_dynamic_links_and_state(self):
         self.app.write_text("""import hug
 from pathlib import Path
@@ -340,6 +358,8 @@ def detail(number:int):return hug.heading(str(number+1))
                         return reply.status, reply.read()
 
                 self.assertIn(b"Field office", request("GET", "/")[1])
+                self.assertEqual(request("GET", "/contact")[0], 405)
+                self.assertEqual(request("DELETE", "/account")[0], 405)
                 self.assertEqual(request("GET", "/account")[0], 403)
                 self.assertIn(
                     b"Field editor",
