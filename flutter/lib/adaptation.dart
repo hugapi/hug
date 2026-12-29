@@ -649,14 +649,18 @@ class _AdaptationState extends State<_Adaptation> {
                         children: [
                           if (showCommands) ...[
                             TextButton.icon(
-                              onPressed: () =>
-                                  _copyText(context, 'hug design $saved'),
+                              onPressed: () => _copyText(
+                                context,
+                                'hug design $saved',
+                                command: true,
+                              ),
                               icon: const Icon(Icons.copy),
                               label: const Text('Copy Studio command'),
                             ),
                             if (test != null)
                               TextButton.icon(
-                                onPressed: () => _copyText(context, test),
+                                onPressed: () =>
+                                    _copyText(context, test, command: true),
                                 icon: const Icon(Icons.copy),
                                 label: const Text('Copy test command'),
                               ),

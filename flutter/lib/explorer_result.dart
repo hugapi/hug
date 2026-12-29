@@ -310,19 +310,7 @@ extension _ResultBrowser on _LibraryExplorerState {
     );
   }
 
-  Future<void> _copy(String text) async {
-    String message;
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-      message = 'Copied to clipboard.';
-    } catch (_) {
-      message = 'Clipboard unavailable. Select the text to copy it manually.';
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  Future<void> _copy(String text) => _copyText(context, text);
 }
 
 typedef _ResultLeaf = ({Object? value, String path, String text});

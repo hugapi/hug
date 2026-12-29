@@ -689,7 +689,32 @@ void main() {
     expect(requests.last['expected_json'], '9007199254740993');
     expect(find.text('Copy test command'), findsOneWidget);
     expect(find.text('Copy example command'), findsNothing);
-    expect(find.textContaining('hug test app.py:my_workflow'), findsOneWidget);
+    const command = 'hug test app.py:my_workflow --interfaces --examples all';
+    expect(find.text(command), findsOneWidget);
+    final clipboard = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method.startsWith('Clipboard.')) {
+        clipboard.add(call);
+        if (clipboard.length > 1) throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final count = requests.length;
+    await tap(tester, 'Copy test command');
+    expect(find.textContaining('Check the pasted command'), findsOneWidget);
+    await tap(tester, 'Copy test command');
+    expect(find.textContaining('Clipboard unavailable'), findsOneWidget);
+    expect(find.text(command), findsOneWidget);
+    expect(clipboard.map((c) => c.method), [
+      'Clipboard.setData',
+      'Clipboard.setData',
+    ]);
+    expect(clipboard.map((c) => c.arguments['text']), [command, command]);
+    expect(requests, hasLength(count));
     expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
   });
 

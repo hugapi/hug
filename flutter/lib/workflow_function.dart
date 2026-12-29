@@ -166,7 +166,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               ]) ...[
                 _readable(command),
                 OutlinedButton.icon(
-                  onPressed: () => _copyText(context, command),
+                  onPressed: () => _copyText(context, command, command: true),
                   icon: const Icon(Icons.copy),
                   label: Text(label),
                 ),

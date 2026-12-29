@@ -30,15 +30,29 @@ class LibraryExplorer extends StatefulWidget {
   State<LibraryExplorer> createState() => _LibraryExplorerState();
 }
 
-Future<void> _copyText(BuildContext context, String text) async {
-  String status = 'Copied to clipboard';
+// A compositor can ignore a write even after Flutter accepted the request.
+// Never read back the user's clipboard to decide what to show.
+Future<String> _requestCopy(String text, {bool command = false}) async {
   try {
     await Clipboard.setData(ClipboardData(text: text));
+    return command
+        ? 'Copy requested. Check the pasted command before running it.'
+        : 'Copy requested. Check the pasted text.';
   } catch (_) {
-    status = 'Clipboard unavailable. Select the text to copy it manually.';
+    return 'Clipboard unavailable. Select the text to copy it manually.';
   }
+}
+
+Future<void> _copyText(
+  BuildContext context,
+  String text, {
+  bool command = false,
+}) async {
+  final status = await _requestCopy(text, command: command);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(status)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(status)));
   }
 }
 

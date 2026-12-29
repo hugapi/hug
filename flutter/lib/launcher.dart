@@ -407,12 +407,7 @@ class _ProjectReviewState extends State<_ProjectReview> {
       if (data['revision'] != view?['revision']) {
         status = 'Source changed. Review the new details before copying.';
       } else {
-        try {
-          await Clipboard.setData(ClipboardData(text: data['commands'][copy]));
-          status = 'Copied $copy command.';
-        } catch (_) {
-          status = 'Clipboard unavailable. Select the command to copy it.';
-        }
+        status = await _requestCopy(data['commands'][copy], command: true);
       }
     }
     if (!mounted) return;
