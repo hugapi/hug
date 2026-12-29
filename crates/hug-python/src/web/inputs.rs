@@ -34,7 +34,7 @@ impl App {
         for (name, (source, wire)) in declared {
             if !matches!(
                 kind,
-                "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream"
+                "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "stream" | "sse"
             ) || name.starts_with('_')
                 || name.contains('.')
                 || captures.contains(&name.as_str())

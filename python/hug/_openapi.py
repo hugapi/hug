@@ -72,10 +72,13 @@ def _responses(entry, op, result, annotation):
     success = responses.pop("200")
     status = entry.status
     if entry.kind == "stream":
+        sse = entry.stream_format == "sse"
+        unit = "server-sent event" if sse else "line"
+        media = "text/event-stream" if sse else "application/x-ndjson"
         success = {
-            "description": "One JSON value per line",
+            "description": f"One JSON value per {unit}",
             "content": {
-                "application/x-ndjson": {
+                media: {
                     "schema": {"type": "string"},
                     "x-hug-item-schema": result,
                 }

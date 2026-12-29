@@ -135,6 +135,33 @@ class ApplicationOpenAPI(unittest.TestCase):
                 self.assertEqual(schema["required"], ["count"])
             self.assertEqual(client.put("/stock", json={}).json(), {"count": 3})
 
+    def test_sse_item_schema_and_framing(self):
+        app = hug.Group(openapi_url="/spec")
+        calls = []
+
+        @app.stream("/feed", format="sse", include=["message"])
+        def feed() -> Iterator[Problem]:
+            calls.append("run")
+            yield Problem("one\r\n\nevent: injected", "private")
+            yield Problem("café", "private")
+
+        with hug.TestClient(app) as client:
+            op = client.get("/spec").json()["paths"]["/feed"]["get"]
+            self.assertEqual(calls, [])
+            content = op["responses"]["200"]["content"]
+            self.assertEqual(list(content), ["text/event-stream"])
+            media = content["text/event-stream"]
+            self.assertEqual(media["x-hug-item-schema"]["required"], ["message"])
+            self.assertNotIn("_trace", json.dumps(op))
+            response = client.get("/feed")
+            self.assertEqual(response.headers.get_content_type(), "text/event-stream")
+            self.assertEqual(
+                response.text,
+                'data: {"message":"one\\r\\n\\nevent: injected"}\n\n'
+                'data: {"message":"café"}\n\n',
+            )
+            self.assertEqual(calls, ["run"])
+
     def test_configurable_static_documents_and_denial(self):
         app = hug.Group(openapi_url="/spec", docs_url="/explore", redoc_url=None)
 

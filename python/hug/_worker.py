@@ -1014,7 +1014,7 @@ def _inspect(selected):
         "get": "GET",
         "post": "POST",
         **{k: k.upper() for k in ("put", "patch", "delete", "head", "options")},
-        "stream": "GET (NDJSON)",
+        "stream": "GET",
     }
     groups = {}
     for function, entry in selected:
@@ -1025,7 +1025,10 @@ def _inspect(selected):
             print("  " + doc.splitlines()[0])
         signature = resolved_signature(function)
         for entry in entries:
-            print(f"  {methods[entry.kind]} {entry.name} (line {entry.line})")
+            method = methods[entry.kind]
+            if entry.kind == "stream":
+                method += f" ({entry.stream_format.upper()})"
+            print(f"  {method} {entry.name} (line {entry.line})")
             for p in signature.parameters.values():
                 if p.name.startswith("_"):
                     continue
@@ -1477,9 +1480,12 @@ def _http_routes(target, plans, bridge):
                 identify,
                 getattr(bridge, "provider_overrides", {}).get(provider, provider),
             )
+        kind = "template" if entry.template else entry.kind
+        if kind == "stream" and entry.stream_format == "sse":
+            kind = "sse"
         routes.append(
             (
-                "template" if entry.template else entry.kind,
+                kind,
                 entry.name,
                 plan,
                 entry.timeout_ms,

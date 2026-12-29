@@ -1,4 +1,4 @@
-"""Explicit NDJSON generators. Keep projection and cleanup inside request scope."""
+"""Explicit streaming generators. Keep projection and cleanup inside request scope."""
 
 import inspect
 from collections.abc import AsyncIterator, Iterator

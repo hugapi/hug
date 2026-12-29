@@ -136,7 +136,7 @@ def output_shape(signature, entry):
     if entry.kind == "stream":
         from ._streams import item_type
 
-        # The wire contract describes a single NDJSON line. Switching the
+        # The wire contract describes a single projected item. Switching the
         # producer between sync and async leaves this projection unchanged.
         annotation = item_type(annotation)
     if entry.kind == "page":
@@ -208,6 +208,8 @@ def _describe(fn, entry, handler, sensitive):
         binding["cli_output"] = entry.cli_output
         if entry.aliases:
             binding["aliases"] = sorted(entry.aliases)
+    if entry.kind == "stream":
+        binding["stream_format"] = entry.stream_format
     if entry.inputs:
         binding["locations"] = dict(entry.inputs)
     if entry.status != 200 or entry.responses:

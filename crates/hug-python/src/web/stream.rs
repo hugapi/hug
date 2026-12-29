@@ -23,14 +23,13 @@ use std::{
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 
-const MAX_LINE: usize = 64 * 1024;
+const MAX_RECORD: usize = 64 * 1024;
 
-#[derive(Default)]
-struct Line(Vec<u8>);
+struct Record(Vec<u8>);
 
-impl Write for Line {
+impl Write for Record {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.0.len() + buf.len() >= MAX_LINE {
+        if self.0.len() + buf.len() > MAX_RECORD {
             return Err(io::Error::other("Record too large"));
         }
         self.0.extend_from_slice(buf);
@@ -43,18 +42,25 @@ impl Write for Line {
 
 #[pyclass(frozen)]
 struct Emit {
+    sse: bool,
     tx: mpsc::Sender<Bytes>,
     shutdown: cancel::Flag,
     runtime: tokio::runtime::Handle,
 }
 
-fn encode(item: &Bound<'_, PyAny>) -> PyResult<Bytes> {
+fn encode(sse: bool, item: &Bound<'_, PyAny>) -> PyResult<Bytes> {
     let value = projected(item)?;
-    let mut line = Line::default();
-    serde_json::to_writer(&mut line, &value)
-        .map_err(|_| PyValueError::new_err("NDJSON record exceeds 64 KiB"))?;
-    line.0.push(b'\n');
-    Ok(Bytes::from(line.0))
+    let mut record = Record(Vec::new());
+    // Compact JSON escapes CR and LF, so values cannot introduce SSE fields.
+    if sse {
+        record.0.extend_from_slice(b"data: ");
+    }
+    let too_large = || PyValueError::new_err("Stream record exceeds 64 KiB");
+    serde_json::to_writer(&mut record, &value).map_err(|_| too_large())?;
+    record
+        .write_all(if sse { b"\n\n" } else { b"\n" })
+        .map_err(|_| too_large())?;
+    Ok(Bytes::from(record.0))
 }
 
 #[pymethods]
@@ -65,7 +71,7 @@ impl Emit {
         if !self.shutdown.load(Ordering::Acquire) {
             match self.tx.try_reserve() {
                 Ok(slot) => {
-                    slot.send(encode(item)?);
+                    slot.send(encode(self.sse, item)?);
                     return Ok(true);
                 }
                 Err(mpsc::error::TrySendError::Full(())) => return Ok(false),
@@ -76,7 +82,7 @@ impl Emit {
     }
 
     fn __call__(&self, py: Python<'_>, item: &Bound<'_, PyAny>) -> PyResult<()> {
-        let mut data = encode(item)?;
+        let mut data = encode(self.sse, item)?;
         py.detach(|| {
             while !self.shutdown.load(Ordering::Acquire) {
                 match self.tx.try_send(data) {
@@ -146,12 +152,12 @@ impl Stream for Records {
         self.next_record(cx).map(|result| {
             result
                 .transpose()
-                .map(|line| line.map_err(|_| io::Error::other("Incomplete NDJSON stream")))
+                .map(|line| line.map_err(|_| io::Error::other("Incomplete stream")))
         })
     }
 }
 
-pub(super) async fn serve(
+pub(super) async fn serve<const SSE: bool>(
     State(site): State<Shared>,
     headers: HeaderMap,
     uri: axum::http::Uri,
@@ -182,6 +188,7 @@ pub(super) async fn serve(
     let (permit, waiting) = site.admit("GET").await?;
     let (tx, rx) = mpsc::channel(2);
     let emit = Emit {
+        sse: SSE,
         tx,
         shutdown: site.shutdown.clone(),
         runtime: tokio::runtime::Handle::current(),
@@ -209,9 +216,14 @@ pub(super) async fn serve(
     };
     // Resolve authorization and the first projection before committing status.
     records.first = poll_fn(|cx| records.next_record(cx)).await?;
+    let media = if SSE {
+        "text/event-stream"
+    } else {
+        "application/x-ndjson"
+    };
     Ok((
         [
-            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CONTENT_TYPE, media),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         Body::from_stream(records),

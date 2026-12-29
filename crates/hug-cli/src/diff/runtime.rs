@@ -47,6 +47,8 @@ struct Binding {
     actor: Option<bool>,
     #[serde(default, deserialize_with = "declaration")]
     cli_output: Option<String>,
+    #[serde(default, deserialize_with = "declaration")]
+    stream_format: Option<String>,
     timeout_ms: Option<i32>,
     #[serde(default)]
     aliases: Vec<String>,
@@ -314,6 +316,10 @@ impl Binding {
             })
             || self.statuses.iter().any(|code| !(200..=599).contains(code))
             || self.security_schemes.iter().any(|label| !safe_label(label))
+            || self
+                .stream_format
+                .as_deref()
+                .is_some_and(|mode| self.kind != "stream" || !matches!(mode, "ndjson" | "sse"))
             || self.cli_output.as_deref().is_some_and(|mode| {
                 self.kind != "cli" || !matches!(mode, "auto" | "json" | "custom")
             })
@@ -425,6 +431,12 @@ impl Binding {
             }
             if self.function != old.function {
                 report.add("function", None, "registered function name changed", true);
+            }
+            // Snapshots before SSE only supported NDJSON.
+            if self.stream_format.as_deref().unwrap_or("ndjson")
+                != old.stream_format.as_deref().unwrap_or("ndjson")
+            {
+                report.add("stream_format", None, "stream format changed", true);
             }
             if self.locations != old.locations {
                 report.add(

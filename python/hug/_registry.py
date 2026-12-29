@@ -11,6 +11,7 @@ _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
 _Defaults = Mapping[str, str | int | float | bool | None]
 _Include = list[str] | tuple[str, ...]
+_StreamFormat = Literal["ndjson", "sse"]
 _HTTP = ("get", "post", "put", "patch", "delete", "head", "options")
 _METHODS = {
     **{kind: (kind.upper(),) for kind in _HTTP},
@@ -45,6 +46,7 @@ class Registration:
     responses: Mapping = field(default_factory=dict)
     security: Mapping = field(default_factory=dict)
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    stream_format: _StreamFormat = "ndjson"
 
     @property
     def cli_output(self) -> str:
@@ -111,7 +113,10 @@ def _register(
     responses=None,
     security=None,
     inputs=None,
+    stream_format="ndjson",
 ):
+    if type(stream_format) is not str or stream_format not in ("ndjson", "sse"):
+        raise ValueError("Use format='ndjson' or format='sse' for a stream.")
     if type(status) is not int or not 200 <= status <= 599:
         raise ValueError("Use a final HTTP status code from 200 to 599.")
     if callback is not None and not callable(callback):
@@ -199,6 +204,7 @@ def _register(
             responses=MappingProxyType(dict(responses or {})),
             security=MappingProxyType(dict(security or {})),
             inputs=MappingProxyType(sources),
+            stream_format=stream_format,
         )
         namespace = caller.f_globals
         if group is None:
@@ -272,9 +278,12 @@ def stream(
     include: _Include | None = None,
     *,
     provide: Mapping[str, Callable] | None = None,
+    format: _StreamFormat = "ndjson",
 ) -> Callable[[_F], _F]:
-    """Register a GET path returning one projected JSON value per line."""
-    return _register("stream", path, include=include, provide=provide)
+    """Stream projected JSON values as NDJSON lines or server-sent events."""
+    return _register(
+        "stream", path, include=include, provide=provide, stream_format=format
+    )
 
 
 def ui(
@@ -640,8 +649,12 @@ class Group:
     def options(self, path, include=None, **options):
         return _register("options", path, include=include, group=self, **options)
 
-    def stream(self, path, include=None, **options):
-        return _register("stream", path, include=include, group=self, **options)
+    def stream(
+        self, path, include=None, *, format: _StreamFormat = "ndjson", **options
+    ):
+        return _register(
+            "stream", path, include=include, group=self, stream_format=format, **options
+        )
 
 
 def _prefix(value):

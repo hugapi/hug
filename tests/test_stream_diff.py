@@ -115,6 +115,21 @@ def publish():
             return None
         return json.loads(result.stdout)["changes"]
 
+    def test_format_is_explicit_and_reviewable(self):
+        for register in (hug.stream, hug.Group().stream):
+            for invalid in ("SSE", "json", None, []):
+                with self.assertRaisesRegex(ValueError, "format='sse'"):
+                    register("/events", format=invalid)
+        source = APP.replace('"/events",', '"/events", format="sse",')
+        self.assertIn("GET (SSE) /events", self.inspect(source, text=True))
+        old, new = self.inspect(APP), self.inspect(source)
+        self.assertEqual(old["bindings"][0].pop("stream_format"), "ndjson")
+        self.assertEqual(new["bindings"][0]["stream_format"], "sse")
+        changes = self.diff(old, new, 1)
+        self.assertIn("stream_format", [c["kind"] for c in changes if c["review"]])
+        new["bindings"][0]["stream_format"] = "other"
+        self.diff(old, new, 2)
+
     def test_project_items_identically_for_sync_and_async_producers(self):
         summary = self.inspect(APP, text=True)
         self.assertIn("GET (NDJSON) /events", summary)
@@ -157,12 +172,14 @@ def publish():
         snapshot = self.inspect(APP)
         (item,) = snapshot["bindings"]
         get = item | {"kind": "get"}
+        self.diff(snapshot, snapshot | {"bindings": [get]}, 2)
+        del get["stream_format"]
         changes = self.diff(snapshot, snapshot | {"bindings": [get]}, 1)
         self.assertEqual(
             {c["kind"] for c in changes}, {"binding_removed", "binding_added"}
         )
         self.diff(snapshot, snapshot | {"bindings": [get, item]}, 2)
-        post = item | {"kind": "post"}
+        post = get | {"kind": "post"}
         changes = self.diff(snapshot, snapshot | {"bindings": [post, item]}, 1)
         self.assertCountEqual(
             [(item["binding"]["kind"], item["kind"]) for item in changes],

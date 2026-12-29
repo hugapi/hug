@@ -1,4 +1,4 @@
-"""Read real NDJSON responses and observe cleanup from outside the worker."""
+"""Read real NDJSON and SSE responses and observe cleanup from outside the worker."""
 
 import json
 import tempfile
@@ -46,6 +46,7 @@ class Event:
     _key: str
 
 
+@hug.stream("/feed", format="sse", provide={"_actor": identify}, include=["owner"])
 @hug.stream("/events", provide={"_actor": identify}, include=["owner"])
 def events(mode: str = "normal", *, _actor) -> Iterator[Event]:
     log("start")
@@ -74,6 +75,7 @@ async def identity(request):
             await asyncio.sleep(0)
 
 
+@hug.stream("/messages", format="sse", provide={"_actor": identity})
 @hug.stream("/live", provide={"_actor": identity})
 async def live(fail: bool = False, *, _actor) -> AsyncIterator[str]:
     log("start")
@@ -88,7 +90,8 @@ async def live(fail: bool = False, *, _actor) -> AsyncIterator[str]:
         log("stop")
 
 
-@hug.stream("/bytes")
+@hug.stream("/frame", format="sse")
+@hug.stream("/bytes", format="ndjson")
 def size(length: int) -> Iterator[str]:
     yield "x" * length
 """
@@ -105,15 +108,13 @@ class Streams(unittest.TestCase):
         return self.enterContext(server(self.root, "events.py", dev=True))
 
     @contextmanager
-    def stream(self, host, path, timeout=5):
+    def stream(self, host, path, timeout=5, *, media="application/x-ndjson"):
         conn = HTTPConnection(host, timeout=timeout)
         try:
             conn.request("GET", path, headers={"Authorization": "test a"})
             with conn.getresponse() as response:
                 self.assertEqual(response.status, 200)
-                self.assertEqual(
-                    response.headers.get_content_type(), "application/x-ndjson"
-                )
+                self.assertEqual(response.headers.get_content_type(), media)
                 yield response
         finally:
             conn.close()
@@ -314,6 +315,54 @@ async def cleanup(*, _value) -> AsyncIterator[int]:
     def test_late_error_interrupts_body(self):
         with self.stream(self.start(), "/live?fail=true") as response:
             self.assertEqual(response.readline(), b'"Ada"\n')
+            (self.root / "release").touch()
+            with self.assertRaises(IncompleteRead) as raised:
+                response.read()
+            self.assertEqual(raised.exception.partial, b"")
+        self.assert_closed()
+
+    def test_sse_projection_and_denial(self):
+        host = self.start()
+        self.assertEqual(api_request(host, "/feed?_actor=Lin")[0], 400)
+        self.assertEqual(self.log(), [])
+        self.assertEqual(api_request(host, "/feed")[0], 403)
+        self.assertEqual(self.log(), ["check"])
+        for mode, status in [("deny", 403), ("fail", 500)]:
+            code, body = api_request(host, f"/feed?mode={mode}", Authorization="test a")
+            self.assertEqual(code, status)
+            self.assertNotIn(b"sensitive", body)
+        with self.stream(host, "/feed", media="text/event-stream") as response:
+            self.assertEqual(response.read(), b'data: {"owner":"Ada"}\n\n')
+        self.assertEqual(
+            self.log(), ["check"] + ["check", "open", "start", "stop", "close"] * 3
+        )
+
+    def test_sse_limit_includes_framing(self):
+        host = self.start()
+        length = 65536 - len(b'data: ""\n\n')
+        with self.stream(
+            host, f"/frame?length={length}", media="text/event-stream"
+        ) as response:
+            self.assertEqual(response.read(), b'data: "' + b"x" * length + b'"\n\n')
+        status, body = api_request(host, f"/frame?length={length + 1}")
+        self.assertEqual(status, 500)
+        self.assertNotIn(b"x" * 100, body)
+
+    def test_sse_disconnect_cancels_async_generator(self):
+        with self.stream(
+            self.start(), "/messages", media="text/event-stream"
+        ) as response:
+            self.assertEqual(response.readline(), b'data: "Ada"\n')
+            self.assertEqual(response.readline(), b"\n")
+            self.assertEqual(self.log(), ["check", "open", "start"])
+        self.assert_closed()
+
+    def test_sse_late_error_interrupts_after_complete_event(self):
+        with self.stream(
+            self.start(), "/messages?fail=true", media="text/event-stream"
+        ) as response:
+            self.assertEqual(response.readline(), b'data: "Ada"\n')
+            self.assertEqual(response.readline(), b"\n")
             (self.root / "release").touch()
             with self.assertRaises(IncompleteRead) as raised:
                 response.read()
