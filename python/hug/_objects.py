@@ -220,7 +220,14 @@ def _consequential(module, name, receiver):
         return True
     if module == "builtins" and name in ("getattr", "hasattr"):
         return True
-    network = (
+    # Check both the import path and a receiver's defining class. Creating
+    # a pool and starting work through a retained pool need separate consent.
+    guarded_modules = (
+        "multiprocessing",
+        "concurrent.futures.process",
+        "pty",
+        "profile",
+        "cProfile",
         "socket",
         "_socket",
         "http.client",
@@ -236,11 +243,12 @@ def _consequential(module, name, receiver):
         for base in type.__dict__["__mro__"].__get__(type(receiver)):
             owner = type.__dict__["__module__"].__get__(base)
             if type(owner) is str and any(
-                owner == root or owner.startswith(root + ".") for root in network
+                owner == root or owner.startswith(root + ".")
+                for root in guarded_modules
             ):
                 return True
     if module and any(
-        module == root or module.startswith(root + ".") for root in network
+        module == root or module.startswith(root + ".") for root in guarded_modules
     ):
         return True
     if module == "tempfile" and name in (
@@ -259,7 +267,24 @@ def _consequential(module, name, receiver):
         ("exec", "spawn", "posix_spawn", "fork", "startfile")
     ):
         return True
-    if module == "os" and name in ("replace", "kill", "chdir", "putenv"):
+    if module in ("os", "posix", "nt") and name in (
+        "replace",
+        "kill",
+        "killpg",
+        "chdir",
+        "putenv",
+        "unsetenv",
+    ):
+        return True
+    if module == "concurrent.futures" and name == "ProcessPoolExecutor":
+        return True
+    if name in (
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "run_in_executor",
+    ):
         return True
     if name == "replace" and receiver is not None:
         from pathlib import Path

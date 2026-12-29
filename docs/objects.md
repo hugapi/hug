@@ -263,9 +263,10 @@ when available. Check dependencies, paths and values before sharing it.
 External resources, time and randomness can change a result. Some calls
 include a stop before a potentially consequential operation. Remove that
 stop only after reviewing the destination and effects. For example,
-starting a process with `os.spawnv` or executing a file with
-`runpy.run_path` requires fresh approval on each call. The export stops
-before repeating either action. This check covers known operations.
+launching a process with `os.spawnv`, `pty.spawn` or
+`asyncio.create_subprocess_exec`, or executing a file with
+`runpy.run_path`, requires fresh approval on each call. The export stops
+before repeating such an action. This check covers known operations.
 Other calls can have effects too. Never put secrets in a recorded workflow.
 
 ## Own the next version

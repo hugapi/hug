@@ -156,11 +156,35 @@ class ReviewTests(unittest.TestCase):
             ("posix", "execve posix_spawn fork"),
             ("nt", "startfile spawnve"),
             ("runpy", "run_path run_module"),
+            ("pty", "spawn"),
+            ("asyncio", "create_subprocess_exec create_subprocess_shell"),
+            ("asyncio.subprocess", "create_subprocess_shell"),
+            ("multiprocessing", "Process Pool"),
+            ("concurrent.futures", "ProcessPoolExecutor"),
+            ("concurrent.futures.process", "ProcessPoolExecutor"),
+            ("os", "killpg"),
+            ("posix", "kill killpg replace chdir putenv"),
+            ("nt", "kill replace chdir putenv"),
+            ("cProfile", "runctx"),
+            ("profile", "runctx"),
         ):
             for name in names.split():
                 with self.subTest(module=module, name=name):
                     self.assertTrue(_consequential(module, name, None))
         self.assertFalse(_consequential("os.path", "split", None))
+
+    def test_process_factory_and_receiver_do_not_grant_session_approval(self):
+        import multiprocessing
+
+        # Construct a dormant process only. The action must stop before dispatch.
+        process = multiprocessing.Process()
+        self.assertTrue(_consequential(None, "start", process))
+        self.assertFalse(_consequential(None, "start", "ordinary value"))
+        with patch("pty.spawn") as spawn:
+            with self.assertRaises(OneTimeRequired):
+                self.session.call("pty", "spawn", [["fixture"]], {}, approval="session")
+            spawn.assert_not_called()
+        self.assertEqual(self.session.history(), [])
 
     def test_script_replay_stops_before_loading_file(self):
         s = self.session

@@ -16,8 +16,12 @@ hug web stdlib
 Search for **math**, select **sqrt**, enter **144** and choose **Run**.
 You should see **12.0**. Try **-1** to see a domain error, then change
 it to **81** and run again. Go back and try **statistics.mean** with
-`[10, 20, 30]`. The result is **20**. In a terminal use **f** to filter,
-**Enter** to open or edit, **r** to review a call and **b** to go back.
+`[10, 20, 30]`. The result is **20**. In the terminal, type to filter the list.
+Use **Enter** to open or edit and **Esc** to clear a filter or go back.
+On a reviewed standard-library form, **r** runs the call immediately.
+For installed packages, **Remember for this session** starts checked.
+Press Space to approve only once before typing **yes**. See the
+[terminal controls](docs/terminal-explorer.md) for shortcuts and approval scope.
 
 Hug lists the modules for the selected interpreter. Browsing reads
 declarations. Run imports Python and executes the selected operation.
