@@ -1,5 +1,13 @@
 # Implementation status
 
+**28 December 2026 · [Float example guidance](docs/fixtures.md#when-a-whole-number-should-be-a-float).**
+Saved example checks and interface plans flag explicit integers passed
+to float parameters. Direct Python still receives the original literal.
+With inline and adjacent annotations, an installed type-sensitive test
+failed only the Python adapter for `10`. Writing `10.0` passed Python,
+CLI, in-memory HTTP, TUI, Flutter and MCP. Flutter web requires loopback
+and was excluded from this offline run.
+
 **28 December 2026 · [Local object sessions](docs/objects.md).**
 The development branch adds reviewed constructors, retained results,
 method calls, bounded previews, explicit conversions and Python export.

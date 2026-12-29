@@ -27,13 +27,16 @@ def prepare(path, name, cli, selection):
     fields = description["fields"]
     cases = []
     origins = []
+    named = {}
     for example in catalog:
         if (
             example["source"] not in ("decorator", "companion")
             or example["expectation"]["kind"] != "returns"
         ):
             continue
-        case = fixtures._expand_example(example, fields, adapters)
+        case, named[len(cases) + 1] = fixtures._expand_example(
+            example, fields, adapters
+        )
         fixtures._validate_inputs(case, fields)
         cases.append(case)
         origins.append(example["source"])
@@ -56,7 +59,7 @@ def prepare(path, name, cli, selection):
         stub,
         fixture,
         b"examples\0" + selection.encode(),
-        set(range(1, len(cases) + 1)),
+        named,
         companion,
     )
 

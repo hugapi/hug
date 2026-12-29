@@ -355,6 +355,76 @@ def quote(weight=7, international=True):
         self.command("run", "quote", "--help", machine=False)
         self.assertIn("Example at line", self.stderr)
 
+    def test_integer_literal_guidance_keeps_direct_python_semantics(self):
+        args = ("test", "quote", "--interfaces", "--examples", "python,cli,http")
+        sensitive = QUOTE.replace("45.0", "1.0").replace(
+            "weight * (4.50 if international else 1.25)",
+            "1.0 if type(weight) is float else 2.0",
+        )
+        for adjacent in (True, False):
+            source = sensitive
+            if not adjacent:
+                self.stub.unlink()
+                source = source.replace(
+                    "weight, international=False",
+                    "weight: float, international: bool=False",
+                )
+            self.source.write_text(source)
+            check = self.command("check", "file.py", "--examples", "--strict")
+            (note,) = check["diagnostics"]
+            self.assertEqual(
+                (note["code"], note["severity"]), ("HUG-EXAMPLE-004", "note")
+            )
+            self.assertIn("weight", note["reason"])
+            self.assertIn("10.0", note["correction"])
+            plan = self.command(*args, "--plan")
+            (guidance,) = plan["notes"]
+            self.assertEqual((guidance["case"], guidance["parameter"]), (1, 1))
+            self.assertIn("10.0", guidance["message"])
+            self.assertNotIn("weight", str(plan))
+            self.assertFalse((self.root / "imported").exists())
+            report = self.command(*args, status=1)
+            self.assertEqual(report["notes"], plan["notes"])
+            self.assertEqual(
+                {row["adapter"]: row["status"] for row in report["checks"]},
+                {"python": "failed", "cli": "passed", "http": "passed"},
+            )
+            self.assertIn("10.0", self.command(*args, machine=False, status=1))
+            self.source.write_text(source.replace("weight=10,", "weight=10.0,"))
+            self.assertNotIn("notes", self.command(*args, "--plan"))
+            self.assertEqual(self.command(*args)["counts"], {"passed": 3})
+            self.assertEqual(
+                self.command("check", "file.py", "--examples")["diagnostics"], []
+            )
+
+    def test_boolean_is_not_an_integer_example_and_defaults_stay_omitted(self):
+        args = ("test", "quote", "--interfaces", "--examples", "all", "--plan")
+        self.source.write_text(QUOTE.replace("weight=10", "weight=True"))
+        self.assertNotIn("notes", self.command(*args, status=2))
+        check = self.command("check", "file.py", "--examples", "--strict", status=1)
+        self.assertEqual([d["code"] for d in check["diagnostics"]], ["HUG-EXAMPLE-001"])
+        self.stub.unlink()
+        self.source.write_text(
+            QUOTE.replace("weight=10, ", "").replace(
+                "weight, international=False",
+                "weight: float=10, international: bool=False",
+            )
+        )
+        self.assertNotIn("notes", self.command(*args))
+        self.assertFalse((self.root / "imported").exists())
+
+    @unittest.skipUnless(ALL, "requires Flutter, terminal and MCP adapters")
+    def test_explicit_float_reaches_all_seven_adapters(self):
+        self.source.write_text(
+            QUOTE.replace("weight=10,", "weight=10.0,").replace(
+                "weight * (4.50 if international else 1.25)",
+                "45.0 if type(weight) is float else 0.0",
+            )
+        )
+        report = self.command("test", "quote", "--interfaces", "--examples", "all")
+        self.assertNotIn("notes", report)
+        self.assertEqual(report["counts"], {"passed": 7})
+
     def test_valid_invalid_and_restored(self):
         static, review = self.inspect()
         form = self.command("inspect", "quote", "--form-examples")

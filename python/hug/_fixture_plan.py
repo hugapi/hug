@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from ._fixture_files import FileFixtureError
+from ._fixture_report import EVIDENCE, binding_notes
 from ._fixtures import _ADAPTERS, _SESSIONS, prepared
 from ._worker import _handshake
 
@@ -65,13 +66,13 @@ def show(fixture, named, selected, presentation, revision):
             for index, case in enumerate(fixture["cases"], 1)
         ],
     }
+    if notes := binding_notes(named):
+        report["notes"] = notes
     if "origins" in fixture:
         report["excluded"] = fixture["excluded"]
         for case, origin in zip(report["cases"], fixture["origins"]):
             case["source"] = origin
     if selected.intersection(_SESSIONS) or "origins" in fixture:
-        from ._fixture_report import EVIDENCE
-
         report["evidence"] = {
             key: EVIDENCE[key] for key in _ADAPTERS if key in selected
         }

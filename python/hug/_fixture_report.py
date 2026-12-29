@@ -20,11 +20,35 @@ EVIDENCE = {
 }
 
 
+def binding_notes(named):
+    return [
+        {
+            "case": index,
+            "parameter": position,
+            "message": (
+                "Direct Python calls preserve this int. Typed adapters bind a float. "
+                "Use a float literal such as 10.0 if you want float behavior across interfaces."
+            ),
+        }
+        for index, positions in named.items()
+        for position in positions
+    ]
+
+
 class Report:
     def __init__(self, machine):
         self.machine = machine
         self.rows = []
         self.excluded = None
+        self.notes = []
+
+    def binding_notes(self, named):
+        self.notes = binding_notes(named)
+        if not self.machine:
+            for note in self.notes:
+                print(
+                    f"case {note['case']} parameter {note['parameter']}: {note['message']}"
+                )
 
     def record(self, index, adapter, status, reason=""):
         row = {
@@ -61,6 +85,7 @@ class Report:
                         "status": status,
                         "counts": counts,
                         "checks": self.rows,
+                        **({"notes": self.notes} if self.notes else {}),
                         **(
                             {"excluded": self.excluded}
                             if self.excluded is not None

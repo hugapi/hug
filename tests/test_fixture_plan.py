@@ -58,6 +58,14 @@ class FixturePlan(unittest.TestCase):
     def test_quotes_match_the_selected_checks_and_do_not_print_values(self):
         shutil.copytree(EXAMPLES / "quotes", self.root, dirs_exist_ok=True)
         report = self.invoke("file.py:quote_shipping")
+        notes = report.pop("notes")
+        self.assertEqual(
+            [(note["case"], note["parameter"]) for note in notes],
+            [(1, 1), (2, 1), (3, 1)],
+        )
+        self.assertTrue(all("10.0" in note["message"] for note in notes))
+        self.assertNotIn("weight", str(notes))
+        self.assertNotIn("Domestic", str(notes))
         self.assertRegex(report.pop("revision"), r"^[0-9a-f]{64}$")
         self.assertEqual(
             report,
@@ -130,12 +138,15 @@ class FixturePlan(unittest.TestCase):
         companion = self.root / "file.quote.examples.json"
         case = {
             "id": "CANARY",
-            "inputs": {"weight": 10},
+            "inputs": {"weight": 1734},
             "expectation": {"kind": "returns", "value": 12.5},
         }
         companion.write_text(json.dumps({"version": 1, "cases": [case]}))
         report = self.invoke()
         self.assertEqual(report["cases"][0]["adapters"], ["python", "http"])
+        (note,) = report["notes"]
+        self.assertEqual((note["case"], note["parameter"]), (1, 1))
+        self.assertNotIn("1734", str(note))
         companion.write_bytes(companion.read_bytes() + b"\n")
         self.assertNotEqual(report["revision"], self.invoke()["revision"])
         self.source.write_text(

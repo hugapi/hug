@@ -69,7 +69,7 @@ def _read(raw):
 
 
 def _prepare(cases, cli, path, source, name, stub=None):
-    named = set()
+    named = {}
     description = companion = suite = None
     previous = []
     for index, case in enumerate(cases, 1):
@@ -87,19 +87,19 @@ def _prepare(cases, cli, path, source, name, stub=None):
                 fields = suite["fields"]
                 validate(case, suite, previous)
                 previous.append(case)
-                case = cases[index - 1] = _wire(
+                case, named[index] = _wire(
                     fields,
                     case["inputs"],
                     case["expect"],
                     case["adapters"],
                 )
-                named.add(index)
+                cases[index - 1] = case
             elif selected:
                 if description is None:
                     description, companion = _examples(cli, path, source, name, stub)
                 fields = description["fields"]
-                case = cases[index - 1] = _expand(case, description)
-                named.add(index)
+                case, named[index] = _expand(case, description)
+                cases[index - 1] = case
             _validate_inputs(case, fields, inline=inline)
         except UnsupportedFixture as error:
             raise UnsupportedFixture(f"case {index}: {error}") from None
@@ -262,7 +262,15 @@ def _wire(fields, inputs, expected, adapters):
             }
         else:
             expanded[adapter] = inputs
-    return expanded
+    # Use the resolved signature and original literal kinds before wire
+    # conversion. Only ordinals leave this scope, never names or values.
+    integer_inputs = [
+        position
+        for position, field in enumerate(fields, 1)
+        if field["type"] in ("float", "float | None")
+        and type(inputs.get(field["name"])) is int
+    ]
+    return expanded, integer_inputs
 
 
 def _public_path(name):
@@ -635,7 +643,7 @@ def prepared(path, name, cli):
     stub = _adjacent_stub(path)
     page = fixture["version"] == 2
     if page:
-        named, companion = set(), None
+        named, companion = {}, None
     else:
         named, companion = _prepare(fixture["cases"], cli, path, source, name, stub)
     return _snapshot(path, name, cli, source, stub, fixture, raw, named, companion)
@@ -725,6 +733,7 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
 def _execute(path, name, cli, report, snapshot, metadata, *, options=""):
     fixture, source, named, selected, presentation, stub, revision = snapshot
     machine = report.machine
+    report.binding_notes(named)
     checks = []
     direct = "origins" in fixture
     if not direct:

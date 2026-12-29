@@ -65,6 +65,22 @@ explicitly for rendered HTML. A missing adapter blocks the entire run.
 A matching adjacent stub can supply simple missing input annotations.
 For individual case selection and revision-bound replay, use a fixture.
 
+### When a whole number should be a float
+
+For `def quote(weight: float)`, the example `@hug.example(weight=10)`
+passes an `int` to direct Python calls, including `hug test --example` and
+the suite's Python check. Typed adapters such as the CLI bind a `float`.
+A handler that checks `type(weight)` can therefore give different answers.
+Write `@hug.example(weight=10.0)` (or `"weight": 10.0` in companion JSON)
+if every adapter should receive a float. Review the plan again after editing.
+
+`hug check --examples file.py` identifies the parameter in a return
+assertion. Interface plans and reports use one-based case and parameter
+numbers in `notes` to keep names and values private. These notes leave
+strict checks and pass counts unchanged. Hug never rewrites the literal
+or supplies an omitted default. A boolean such as `True` remains invalid
+for a float input.
+
 ## Run one reviewed check
 
 In `examples/quotes`, run `hug test quote_shipping --interfaces --plan`.

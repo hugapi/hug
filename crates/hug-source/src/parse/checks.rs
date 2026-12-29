@@ -110,6 +110,18 @@ impl<'a> Checks<'a> {
 
     fn companion(&mut self, target: &crate::Symbol, range: TextRange) {
         let issues = match crate::read_examples(target) {
+            Ok(catalog) if catalog.issues.is_empty() => {
+                // Keep guidance separate from blocking issues and strict failures.
+                for case in catalog.cases {
+                    let example = &case.example;
+                    if matches!(example.source, "decorator" | "companion")
+                        && matches!(example.expectation, crate::ExampleExpectation::Returns(_))
+                    {
+                        self.binding_notes(target, range, example);
+                    }
+                }
+                return;
+            }
             Ok(catalog) => catalog.issues,
             Err(issue) => vec![issue],
         };
@@ -128,6 +140,36 @@ impl<'a> Checks<'a> {
                 format!("Cannot reuse examples from {}.", file.display())
             };
             self.report("HUG-EXAMPLE-003", "error", range, None, reason, correction);
+        }
+    }
+
+    fn binding_notes(
+        &mut self,
+        target: &crate::Symbol,
+        range: TextRange,
+        example: &crate::Example,
+    ) {
+        for field in &target.fields {
+            if matches!(field.annotation.as_deref(), Some("float" | "float | None"))
+                && matches!(
+                    example.inputs.get(&field.name),
+                    Some(crate::ExampleValue::Int(_))
+                )
+            {
+                let origin = if example.source == "companion" {
+                    "Companion example".to_string()
+                } else {
+                    format!("Example at line {}", example.line)
+                };
+                self.report(
+                    "HUG-EXAMPLE-004",
+                    "note",
+                    range,
+                    None,
+                    format!("{origin} for {}.{} passes an int to direct Python calls. Typed adapters bind a float.", target.name, field.name),
+                    "Use a float literal such as 10.0 if you want float behavior across interfaces.",
+                );
+            }
         }
     }
 
