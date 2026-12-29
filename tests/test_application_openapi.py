@@ -268,3 +268,47 @@ class ApplicationOpenAPI(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Duplicate operation ID"):
             hug.openapi(app)
+
+
+class BodyRecords(unittest.TestCase):
+    def test_bare_dataclass_and_list_share_the_named_binder(self):
+        @dataclass
+        class Stock:
+            count: int
+            _private: int = 3
+
+        app = hug.Group()
+        seen = []
+
+        @app.put("/items/{sku}", inputs={"item": ("body", ""), "dry": ("query", "dry")})
+        def update(sku: int, item: Stock, dry: bool = False) -> Stock:
+            seen.append((sku, item, dry))
+            return item
+
+        @app.post("/batch", inputs={"items": ("body", "")})
+        def batch(items: list[Stock]) -> list[Stock]:
+            return items
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.put("/items/2?dry=true", json={"count": 4}).json(), {"count": 4}
+            )
+            for invalid in (
+                {"count": "four"},
+                {"count": 4, "_private": 1},
+                {"item": {"count": 3}},
+                [],
+                None,
+            ):
+                self.assertEqual(client.put("/items/2", json=invalid).status_code, 400)
+            self.assertEqual(seen, [(2, Stock(4), True)])
+            self.assertEqual(
+                client.post("/batch", json=[{"count": 2}]).json(), [{"count": 2}]
+            )
+            doc = client.get("/openapi.json").json()
+            request = doc["paths"]["/items/{sku}"]["put"]["requestBody"]
+            self.assertEqual(
+                list(request["content"]["application/json"]["schema"]["properties"]),
+                ["count"],
+            )
+            self.assertNotIn("_private", json.dumps(doc))

@@ -1224,7 +1224,7 @@ def _handler(
     page = binding and binding.kind == "page" and not binding.template
     bound = bind(handler, roots, blocking, asynchronous, await_result, page=page)
     if binding and binding.inputs:
-        unknown = set(binding.inputs) - {field[0] for field in fields}
+        unknown = set(binding.inputs) - {field[0].partition(".")[0] for field in fields}
         if unknown:
             raise ValueError(f"Unknown HTTP input {min(unknown)}")
         bound.__hug_http_inputs__ = dict(binding.inputs)
@@ -1271,9 +1271,9 @@ def _adapter(
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         location = binding.inputs.get(field[0]) if binding else None
-        if location == ("body", "") and field[1] not in ("model", "models"):
+        if location == ("body", "") and field[1] not in ("model", "models", "records"):
             raise ValueError(
-                f"{field[0]}: use a Pydantic model or list of models for the whole JSON body"
+                f"{field[0]}: use a record or list of records for the whole JSON body"
             )
         if field[1] in ("model", "models") and (
             not binding

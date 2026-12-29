@@ -36,10 +36,19 @@ impl App {
         let mut seen = BTreeSet::new();
         for (name, (source, wire)) in declared {
             if source == "body" {
+                // Dataclass plans expand public properties to dotted names.
+                // The existing JSON binder consumes the nested object once.
+                let record = self.plan.fields.iter().any(|field| {
+                    field
+                        .name
+                        .split_once('.')
+                        .is_some_and(|(root, _)| root == name)
+                        || (field.name == name && matches!(field.kind, Kind::Records(_)))
+                });
                 if !matches!(kind, "post" | "put" | "patch")
                     || !wire.is_empty()
                     || captures.contains(&name.as_str())
-                    || !self.operands.contains_key(&name)
+                    || !(record || self.operands.contains_key(&name))
                     || self.http_inputs.body.is_some()
                 {
                     return Err(PlanError::new_err(format!(
@@ -108,6 +117,10 @@ impl App {
         if let Some(body) = &self.http_inputs.body {
             for field in &self.plan.fields {
                 if field.name != *body
+                    && !field
+                        .name
+                        .split_once('.')
+                        .is_some_and(|(root, _)| root == body)
                     && !captures.contains(&field.name.as_str())
                     && !self.http_inputs.fields.contains_key(&field.name)
                 {
