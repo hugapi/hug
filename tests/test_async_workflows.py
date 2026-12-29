@@ -70,6 +70,34 @@ assert menu(word="tea") == "TEA"
             timeout=15,
         )
 
+    def test_running_loop_refused_before_creating_a_coroutine(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                """import asyncio, runpy
+from unittest.mock import patch
+menu = runpy.run_path("drinks.py")["menu"]
+
+async def check():
+    with patch("asyncio.sleep") as sleep:
+        try:
+            menu()
+        except RuntimeError as exc:
+            assert "asyncio.to_thread" in str(exc)
+        else:
+            raise AssertionError("expected loop guidance")
+        sleep.assert_not_called()
+    assert await asyncio.to_thread(menu, word="tea") == "TEA"
+
+asyncio.run(check())
+""",
+            ],
+            check=True,
+            timeout=15,
+        )
+
     @unittest.skipUnless(ALL, "requires Flutter, terminal and MCP adapters")
     def test_saved_example_across_adapters(self):
         report = subprocess.run(

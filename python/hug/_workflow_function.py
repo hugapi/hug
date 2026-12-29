@@ -43,6 +43,7 @@ def _literals(node, path):
 def _plan(source):
     names, assignments, inputs = set(), [], {}
     aliases = {}
+    runner = None
     for stmt in ast.parse(source).body:
         if isinstance(stmt, ast.Import) and not assignments:
             for alias in stmt.names:
@@ -68,6 +69,7 @@ def _plan(source):
             and len(call.args) == 1
             and isinstance(call.args[0], ast.Call)
         ):
+            runner = call.func.value.id
             call = call.args[0]
         operation = ast.unparse(call.func)
         root, dot, path = operation.partition(".")
@@ -87,13 +89,13 @@ def _plan(source):
                 )
     if not assignments:
         raise ValueError("Run a call first, then choose Save as function.")
-    return names, assignments, inputs
+    return names, assignments, inputs, runner
 
 
 def draft(source, message):
     """Only accept source freshly rendered by ObjectSession, never client Python."""
     revision = hashlib.sha256(source.encode()).hexdigest()
-    names, assignments, inputs = _plan(source)
+    names, assignments, inputs, runner = _plan(source)
     labels = [stmt.targets[0].id for stmt in assignments]
     if message["op"] == "function_options":
         return {
@@ -166,10 +168,20 @@ def draft(source, message):
         signature = "\n    " + ",\n    ".join(params) + ",\n"
     returns = f" -> {annotation}" if annotation else ""
     body = "\n".join(lines[split + 1 :]).rstrip()
+    if runner or projection == "image":
+        header.append("import builtins as _builtins")
+    if runner:
+        # Check before any recorded step creates an awaitable or changes state.
+        body = (
+            f"try:\n    {runner}.get_running_loop()\n"
+            "except _builtins.RuntimeError:\n    pass\n"
+            "else:\n"
+            '    raise _builtins.RuntimeError("Use asyncio.to_thread from a running event loop.")\n'
+            + body
+        )
     if projection == "image":
         # Public JSON arrays compare to Python lists in a seven-adapter fixture.
         # A grayscale pixel remains an integer. An empty image has no sample.
-        header.append("import builtins as _builtins")
         body += (
             f"\n_pixel = {result}.getpixel((0, 0)) if {result}.width and {result}.height else None"
             "\nif _builtins.type(_pixel) is _builtins.tuple:"

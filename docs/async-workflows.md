@@ -41,7 +41,7 @@ steps during the test. These checks do not open graphical windows.
 
 The saved `menu` is synchronous. It calls `asyncio.run` to complete the
 sleep step. Calling it on a thread already running an event loop raises
-`RuntimeError` and can leave an unawaited coroutine warning. Even
+`RuntimeError` before any recorded step starts. Even
 `await menu()` calls it on that thread first. In an async function or
 notebook with a running loop, use a worker thread for this example.
 
