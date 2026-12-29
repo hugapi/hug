@@ -1242,9 +1242,10 @@ def _select(target, action, name):
             )
         return [(item.function, item) for item in entries]
 
-    from ._surfaces import reserved, scan
+    from ._local import raw
+    from ._surfaces import reconcile, reserved, scan
 
-    function = vars(target).get(name)
+    function = raw(vars(target).get(name))
     if action != "test" and (reserved(target, function) or name.startswith("_")):
         raise ValueError(
             f"{name}: choose a public function, not a provider or callback."
@@ -1263,7 +1264,8 @@ def _select(target, action, name):
         )
     if action != "test":
         source = scan(Path(target.__file__))
-        if source.blocked.get(name) == "provider or callback":
+        reconcile(target, function, source.reviews.get(name))
+        if source.blocked.get(name) in ("provider or callback", "injection loader"):
             raise ValueError(f"{name}: choose a public operation, not a callback.")
     return [(function, None)]
 
@@ -1413,6 +1415,18 @@ def _handler(
     from ._providers import plan as provider_plan
 
     function = raw(function)
+    if getattr(function, "__hug_inject__", None):
+        from ._composition import Plan
+
+        composition = Plan(function)
+        if binding and binding.kind in ("page", "stream"):
+            raise ValueError("Compose eager operations only.")
+        if signature.parameters.keys() != composition.fields.keys():
+            raise ValueError("Composition inputs changed. Review the loader declarations.")
+        def composed(**kwargs):
+            return composition.invoke(kwargs)
+    else:
+        composed = function
     status_field = False
     if getattr(binding, "raise_on_invalid", False) and (
         not getattr(await_result, "raise_validation", False) or binding.provide
@@ -1595,12 +1609,17 @@ def _handler(
         action,
         binding,
         await_result,
+        execute=composed,
         codec_context=request_context,
         status_field=status_field,
         scoped=bool(asynchronous),
         local_form=local_form,
         destinations=destinations,
     )
+    if composed is not function:
+        if not isinstance(fields, InputFields):
+            fields = InputFields(fields, {})
+        fields.groups = composition.groups
     if binding and binding.http:
         from ._registry import _RouteError
 
@@ -1671,12 +1690,14 @@ def _adapter(
     binding,
     await_result,
     *,
+    execute=None,
     scoped=False,
     codec_context=None,
     status_field=False,
     destinations=(),
     local_form=False,
 ):
+    execute = execute or function
     if (
         binding
         and binding.kind == "post"
@@ -1835,7 +1856,7 @@ def _adapter(
 
     def call(**kwargs):
         args, named = arguments(kwargs)
-        return function(*args, **named)
+        return execute(*args, **named)
 
     if binding and binding.kind == "page":
         if result_bounds(signature.return_annotation):
@@ -1962,7 +1983,7 @@ def _adapter(
         async def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                value = await function(*args, **named)
+                value = await execute(*args, **named)
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:
@@ -1975,7 +1996,7 @@ def _adapter(
         def invoke(**kwargs):
             args, named = arguments(kwargs)
             try:
-                value = await_result(function(*args, **named))
+                value = await_result(execute(*args, **named))
             except Redirect as redirect:
                 return moved(redirect)
             except Duplicate as error:

@@ -2,6 +2,7 @@
 
 import ast
 import inspect
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,7 @@ class Plan:
     incomplete: bool
     exports: list[str] | None
     composed: bool
+    reviews: dict
     narrowed: bool = False
 
     def require_entries(self):
@@ -60,6 +62,8 @@ class Plan:
         )
         for e in self.entries:
             print(f"  {e.kind} {e.name} <- {self.path.name}:{e.source} (line {e.line})")
+            if review := self.reviews.get(e.source):
+                print("    " + describe_composition(review))
         for name, reason in self.excluded.items():
             print(f"  excluded {name} — {reason}")
         if self.composed and self.surface in ("serve", "run"):
@@ -111,6 +115,7 @@ class Source:
     incomplete: bool
     composed: bool
     groups: dict
+    reviews: dict
     managed: frozenset = frozenset()
 
 
@@ -229,6 +234,12 @@ def scan(path, *, tree=None, imported=None):
             incomplete = True
 
     _callbacks(tree, functions, blocked, aliases)
+    reviews = {}
+    if any(isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.inject"
+           for f in functions.values() for d in f.decorator_list):
+        from . import _native
+        reviews = json.loads(_native.composition_review(path, path.read_text(encoding="utf-8")))
+        incomplete |= any(c["unresolved"] for c in reviews.values())
 
     declarations = [
         (name, d) for name, node in functions.items() for d in node.decorator_list
@@ -256,6 +267,8 @@ def scan(path, *, tree=None, imported=None):
             continue
         if qualified == "hug.effect":
             blocked[name] = "managed operation"
+            continue
+        if qualified == "hug.inject" or qualified == "hug.local" and name in reviews:
             continue
         if qualified == "hug.local":
             blocked[name] = "managed local call"
@@ -429,6 +442,7 @@ def scan(path, *, tree=None, imported=None):
         incomplete,
         composed,
         grouped,
+        reviews,
         frozenset(managed),
     )
 
@@ -500,7 +514,9 @@ def _callbacks(tree, functions, blocked, aliases):
         ):
             protect(call.args[0], managed=qualified == "hug.handle")
         for kw in call.keywords:
-            if qualified in components and (
+            if qualified == "hug.inject":
+                protect(kw.value, "injection loader")
+            elif qualified in components and (
                 kw.arg == components[qualified]
                 or (qualified == "hug.refresh" and kw.arg == "after")
             ):
@@ -588,7 +604,38 @@ def select(source, surface, explicit=False):
         source.incomplete,
         source.exports,
         source.composed,
+        source.reviews,
     )
+
+
+def describe_composition(review):
+    return (f"Python {review['python_signature']} (local={review['local']}) "
+            f"Hug {review['hug_signature']} " + ", ".join(review["dependencies"])
+            + (" — " + review["unresolved"] if review["unresolved"] else ""))
+
+
+def reconcile(module, fn, review):
+    from ._composition import Plan
+    from ._local import raw
+
+    if not review and not getattr(fn, "__hug_inject__", None):
+        return
+    if not review or review["unresolved"] or not getattr(fn, "__hug_inject__", None):
+        raise ValueError(f"{fn.__name__}: use literal @hug.inject bindings to local loaders.")
+    plan = Plan(fn)
+    fields = [[name, p.default is p.empty] for name, p in plan.fields.items() if not name.startswith("_")]
+    paths = []
+    for step in plan.steps[:-1]:
+        loader = step.function
+        if (vars(module).get(loader.__name__) is not loader
+            or loader.__module__ != module.__name__ or loader.__qualname__ != loader.__name__
+            or reserved(module, loader)):
+            raise ValueError(f"{fn.__name__}: expected the reviewed local loader.")
+        paths.append(" <- ".join("private loader" if part.startswith("_") else part for part in step.path.split(" <- ")))
+    wrapped = vars(module).get(fn.__name__)
+    if (sorted(paths) != sorted(review["dependencies"]) or fields != review["inputs"]
+        or (raw(wrapped) is not wrapped) != review["local"]):
+        raise ValueError(f"{fn.__name__}: composition changed. Review the loader tree and inputs.")
 
 
 def reserved(module, fn):
@@ -762,6 +809,8 @@ def resolve(module, plan, *, defer_command_policy=False):
             raise ValueError(
                 f"{e.source}: expected the reviewed local definition, not a provider, callback or replacement."
             )
+        if not imported:
+            reconcile(module, fn, plan.reviews.get(e.source))
         if plan.mode == "explicit":
             matches = [
                 b

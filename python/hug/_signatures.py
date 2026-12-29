@@ -548,7 +548,14 @@ def operation_signature(sig, entry):
 
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
-    sig, _ = resolve(
+    sig = resolve(
         fn, command_help=getattr(entry, "command_version", None) is not None
-    )
-    return operation_signature(sig, entry)
+    )[0]
+    from ._local import raw
+
+    target = raw(fn)
+    if getattr(target, "__hug_inject__", None):
+        from ._composition import Plan
+
+        sig = Plan(target, sig).signature
+    return sig

@@ -430,6 +430,8 @@ def _register(
             namespace.setdefault("__hug_group_entries__", []).extend(
                 group.__hug_bindings__[-len(entries) :]
             )
+        if (providers or security or include is not None or inputs or callable(output)) and inspect.isfunction(function):
+            function.__hug_protected__ = True
         if checks:
             from ._local import add_checks
 

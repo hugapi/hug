@@ -100,6 +100,14 @@ pub struct DisplayRows {
     pub passive_after: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct Composition {
+    pub local: bool,
+    pub dependencies: Vec<String>,
+    pub hug_signature: String,
+    pub unresolved: Option<String>,
+}
+
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]
 pub struct Symbol {
@@ -118,6 +126,8 @@ pub struct Symbol {
     #[serde(skip)]
     pub docstring: String,
     pub signature: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub composition: Option<Composition>,
     pub evidence: &'static str,
     pub public: bool,
     pub return_type: Option<String>,

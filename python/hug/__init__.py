@@ -38,6 +38,7 @@ from ._components import (
     table,
     text,
 )
+from ._composition import bind, inject
 from ._effects import (
     EffectError,
     effect,
@@ -151,6 +152,8 @@ __all__ = [
     "image",
     "lifespan",
     "link",
+    "bind",
+    "inject",
     "local",
     "mcp",
     "mount",

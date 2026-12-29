@@ -13,7 +13,7 @@ from types import ModuleType
 from . import _native, _worker
 from ._native import project_name as public
 from ._registry import _METHODS, bindings
-from ._surfaces import SURFACES, resolve, scan, select
+from ._surfaces import SURFACES, describe_composition, resolve, scan, select
 
 
 def claim(seen, key, origin):
@@ -289,6 +289,7 @@ class Project:
                     "entries": [
                         dict(
                             asdict(e),
+                            **({"composition": plan.reviews[e.source]} if e.source in plan.reviews else {}),
                             origin=str(Path(e.origin).relative_to(self.root))
                             if e.origin
                             else file,
@@ -324,6 +325,8 @@ class Project:
                     print(
                         f"    {e['kind']} {e['public']} <- {e['origin']}:{e['line']} {e['source']}"
                     )
+                    if "composition" in e:
+                        print("      " + describe_composition(e["composition"]))
                     for alias in e["public_aliases"]:
                         print(f"      alias {alias}")
                 for key, reason in plan["excluded"].items():
