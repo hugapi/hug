@@ -1,7 +1,8 @@
-"""Local worker and management commands."""
+"""Worker and management commands for local queues and named Hug services."""
 
 import argparse
 import json
+import re
 import sys
 import time
 from datetime import UTC, datetime
@@ -62,34 +63,114 @@ def task(args):
     print(json.dumps(future.result()))
 
 
+def _destination(parser):
+    parser.add_argument(
+        "--service",
+        metavar="NAME",
+        action="append",
+        help="Trusted service name from Hug services.toml",
+    )
+    parser.add_argument(
+        "--authorization-stdin",
+        action="store_true",
+        help="Read one Authorization header from a pipe for the named service",
+    )
+
+
+def _options(parser, args):
+    options = parser.parse_args(args)
+    if options.service is not None:
+        if len(options.service) != 1 or not options.service[0].strip():
+            parser.error("Choose one named service")
+        options.service = options.service[0]
+    elif options.authorization_stdin:
+        parser.error("--authorization-stdin requires a named service")
+    return options
+
+
+def _remote(options, operation, argument):
+    import hug
+    from hug.use import ServiceError
+
+    headers = None
+    if options.authorization_stdin:
+        if sys.stdin.isatty():
+            raise ValueError("Pipe one Authorization header without displaying it")
+        value = sys.stdin.buffer.readline(8193).removesuffix(b"\n").removesuffix(b"\r")
+        if (
+            not value.strip()
+            or len(value) > 8192
+            or not all(32 <= b < 127 for b in value)
+        ):
+            raise ValueError("Expected one nonempty ASCII Authorization header")
+        headers = {"Authorization": value.decode("ascii")}
+    try:
+        client = hug.use(options.service, headers=headers)
+        call = getattr(client, operation)
+    except Exception:  # noqa: BLE001 - a backend may include credentials in errors
+        raise ValueError(
+            "Check the named Hug service and its reviewed interface"
+        ) from None
+    try:
+        result = call(argument)
+    except ServiceError as exc:
+        if exc.response.status_code in (401, 403):
+            raise ValueError("Task service denied access") from None
+        raise ValueError("Service error. Check the job before retrying.") from None
+    except Exception:  # noqa: BLE001 - withhold destination data and never retry
+        raise ValueError(
+            "Unknown remote outcome. Inspect the job before retrying."
+        ) from None
+    return result
+
+
+def _remote_job(value):
+    if not value or not re.fullmatch("[a-f0-9]{32}", value):
+        raise ValueError("Supply a full task ID")
+    return value
+
+
 def worker(args):
-    parser = argparse.ArgumentParser(prog="hug worker")
+    parser = argparse.ArgumentParser(prog="hug worker", allow_abbrev=False)
+    _destination(parser)
     parser.add_argument("path", nargs="?")
-    parser.add_argument("--socket", type=Path)
-    parser.add_argument("--job")
+    parser.add_argument(
+        "--socket", type=Path, help="Claim one job through a private execution socket"
+    )
+    parser.add_argument("--job", help="Full ID to claim on a socket or named service")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--lease", type=float, default=30)
-    options = parser.parse_args(args)
-    if options.socket is not None or options.job is not None:
+    options = _options(parser, args)
+    if (
+        options.service is not None
+        or options.socket is not None
+        or options.job is not None
+    ):
         if (
-            not options.socket
-            or not options.job
-            or options.path
+            (options.service is None) == (options.socket is None)
+            or options.path is not None
             or options.workers != 1
             or options.lease != 30
         ):
-            parser.error("Use --socket PATH --job ID for a single remote claim")
-        from hug.use import Socket
+            parser.error(
+                "Use --service NAME or --socket PATH with --job ID for one remote claim"
+            )
+        job = _remote_job(options.job)
+        if options.socket is not None:
+            from hug.use import Socket
 
-        client = Socket(options.socket.resolve())
-        claimed = client.run_job(options.job)
+            claimed = Socket(options.socket.resolve()).run_job(job)
+        else:
+            claimed = _remote(options, "run_job", job)
         if type(claimed) is not bool:
             raise ValueError("Unknown worker outcome. Inspect the job before retrying.")
         print(json.dumps(claimed))
         return
     if not options.path:
-        parser.error("Supply a project path or --socket PATH --job ID")
+        parser.error(
+            "Supply a project path or use --service NAME or --socket PATH with --job ID"
+        )
     queue = project(options.path)
     if not 0.1 <= options.lease <= 86400:
         raise ValueError("Lease must be 0.1 to 86400 seconds")
@@ -110,12 +191,14 @@ def worker(args):
 
 
 def tasks(args):
-    parser = argparse.ArgumentParser(prog="hug tasks")
+    parser = argparse.ArgumentParser(prog="hug tasks", allow_abbrev=False)
+    _destination(parser)
     parser.add_argument(
         "action",
         choices=[
             "list",
             "inspect",
+            "result",
             "logs",
             "cancel",
             "retry",
@@ -129,10 +212,46 @@ def tasks(args):
     )
     parser.add_argument("id", nargs="?")
     parser.add_argument("--ui", action="store_true")
-    parser.add_argument("--project", default=".")
+    parser.add_argument("--project")
     parser.add_argument("--receipt")
-    options = parser.parse_args(args)
-    queue = Queue(Path(options.project) / ".hug-tasks/jobs.sqlite3")
+    options = _options(parser, args)
+    if options.service is not None:
+        if (
+            options.project is not None
+            or options.receipt is not None
+            or options.action == "reconcile"
+        ):
+            parser.error("Project and reconciliation options require a local queue")
+        if options.ui and (options.action != "list" or options.authorization_stdin):
+            parser.error("Use --ui with a configured service and interactive stdin")
+        command = options.action
+        if command != "list":
+            command += " " + _remote_job(options.id)
+        elif options.id is not None:
+            parser.error("List does not take a task ID")
+        while True:
+            text = _remote(options, "dashboard", command)
+            if type(text) is not str:
+                raise ValueError(
+                    "Unexpected dashboard response. Inspect the job before retrying."
+                )
+            print("".join(c if c.isprintable() or c == "\n" else "�" for c in text))
+            if not options.ui or not sys.stdin.isatty():
+                return
+            try:
+                command = (
+                    input("Dashboard command [Enter to refresh, q to quit] > ").strip()
+                    or "list"
+                )
+            except EOFError:
+                return
+            if command in ("q", "quit"):
+                return
+    if options.action == "result":
+        parser.error(
+            "Use --service for a projected result or Future.result() in trusted Python"
+        )
+    queue = Queue(Path(options.project or ".") / ".hug-tasks/jobs.sqlite3")
     if options.ui:
         return dashboard(queue)
     if options.action == "list":

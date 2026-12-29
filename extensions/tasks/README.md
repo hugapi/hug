@@ -213,3 +213,53 @@ grant. The [loopback test](tests/test_sqs.py) rejects the first delete
 request after completion. The redelivery observes the committed result
 without repeating the local write. The emulator models these exchanges
 only. It does not simulate IAM or qualify a shared filesystem.
+
+## Use a named worker service
+
+The worker host owns the handlers, database and schedule. The operator's
+machine only needs Hug, hug-tasks, project activation and a trusted
+`hug.use` service. Supply a client stub next to the services file.
+
+```python
+# worker.pyi
+def run_job(job: str) -> bool: ...
+def dashboard(command: str) -> str: ...
+```
+
+```toml
+# services.toml
+[services.refresh]
+transport = "http"
+url = "https://worker.example.invalid"
+interface = "worker.pyi"
+timeout = 30
+```
+
+Point `HUG_SERVICES` at the file and replace the example URL with the
+trusted host. The [installed service test](tests/test_remote.py) shows
+both operations as ordinary Hug POST handlers. Authenticate the request
+in a provider. Bind the authenticated actor to the correct private queue
+before calling `Controls.run` or `Controls.dashboard`. Never expose the
+local dashboard example's hardcoded operator through a network endpoint.
+The HTTP client checks the destination OpenAPI schema before submission.
+
+```sh
+hug worker --service refresh --job "$id" --authorization-stdin
+hug tasks --service refresh logs "$id" --authorization-stdin
+hug tasks --service refresh result "$id" --authorization-stdin
+```
+
+Pipe one Authorization header value from a trusted source to each command.
+Hug rejects terminal input for that flag. Use a protected transport. The
+header accompanies both contract review and the selected request. No
+HTTP credentials are required for a service with its own identity
+mechanism. In that case `hug tasks --service refresh --ui` accepts
+dashboard commands using full IDs. Result projection and every read or
+control decision belong to the application. Reconciliation stays local.
+
+A claim returning true means the worker ran an attempt. It can still have
+failed. A timeout can follow a successful write. Check `inspect` and
+`logs` before taking another action. The CLI never retries a failed claim
+or switches to a local queue. Remote scheduling does not require sending
+jobs or code to a second database. Each host runs the foreground scheduler
+for its own queue. No distributed clock election is implied.
