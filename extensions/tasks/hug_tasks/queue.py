@@ -289,7 +289,10 @@ class Queue:
         return sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=10)
 
     def _same_store(self, other):
-        return self.path == other.path and self._principal == other._principal
+        return (
+            self._principal == other._principal
+            and self.path.resolve() == other.path.resolve()
+        )
 
     def _check_principal(self, db):
         # Recheck on every connection, in the same transaction as the operation.
@@ -998,9 +1001,16 @@ def submit(fn, /, *args, **kwargs):
                 nested = _children[parent] = ThreadPoolExecutor(4)
             pool = nested
 
-    def drive():
-        # effect_worker runs this driver in its own copy of the caller context.
-        _driver.set(pool)
+    pool.submit(hug.effect_worker(_drive), pool, future)
+    return future
+
+
+def _drive(pool, future, jobs=None):
+    # Each turn runs in a copy of the submitter context, never the context
+    # of the preceding driver on this thread.
+    _driver.set(pool)
+    queue = future.queue
+    if jobs is None:
         # Local driving also owns the prerequisite futures passed by the caller.
         # A targeted remote claim still only handles its explicitly authorized ID.
         jobs = set(future.jobs)
@@ -1010,9 +1020,10 @@ def submit(fn, /, *args, **kwargs):
                 if parent not in jobs:
                     jobs.add(parent)
                     pending.append(parent)
-        while future.status() in ("queued", "running"):
-            if not queue.run_one(jobs):
-                time.sleep(0.05)
-
-    pool.submit(hug.effect_worker(drive))
-    return future
+    while future.status() in ("queued", "running"):
+        if not queue.run_one(jobs):
+            # A continuation can depend on its own submitter returning first.
+            # Give ready siblings a turn instead of holding a slot indefinitely.
+            time.sleep(0.05)
+            pool.submit(hug.effect_worker(_drive), pool, future, jobs)
+            return

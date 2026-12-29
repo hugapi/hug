@@ -600,6 +600,46 @@ class Jobs(unittest.TestCase):
             self.assertEqual(len(rows), 12)
             self.assertTrue(all(row["attempt"] == 1 for row in rows))
 
+    def test_deferred_continuations_yield_to_a_ready_helper(self):
+        from contextlib import chdir
+
+        continuations = []
+
+        @hug.task()
+        def after(value: int):
+            return value + 1
+
+        @hug.task()
+        def helper():
+            return 42
+
+        @hug.workflow()
+        def parent():
+            current = hug.submit(parent, idempotency_key="original")
+            continuations.extend(hug.submit(after, current) for _ in range(4))
+            return hug.submit(helper).result(4)
+
+        with chdir(self.root):
+            original = hug.submit(parent, idempotency_key="original")
+            self.assertEqual(original.result(6), 42)
+            self.assertEqual([job.result(4) for job in continuations], [43] * 4)
+            self.assertEqual(len(original.queue.list()), 6)
+
+    def test_wait_through_alternate_path_detects_self(self):
+        (self.root / "sub").mkdir()
+        other = Queue(self.root / "sub" / ".." / "queue.db")
+
+        @hug.task()
+        def recursive():
+            try:
+                hug_tasks.Future(other, original.id).result(0.5)
+            except ValueError as exc:
+                return str(exc)
+
+        original = self.q.submit(recursive)
+        self.q.drain()
+        self.assertEqual(original.result(0), "Cyclic task wait")
+
     def test_waits_reject_self_and_transitive_future_cycles(self):
         rejected = []
         children = []
@@ -683,6 +723,81 @@ class Jobs(unittest.TestCase):
                 release.set()
                 if children:
                     self.assertEqual(children[0].result(3), 42)
+
+    def test_expired_wait_cannot_block_a_new_wait_before_recovery(self):
+        @hug.task()
+        def abandoned():
+            raise AssertionError("The old worker is gone")
+
+        @hug.task()
+        def observer():
+            try:
+                old.result(0.05)
+            except TimeoutError:
+                return "pending recovery"
+
+        old = self.q.submit(abandoned)
+        current = self.q.submit(observer)
+        row, *_ = self.q.claim({old.id})
+        # Simulate an expired lease with a registered wait that no poller
+        # has cleaned up. Following that stale edge would imply a cycle.
+        with self.q.transaction() as db:
+            db.execute(
+                "insert into waits values(?,?,?,?)",
+                ("stale", old.id, row["owner"], current.id),
+            )
+        self.q.update(row, expires=0)
+        self.assertTrue(self.q.run_one({current.id}))
+        self.assertEqual(current.result(0), "pending recovery")
+        self.assertEqual(old.status(), "running")
+        self.q.drain()
+        self.assertEqual(old.status(), "uncertain")
+
+    def test_pending_wait_stops_on_timeout_or_lease_loss(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def exercise(stop):
+            queue = Queue(self.root / stop)
+            interrupted = []
+
+            @hug.task()
+            def child():
+                return 42
+
+            @hug.task(timeout=0.6 if stop == "timeout" else None)
+            def waiting():
+                try:
+                    return pending.result(5)
+                except CancelledError:
+                    interrupted.append(stop)
+                    raise
+
+            pending = queue.submit(child)
+            parent = queue.submit(waiting)
+            with ThreadPoolExecutor(1) as worker:
+                running = worker.submit(queue.run_one, {parent.id})
+                if stop == "lease":
+                    deadline = time.monotonic() + 3
+                    while time.monotonic() < deadline:
+                        with queue.transaction(read=True) as db:
+                            if db.execute("select 1 from waits").fetchone():
+                                break
+                        time.sleep(0.02)
+                    else:
+                        self.fail("Missing pending wait")
+                    queue.update(queue.get(parent.id), expires=0)
+                self.assertTrue(running.result(3))
+            self.assertEqual(interrupted, [stop])
+            self.assertEqual(pending.status(), "queued")
+            self.assertFalse(queue.run_one({parent.id}))
+            self.assertEqual(
+                parent.status(), "failed" if stop == "timeout" else "uncertain"
+            )
+            with queue.transaction(read=True) as db:
+                self.assertFalse(db.execute("select 1 from waits").fetchone())
+
+        exercise("timeout")
+        exercise("lease")
 
     def test_local_drive_recovers_abandoned_future(self):
         from contextlib import chdir
