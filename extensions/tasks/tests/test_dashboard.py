@@ -25,14 +25,26 @@ class Dashboard(unittest.TestCase):
         self.parent = self.ids["fetch"]
         self.job = self.ids["publish"]
         self.queue = Queue(self.root / ".hug-tasks/jobs.sqlite3")
-        self.controls = hug.extensions.load_application(
-            self.root / "board.py"
-        )._controls()
+        self.board = hug.extensions.load_application(self.root / "board.py")
+        self.controls = self.board._controls()
 
     def run_process(self, *args):
         return subprocess.check_output(
             args, cwd=self.root, text=True, timeout=20
         ).strip()
+
+    def test_repeat_read_avoids_writer_lock_and_rechecks_scope(self):
+        scope = self.root / ".hug-tasks/scope.json"
+        allowed = scope.read_bytes()
+        with self.queue.transaction():
+            self.assertEqual(len(self.board._controls().activity("observer")), 2)
+            for value in (b"null", b"[", b"\xff", b"[" * 4096, b'["fake",{}]'):
+                scope.write_bytes(value)
+                self.assertEqual(self.board._controls().activity("observer"), [])
+            scope.unlink()
+            self.assertEqual(self.board._controls().activity("observer"), [])
+            scope.write_bytes(allowed)
+            self.assertEqual(len(self.board._controls().activity("observer")), 2)
 
     def test_scope(self):
         @task()

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from board import _controls
+from hug_tasks.control import format_progress
 
 import hug
 
@@ -33,7 +34,7 @@ def activity(cursor: str | None = None, limit: int = 20) -> hug.Page[Activity]:
             job["name"],
             job["state"],
             job["attempt"],
-            "—" if job["fraction"] is None else f"{job['fraction']:.0%}",
+            format_progress(job["fraction"]),
         )
         for job in jobs[start:end]
     ]

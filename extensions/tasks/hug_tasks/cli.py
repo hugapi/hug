@@ -10,7 +10,7 @@ from pathlib import Path
 
 from hug.extensions import implicit_functions, load_application, project_plan
 
-from .control import dashboard_command
+from .control import dashboard_command, format_progress
 from .queue import Future, Queue
 from .queue import task as declare
 from .schedule import tick
@@ -327,8 +327,7 @@ def dashboard(queue):
         jobs = queue.activity()
         print(" #  Task                State         Attempt  Progress  ID")
         for index, job in enumerate(jobs, 1):
-            value = job["fraction"]
-            percent = "—" if value is None else f"{value:.0%}"
+            percent = format_progress(job["fraction"])
             print(
                 f"{index:2}  {job['name']:18}  {job['state']:12}  {job['attempt']:7}  {percent:8}  {job['id']}"
             )

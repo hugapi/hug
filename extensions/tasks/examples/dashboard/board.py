@@ -1,15 +1,22 @@
 """Single-operator sample for private local sessions with synthetic data only."""
 
 import json
+from functools import cache
 from pathlib import Path
 
 from hug_tasks import Controls, Queue
 
+_directory = Path(__file__).resolve().parent / ".hug-tasks"
+
+
+@cache
+def _queue():
+    return Queue(_directory / "jobs.sqlite3")
+
 
 def _controls():
-    directory = Path(__file__).resolve().parent / ".hug-tasks"
     try:
-        scope = json.loads((directory / "scope.json").read_text())
+        scope = json.loads((_directory / "scope.json").read_text())
     except (OSError, ValueError, RecursionError):
         scope = []
     allowed = (
@@ -18,7 +25,7 @@ def _controls():
         else set()
     )
     return Controls(
-        Queue(directory / "jobs.sqlite3"),
+        _queue(),
         authorize=lambda actor, action, job: (
             job in allowed
             and (

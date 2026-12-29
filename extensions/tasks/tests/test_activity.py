@@ -14,6 +14,12 @@ class Activity(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.queue = Queue(root / "jobs.sqlite3")
 
+    def test_rounding_does_not_report_premature_completion(self):
+        from hug_tasks.control import format_progress
+
+        for fraction, text in ((None, "—"), (0, "0%"), (0.996, "99%"), (1, "100%")):
+            self.assertEqual(format_progress(fraction), text)
+
     def test_retry_never_reuses_progress(self):
         attempts = []
 

@@ -6,6 +6,15 @@ from datetime import UTC, datetime
 from .queue import Future
 
 
+def format_progress(fraction: float | None) -> str:
+    """Keep a missing report distinct from zero. Reserve 100% for a full report."""
+    if fraction is None:
+        return "—"
+    if fraction == 1:
+        return "100%"
+    return f"{min(99, round(fraction * 100))}%"
+
+
 def dashboard_command(command):
     words = command.split()
     if not words or words == ["list"]:
@@ -113,8 +122,7 @@ class Controls:
         if action == "activity":
             rows = []
             for row in self.activity(actor):
-                fraction = row["fraction"]
-                progress = "—" if fraction is None else f"{fraction:.0%}"
+                progress = format_progress(row["fraction"])
                 rows.append(f"{self._rows([row])} · progress {progress}")
             return "\n".join(rows) or "No visible jobs"
         value = self.request(actor, "events" if action == "logs" else action, job)
@@ -126,7 +134,7 @@ class Controls:
             lines = []
             for event in value:
                 fraction = event["fraction"]
-                progress = "" if fraction is None else f" {fraction:.0%}"
+                progress = "" if fraction is None else f" {format_progress(fraction)}"
                 stamp = datetime.fromtimestamp(event["stamp"], UTC).isoformat()
                 lines.append(f"{stamp} {event['kind']}{progress}")
             return "\n".join(lines)
