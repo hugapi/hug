@@ -27,6 +27,37 @@ without importing the app. If several files define the name, select one of
 the printed `file.py:function` targets. The same export rules as `hug list`
 apply, including private names and `__all__`.
 
+## Keep a field label after renaming an argument
+
+With the [paired Studio build](studio-compatibility.md), open the form
+**before** editing its Python signature. For example, open
+`hug design rates.py:calculate_shipping` while the function still has a
+`weight` argument. Save a label for that input. Keep the editor open.
+
+1. Rename `weight` to `mass` in the signature and body of `rates.py`.
+   Leave the saved form settings alone.
+2. Choose **Refresh from disk**. Under **Repair renamed inputs**, select
+   `mass` as the replacement for `weight`. Confirm every mapping, even
+   when the editor offers a single choice.
+3. If the form has a saved order, keep the remapped order or use Python
+   order. Adding extra parameters requires Python order.
+4. Choose **Review changes** and check the field name, label and order.
+   Undo or cancel a mistaken choice before saving. Choose **Save changes**
+   and reopen the form to check the result.
+
+The editor changes the form settings. Update callers, example inputs and
+[page bindings](repair.md) separately. If the files change after review,
+inspect the new files before reviewing again. Use a backup or version
+control to undo a saved repair.
+
+**Already closed the editor?** A fresh session cannot verify which old
+names belonged to public inputs. Keep a copy of your current files.
+In a separate working copy, open the last known good Python file with
+the matching original settings. Replace just the Python file with the
+renamed version and follow the steps above. Compare the settings diff
+before applying it to your project. If the earlier source is unavailable,
+check the field and its order entry against the current signature by hand.
+
 ## If hug studio is missing
 
 Choose a trusted environment with the Hug 3 editor installed. Hug checks
