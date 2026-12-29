@@ -269,6 +269,17 @@ class Managed(unittest.TestCase):
             response = client.get("/date?n=x")
             self.assertIsInstance(response.json()["errors"], list)
             self.assertEqual(response.headers["Content-Type"], "application/json")
+        with hug.TestClient(
+            app,
+            legacy_http=True,
+            negotiation=hug.output_format.Negotiation(
+                {"application/json": hug.output_format.json}
+            ),
+        ) as client:
+            self.assertEqual(
+                client.get("/date?n=1").headers["Content-Type"],
+                "application/json; charset=utf-8",
+            )
         self.assertEqual(
             hug.test.get(app, "/date", n=1).data, {"date": "2000-01-01T00:00:00"}
         )

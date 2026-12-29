@@ -79,6 +79,22 @@ class Operation:
             op = description["paths"][self.path][self.method]
             result = op["responses"]["200"]["content"]["application/json"]["schema"]
             schema = http_fields(self.method, self.path, op)
+            # Hug adds its own path grammar to string captures. The native
+            # router enforces it. Keep rejecting unrelated schema restrictions.
+            for param in op.get("parameters", ()):
+                if param["in"] == "path":
+                    spec = param["schema"]
+                    if (
+                        spec.get("type") == "string"
+                        and spec.get("minLength") == 1
+                        and spec.get("not")
+                        == {"pattern": r"^\.{1,2}$|[/\\%\u0000-\u001f\u007f-\u009f]"}
+                    ):
+                        schema["properties"][param["name"]] = {
+                            k: v
+                            for k, v in spec.items()
+                            if k not in ("minLength", "not")
+                        }
             self.verify(schema, result)
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
@@ -88,14 +104,8 @@ class Operation:
 
 def http_fields(method, path, op):
     params = op.get("parameters", [])
-    if method == "post":
-        if params or "{" in path:
-            raise ValueError("Mixed body and path fields need a custom client.")
-        return op["requestBody"]["content"]["application/json"]["schema"]
-    if (
-        method != "get"
-        or "requestBody" in op
-        or any(p["in"] not in ("query", "path") for p in params)
+    if method not in ("get", "post", "put", "patch", "delete") or any(
+        p["in"] not in ("query", "path") for p in params
     ):
         raise ValueError("Unsupported HTTP parameters.")
     locations = {p["name"] for p in params if p["in"] == "path"}
@@ -105,6 +115,20 @@ def http_fields(method, path, op):
         or any(p["name"] in locations and not p.get("required") for p in params)
     ):
         raise ValueError("Ambiguous or changed HTTP parameter locations.")
+    if method in ("post", "put", "patch"):
+        if len(locations) != len(params):
+            raise ValueError("Mixed query and body inputs need an explicit client.")
+        body = op.get("requestBody", {})
+        schema = body["content"]["application/json"]["schema"] if body else {}
+        properties = schema.get("properties", {})
+        if locations.intersection(properties) or (body and "properties" not in schema):
+            raise ValueError("Use distinct path parameters and a JSON object body.")
+        return {
+            "properties": {p["name"]: p["schema"] for p in params} | properties,
+            "required": [*locations, *schema.get("required", ())],
+        }
+    if "requestBody" in op:
+        raise ValueError("Use a separate client for this request body.")
     return {
         "properties": {p["name"]: p["schema"] for p in params},
         "required": [p["name"] for p in params if p.get("required")],

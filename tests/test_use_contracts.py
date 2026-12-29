@@ -79,6 +79,55 @@ class Inventory(unittest.TestCase):
             hug.use("inventory").reserve(42)
         self.assertEqual(client.get_product(42), 8)
 
+    def test_description_envelopes(self):
+        from dataclasses import dataclass
+        from typing import Literal
+
+        app = hug.Group()
+
+        @dataclass
+        class Result:
+            value: int
+
+        @app.get("/items/{name}")
+        def lookup(name: str) -> str:
+            return name
+
+        self.assertEqual(Local(app).lookup("abc"), "abc")
+
+        @app.get("/option")
+        def option(mode: Literal["low", "high"], note: str | None = None):
+            return {"mode": mode, "note": note}
+
+        @app.post("/mix/{n}")
+        def mix(n: int, delta: int) -> Result:
+            return Result(n + delta)
+
+        @app.put("/update")
+        def update(n: int) -> int:
+            return n
+
+        @app.delete("/remove/{n}")
+        def remove(n: int) -> int:
+            return n
+
+        doc = hug.openapi(app)
+
+        def request(path, method="get"):
+            return Local(app).operation(doc, doc["paths"][path][method]["operationId"])
+
+        self.assertEqual(request("/items/{name}")(name="abc").data, "abc")
+        with self.assertRaisesRegex(ValueError, "path parameter"):
+            request("/items/{name}")(name="..")
+        self.assertEqual(
+            request("/option")(mode="low").data, {"mode": "low", "note": None}
+        )
+        with self.assertRaisesRegex(ValueError, "choice"):
+            request("/option")(mode="other")
+        self.assertEqual(request("/mix/{n}", "post")(n=2, delta=1).data, {"value": 3})
+        self.assertEqual(request("/update", "put")(n=2).data, 2)
+        self.assertEqual(request("/remove/{n}", "delete")(n=1).data, 1)
+
     def test_description_drift_before_dispatch(self):
         app = hug.Group()
         calls = []

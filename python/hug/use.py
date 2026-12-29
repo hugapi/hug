@@ -73,16 +73,22 @@ class Service:
 
     def _invoke(self, op, values):
         op.verify_http(self._describe())
+        return self._submit(op.method, op.path, values)
+
+    def _submit(self, method, route, values):
         path = (
-            op.path
-            if self.version is None
-            else op.path.removeprefix(f"/v{self.version}")
+            route if self.version is None else route.removeprefix(f"/v{self.version}")
         )
         params = {
             key: values.pop(key) for key in tuple(values) if "{" + key + "}" in path
         }
+        if any(
+            str(v) in ("", ".", "..") or any(c in str(v) for c in "/\\%")
+            for v in params.values()
+        ):
+            raise ValueError("Invalid path parameter.")
         try:
-            return self.request(op.method, path, url_params=params, **values)
+            return self.request(method, path, url_params=params, **values)
         except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
@@ -114,13 +120,25 @@ class Service:
         if len(matches) != 1:
             raise ValueError("Choose one described operation.")
         path, method, op = matches[0]
-        from ._contracts import Operation, http_fields
+        from ._contracts import _check, http_fields
         from ._signatures import _hide_default
 
         if self.version is not None and not path.startswith(f"/v{self.version}/"):
             raise ValueError("Description does not match the selected version.")
         schema = http_fields(method, path, op)
-        result = op["responses"]["200"]["content"]["application/json"]["schema"]
+
+        def fingerprint(document):
+            current = document.get("paths", {}).get(path, {}).get(method)
+            if current is None:
+                raise ValueError("Destination operation changed.")
+            http_fields(method, path, current)
+            return json.dumps(
+                [current, document.get("components", {})],
+                sort_keys=True,
+                allow_nan=False,
+            )
+
+        expected = fingerprint(description)
 
         def scalar(spec):
             kind = {
@@ -141,27 +159,33 @@ class Service:
                 or key in ("headers", "url_params", "url", "method", "self")
             ):
                 raise ValueError("Use an explicit client for this field.")
-            if key not in schema.get("required", ()) and "default" not in spec:
-                raise ValueError("Optional fields need an explicit default.")
+
             parameters.append(
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
                     annotation=scalar(spec),
-                    default=spec.get("default", inspect.Parameter.empty),
+                    default=inspect.Parameter.empty
+                    if key in schema["required"]
+                    else spec.get("default"),
                 )
             )
-        sig = inspect.Signature(parameters, return_annotation=scalar(result))
-        contract = Operation(name, sig, op.get("description", ""), method, path)
-        contract.verify_http(description)
+        sig = inspect.Signature(parameters, return_annotation=Response)
 
         def invoke(**kwargs):
-            values = contract.bind((), kwargs)
-            return self._invoke(contract, values)
+            sig.bind(**kwargs)
+            for key, value in kwargs.items():
+                _check(sig.parameters[key].annotation, value, key)
+                choices = schema["properties"][key].get("enum")
+                if choices is not None and value not in choices:
+                    raise ValueError(f"Invalid choice for {key}.")
+            if fingerprint(self._describe()) != expected:
+                raise ValueError("Destination operation changed.")
+            return self._submit(method, path, kwargs)
 
-        invoke.__signature__ = sig.replace(return_annotation=Response)
+        invoke.__signature__ = sig
         invoke.__name__ = name
-        invoke.__doc__ = contract.doc
+        invoke.__doc__ = op.get("description", "")
         return invoke
 
 
@@ -255,7 +279,9 @@ class HTTP(Service):
             raise ValueError("Supply a local OpenAPI path.")
         status, _, body = self._send("GET", self.description, self.headers, None)
         if status != 200:
-            raise ValueError("Destination did not expose its OpenAPI contract.")
+            raise ValueError(
+                "Destination did not expose its OpenAPI contract. Supply HTTP(description=document) for a trusted snapshot."
+            )
         return json.loads(body)
 
     def _send(self, method, path, headers, content):

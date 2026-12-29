@@ -141,8 +141,12 @@ functions = {get_product = "get_product", reserve = "reserve"}
   `service.operation(document, operation_id)` creates a keyword-only scalar
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
-  parameter location. Use GET with path and query fields or POST with a JSON
-  object. Optional parameters need explicit defaults.
+  parameter location. GET and DELETE accept path and query fields. POST,
+  PUT and PATCH accept path fields and a JSON object. Inputs must be scalar.
+  Record and dynamic responses retain their projected JSON shape. A change to
+  the operation or shared components requires a fresh description. A server
+  without public discovery needs a trusted `HTTP(description=document)`
+  snapshot, which cannot detect later changes.
 * Typed calls return a checked value for 200. Catch `hug.use.ServiceError`
   and inspect `exc.response` for service errors. MCP does not supply HTTP
   headers or exact failure codes. Tool errors map to 400. Transport failure

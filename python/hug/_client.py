@@ -274,8 +274,6 @@ class TestClient:
         fields = Message()
         for key, value in raw:
             fields[key] = value
-        if self.legacy_http:
-            body = _legacy_http(status, fields, body)
         response = TestResponse(status, fields, body)
         if (
             formatter
@@ -309,6 +307,10 @@ class TestClient:
             fields["Content-Type"] = encoded.media_type
             fields["Vary"] = "Accept"
             response = TestResponse(status, fields, payload)
+        if self.legacy_http:
+            response = TestResponse(
+                status, fields, _legacy_http(status, fields, response.content)
+            )
         for hook in reversed(middleware):
             if hasattr(hook, "process_response"):
                 hook.process_response(request, response)
