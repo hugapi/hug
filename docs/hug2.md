@@ -364,7 +364,10 @@ The case baseline in `tools/hug2/cases.json` records exact observed outcomes.
 full report intentionally returns 1 while differences remain. The inventory
 counts 74 archived example files, 56 Python files and public candidates from
 29 framework modules. Decorators and imports are syntax evidence. Dynamic
-exports and wildcard imports need runtime review. The 39 example probes
+exports and wildcard imports need runtime review. The report compares
+same-module names from source, lists unmatched declarations and records
+lazy module access separately from behavior. It gives a reason for each
+file without its own probe. The 39 example probes
 use the archived source unchanged. The remaining Python files include support
 modules and examples without an independent probe.
 

@@ -117,7 +117,15 @@ def probe(key, old):
         import inspect
         from importlib import metadata
 
+        modules = public_names(Path(hug.__file__).resolve().parent, archive=old)
+        lazy = []
+        if not old:
+            for name in ("input_format", "output_format", "middleware", "test", "use"):
+                if name not in vars(hug) and getattr(hug, name, None) is not None:
+                    lazy.append(name)
         return {
+            "lazy": lazy,
+            "modules": modules,
             "names": sorted(
                 {n for n in dir(hug) if not n.startswith("_")}
                 | set(getattr(hug, "__all__", ()))
@@ -428,14 +436,14 @@ def probe(key, old):
     return results
 
 
-def inventory(root):
-    files = {
-        str(p.relative_to(root)): len(p.read_bytes().splitlines())
-        for p in sorted((root / "examples").rglob("*"))
-        if p.is_file()
-    }
+def public_names(package, *, archive=False):
     api = {}
-    for p in sorted((root / "hug").rglob("*.py")):
+    for p in sorted(package.rglob("*.py")):
+        relative = p.relative_to(package)
+        if not archive and any(
+            part.startswith("_") and part != "__init__.py" for part in relative.parts
+        ):
+            continue
         names = set()
         for node in ast.parse(p.read_bytes()).body:
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -444,15 +452,28 @@ def inventory(root):
                     names.update(
                         node.name + "." + f.name
                         for f in node.body
-                        if isinstance(f, ast.FunctionDef) and not f.name.startswith("_")
+                        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and not f.name.startswith("_")
                     )
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names.add(node.target.id)
             if isinstance(node, ast.Assign):
                 names.update(t.id for t in node.targets if isinstance(t, ast.Name))
             if isinstance(node, ast.ImportFrom):
                 names.update(a.asname or a.name for a in node.names)
-        api[str(p.relative_to(root))] = sorted(
+        api["hug/" + relative.as_posix()] = sorted(
             n for n in names if not n.startswith("_")
         )
+    return api
+
+
+def inventory(root):
+    files = {
+        str(p.relative_to(root)): len(p.read_bytes().splitlines())
+        for p in sorted((root / "examples").rglob("*"))
+        if p.is_file()
+    }
+    api = public_names(root / "hug", archive=True)
     modules = {}
     for name in files:
         if not name.endswith(".py"):
@@ -495,10 +516,35 @@ def gaps(report):
         "added": sorted(new - old),
         "same_name_unverified": sorted(old & new),
     }
+    candidate = exports["candidate"]["modules"]
+    report["public_name_comparison"] = {}
+    for path, names in report["public_candidates"].items():
+        peer = set(candidate.get(path, ()))
+        report["public_name_comparison"][path] = {
+            "module_present": path in candidate,
+            "same_name_unverified": sorted(set(names) & peer),
+            "unmatched": sorted(set(names) - peer),
+        }
+    pending = {
+        "docker_compose_with_mongodb/app": "Needs a disposable MongoDB substitute, pretty_json and status_code migration.",
+        "matplotlib/plot": "Needs a pinned headless Matplotlib renderer and a bounded file-like PNG adapter.",
+        "force_https": "Needs the Falcon HTTPS extension. Test trusted proxy policy separately.",
+        "secure_auth_with_db_example": "Needs an isolated TinyDB fixture and explicit credential handling.",
+        "docker_nginx/setup": "Distribution metadata. Do not execute setup during inspection.",
+        "import_example/example_resource": "Loaded by the import_example server probe.",
+    }
     for name, entry in report["examples"].items():
         key = name[9:-3]
         if not entry["probe"]:
             entry["status"] = "inventory only"
+            if key.endswith("/__init__"):
+                entry["gap"] = "Package initializer without an independent probe."
+            elif key.startswith("sqlalchemy_example/demo/"):
+                entry["gap"] = (
+                    "SQLAlchemy fixture component without an independent probe."
+                )
+            else:
+                entry["gap"] = pending[key]
             continue
         related = [key, *(name for name, target in ADDITIONAL.items() if target == key)]
         entry["observations"] = {k: report["cases"][k]["match"] for k in related}
