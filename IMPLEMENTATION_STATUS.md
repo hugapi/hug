@@ -7,6 +7,7 @@ choices. Projection stays import-free. The form needs an explicit route
 before submission.
 Linux builds include an [on-demand signed updater](docs/unique-apps.md#updating-from-a-signed-linux-directory).
 It uses a local release directory and caches verified builds for offline rollback.
+[Web releases](docs/unique-apps.md#web-release-consistency-and-rollback) verify the whole offline asset set before activation.
 
 **Managed effects · experimental, local review.** Start with the
 [checkout tutorial](docs/managed-effects.md). The implementation and

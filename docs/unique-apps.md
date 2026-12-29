@@ -26,12 +26,12 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10–15 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
+| Linux | Canvas, Pocket, Ink, Pulse, Ledger journal and entry, plugin | Pocket 10–17 detached test signatures | private prefix | virtual KWin | Signed directory upgrade, offline switch and rollback in Bubblewrap without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
 | Android | Canvas, Pocket, Ink, Bloom, Pulse, Ledger journal and entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
-| Web | six sites | — | offline cache on two | headless Chromium and Firefox | simulated phone and desktop, no hosted deployment |
+| Web | six sites | — | offline cache on two, Pocket upgrade and rollback | headless Chromium and Firefox | simulated phone and desktop, no hosted deployment |
 
 A dash means unverified. Browser viewport emulation never counts as a phone
 install. Track clean-host CI separately from local commands.
@@ -1276,3 +1276,60 @@ unshare -Urnm bash -c 'ip link set lo up && exec "$@"' _ \
   /usr/bin/python3 -I tools/check_surface_nullable.py "$(command -v python)" \
   "$run/project" --capture "$run/desktop"
 ```
+
+### Web release consistency and rollback
+
+The web builder hashes each public asset and embeds its integrity value in
+the service worker. The cache name includes the worker template and the
+file-to-digest mapping. An install reloads the public assets from the
+origin, refuses redirects and commits them together only if all match.
+The worker accepts only the listed GET requests. Application API responses
+and browser storage are outside the release cache.
+
+Serve a complete build at the same origin and path. A worker that has
+finished installing waits for the older clients to close. This lets the
+person finish a note without a forced reload. To roll back, serve a prior
+compatible build at the same location including its worker. Preserve the
+application name, storage version and notebook key. A changing origin or
+incompatible data schema requires its own migration plan. The integrity
+values check consistency with the worker supplied by that origin. They do
+not authenticate a publisher. Use HTTPS outside loopback. A first visit
+without a controlling worker still depends on a coherent server release.
+
+The original implementation accepted a worker from B alongside the
+application document from A. The regression run against 7475ac96 served
+that combination deliberately. Chromium and Firefox both rejected the
+mixed install, kept A available offline, accepted the complete B and
+retained text entered while B waited. Both reopened A after rollback
+with the latest edits after the server closed. The test also checks that
+cleanup preserves another cache with a nested scope. The original cleanup
+deleted that cache. Run with the installed wheel and Playwright browsers.
+
+```sh
+for engine in chromium firefox; do
+  python -I browser_tests/unique_update.py examples/unique/pocket "$TMPDIR/upgrade-$engine" --browser "$engine"
+done
+```
+
+### Combined release checks
+
+A second independent review of 7089f6f1..1f9b3593 identified a hold that
+could prevent cache repair, legacy rollback detection and a missing identity
+marker in the initial experimental cache. The follow-up in e03d56c1
+addressed all three. The installed ff9c86d0 build passed 14 release tests
+and produced signed test pairs for Pocket 16 and 17 with one disposable
+identity. The updater delivered with 16 passed the private no-Python
+install, upgrade, offline switch, conflicting-draft and backup recovery
+trial. The receipts describe the unsigned builds before external test
+signing. Only the disposable public key and detached signatures remain.
+The review request covering the last hold repair and new web controls
+did not return a review. No independent approval is claimed for them.
+
+The installed 7475ac96 wheel passed 57 surface tests including the 14
+release checks, 84 managed, 18 use-contract, 11 nullable, four parity,
+five host fixture and 13 Studio session tests. The eight example workflows
+included the Orbit PTY and both browsers' offline Canvas and Pocket trials.
+The separate Ledger progression, installed plugin, independent client,
+failure cases and 12 Chromium accessibility and overflow checks passed.
+The hosted workflow has not been run. The web tests used simulated widths
+and the Linux trials used isolated virtual displays.
