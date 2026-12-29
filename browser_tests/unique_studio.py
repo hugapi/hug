@@ -199,6 +199,11 @@ def repair_groups(page, root, source, reset_first):
     base["root"]["children"].insert(
         1, {"kind": "column", "key": "journal", "children": []}
     )
+    if reset_first:
+        base["root"]["children"][1]["children"] = [
+            {"kind": "text", "key": key, "value": key, "children": []}
+            for key in ("x", "y")
+        ]
     path.write_text(json.dumps(base))
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
@@ -239,6 +244,7 @@ def repair_groups(page, root, source, reset_first):
                 page.get_by_role("group", name="Order · journal").get_by_role(
                     "button", name="Reset order", exact=True
                 ).press("Enter")
+                page.get_by_role("button", name="Move y earlier").press("Enter")
                 gap = page.get_by_label("gap", exact=True)
                 gap.fill("invalid")
                 page.locator("#repair").press("Enter")
@@ -248,7 +254,10 @@ def repair_groups(page, root, source, reset_first):
             page.locator("#repair").press("Enter")
             save()
             group = load(path)["root"]["children"][-1]
-            assert group["key"] == "journal" and group["children"][0]["key"] == "record"
+            assert group["key"] == "journal"
+            assert [child["key"] for child in group["children"]] == (
+                ["y", "x", "record"] if reset_first else ["record"]
+            )
             page.locator("#resetGroups").press("Enter")
             save()
             assert load(path) == model and path.read_bytes() == original

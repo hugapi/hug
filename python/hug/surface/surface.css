@@ -237,6 +237,13 @@ textarea {
   display: grid;
   gap: 6px;
 }
+.register form input {
+  width: 100%;
+}
+.register input::placeholder {
+  color: currentColor;
+  opacity: 0.8;
+}
 .register input,
 .feed,
 .register form {

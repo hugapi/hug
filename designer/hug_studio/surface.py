@@ -83,7 +83,7 @@ def _repair(model, settings):
         for name, keys in settings.get("orders", {}).items()
         if set(keys) != set(groups.get(name, ()))
     ]
-    return {"placements": stale, "orders": orders}
+    return {"placements": stale, "orders": orders}, groups
 
 
 class Session:
@@ -260,11 +260,16 @@ class Session:
         warnings = [self.history.warning] if self.history.warning else []
         repair = None
         if stale_placements:
-            repair = _repair(json.loads(source), settings)
+            proposed = _repair(json.loads(source), settings)
+            if proposed:
+                # Both editors must order the children that will actually
+                # survive the repair, including retained incoming moves.
+                repair, groups = proposed
+                stale_orders = repair["orders"]
             action = (
                 "Review removal of stale moves for "
                 + ", ".join(repair["placements"])
-                + ". "
+                + ". Order controls show the groups after repair. "
                 if repair
                 else "Reset groups and order before saving. "
             )

@@ -38,6 +38,31 @@ class SurfaceSession(unittest.TestCase):
         return self.call("surface_save", ticket=proposal["ticket"])
 
     @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
+    def test_order_editor_includes_surviving_move_during_repair(self):
+        path = self.session.source
+        model = load(path)
+        children = model["root"]["children"]
+        children[0]["children"].extend(node("text", key=k, value=k) for k in ("x", "y"))
+        children.extend(node("text", key=k, value=k) for k in ("a", "b"))
+        save(model, path)
+        editor = Session(path.parent)
+        style = editor.review()["style"]
+        for key in ("b", "a"):
+            style = editor.review(style, move=[key, "stats"])["style"]
+        editor.save(editor.review(style)["ticket"])
+        children.pop()
+        save(model, path)
+        editor = Session(path.parent)
+        view = editor.review()
+        self.assertEqual(view["childOrders"], {"stats": ["x", "y", "a"]})
+        self.assertEqual(view["staleOrders"], ["stats"])
+        draft = view["style"]
+        del draft["placements"]["b"]
+        draft["orders"]["stats"] = ["y", "x", "a"]
+        editor.save(editor.review(draft)["ticket"])
+        self.assertEqual(surface.child_orders(load(path)), {"stats": ["y", "x", "a"]})
+
+    @unittest.skipUnless(hasattr(surface, "place"), "requires grouping support")
     def test_repair_retains_independent_move(self):
         path = self.session.source
         model = load(path)

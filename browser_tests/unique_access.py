@@ -19,6 +19,20 @@ def audit(browser, url, name, output, axe):
         )
         page.goto(url)
         page.locator("h1").wait_for()
+        if name == "ledger":
+            page.get_by_role("searchbox").wait_for()
+            assert page.locator(".register input[placeholder]").evaluate_all(
+                """inputs => inputs.length >= 2 && inputs.every(input => {
+                  const hint = getComputedStyle(input, "::placeholder");
+                  return hint.color === getComputedStyle(input).color &&
+                    Number(hint.opacity) >= 0.8;
+                })"""
+            )
+            assert page.locator(".register form input").evaluate_all(
+                """inputs => inputs.length >= 2 && inputs.every(input =>
+                    input.getBoundingClientRect().width >=
+                    input.parentElement.getBoundingClientRect().width - 1)"""
+            )
         if name == "pulse":
             page.get_by_text("● Live").wait_for()
         page.keyboard.press("Tab")
