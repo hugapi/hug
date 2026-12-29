@@ -173,6 +173,10 @@ boundary. Attach different policies to separate wrappers around a shared core.
 For typed clients and config-only switches, follow [Decide where a Python
 function runs](use.md). The same `inventory.reserve(42, quantity=3)` call is
 tested over five destinations including an offline AWS fixture.
+For dataclass operations, [declare the public record fields](use.md#share-a-record-contract)
+with `TypedDict` in a client stub. Local, HTTP and MCP check the projected
+shape and restore nested UUID and Decimal values. Use explicit adapters for
+optional record fields and legacy model reconstruction.
 
 Install Uvicorn in the same environment. From the directory containing demo.py run
 

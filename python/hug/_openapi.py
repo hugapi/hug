@@ -29,18 +29,12 @@ def _inputs(entry, plan, result):
     # in the native generator. The registration only selects their locations.
     body = entry.kind in ("post", "put", "patch")
     op = _native_operation(entry, plan, "post" if body else "get", result)
-    from .types import schema_for
+    from ._worker import describe_formats
 
-    hints = signature(entry.function, entry).parameters
-    for param in op.get("parameters", ()):
-        if param["name"] in hints:
-            param["schema"].update(schema_for(hints[param["name"]].annotation))
     if body:
-        for name, field in op["requestBody"]["content"][_JSON]["schema"][
-            "properties"
-        ].items():
-            if name in hints:
-                field.update(schema_for(hints[name].annotation))
+        describe_formats(
+            plan[3], op["requestBody"]["content"][_JSON]["schema"]["properties"]
+        )
     locations = entry.inputs
     whole = next(
         (name for name, source in locations.items() if source == ("body", "")), None
@@ -59,6 +53,9 @@ def _inputs(entry, plan, result):
             media["schema"] = schema["properties"][whole]
             op["responses"]["400"]["description"] = "Invalid JSON body or arguments"
 
+    describe_formats(
+        plan[3], {p["name"]: p["schema"] for p in op.get("parameters", ())}
+    )
     cases = [case for case in examples(entry.function) if case.kind != "raises"]
     from urllib.parse import parse_qs
 

@@ -360,7 +360,7 @@ def _fields(
             and wire_codec(annotation)
             and not (cli and annotation is Path)
         ):
-            from .types import uses_context
+            from .types import schema_for, uses_context
 
             variable = (
                 codec_context(name)
@@ -381,6 +381,7 @@ def _fields(
                     message = getattr(hint, "__hug_error_text__", None)
                     raise InputError(key, message or "Invalid value.") from None
 
+            parse.__hug_schema__ = schema_for(annotation)
             converters[name] = parse
             if isinstance(annotation, OneOf) and not isinstance(annotation, Mapping):
                 choices = list(annotation.values)
@@ -1796,8 +1797,18 @@ def _adapter(
     for name in durations:
         del converters[name]
     switches, conditions = control_rules(function, records, fields)
-    if references or checks or durations or switches or conditions:
+    formats = {
+        prefix + name: schema
+        for prefix, group in [
+            ("", converters),
+            *((row.path + ".", row.converters) for row in repeated),
+        ]
+        for name, converter in group.items()
+        if (schema := getattr(converter, "__hug_schema__", None))
+    }
+    if references or checks or durations or switches or conditions or formats:
         fields = InputFields(fields, references, checks)
+        fields.formats = formats
         fields.durations = durations
         fields.available = switches
         fields.requirements = conditions
@@ -2127,6 +2138,18 @@ def _http_routes(target, plans, bridge):
             )
         )
     return routes + documentation_routes(target, plans)
+
+
+def describe_formats(fields, properties):
+    """Attach codec metadata only to leaves already in the public native plan."""
+    for path, schema in getattr(fields, "formats", {}).items():
+        node = {"properties": properties}
+        for part in path.split("."):
+            node = node.get("items", node).get("properties", {}).get(part)
+            if node is None:
+                break
+        else:
+            node.update(schema)
 
 
 if __name__ == "__main__":

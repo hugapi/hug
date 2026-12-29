@@ -1,4 +1,4 @@
-"""Conservative, import-free client contracts for public scalar and list operations."""
+"""Conservative, import-free client contracts for public scalar, list and record operations."""
 
 import ast
 import inspect
@@ -9,6 +9,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import TypedDict, get_args, get_origin, is_typeddict
 from uuid import UUID
 
 from ._registry import _HTTP, bindings
@@ -50,7 +51,154 @@ def _calendar_input(kind):
     ]["value"]
 
 
+def _rows(kind):
+    return (
+        get_origin(kind) is list
+        and len(args := get_args(kind)) == 1
+        and is_typeddict(args[0])
+    )
+
+
+def _record(kind):
+    return is_typeddict(kind) or _rows(kind)
+
+
+def _public(key):
+    return (
+        isinstance(key, str)
+        and key.isidentifier()
+        and not key.startswith("_")
+        and not _hide_default(key)
+    )
+
+
+def _shape(kind, depth=0, budget=None):
+    """Compare independently declared records by public structure, never class identity."""
+    if budget is None:
+        budget = [512]
+    budget[0] -= 1
+    if depth > 16 or budget[0] < 0:
+        raise TypeError("Client record contract is too large.")
+    if _rows(kind):
+        return ("rows", _shape(get_args(kind)[0], depth + 1, budget))
+    if is_typeddict(kind):
+        fields = kind.__annotations__
+        if (
+            not fields
+            or kind.__required_keys__ != fields.keys()
+            or kind.__optional_keys__
+            or not all(map(_public, fields))
+        ):
+            raise TypeError("Use required, public TypedDict fields.")
+        return {k: _shape(v, depth + 1, budget) for k, v in fields.items()}
+    if kind in _JSON or kind in _LISTS:
+        return kind
+    raise TypeError("Unsupported client record field.")
+
+
+def described_record(spec, *, result=False):
+    """Read closed Hug records without evaluating annotations or resolving references."""
+    from ._snapshot import _SCALARS
+
+    remaining = 512
+
+    def read(node, depth):
+        nonlocal remaining
+        remaining -= 1
+        if depth > 16 or remaining < 0 or type(node) is not dict:
+            raise ValueError("Invalid or oversized record schema.")
+        clean = {
+            k: v
+            for k, v in node.items()
+            if k not in ("title", "examples", "description")
+        }
+        if clean.get("type") == "object":
+            props = clean.get("properties")
+            required = clean.get("required")
+            if (
+                set(clean) == {"type", "properties", "additionalProperties", "required"}
+                and clean["additionalProperties"] is False
+                and type(props) is dict
+                and props
+                and type(required) is list
+                and len(required) == len(props) <= remaining
+                and all(map(_public, required))
+                and set(required) == props.keys()
+            ):
+                return TypedDict(
+                    "Record", {k: read(v, depth + 1) for k, v in props.items()}
+                )
+        elif clean.get("type") == "array":
+            for kind in _LISTS:
+                if _matches(kind, node, result=result):
+                    return kind
+            if not result and clean.pop("maxItems", None) not in (32, 128):
+                raise ValueError("Expected bounded input rows.")
+            if set(clean) == {"type", "items"}:
+                item = read(clean["items"], depth + 1)
+                if is_typeddict(item):
+                    return list[item]
+        else:
+            for kind in _JSON:
+                expected = (
+                    _calendar_input(kind)
+                    if kind in _CALENDAR and not result
+                    else _SCALARS[kind]
+                )
+                if clean == {k: v for k, v in expected.items() if k != "description"}:
+                    return kind
+        raise ValueError("Expected closed public records with required fields.")
+
+    kind = read(spec, 0)
+    if not _record(kind):
+        raise ValueError("Expected a record or record list.")
+    return kind
+
+
+def _value(kind, value, name, *, result=False, budget=None):
+    if budget is None:
+        budget = [65536]
+    budget[0] -= len(value) + 1 if type(value) is list else 1
+    if budget[0] < 0:
+        raise TypeError("Record value is too large.")
+    if _rows(kind):
+        limit = 128 if result else 32
+        if type(value) is not list or len(value) > limit:
+            raise TypeError(f"{name}: expected up to {limit} rows")
+        return [
+            _value(get_args(kind)[0], v, name, result=result, budget=budget)
+            for v in value
+        ]
+    if is_typeddict(kind):
+        fields = kind.__annotations__
+        if type(value) is not dict or value.keys() != fields.keys():
+            raise TypeError(f"{name}: expected the declared public fields")
+        return {
+            k: _value(t, value[k], f"{name}.{k}", result=result, budget=budget)
+            for k, t in fields.items()
+        }
+    if not result:
+        return _wire(kind, value, name)
+    if kind in _FORMATS or kind in _CALENDAR:
+        from .types import convert
+
+        if type(value) is not str:
+            raise TypeError("Expected a textual result.")
+        value = convert(kind, value)
+        if (
+            type(value) is datetime
+            and value.utcoffset() is None
+            or type(value) is time
+            and value.tzinfo is not None
+        ):
+            raise TypeError("Expected an aware timestamp or a local time.")
+    _check(kind, value, name)
+    return value
+
+
 def _wire(kind, value, name, *, query=False):
+    if _record(kind):
+        return _value(kind, value, name)
     if kind in _LISTS and type(value) is list:
         if len(value) > 128:
             raise TypeError(f"{name}: expected up to 128 items")
@@ -64,6 +212,10 @@ def _wire(kind, value, name, *, query=False):
 
 
 def _matches(kind, spec, *, result=False, query=False):
+    if _record(kind):
+        return not query and _shape(kind) == _shape(
+            described_record(spec, result=result)
+        )
     if kind in _LISTS:
         from ._snapshot import _SCALARS
 
@@ -129,6 +281,7 @@ class Operation:
                 )
                 or p.annotation not in _CALENDAR
                 and p.annotation not in _LISTS
+                and not _record(p.annotation)
                 and set(spec)
                 - {"type", "format", "default", "description", "title", "examples"}
             ):
@@ -229,10 +382,14 @@ def _annotation(node, types):
         and isinstance(node.value, ast.Name)
         and node.value.id == "list"
         and isinstance(node.slice, ast.Name)
-        and node.slice.id in _TYPES
+        and (node.slice.id in _TYPES or is_typeddict(types.get(node.slice.id)))
     ):
-        return list[_TYPES[node.slice.id]]
-    if isinstance(node, ast.Name) and node.id in types:
+        return list[types[node.slice.id]]
+    if (
+        isinstance(node, ast.Name)
+        and node.id in types
+        and types[node.id] is not TypedDict
+    ):
         return types[node.id]
     raise TypeError("Use supported scalar annotations in the client stub.")
 
@@ -244,6 +401,7 @@ def _stub(path):
     for node in ast.parse(path.read_bytes()).body:
         if isinstance(node, ast.ImportFrom) and not node.level:
             permitted = {
+                ("typing", "TypedDict"): TypedDict,
                 ("uuid", "UUID"): UUID,
                 ("decimal", "Decimal"): Decimal,
                 **{("datetime", t.__name__): t for t in _CALENDAR},
@@ -252,7 +410,7 @@ def _stub(path):
                 kind = permitted.get((node.module, imported.name))
                 if kind is None or imported.asname is not None:
                     raise ValueError(
-                        "Use unaliased UUID, Decimal, date, time or datetime imports in client stubs."
+                        "Use unaliased TypedDict, UUID, Decimal, date, time or datetime imports in client stubs."
                     )
                 types[imported.name] = kind
             continue
@@ -261,6 +419,34 @@ def _stub(path):
             and isinstance(node.value, ast.Constant)
             and isinstance(node.value.value, str)
         ):
+            continue
+        if isinstance(node, ast.ClassDef):
+            if (
+                node.name in types
+                or node.name == "list"
+                or node.decorator_list
+                or node.keywords
+                or getattr(node, "type_params", ())
+                or len(node.bases) != 1
+                or not isinstance(node.bases[0], ast.Name)
+                or types.get(node.bases[0].id) is not TypedDict
+            ):
+                raise ValueError("Use plain TypedDict declarations in client stubs.")
+            fields = {}
+            for field in node.body[int(ast.get_docstring(node) is not None) :]:
+                if (
+                    not isinstance(field, ast.AnnAssign)
+                    or not field.simple
+                    or field.value is not None
+                    or field.target.id in fields
+                ):
+                    raise ValueError(
+                        "Use unique annotated TypedDict fields without defaults."
+                    )
+                fields[field.target.id] = _annotation(field.annotation, types)
+            record = TypedDict(node.name, fields)
+            _shape(record)
+            types[node.name] = record
             continue
         if (
             not isinstance(node, ast.FunctionDef)
@@ -405,8 +591,15 @@ def install(client, interface, version=None):
             or inspect.getattr_static(client, op.name, None) is not None
         ):
             raise ValueError(f"Ambiguous or reserved client operation {op.name!r}.")
+        for hint in (
+            op.sig.return_annotation,
+            *(p.annotation for p in op.sig.parameters.values()),
+        ):
+            if _record(hint):
+                _shape(hint)
         if (
-            op.sig.return_annotation not in _JSON
+            not _record(op.sig.return_annotation)
+            and op.sig.return_annotation not in _JSON
             and op.sig.return_annotation not in _LISTS
         ):
             raise TypeError(f"{op.name}: unsupported return contract")
@@ -417,7 +610,13 @@ def install(client, interface, version=None):
                 or k in ("url", "method", "headers", "url_params", "self")
                 or (
                     p.annotation not in _JSON
-                    and (p.annotation not in _LISTS or p.default is not P.empty)
+                    and (
+                        p.default is not P.empty
+                        or (
+                            p.annotation not in _LISTS
+                            and not (op.method == "post" and _record(p.annotation))
+                        )
+                    )
                 )
                 or p.kind in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
             ):
@@ -442,24 +641,9 @@ def _method(client, op):
 
             raise ServiceError(response)
         try:
-            result = response.data
-            if (
-                op.sig.return_annotation in _FORMATS
-                or op.sig.return_annotation in _CALENDAR
-            ):
-                from .types import convert
-
-                if type(result) is not str:
-                    raise TypeError("Expected a textual result.")
-                result = convert(op.sig.return_annotation, result)
-                if (
-                    type(result) is datetime
-                    and result.utcoffset() is None
-                    or type(result) is time
-                    and result.tzinfo is not None
-                ):
-                    raise TypeError("Expected an aware timestamp or a local time.")
-            _check(op.sig.return_annotation, result, "result")
+            result = _value(
+                op.sig.return_annotation, response.data, "result", result=True
+            )
         except (TypeError, ValueError, ArithmeticError) as exc:
             raise TypeError(
                 "Unexpected result. Check effects before trying again."

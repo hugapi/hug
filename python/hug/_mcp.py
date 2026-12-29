@@ -51,11 +51,7 @@ def _plan(fn, bridge):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")
     operation = json.loads(_native.openapi_operation(plan, "post", "/", "{}", None))
     schema = operation["requestBody"]["content"]["application/json"]["schema"]
-    from .types import schema_for
-
-    for key, field in schema.get("properties", {}).items():
-        if key in sig.parameters:
-            field.update(schema_for(sig.parameters[key].annotation))
+    _worker.describe_formats(plan[3], schema.get("properties", {}))
     samples = [dict(case.inputs) for case in examples(fn) if case.kind != "raises"]
     if samples:
         schema["examples"] = samples

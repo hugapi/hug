@@ -6,7 +6,9 @@ guide](docs/use.md) exercises an external scalar contract across local,
 HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static
 negative calls, drift refusal before submission, no write replay and
-documented transport costs. Multi-model contracts, complete version parity
+documented transport costs. Local, HTTP and named MCP also exercise closed
+TypedDict records against public dataclass projections. Optional model fields,
+complete version parity
 and full legacy coverage remain open. The differential suite runs 43 unchanged
 example files and the archived type tests. The work leaves the beta unchanged.
 
