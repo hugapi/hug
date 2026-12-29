@@ -322,7 +322,9 @@ class Objects:
             and reply.get("recoverable")
         ):
             if not s.confirm(
-                "A failed operation may have changed live objects. "
+                "The worker stopped. Use only the Python before interruption? Check files and other effects before running it."
+                if reply.get("interrupted")
+                else "A failed operation may have changed live objects. "
                 "Use only the Python before that failure? The failed call and all later steps will be omitted.",
                 review=(),
             ):

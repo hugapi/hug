@@ -506,8 +506,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         builder: (context) => AlertDialog(
           title: const Text('Export earlier steps?'),
           scrollable: true,
-          content: const Text(
-            'Review the Python up to the first failure. The failed operation may have changed objects or files. Exporting cannot undo those changes.',
+          content: Text(
+            reply['interrupted'] == true
+                ? 'The worker stopped. Review the earlier Python and check for effects before running it. The interrupted action will not be repeated.'
+                : 'Review the Python up to the first failure. The failed operation may have changed objects or files. Exporting cannot undo those changes.',
           ),
           actions: [
             TextButton(

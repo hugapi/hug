@@ -86,6 +86,25 @@ class InterruptedWorkflow(unittest.TestCase):
         self.send("stop")
         self.assertEqual(self.send("source")["source"], "")
 
+    def test_only_a_successful_new_call_replaces_the_interrupted_draft(self):
+        self.interrupt()
+        self.assertTrue(self.workspace.request({"op": "source"})["interrupted"])
+        preview = self.send("source", prefix=True)
+        call = {"op": "call", "module": "math", "name": "sqrt", "args": [9]}
+        self.assertFalse(self.workspace.request(call)["ok"])
+        self.assertFalse(
+            self.workspace.request(call | {"args": [-1], "approval": "once"})["ok"]
+        )
+        self.assertEqual(self.send("source", prefix=True), preview)
+        self.send(**call, approval="once")
+        self.assertFalse(self.workspace.request({"op": "source", "prefix": True})["ok"])
+        source = self.send("source")["source"]
+        self.assertIn("math.sqrt(9)", source)
+        self.assertNotIn("isoformat", source)
+        self.assertFalse(
+            self.workspace.request({"op": "inspect", "token": self.token})["ok"]
+        )
+
     def test_stop_does_not_keep_a_copy(self):
         self.send("stop")
         self.assertFalse(self.workspace.request({"op": "source", "prefix": True})["ok"])

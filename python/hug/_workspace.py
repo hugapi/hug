@@ -120,10 +120,14 @@ class Workspace:
             return {"ok": True, "objects": []}
         if op not in ("source", "save"):
             return _error(
-                "Export completed Python if needed, then reset the workspace."
+                "Export completed Python if needed. Reset or run a new call to start again."
             )
         if message.get("prefix") is not True:
-            return dict(_error("Only completed Python is available."), recoverable=True)
+            return dict(
+                _error("Only completed Python is available."),
+                recoverable=True,
+                interrupted=True,
+            )
         source = (
             "# Worker interrupted. The last action may have had effects.\n"
             "# Check imports and versions again before running these earlier steps.\n"
@@ -149,7 +153,9 @@ class Workspace:
             )
         try:
             with self._guard:
-                if self._interrupted and message.get("op") != "describe":
+                # A fresh call must pass the new worker's approval checks.
+                # Merely describing or trying a call cannot consume the draft.
+                if self._interrupted and message.get("op") not in ("describe", "call"):
                     return self._recover(message)
             try:
                 saving = message.get("op") in ("save", "save_function")
@@ -178,7 +184,10 @@ class Workspace:
                 with self._guard:
                     if self._worker is None:
                         raise EOFError
-                    if checkpoint is not None and not self._interrupted:
+                    if checkpoint is not None and (
+                        not self._interrupted or response.get("ok")
+                    ):
+                        self._interrupted = False
                         self._completed = checkpoint
                 return _save(message, response) if saving else response
             finally:
@@ -187,7 +196,7 @@ class Workspace:
             self._end(discard=False)
             notice = "The object process stopped. Its objects and approvals expired. Nothing was retried."
             if self._interrupted:
-                notice += " Export completed Python before resetting the workspace."
+                notice += " Export completed Python before a new successful call or reset replaces it."
             return dict(_error(notice), expired=True, objects=[])
         finally:
             self._busy.release()
