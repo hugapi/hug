@@ -1336,7 +1336,7 @@ and the Linux trials used isolated virtual displays.
 
 ### Local calendar and clock controls
 
-With the installed a7b795f0 wheel, the [Bloom visit planner](../examples/unique/bloom/README.md#plan-a-care-visit)
+With the installed a7b795f0 wheel, the Bloom visit planner in `examples/unique/bloom`
 used the same function for static inspection and the live route. No temporal
 defaults appeared in the projection. Browser Studio previewed a datetime
 field, saved a label edit without changing its control, then undid it.

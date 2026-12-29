@@ -187,7 +187,7 @@ Leaving an optional non-nullable input blank omits the argument. For a
 nullable field, choose the default, a value or an explicit None where
 available. Studio can edit labels and hints without changing these types.
 
-The [Bloom visit planner](../examples/unique/bloom/README.md#plan-a-care-visit)
+The Bloom visit planner in the source tree (`examples/unique/bloom`)
 shows the public composition API, explicit route binding and local Flutter
 client. Browser controls depend on the host. The Flutter clock picker edits
 hours and minutes. Type seconds or milliseconds in the field. Confirming
