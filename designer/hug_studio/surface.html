@@ -88,9 +88,11 @@
       <div id="layouts"></div>
       <div id="fields"></div>
       <div id="tokens"></div>
-      <button>Review</button>
+      <button id="review">Review</button>
       <button type="button" id="save" disabled>Save</button>
       <button type="button" id="undo" disabled>Review undo</button>
+      <button type="button" id="redo" disabled>Review redo</button>
+      <button type="button" id="discard" disabled>Discard draft</button>
     </form>
     <section>
       <h2>Structure preview</h2>
@@ -104,7 +106,10 @@
     const q = (s) => document.querySelector(s),
       form = q("form"),
       save = q("#save"),
+      review = q("#review"),
       undo = q("#undo"),
+      redo = q("#redo"),
+      discard = q("#discard"),
       preview = q("#preview");
     let ticket, style;
     async function send(command) {
@@ -125,7 +130,7 @@
         else if (active?.dataset.key)
           q("#layouts select[data-key='" + active.dataset.key + "']")?.focus();
         else if (active?.isConnected && !active.disabled) active.focus();
-        else if (active) q("form button").focus();
+        else if (active) (save.disabled ? review : save).focus();
       }
     }
     async function exchange(command) {
@@ -138,7 +143,10 @@
       ).json();
       q("output").textContent =
         result.error || result.warning || ("save" in command ? "Saved" : "");
-      if (result.error) return;
+      if (result.error) {
+        discard.disabled = false;
+        return;
+      }
       style = result.style;
       ticket = result.ticket;
       q("#layout").value = style.layout;
@@ -258,15 +266,20 @@
       }
       for (const item of result.model.root.children) render(item, preview);
       q("pre").textContent = result.diff || "No pending changes";
+      review.disabled = !!ticket;
+      discard.disabled = !ticket;
       undo.disabled = !result.undo || !!ticket;
+      redo.disabled = !result.redo || !!ticket;
       save.disabled = !ticket;
     }
     form.oninput = () => {
-      save.disabled = undo.disabled = true;
+      save.disabled = undo.disabled = redo.disabled = true;
+      discard.disabled = review.disabled = false;
       q("pre").textContent = "Review the new draft before saving";
     };
     form.onsubmit = (e) => {
       e.preventDefault();
+      if (review.disabled) return;
       const fields = {};
       for (const group of q("#fields").children) {
         const overrides = Object.fromEntries(
@@ -295,6 +308,8 @@
     };
     save.onclick = () => send({ save: ticket });
     undo.onclick = () => send({ undo: true });
+    redo.onclick = () => send({ redo: true });
+    discard.onclick = () => send({});
     send({});
   </script>
 </html>

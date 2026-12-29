@@ -1,6 +1,7 @@
 """Exercise installed Studio in an isolated project copy."""
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -18,12 +19,17 @@ def launch(root):
     return subprocess.Popen(
         ["hug", "design", "--web", "--no-open", "surface.json"],
         cwd=root,
+        env={
+            **os.environ,
+            "HOME": str(root.parent / "profile"),
+            "USERPROFILE": str(root.parent / "profile"),
+        },
         stdout=subprocess.PIPE,
         text=True,
     )
 
 
-def check(page, root):
+def check(page, root, capture=None):
     path = root / "surface.json"
     model = json.loads(path.read_text())
     model["root"]["children"].append(
@@ -85,6 +91,35 @@ def check(page, root):
             page.get_by_text("Saved", exact=True).wait_for()
         finally:
             process.terminate()
+    sidecar = root / "surface.style.json"
+    saved = sidecar.read_bytes()
+    base = path.read_bytes()
+    for action in ("undo", "redo"):
+        with launch(root) as process:
+            try:
+                page.goto(process.stdout.readline().strip())
+                page.wait_for_selector("#" + action + ":enabled")
+                button = page.get_by_role("button", name="Review " + action)
+                button.press("Enter")
+                page.locator("pre").filter(has_text="24px").wait_for()
+                assert sidecar.exists() == (action == "undo")
+                page.get_by_text("Discard draft", exact=True).press("Enter")
+                page.get_by_text("No pending changes", exact=True).wait_for()
+                assert page.locator("#save").is_disabled()
+                assert sidecar.exists() == (action == "undo")
+                button.press("Enter")
+                page.wait_for_selector("#save:enabled")
+                if capture:
+                    page.screenshot(
+                        path=capture / f"studio-{action}.png", full_page=True
+                    )
+                page.locator("#save").press("Enter")
+                page.get_by_text("Saved", exact=True).wait_for()
+                assert sidecar.exists() == (action == "redo")
+                assert path.read_bytes() == base
+            finally:
+                process.terminate()
+    assert sidecar.read_bytes() == saved
     assert "layout" not in json.loads((root / "surface.style.json").read_text())
     path = root / "surface.json"
     model = json.loads(path.read_text())
@@ -115,16 +150,21 @@ def check(page, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
-        root = Path(tmp)
+        root = Path(tmp) / "project"
+        root.mkdir()
+        (root.parent / "profile").mkdir()
         shutil.copyfile(sys.argv[1], root / "surface.json")
         code = b"# Keep this comment\nraise RuntimeError('Never import')\n"
         (root / "app.py").write_bytes(code)
         browser = p.chromium.launch()
         page = browser.new_page()
         page.set_default_timeout(6000)
-        check(page, root)
+        capture = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+        if capture:
+            capture.mkdir()
+        check(page, root, capture)
         browser.close()
         assert (root / "app.py").read_bytes() == code
         print(
-            "Studio review, undo, reopen, stale refusal and source preservation passed"
+            "Studio review, undo, discard, restart, redo, reopen, stale refusal and source preservation passed"
         )

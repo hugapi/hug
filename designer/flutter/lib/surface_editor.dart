@@ -23,6 +23,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
   late Data result = widget.initial;
   late Data draft = jsonDecode(jsonEncode(result['style']));
   bool busy = false, dirty = false;
+  int resetCount = 0;
   String message = '';
   final fields = <String, FocusNode>{};
 
@@ -43,7 +44,10 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
   Future<void> send(String op) async {
     if (busy) return;
     if (op == "surface_save" && (dirty || result["ticket"] == null)) return;
-    if (op == "surface_undo" && (dirty || result["ticket"] != null)) return;
+    if (op == 'surface_review' && !dirty && result['ticket'] != null) return;
+    if ((op == 'surface_undo' || op == 'surface_redo') &&
+        (dirty || result['ticket'] != null))
+      return;
     final focused = fields.values.where((node) => node.hasFocus).firstOrNull;
     setState(() => busy = true);
     try {
@@ -53,11 +57,14 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
         if (op == 'surface_save') 'ticket': result['ticket'],
       });
       if (!mounted) return;
+      if (op == 'surface_reset') resetCount++;
       result = next;
       draft = jsonDecode(jsonEncode(next['style']));
       dirty = false;
 
-      message = op == 'surface_save'
+      message = op == 'surface_reset'
+          ? 'Draft discarded'
+          : op == 'surface_save'
           ? 'Saved'
           : next['ticket'] == null
           ? 'No changes'
@@ -245,7 +252,7 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
       ...?draft['layouts']?.keys,
     };
     final controls = KeyedSubtree(
-      key: ValueKey(jsonEncode(result['style'])),
+      key: ValueKey((resetCount, jsonEncode(result['style']))),
       child: Column(
         spacing: 16,
         children: [
@@ -298,7 +305,9 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     FilledButton(
-                      onPressed: busy ? null : () => send('surface_review'),
+                      onPressed: busy || (!dirty && result['ticket'] != null)
+                          ? null
+                          : () => send('surface_review'),
                       child: const Text('Review changes'),
                     ),
                     OutlinedButton(
@@ -307,15 +316,22 @@ class _SurfaceEditorState extends State<SurfaceEditor> {
                           : () => send('surface_save'),
                       child: const Text('Save'),
                     ),
+                    for (final action in ['undo', 'redo'])
+                      TextButton(
+                        onPressed:
+                            busy ||
+                                dirty ||
+                                result['ticket'] != null ||
+                                result[action] != true
+                            ? null
+                            : () => send('surface_$action'),
+                        child: Text('Review $action'),
+                      ),
                     TextButton(
-                      onPressed:
-                          busy ||
-                              dirty ||
-                              result['ticket'] != null ||
-                              result['undo'] != true
+                      onPressed: busy || (!dirty && result['ticket'] == null)
                           ? null
-                          : () => send('surface_undo'),
-                      child: const Text('Review undo'),
+                          : () => send('surface_reset'),
+                      child: const Text('Discard draft'),
                     ),
                   ],
                 ),

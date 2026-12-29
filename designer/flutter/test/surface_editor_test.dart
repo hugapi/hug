@@ -164,17 +164,56 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     await tester.enterText(input, '#ff0000');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
-    expect(calls, ['project', 'surface_review', 'surface_review']);
+    expect(calls, ['project', 'surface_review']);
     for (final label in ['Review changes', 'Save', 'Review undo', 'Save']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }
-    expect(calls.skip(3), [
+    expect(calls.skip(2), [
       'surface_review',
       'surface_save',
       'surface_undo',
       'surface_save',
     ]);
+  });
+  testWidgets('Discard refreshes visible fields and redo requires review', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    await tester.pumpWidget(
+      Studio(
+        request: (data) async {
+          calls.add(data['op']);
+          final original = {...document(), 'redo': true};
+          return {
+            'ok': true,
+            'result': switch (data['op']) {
+              'project' => {'surface': original},
+              'surface_redo' => document(ticket: 'redo'),
+              'surface_save' => document(saved: true),
+              _ => original,
+            },
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('paper'));
+    await tester.enterText(input, '#ff0000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review redo'));
+    expect(calls, ['project']);
+    await tester.tap(find.text('Discard draft'));
+    await tester.pumpAndSettle();
+    expect(find.text('#ff0000'), findsNothing);
+    await tester.tap(find.text('Review redo'));
+    await tester.pumpAndSettle();
+    expect(find.text('+paper'), findsOneWidget);
+    expect(calls, ['project', 'surface_reset', 'surface_redo']);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'surface_save');
   });
 }

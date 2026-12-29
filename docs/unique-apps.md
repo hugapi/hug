@@ -164,7 +164,24 @@ with the matching Linux Flutter Studio wheel. Ctrl+S reviews the draft.
 Choose Save to apply the reviewed change. Review undo also requires Save.
 Use `hug design --web surface.json` with either Studio package for browser editing. Studio previews inert blocks,
 saves surface.style.json after diff review and warns if the base changed.
-Undo is session-local. Empty token fields inherit. Add a key to any nested row or column to edit its direction separately.
+Review undo and Review redo preview saved revisions. Inspect the diff and
+choose Save to move through history, including after closing either editor.
+Discard draft restores the current saved view without a write. Editing and
+saving from an earlier revision replaces the redo branch.
+
+Studio keeps up to 20 previous changes as exact style file bytes under
+`~/.hug-studio-history`. These local SQLite files can contain old labels,
+hints and asset names. They are outside the project and application bundle.
+Studio stores neither Python source nor unreviewed drafts there. Set
+`HUG_STUDIO_HISTORY=off` before launch for in-memory undo and redo. To
+remove local history, close Studio and remove the history directory.
+Moving or replacing the base file can start a new history. A changed base
+or style detaches incompatible revisions. If another Studio saves while
+a review is open, reopen and check the current files before editing again.
+An interruption between the style write and history commit can detach the
+history. The style document remains authoritative.
+
+Empty token fields inherit. Add a key to any nested row or column to edit its direction separately.
 Missing keys are ignored and listed for review. Choose Inherit to remove one. Regenerate the base, inspect the diff and rebuild
 into a new directory. Never run untrusted design scripts or plugin builds.
 

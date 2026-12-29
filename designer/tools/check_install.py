@@ -91,6 +91,7 @@ def verify_editor(wheel):
             f"hug_studio/{part}.py": DESIGNER / f"hug_studio/{part}.py"
             for part in (
                 "surface",
+                "surface_history",
                 "desktop",
                 "canvas",
                 "overview",

@@ -101,6 +101,26 @@ def main():
         assert source.read_bytes() == document
         with running(launcher, "design", "--native", "surface.json"):
             wait(lambda: ui.value("paper") == "#234567", "Reopen lost value")
+            tap("Review undo")
+            wait(lambda: visible("Check the diff"), "Missing reopened undo")
+            assert sidecar.read_bytes() == before
+            tap("Save")
+            wait(lambda: not sidecar.exists(), "Undo on reopen failed")
+            wait(lambda: visible("Saved"), "Missing undo confirmation")
+        wait(lambda: not list(ui.nodes()), "Close undo editor")
+        with running(launcher, "design", "surface.json"):
+            tap("Review redo")
+            wait(lambda: visible("Check the diff"), "Missing reopened redo")
+            assert not sidecar.exists()
+            tap("Discard draft")
+            wait(lambda: visible("Draft discarded"), "Cannot discard redo")
+            assert not sidecar.exists()
+            tap("Review redo")
+            wait(lambda: visible("Check the diff"), "Missing redo after discard")
+            tap("Save")
+            wait(sidecar.exists, "Redo on reopen failed")
+            wait(lambda: visible("Saved"), "Missing redo confirmation")
+            assert sidecar.read_bytes() == before
             set_paper("invalid")
             tap("Review changes")
             wait(lambda: visible("six-digit"), "Missing token error")

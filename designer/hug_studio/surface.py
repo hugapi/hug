@@ -13,6 +13,8 @@ from pathlib import Path
 
 from hug.surface import VERSION, apply_style, named_fields, named_layouts, validate
 
+from .surface_history import History
+
 
 class Session:
     def __init__(self, root):
@@ -20,7 +22,7 @@ class Session:
         self.path = root / "surface.style.json"
         self.before = self.snapshot()
         self.accepted = None
-        self.history = []
+        self.history = History(self.source, self.before)
 
     def request(self, op, **args):
         """Handle only surface operations on the native Studio pipe."""
@@ -31,6 +33,10 @@ class Session:
                 return {"surface": self.review()}
             if op == "surface_review" and set(args) == {"style"}:
                 return self.review(args["style"])
+            if op == "surface_reset" and not args:
+                return self.review()
+            if op == "surface_redo" and not args:
+                return self.review(redo=True)
             if op == "surface_undo" and not args:
                 return self.review(undo=True)
             if op == "surface_save" and set(args) == {"ticket"}:
@@ -54,17 +60,23 @@ class Session:
             self.path.read_bytes() if self.path.exists() else None,
         )
 
-    def review(self, style=None, undo=False):
+    def review(self, style=None, undo=False, redo=False):
         self.accepted = None
         if self.snapshot() != self.before:
             raise ValueError("Files changed on disk. Reopen Studio.")
         source, old = self.before
         model = validate(json.loads(source))
         base = hashlib.sha256(source).hexdigest()
-        if undo:
-            if not self.history:
-                raise ValueError("Nothing to undo")
-            next_bytes = self.history[-1]
+        if (
+            type(undo) is not bool
+            or type(redo) is not bool
+            or (undo and redo)
+            or ((undo or redo) and style is not None)
+        ):
+            raise ValueError("Choose one history operation")
+        step = int(redo) - int(undo)
+        if step:
+            next_bytes = self.history.target(step)
         elif style is not None:
             style = dict(style, base=base)
             if style.get("layout") == model["root"]["kind"]:
@@ -95,7 +107,7 @@ class Session:
             stale_controls=ignored if changed and style is None else None,
         )
         stale = sorted(set(settings.get("layouts", {})) - set(inherited))
-        warnings = []
+        warnings = [self.history.warning] if self.history.warning else []
         if ignored:
             warnings.append(
                 "Incompatible controls ignored. Choose inherit before saving: "
@@ -124,7 +136,7 @@ class Session:
         ticket = None
         if diff:
             ticket = secrets.token_hex(16)
-            self.accepted = (ticket, next_bytes, undo)
+            self.accepted = (ticket, next_bytes, step)
         return {
             "fieldDefaults": field_defaults,
             "tokenNames": [
@@ -155,14 +167,20 @@ class Session:
             "inherited": inherited,
             "inheritedTokens": inherited_tokens,
             "warning": " ".join(warnings),
-            "undo": bool(self.history),
+            "undo": self.history.position > 0,
+            "redo": self.history.position + 1 < len(self.history.revisions),
         }
 
     def save(self, ticket):
         if not self.accepted or ticket != self.accepted[0]:
             raise ValueError("Review these changes first")
-        _, data, undo = self.accepted
+        _, data, step = self.accepted
         self.accepted = None
+        self.history.commit(data, step, lambda: self.write(data))
+        self.before = self.before[0], data
+        return self.review()
+
+    def write(self, data):
         temp = None
         try:
             if data is not None:
@@ -184,12 +202,6 @@ class Session:
         finally:
             if temp:
                 temp.unlink(missing_ok=True)
-        if undo:
-            self.history.pop()
-        else:
-            self.history.append(self.before[1])
-        self.before = self.before[0], data
-        return self.review()
 
 
 def launch(no_open):
@@ -244,7 +256,9 @@ def launch(no_open):
                         result = session.save(command["save"])
                     else:
                         result = session.review(
-                            command.get("style"), command.get("undo", False)
+                            command.get("style"),
+                            command.get("undo", False),
+                            command.get("redo", False),
                         )
             except (ValueError, TypeError, OSError, KeyError) as error:
                 result = {"error": str(error)}

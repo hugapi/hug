@@ -1,9 +1,11 @@
 """Verify the installed surface editor's private protocol without a display."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hug.surface import VERSION, document, load, node, save
 
@@ -14,6 +16,9 @@ from hug_studio.surface import Session
 class SurfaceSession(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(Path, "home", return_value=Path(home)))
+        self.enterContext(patch.dict(os.environ, HUG_STUDIO_HISTORY="on"))
         model = document(
             "test",
             "Structure",
@@ -23,6 +28,97 @@ class SurfaceSession(unittest.TestCase):
         save(model, root / "surface.json")
         self.session = Session(root)
         self.call = self.session.request
+
+    def save_gap(self, size):
+        style = {"version": VERSION, "tokens": {"gap": f"{size}px"}}
+        proposal = self.call("surface_review", style=style)
+        return self.call("surface_save", ticket=proposal["ticket"])
+
+    def test_restart_redo_exact_bytes_and_branch(self):
+        path = self.session.path
+        original = b'{ "version": "hug.surface/1", "tokens": {} }\r\n'
+        path.write_bytes(original)
+        self.session = Session(path.parent)
+        self.call = self.session.request
+        self.save_gap(10)
+        edited = path.read_bytes()
+        restored = Session(path.parent)
+        undo = restored.request("surface_undo")
+        self.assertEqual(path.read_bytes(), edited)
+        self.assertIn("10px", undo["diff"])
+        restored.save(undo["ticket"])
+        self.assertEqual(path.read_bytes(), original)
+        reopened = Session(path.parent)
+        self.assertTrue(reopened.review()["redo"])
+        pending = reopened.request("surface_redo")
+        self.assertEqual(path.read_bytes(), original)
+        reopened.request("surface_reset")
+        with self.assertRaisesRegex(ValueError, "Review"):
+            reopened.save(pending["ticket"])
+        reopened.save(reopened.review(redo=True)["ticket"])
+        self.assertEqual(path.read_bytes(), edited)
+        reopened.save(reopened.review(undo=True)["ticket"])
+        self.call = reopened.request
+        self.assertFalse(self.save_gap(14)["redo"])
+        with self.assertRaisesRegex(ValueError, "Nothing to redo"):
+            Session(path.parent).review(redo=True)
+
+    def test_stale_cursor_and_failed_write(self):
+        path = self.session.path
+        other = Session(path.parent)
+        pending = other.review({"version": VERSION, "tokens": {"gap": "1px"}})
+        self.save_gap(2)
+        first = path.read_bytes()
+        with (
+            patch.object(Path, "unlink", side_effect=PermissionError),
+            self.assertRaisesRegex(StudioError, "permissions"),
+        ):
+            self.call("surface_save", ticket=self.call("surface_undo")["ticket"])
+        self.assertEqual(first, path.read_bytes())
+        self.assertTrue(Session(path.parent).review()["undo"])
+        self.session.save(self.session.review(undo=True)["ticket"])
+        self.assertFalse(path.exists())
+        with self.assertRaisesRegex(ValueError, "History changed"):
+            other.save(pending["ticket"])
+        self.assertFalse(path.exists())
+        self.assertTrue(Session(path.parent).review()["redo"])
+
+    def test_external_change_detaches_and_no_draft_is_recorded(self):
+        path = self.session.path
+        database = self.session.history.path
+        self.session.review({"version": VERSION, "tokens": {"gap": "143px"}})
+        self.assertFalse(database.exists())
+        self.save_gap(11)
+        self.assertTrue(database.exists())
+        self.assertNotIn(b"143px", database.read_bytes())
+        self.assertNotIn(b"Structure", database.read_bytes())
+        self.assertEqual(
+            {p.name for p in path.parent.iterdir()},
+            {"surface.json", "surface.style.json"},
+        )
+        path.write_bytes(path.read_bytes() + b"\n")
+        review = Session(path.parent).review()
+        self.assertFalse(review["undo"] or review["redo"])
+        self.assertIn("detached", review["warning"])
+        self.session.source.write_bytes(self.session.source.read_bytes() + b" ")
+        self.assertFalse(Session(path.parent).review()["undo"])
+
+    def test_history_limit_and_ephemeral_mode(self):
+        root = self.session.path.parent
+        for number in range(22):
+            self.save_gap(number)
+        reopened = Session(root)
+        for _ in range(20):
+            reopened.save(reopened.review(undo=True)["ticket"])
+        result = reopened.review()
+        self.assertFalse(result["undo"])
+        self.assertEqual(result["style"]["tokens"]["gap"], "1px")
+        with patch.dict(os.environ, HUG_STUDIO_HISTORY="off"):
+            self.session = Session(root)
+            self.call = self.session.request
+            self.assertFalse(self.session.review()["redo"])
+            self.assertTrue(self.save_gap(25)["undo"])
+            self.assertFalse(Session(root).review()["undo"])
 
     def test_reopen_and_inherit(self):
         first = self.call("project")["surface"]
