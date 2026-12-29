@@ -164,6 +164,8 @@ jobs:
           python -IB designer/tests/test_adaptive_browser.py -v
           python -IB designer/tests/test_browser_first_run.py -v
           python -IB designer/tests/test_extension_panels.py -v
+          python -m pip install --only-binary=:all: setuptools==84.2.1 wheel==0.48.0 build==1.6.1
+          python -IB tools/check_community.py --base-only --studio
           python -IB designer/tests/test_example_numbers_browser.py -v
           python -IB designer/tests/test_library_browser.py -v
           python -IB designer/tests/test_cut.py -v

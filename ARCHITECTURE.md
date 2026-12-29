@@ -427,12 +427,17 @@ constraint. Python code still runs with process privileges. Missing,
 disabled or ambiguous hooks use the plain fallback. Other page hosts
 use that fallback too. A broken selected function fails the render.
 
-Native Studio offers an inert panel browser under File → Extension panels
-(F8). A `studio` hook pairs with exactly one `docs` hook by target. The
+Studio offers read-only extension panels under File in the native editor
+and under Layers in the browser editor (F8). A `studio` hook pairs with exactly one `docs` hook by target. The
 dialog shows plain text and the names of related hooks, including any MCP
 tool for that target. Opening it neither loads extension code nor reads
-application or queue data. Reopening refreshes discovery. This is a
-reference panel, with no project editing or executable panel callbacks.
+application or queue data. The native dialog refreshes on open. The
+browser launcher passes a bounded JSON snapshot to its installed editor
+on stdin. The protected editor API serves the snapshot to this session
+only. Restart the browser editor after changing extensions. The snapshot
+omits file paths, target references, diagnostic details and source bodies.
+A catalog larger than 256 KiB produces a warning and no panels. Neither
+host supplies editing controls or executes panel callbacks.
 
 ### Shell and editor completion
 

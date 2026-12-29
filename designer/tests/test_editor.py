@@ -122,7 +122,13 @@ class Editor(Project):
         self.assertCountEqual(self.project.iterdir(), [self.source])
         with (
             server(
-                self.project, HUG, "web", "home", "--no-open", python=sys.executable
+                self.project,
+                HUG,
+                "web",
+                "--html",
+                "home",
+                "--no-open",
+                python=sys.executable,
             ) as url,
             self.browser.new_page() as live,
         ):
@@ -213,7 +219,13 @@ def quote(parcel: Parcel, insured: bool=False):
         self.start()
         with (
             server(
-                self.project, HUG, "web", NAME, "--no-open", python=sys.executable
+                self.project,
+                HUG,
+                "web",
+                "--html",
+                NAME,
+                "--no-open",
+                python=sys.executable,
             ) as url,
             self.browser.new_page(java_script_enabled=False) as app,
         ):
@@ -276,7 +288,13 @@ def quote(parcel: Parcel, insured: bool=False):
         expect(frame.locator(".result h2")).to_have_text("Estimated postage")
         with (
             server(
-                self.project, HUG, "web", NAME, "--no-open", python=sys.executable
+                self.project,
+                HUG,
+                "web",
+                "--html",
+                NAME,
+                "--no-open",
+                python=sys.executable,
             ) as url,
             self.browser.new_page(java_script_enabled=False) as app,
         ):

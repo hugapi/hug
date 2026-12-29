@@ -1,5 +1,7 @@
 """Installed Studio panel catalog, protected API and browser keyboard checks."""
 
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -11,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_runtime import HUG, TRIPWIRE, api, request, server
 
 
-def exercise(root, meter=None):
+def exercise(root, meter=None, *, empty=False, warning=False):
     source = root / "shipping.py"
     source.write_bytes(TRIPWIRE)
     with (
@@ -39,6 +41,10 @@ def exercise(root, meter=None):
         api(url, "extensionpanels", status=400, target=42)
         catalog = api(url, "extensionpanels")
         panels = catalog["panels"]
+        if empty:
+            assert not panels
+        if warning:
+            assert catalog["warning"]
         if meter is not None:
             assert ("meter-demo · meter_panel" in dict(panels)) == meter
         assert all("hug_tasks.plans" not in text for _, text in panels)
@@ -69,6 +75,14 @@ def exercise(root, meter=None):
             expect(dialog).to_contain_text("No extension panels available")
         if catalog["warning"]:
             expect(dialog.get_by_role("alert")).to_contain_text("hug extensions check")
+        if axe := os.environ.get("HUG_AXE_JS"):
+            page.evaluate(Path(axe).read_text(encoding="utf-8"))
+            violations = page.evaluate(
+                "async()=> (await axe.run('#modal')).violations.map(v=>v.id)"
+            )
+            assert not violations, violations
+        page.set_viewport_size({"width": 320, "height": 640})
+        assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
         page.keyboard.press("Escape")
         expect(dialog).not_to_be_visible()
         expect(button).to_be_focused()
@@ -86,13 +100,24 @@ class Panels(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exercise(Path(directory))
 
+    def test_disabled(self):
+        from importlib.metadata import entry_points
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            disabled = [ep.name for ep in entry_points(group="hug.extensions")]
+            (root / "pyproject.toml").write_text(
+                "[tool.hug.extensions]\ndisabled=" + json.dumps(disabled)
+            )
+            exercise(root, empty=True)
+
     def test_missing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "pyproject.toml").write_text(
                 '[tool.hug.extensions]\nenabled=["absent-panel-example"]'
             )
-            exercise(root)
+            exercise(root, warning=True)
 
 
 if __name__ == "__main__":

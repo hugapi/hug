@@ -35,6 +35,14 @@ For help while editing in the browser, open **Using hug studio** under Layers.
 The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
 
+In the native or web editor, press **F8** for **Extension panels**.
+Choose an installed panel with the arrow keys. Tab into its documentation
+to scroll and press Escape to return. Panels show text and related public
+operations. For example, the task panel describes how to review a project
+plan without submitting jobs. Reopen the browser editor after installing,
+disabling or removing an extension. Use `hug extensions check` if a panel
+is missing or unavailable.
+
 Try [calendar.isleap](docs/libraries.md) to inspect a Python library or [save a regression example](docs/examples.md#save-a-regression-example) for the shipping calculator.
 
 For a self-guided exercise, try the [owner walkthrough](research/trials/owner.md).
