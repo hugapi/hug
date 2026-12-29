@@ -299,6 +299,8 @@ machine only needs Hug, hug-tasks, project activation and a trusted
 # worker.pyi
 def run_job(job: str) -> bool: ...
 def dashboard(command: str) -> str: ...
+# Optional for live history
+def event_lines(job: str, offset: int) -> list[str]: ...
 ```
 
 ```toml
@@ -312,7 +314,7 @@ timeout = 30
 
 Point `HUG_SERVICES` at the file and replace the example URL with the
 trusted host. The [installed service test](tests/test_remote.py) shows
-both operations as ordinary Hug POST handlers. Authenticate the request
+these operations as ordinary Hug POST handlers. Authenticate the request
 in a provider. Bind the authenticated actor to the correct private queue
 before calling `Controls.run` or `Controls.dashboard`. Never expose the
 local dashboard example's hardcoded operator through a network endpoint.
@@ -321,6 +323,7 @@ The HTTP client checks the destination OpenAPI schema before submission.
 ```sh
 hug worker --service refresh --job "$id" --authorization-stdin
 hug tasks --service refresh logs "$id" --authorization-stdin
+hug tasks --service refresh logs "$id" --follow --after 3 --authorization-stdin
 hug tasks --service refresh result "$id" --authorization-stdin
 ```
 
@@ -359,6 +362,19 @@ client reconnect at the current offset and lets the server notice closed
 connections. Ignore heartbeats when counting events. They are never stored
 or sent to local future and CLI followers. A disconnected observer does not
 cancel work. The named service dashboard returns snapshots on demand.
+
+To follow a named service, implement the optional POST operation above
+with `controls.event_lines(actor, job, offset=offset)` as in
+[accounts.py](examples/accounts.py). Authenticate each request and
+recheck the current grant. Each response contains up to 128 JSON lines,
+one heartbeat while idle, or an empty list at the end. Revocation can
+stop future reads but cannot recall a page already released.
+
+Use `hug_tasks.follow_service(client.event_lines, job, offset=3)` with
+a reviewed Hug client in Python. Like the CLI, it checks the whole page
+before emitting any event, skips heartbeats and stops on a failed request.
+Cancellation stops observation between requests and events. Configure
+a service timeout to bound the wait for an outstanding request.
 
 ## Completion
 

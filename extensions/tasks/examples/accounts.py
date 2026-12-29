@@ -73,6 +73,11 @@ async def run_job(job: str, *, _member) -> bool:
         raise PermissionError("Task access denied") from None
 
 
+@hug.post("/event_lines", provide={"_member": _identity})
+def event_lines(job: str, offset: int, *, _member) -> list[str]:
+    return _controls(_member).event_lines(_member, job, offset=offset)
+
+
 @hug.post("/dashboard", provide={"_member": _identity})
 def dashboard(command: str, *, _member) -> str:
     # The private queue supplies the visible rows in one snapshot. Only

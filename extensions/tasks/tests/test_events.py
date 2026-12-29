@@ -9,10 +9,12 @@ import subprocess
 import tempfile
 import time
 import unittest
+from concurrent.futures import CancelledError
 from http.client import HTTPConnection
 from pathlib import Path
+from threading import Event
 
-from hug_tasks import Controls, Queue
+from hug_tasks import Controls, Queue, follow_service
 
 import hug
 
@@ -49,6 +51,13 @@ class Events(unittest.TestCase):
                 actor == "owner" and action == "events" and job in allowed
             ),
         )
+
+        def read(job, offset):
+            return view.event_lines("owner", job, offset=offset)
+
+        self.assertEqual(len(read(first.id, 0)), 128)
+        self.assertEqual(list(follow_service(read, first.id)), events)
+        self.assertEqual(list(follow_service(read, first.id, offset=125)), events[125:])
         stream = view.follow("owner", first.id, offset=2)
         self.assertEqual(next(stream), events[2])
         allowed.clear()
@@ -56,6 +65,61 @@ class Events(unittest.TestCase):
             next(stream)
         with self.assertRaises(PermissionError):
             next(view.follow("owner", "missing"))
+
+    def test_malformed_remote_batch_releases_nothing(self):
+        first = {"stamp": 1, "offset": 1, "kind": "queued", "fraction": None}
+        second = {"stamp": 2, "offset": 2, "kind": "progress", "fraction": 0.25}
+        for bad in (
+            first,
+            second | {"secret": "private"},
+            second | {"offset": 3},
+            second | {"kind": "private"},
+            second | {"fraction": float("nan")},
+            second | {"fraction": True},
+            second | {"stamp": None},
+            second | {"kind": "heartbeat", "fraction": None, "offset": 1},
+        ):
+
+            def read(job, offset, bad=bad):
+                return [json.dumps(first), json.dumps(bad)]
+
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "^Unexpected task event response$"),
+            ):
+                next(follow_service(read, "job"))
+
+        for value in (None, 1, "private", ["not json"], ["[" * 1024], [""] * 129):
+            with self.assertRaisesRegex(ValueError, "Unexpected task event"):
+                next(follow_service(lambda *args, value=value: value, "job"))
+
+    def test_cancelled_observer_does_not_cancel_work(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def count():
+            return 1
+
+        job = queue.submit(count)
+        view = Controls(queue, authorize=lambda *args: True)
+        with queue.transaction() as db:
+            queue.event(db, job.id, "progress", 0.1)
+        for stream in (
+            job.follow(),
+            view.follow("observer", job.id),
+            follow_service(
+                lambda key, offset: view.event_lines("observer", key, offset=offset),
+                job.id,
+            ),
+        ):
+            stopped = Event()
+            with hug.extensions.execution(lambda item: None, stopped.is_set):
+                self.assertEqual(next(stream)["kind"], "queued")
+                stopped.set()
+                with self.assertRaises(CancelledError):
+                    next(stream)
+            self.assertEqual(job.status(), "queued")
 
     def test_idle_revocation(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -1,7 +1,11 @@
 """Explicit application-owned access to one queue via ordinary Hug functions."""
 
 import json
+import math
+import time
 from datetime import UTC, datetime
+
+from hug.extensions import check_cancelled
 
 from .queue import Future
 
@@ -42,6 +46,14 @@ class Controls:
         self.queue = queue
         self.authorize = authorize
         self.project_result = project_result
+
+    def event_lines(self, actor, job, *, offset=0) -> list[str]:
+        """Return one bounded batch of the same JSON lines as logs --follow."""
+        check = self._event_guard(actor, job)
+        events = self.queue._follow(job, offset, 0.2, check, once=True)
+        lines = [json.dumps(event, allow_nan=False) for event in events]
+        check()
+        return lines
 
     def list(self, actor):
         """Only advertise jobs the caller may both discover and inspect."""
@@ -160,8 +172,103 @@ class Controls:
     def follow(self, actor, job, *, offset=0, interval=0.2):
         """Replay and follow redacted history. Recheck access before each event."""
 
+        return self.queue._follow(job, offset, interval, self._event_guard(actor, job))
+
+    def _event_guard(self, actor, job):
         def check():
             if self.authorize(actor, "events", job) is not True:
                 raise PermissionError("Task access denied")
 
-        return self.queue._follow(job, offset, interval, check)
+        return check
+
+
+_EVENT_KINDS = frozenset(
+    {
+        "queued",
+        "running",
+        "progress",
+        "write_intent",
+        "done",
+        "failed",
+        "cancel_requested",
+        "cancelled",
+        "blocked",
+        "incompatible",
+        "uncertain",
+        "reconciled",
+        "manual_retry",
+        "resumed",
+        "heartbeat",
+    }
+)
+
+
+def _decode_batch(lines, offset):
+    """Reject the entire response before exposing any fields to an observer."""
+    invalid = "Unexpected task event response"
+    if type(lines) is not list or len(lines) > 128:
+        raise ValueError(invalid)
+    events = []
+    for line in lines:
+        if type(line) is not str or len(line) > 512:
+            raise ValueError(invalid)
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            raise ValueError(invalid) from None
+        if type(event) is not dict or event.keys() != {
+            "kind",
+            "offset",
+            "stamp",
+            "fraction",
+        }:
+            raise ValueError(invalid)
+        kind = event["kind"]
+        fraction = event["fraction"]
+        if (
+            type(kind) is not str
+            or kind not in _EVENT_KINDS
+            or type(event["offset"]) is not int
+            or type(event["stamp"]) not in (int, float)
+            or not 0 <= event["stamp"] < 2**63
+            or (
+                kind == "progress"
+                and (type(fraction) not in (int, float) or not 0 <= fraction <= 1)
+            )
+            or (kind != "progress" and fraction is not None)
+        ):
+            raise ValueError(invalid)
+        if kind == "heartbeat":
+            if len(lines) != 1 or event["offset"] != offset:
+                raise ValueError(invalid)
+            continue
+        offset += 1
+        if event["offset"] != offset:
+            raise ValueError(invalid)
+        events.append(event)
+    return events
+
+
+def follow_service(event_lines, job: str, *, offset: int = 0, interval: float = 0.2):
+    """Follow a reviewed service operation. Never retry a failed request."""
+    if type(offset) is not int or not 0 <= offset < 2**63:
+        raise ValueError("Use a nonnegative event offset")
+    if (
+        type(interval) not in (int, float)
+        or not 0 < interval
+        or not math.isfinite(interval)
+    ):
+        raise ValueError("Use a positive finite poll interval")
+    while True:
+        check_cancelled()
+        lines = event_lines(job, offset)
+        check_cancelled()
+        batch = _decode_batch(lines, offset)
+        if not lines:
+            return
+        for event in batch:
+            check_cancelled()
+            offset = event["offset"]
+            yield event
+        if not batch:
+            time.sleep(interval)

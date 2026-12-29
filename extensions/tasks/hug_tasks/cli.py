@@ -10,7 +10,7 @@ from pathlib import Path
 
 from hug.extensions import implicit_functions, load_application, project_plan
 
-from .control import dashboard_command, format_progress
+from .control import dashboard_command, follow_service, format_progress
 from .queue import Future, Queue
 from .queue import task as declare
 from .schedule import tick
@@ -90,6 +90,10 @@ def _options(parser, args):
 
 
 def _remote(options, operation, argument):
+    return _operation(options, operation)(argument)
+
+
+def _operation(options, operation):
     import hug
     from hug.use import ServiceError
 
@@ -112,17 +116,20 @@ def _remote(options, operation, argument):
         raise ValueError(
             "Check the named Hug service and its reviewed interface"
         ) from None
-    try:
-        result = call(argument)
-    except ServiceError as exc:
-        if exc.response.status_code in (401, 403):
-            raise ValueError("Task service denied access") from None
-        raise ValueError("Service error. Check the job before retrying.") from None
-    except Exception:  # noqa: BLE001 - withhold destination data and never retry
-        raise ValueError(
-            "Unknown remote outcome. Inspect the job before retrying."
-        ) from None
-    return result
+
+    def invoke(*arguments):
+        try:
+            return call(*arguments)
+        except ServiceError as exc:
+            if exc.response.status_code in (401, 403):
+                raise ValueError("Task service denied access") from None
+            raise ValueError("Service error. Check the job before retrying.") from None
+        except Exception:  # noqa: BLE001 - withhold destination data and never retry
+            raise ValueError(
+                "Unknown remote outcome. Inspect the job before retrying."
+            ) from None
+
+    return invoke
 
 
 def _remote_job(value):
@@ -219,20 +226,16 @@ def tasks(args):
     parser.add_argument(
         "--follow",
         action="store_true",
-        help="Stream local logs as JSON lines until the job stops",
+        help="Stream logs as JSON lines until the job stops",
     )
     parser.add_argument(
         "--after", type=int, help="Skip this many events when following a job"
     )
     options = _options(parser, args)
     if (options.follow or options.after is not None) and (
-        not options.follow
-        or options.action != "logs"
-        or options.ui
-        or options.service is not None
-        or not options.id
+        not options.follow or options.action != "logs" or options.ui or not options.id
     ):
-        parser.error("Use logs ID --follow [--after COUNT] on a local queue")
+        parser.error("Use logs ID --follow [--after COUNT]")
     if options.service is not None:
         if (
             options.project is not None
@@ -240,6 +243,12 @@ def tasks(args):
             or options.action == "reconcile"
         ):
             parser.error("Project and reconciliation options require a local queue")
+        if options.follow:
+            job = _remote_job(options.id)
+            read = _operation(options, "event_lines")
+            for event in follow_service(read, job, offset=options.after or 0):
+                print(json.dumps(event), flush=True)
+            return
         if options.ui and (options.action != "list" or options.authorization_stdin):
             parser.error("Use --ui with a configured service and interactive stdin")
         command = options.action

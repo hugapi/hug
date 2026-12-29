@@ -482,7 +482,7 @@ class Queue:
                 )
             ]
 
-    def _follow(self, job, offset, interval, check=None):
+    def _follow(self, job, offset, interval, check=None, *, once=False):
         if (
             type(offset) is not int
             or not 0 <= offset < 2**63
@@ -495,11 +495,14 @@ class Queue:
             )
         cursor = None
         while True:
+            check_cancelled()
             if check is not None:
                 check()
             with self.transaction(read=True) as db:
                 row = db.execute("select state from jobs where id=?", (job,)).fetchone()
                 if row is None:
+                    if check is not None:
+                        raise PermissionError("Task access denied")
                     raise ValueError("Unknown job")
                 # Resolve the public per-job count once. Never expose a global
                 # row number or hold an SQLite transaction across a yield.
@@ -518,6 +521,7 @@ class Queue:
                     (job, cursor),
                 ).fetchall()
             for cursor, stamp, kind, fraction in batch:
+                check_cancelled()
                 if check is not None:
                     check()
                 offset += 1
@@ -527,6 +531,8 @@ class Queue:
                     "fraction": fraction,
                     "offset": offset,
                 }
+            if once and batch:
+                return
             if len(batch) == 128:
                 continue
             if row["state"] not in ("queued", "running"):
@@ -541,6 +547,8 @@ class Queue:
                     "fraction": None,
                     "offset": offset,
                 }
+            if once:
+                return
             time.sleep(interval)
 
     def cancel(self, job):

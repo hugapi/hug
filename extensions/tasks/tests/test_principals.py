@@ -314,6 +314,9 @@ class Principals(unittest.TestCase):
                         403,
                     )
                 self.assertEqual(post(actor, "run_job", job=foreign).status_code, 403)
+                self.assertEqual(
+                    post(actor, "event_lines", job=foreign, offset=0).status_code, 403
+                )
             self.assertEqual(post("observer", "run_job", job=north).status_code, 403)
             claims = list(
                 pool.map(
@@ -334,6 +337,11 @@ class Principals(unittest.TestCase):
             self.assertEqual(
                 str(post(actor, "dashboard", command="result " + own).data), str(rows)
             )
+        lines = post("observer", "event_lines", job=north, offset=0).data
+        self.assertEqual(
+            [json.loads(line)["kind"] for line in lines],
+            ["queued", "running", "progress", "done"],
+        )
         self.assertIn(north, post("observer", "dashboard", command="activity").data)
         self.assertEqual(
             post("observer", "dashboard", command="result " + north).status_code, 403

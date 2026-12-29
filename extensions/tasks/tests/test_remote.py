@@ -1,5 +1,7 @@
 """A client with no application or queue files uses a typed Hug HTTP service."""
 
+import asyncio
+import importlib.util
 import json
 import os
 import subprocess
@@ -7,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from hug_tasks import Queue
@@ -74,6 +77,13 @@ async def run_job(job:str, *, _actor) -> bool:
 def dashboard(command:str, *, _actor) -> str:
     return controls().dashboard(_actor, command)
 
+@hug.post("/event_lines", provide={"_actor":identify})
+def event_lines(job:str, offset:int, *, _actor) -> list[str]:
+    page = controls().event_lines(_actor, job, offset=offset)
+    if (root / "malformed").exists():
+        page.append(json.dumps(dict(json.loads(page[0]), offset=2, message="private")))
+    return page
+
 if __name__ == "__main__":
     queue = Queue(root / "db")
     queue.register(refresh)
@@ -100,6 +110,7 @@ class NamedService(unittest.TestCase):
         )
         (self.client / "worker.pyi").write_text(
             "def run_job(job:str)->bool: ...\ndef dashboard(command:str)->str: ...\n"
+            "def event_lines(job:str, offset:int)->list[str]: ...\n"
         )
         self.due, self.slow, self.hidden = json.loads(
             subprocess.check_output(
@@ -245,6 +256,181 @@ class NamedService(unittest.TestCase):
         self.assertIn("progress 100%", self.call("tasks", "logs", self.due, actor=read))
         self.assertEqual(self.queue.get(self.due)["attempt"], 1)
         self.assertEqual(self.queue.get(self.hidden)["attempt"], 0)
+
+    def test_reject_entire_malformed_page(self):
+        (self.server / "malformed").touch()
+        output = self.call(
+            "tasks",
+            "logs",
+            self.due,
+            "--follow",
+            error="Unexpected task event response",
+        )
+        self.assertEqual(output, "")
+
+    def test_follow_and_resume(self):
+        # More than one page, with interleaved rows from an invisible job.
+        with self.queue.transaction() as db:
+            for n in range(140):
+                self.queue.event(db, self.due, "progress", n / 140)
+                self.queue.event(db, self.hidden, "progress", 0.25)
+        self.call("worker", "--job", self.due)
+        expected = [
+            dict(event, offset=i)
+            for i, event in enumerate(self.queue.events(self.due), start=1)
+        ]
+        for offset in (0, 127, len(expected)):
+            result = self.call(
+                "tasks",
+                "logs",
+                self.due,
+                "--follow",
+                "--after",
+                str(offset),
+                actor="synthetic-reader",
+            )
+            self.assertEqual(
+                [json.loads(line) for line in result.splitlines()], expected[offset:]
+            )
+        self.call("tasks", "logs", self.hidden, "--follow", error="denied")
+        self.call(
+            "tasks", "logs", self.due, "--follow", "--after", "-1", error="offset"
+        )
+        self.assertEqual(self.queue.get(self.due)["attempt"], 1)
+
+    def test_live_follow_rechecks_scope(self):
+        with (
+            ThreadPoolExecutor(2) as pool,
+            subprocess.Popen(
+                [
+                    "hug",
+                    "tasks",
+                    "logs",
+                    self.slow,
+                    "--follow",
+                    "--service",
+                    "jobs",
+                    "--authorization-stdin",
+                ],
+                cwd=self.client,
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as reader,
+        ):
+            try:
+                reader.stdin.write("synthetic-reader\n")
+                reader.stdin.close()
+
+                def read():
+                    return json.loads(pool.submit(reader.stdout.readline).result(6))
+
+                self.assertEqual(read()["kind"], "queued")
+                worker = pool.submit(self.call, "worker", "--job", self.slow)
+                self.assertEqual(read()["kind"], "running")
+                progress = read()
+                self.assertEqual(
+                    (progress["kind"], progress["fraction"]), ("progress", 0.25)
+                )
+                self.assertNotIn("private", str(progress))
+                updated = self.server / "next.json"
+                updated.write_text("[]")
+                updated.replace(self.server / "scope.json")
+                self.assertNotEqual(reader.wait(timeout=6), 0)
+                self.assertIn("denied", reader.stderr.read())
+                self.assertEqual(reader.stdout.read(), "")
+                self.assertEqual(self.queue.get(self.slow)["state"], "running")
+                self.assertFalse(worker.done())
+            finally:
+                self.queue.cancel(self.slow)
+                if reader.poll() is None:
+                    reader.kill()
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_mcp_can_stop_following_without_cancelling_work(self):
+        from mcp import ClientSession, McpError, StdioServerParameters, types
+        from mcp.client.stdio import stdio_client
+
+        (self.client / "watch.py").write_text("""import hug
+from hug_tasks import follow_service
+
+@hug.mcp()
+def watch(job: str) -> int:
+    service = hug.use("jobs", headers={"Authorization": "synthetic-reader"})
+    offset = 0
+    for event in follow_service(service.event_lines, job, interval=0.04):
+        offset = event["offset"]
+        if event["fraction"] is not None:
+            hug.progress(event["fraction"])
+    return offset
+
+@hug.mcp()
+def ready() -> bool:
+    return True
+""")
+
+        async def exercise():
+            progress = []
+            received = asyncio.Event()
+
+            async def record(value, total, message):
+                progress.append((value, total, message))
+                received.set()
+
+            server = StdioServerParameters(
+                command="hug",
+                args=["mcp", "watch.py"],
+                cwd=self.client,
+                env={"HUG_SERVICES": self.env["HUG_SERVICES"]},
+            )
+            async with (
+                asyncio.timeout(20),
+                stdio_client(server) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                denied = await client.call_tool(
+                    "watch", {"job": self.hidden}, progress_callback=record
+                )
+                self.assertTrue(denied.isError)
+                self.assertNotIn("synthetic-", str(denied))
+                self.assertEqual(progress, [])
+                worker = asyncio.create_task(
+                    asyncio.to_thread(self.call, "worker", "--job", self.slow)
+                )
+                try:
+                    request_id = client._request_id
+                    pending = asyncio.create_task(
+                        client.call_tool(
+                            "watch", {"job": self.slow}, progress_callback=record
+                        )
+                    )
+                    await asyncio.wait_for(received.wait(), timeout=6)
+                    self.assertEqual(progress, [(0.25, 1, None)])
+                    await client.send_notification(
+                        types.ClientNotification(
+                            types.CancelledNotification(
+                                params=types.CancelledNotificationParams(
+                                    requestId=request_id
+                                )
+                            )
+                        )
+                    )
+                    with self.assertRaises(McpError):
+                        await pending
+                    ready = await asyncio.wait_for(
+                        client.call_tool("ready", {}), timeout=3
+                    )
+                    self.assertEqual(ready.structuredContent, {"result": True})
+                    self.assertEqual(self.queue.get(self.slow)["state"], "running")
+                finally:
+                    self.queue.cancel(self.slow)
+                    await worker
+                self.assertFalse((self.server / "published").exists())
+
+        asyncio.run(exercise())
 
     def test_progress_and_cancel(self):
         with subprocess.Popen(
