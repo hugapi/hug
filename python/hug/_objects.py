@@ -252,7 +252,12 @@ def _consequential(module, name, receiver):
         "SpooledTemporaryFile",
     ):
         return True
-    if module in ("subprocess", "shutil", "webbrowser"):
+    if module in ("subprocess", "shutil", "webbrowser", "runpy"):
+        return True
+    # Include the platform backends and the whole exec/spawn families.
+    if module in ("os", "posix", "nt") and name.startswith(
+        ("exec", "spawn", "posix_spawn", "fork", "startfile")
+    ):
         return True
     if module == "os" and name in ("replace", "kill", "chdir", "putenv"):
         return True

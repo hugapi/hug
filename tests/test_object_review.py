@@ -147,6 +147,45 @@ class ReviewTests(unittest.TestCase):
             )
             self.assertEqual(path.read_text(), "new")
 
+    def test_process_and_script_calls_need_fresh_approval(self):
+        for module, names in (
+            (
+                "os",
+                "spawnv spawnlpe posix_spawn posix_spawnp execv execle fork forkpty",
+            ),
+            ("posix", "execve posix_spawn fork"),
+            ("nt", "startfile spawnve"),
+            ("runpy", "run_path run_module"),
+        ):
+            for name in names.split():
+                with self.subTest(module=module, name=name):
+                    self.assertTrue(_consequential(module, name, None))
+        self.assertFalse(_consequential("os.path", "split", None))
+
+    def test_script_replay_stops_before_loading_file(self):
+        s = self.session
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder, "example.py")
+            script.write_text("answer = 42\n")
+            args = [str(script)]
+            with self.assertRaises(OneTimeRequired):
+                s.call("runpy", "run_path", args, {}, approval="session")
+            self.assertEqual(s.history(), [])
+            token = s.call("runpy", "run_path", args, {}, approval="once")
+            self.assertEqual(s.value(token)["answer"], 42)
+            with self.assertRaises(OneTimeRequired):
+                s.call("runpy", "run_path", args, {})
+            self.assertEqual(s.history()[0]["replay"], "consequential")
+            script.unlink()
+            run = subprocess.run(
+                [sys.executable, "-I", "-c", s.source()],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("Stopped before runpy.run_path", run.stderr)
+
     def test_known_writers(self):
         for module, names in (
             ("tempfile", "mkdtemp mkstemp NamedTemporaryFile"),

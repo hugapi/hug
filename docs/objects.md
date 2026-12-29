@@ -262,8 +262,11 @@ The exported file lists the observed interpreter and external distributions
 when available. Check dependencies, paths and values before sharing it.
 External resources, time and randomness can change a result. Some calls
 include a stop before a potentially consequential operation. Remove that
-stop only after reviewing the destination and effects. Other calls can
-have effects too. Never put secrets in a recorded workflow.
+stop only after reviewing the destination and effects. For example,
+starting a process with `os.spawnv` or executing a file with
+`runpy.run_path` requires fresh approval on each call. The export stops
+before repeating either action. This check covers known operations.
+Other calls can have effects too. Never put secrets in a recorded workflow.
 
 ## Own the next version
 

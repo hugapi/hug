@@ -4900,6 +4900,8 @@
     "tests": [
       "tests/test_object_description.py::FormTests.test_reviewed_and_unknown_are_distinct_from_execution_grants",
       "tests/test_object_review.py::ReviewTests.test_known_writers",
+      "tests/test_object_review.py::ReviewTests.test_process_and_script_calls_need_fresh_approval",
+      "tests/test_object_review.py::ReviewTests.test_script_replay_stops_before_loading_file",
       "tests/test_object_review.py::ReviewTests.test_symlink_requires_one_time_and_stops_in_recovered_script"
     ],
     "gap": ""
