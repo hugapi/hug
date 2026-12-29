@@ -72,19 +72,25 @@ def _parameters(form, omitted, defaults):
             value = defaults[key]
             if type(value) is dict and set(value) == {"json"}:
                 value = _decode(value["json"], f"Default for {key}")
-            _literal(value)
             original = _adapt._default(field)
             kind = {"integer": int, "number": float, "boolean": bool, "text": str}.get(
                 field["control"]
             )
-            if type(original) in (int, float, str, bool):
+            # The fallback can differ from the argument supplied at call time.
+            # For example, a text input may forward a numeric sentinel on omission.
+            labels = {int: "integer", float: "number", bool: "boolean", str: "string"}
+            reason = ""
+            if type(original) in labels:
                 kind = type(original)
-            if (
-                _hide_default(key)
-                or not kind
-                or not (type(value) is kind or (kind is float and type(value) is int))
-            ):
-                raise ValueError(f"Choose a matching public scalar default for {key}.")
+                reason = " to match the library default"
+            if _hide_default(key) or kind is None:
+                raise ValueError(f"Cannot set a public scalar default for {key}.")
+            if type(value) is not kind and not (kind is float and type(value) is int):
+                raise ValueError(
+                    f"Default for {key} must be a public JSON {labels[kind]}{reason}. "
+                    "Leave it blank to keep the signature."
+                )
+            _literal(value)
             field = dict(field, required=False, default=repr(value))
         fields.append(field)
     if remaining:
