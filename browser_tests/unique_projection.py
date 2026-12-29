@@ -127,6 +127,12 @@ def exercise(root, output):
             button.click()
             assert not posts
             page.get_by_label("Taxable").select_option("false")
+            count = page.get_by_label("Count")
+            count.fill("9007199254740993")
+            button.click()
+            page.get_by_text("Enter a number within the supported range.").wait_for()
+            assert not posts and count.evaluate("e=>document.activeElement===e")
+            count.fill("")
             button.click()
             page.get_by_text('"total":10', exact=False).wait_for()
             assert posts == [{"memo": "Etching", "taxable": False, "price": 1.25}]

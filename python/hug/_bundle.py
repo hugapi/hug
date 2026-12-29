@@ -132,13 +132,19 @@ def _build(args):
             args.build_number,
             args.android_arch,
             trusted_widgets=widgets,
+            trusted_actions=args.trusted_action,
             trusted_android=channels if args.platform == "android" else None,
             trusted_ios=channels if args.platform == "ios" else None,
             unsigned=args.unsigned,
         )
-    if args.trusted_widget or args.trusted_channel or args.unsigned:
+    if (
+        args.trusted_widget
+        or args.trusted_channel
+        or args.unsigned
+        or args.trusted_action
+    ):
         raise ValueError(
-            "Use --trusted-widget, --trusted-channel or --unsigned with --platform"
+            "Use --trusted-widget, --trusted-channel, --trusted-action or --unsigned with --platform"
         )
 
     from ._stubs import find_stub, provenance
@@ -411,6 +417,13 @@ def _build_options(commands):
         default=[],
         metavar="TAG=FILE",
         help="enable reviewed JavaScript or Dart with application privileges",
+    )
+    build.add_argument(
+        "--trusted-action",
+        action="append",
+        default=[],
+        metavar="URL",
+        help="connect a native form to its reviewed full HTTPS endpoint, repeat per route",
     )
     build.add_argument(
         "--trusted-channel",

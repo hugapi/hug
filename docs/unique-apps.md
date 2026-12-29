@@ -26,10 +26,10 @@ activate a beta, publish a package or sign with personal keys.
 
 | Platform | Built | Signed | Installed | Device tested | Simulation / blockers |
 | --- | --- | --- | --- | --- | --- |
-| Linux | Canvas, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
+| Linux | Canvas, Ledger entry, plugin | — | private prefix | virtual KWin | Bubblewrap trial without Python commands. GTK supplied by host |
 | Windows | — | — | — | — | requires Windows toolchain |
 | macOS | — | — | — | — | requires macOS and Xcode |
-| Android | Canvas, Pocket, Bloom, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
+| Android | Canvas, Pocket, Bloom, Ledger entry, plugin | disposable debug key, v2 verified | AOSP 35 | emulator only | x86-64, no physical or store trial |
 | iOS | — | — | — | — | requires macOS and Xcode |
 | Web | six sites | — | offline cache on two | headless Chromium | simulated phone and desktop, no hosted deployment |
 
@@ -55,8 +55,8 @@ build. From a copied example with the development wheel installed, use
 `hug build . --platform android --android-arch android-x64 --output NEW_DIRECTORY`.
 Use a disposable home and Android debug key. The build host needs a cached
 Flutter SDK, pub packages and native build tools. Launch the path in
-build.json. The tested mobile runner has no network handler or Python service.
-Only package the supported local components with this runner.
+build.json. The offline examples need no endpoint. For connected forms see the explicit
+network grant below. The Flutter runner does not embed a Python service.
 
 On an isolated AOSP 35 x86-64 emulator, a swipe moved the yellow card from
 x=40 to x=207 and it reopened at x=207 after force-stop. Pocket reopened
@@ -147,7 +147,7 @@ To compose just the form in Python, call
 `hug.surface.inferred(facts, action="/api/record")` only after defining the
 same-origin endpoint and its validation and authorization. Native builds
 require a separate appId and a lowercase letters-only name (change
-`print-run` to `printrun`). They accept disconnected forms for preview only.
+`print-run` to `printrun`). Disconnected forms stay in preview mode.
 Run `python -I browser_tests/unique_projection.py "$TMPDIR/projection-images"`
 to check field values, omission of blanks and server rejection over ASGI.
 
@@ -463,5 +463,48 @@ workspace and Studio suites, Clippy, the HOPE index at 966e223 and
 reported zero axe violations or horizontal overflow in twelve views.
 Canvas desktop and phone viewport offline restarts took 361 and 244 ms.
 Pocket took 740 and 833 ms. These are single observations including
-automation. The Android captures predate these form changes. Connected
-native forms and deployment to Apple and Windows hosts remain open.
+automation. The original Android captures predate these form changes. Apple and
+Windows deployment remains open.
+
+## Native form network grant
+
+A route in a document is not permission to contact a host. For each distinct
+connected form route, pass `--trusted-action https://example.org/api/record`
+to the native builder. It matches the path exactly and compiles the reviewed
+destination into the runner. The build receipt lists these public URLs under
+formEndpoints. The CLI refuses extra, duplicate and missing grants, query
+strings, fragments and embedded credentials. Use only a host you trust with
+every field in every form bound to that route. The Android builder adds
+Internet permission and macOS enables outbound client access for these apps.
+A reviewed plugin runs with the app's privileges. These grants govern the
+built-in submitter and do not sandbox arbitrary plugin code.
+
+See [Ledger's entry screen](../examples/unique/ledger/README.md#connect-a-native-entry-screen).
+A test-only HTTP destination must use 127.0.0.1 and an explicit port. For
+remote use, provide HTTPS with a system-trusted certificate. No bearer
+credential, browser session or authentication flow is bundled. The server
+remains responsible for authorization and effects. This client handles
+public submissions and displays the successful JSON response, including
+all its public fields. Limit responses to 64 KiB, or return HTTP 204.
+Do not include sensitive information. Form inputs and results stay in
+memory. Redirects are refused. A timeout, disconnect or unrecognized reply
+requires checking the outcome before retrying. This in-memory guard is not
+an idempotency guarantee. Use authoritative reconciliation for effects.
+
+On Linux, set PYTHON to the absolute installed environment interpreter.
+LEDGER is an isolated writable copy with site already built. BINARY is
+the absolute path of the trusted ledgerentry executable. CAPTURE must be
+new. The test requires system AT-SPI, KWin and Spectacle. Run in a fresh
+network namespace with only loopback. The harness starts its own display.
+
+```sh
+unshare -Urnm bash -c 'ip link set lo up && exec "$@"' _ \
+  /usr/bin/python3 -I tools/check_surface_forms.py \
+  "$PYTHON" "$LEDGER" "$BINARY" "$CAPTURE"
+```
+
+The isolated Linux run verified Python rejection, draft retention, an
+accepted negative amount, HTTP 307 refusal and a lost response after the
+server read the body. Android AOSP 35 x86-64 accepted 2.75 as 275 cents
+after rejecting zero. Removing the loopback mapping exercised the unknown
+outcome state. These were development builds. No public service was used.

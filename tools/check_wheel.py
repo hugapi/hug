@@ -349,6 +349,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/unique/plugins/ledger_stamp/stamp.dart",
             "examples/unique/plugins/ledger_stamp/stamp.kt",
             "tools/check_surface_linux.py",
+            "tools/check_surface_forms.py",
             "browser_tests/unique_*.py",
             "tests/**/*.py",
             "artwork/hug-3/banner.png",

@@ -121,6 +121,39 @@ class FormProjection(unittest.TestCase):
         model = json.loads(self.inspect("notes", "--surface").stdout)
         self.assertEqual(model["root"]["children"][1]["fields"][0]["rows"], 5)
 
+    def test_native_grants_require_exact_reviewed_routes(self):
+        from hug.surface.distribution import _form_endpoints
+
+        route = "/api/print"
+        url = "https://orders.example:8443" + route
+        local = "http://127.0.0.1:8731" + route
+        for endpoint in (url, local):
+            self.assertEqual(_form_endpoints({route}, [endpoint]), {route: endpoint})
+        for urls in (
+            [],
+            [url, url],
+            [url, local],
+            [url + "/extra"],
+            [url + "?password=no"],
+            [url + "#fragment"],
+            ["http://example.org" + route],
+            ["http://127.0.0.1" + route],
+            ["https://user:secret@example.org" + route],
+            ["https://example.org:65536" + route],
+            ["https://example.org/api/other"],
+            ["https://example.org/../api/print"],
+        ):
+            with self.subTest(urls=urls), self.assertRaises(ValueError):
+                _form_endpoints({route}, urls)
+        save(
+            json.loads(self.inspect("plain", "--surface").stdout),
+            self.root / "surface.json",
+        )
+        for platform in ("web", "linux"):
+            with self.assertRaises(ValueError):
+                build(self.root, platform, self.root / "out", trusted_actions=[url])
+            self.assertFalse((self.root / "out").exists())
+
     def test_overrides_cannot_change_binding_or_route(self):
         base = json.loads(self.inspect("print_run", "--surface").stdout)
 

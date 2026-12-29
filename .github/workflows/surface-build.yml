@@ -78,6 +78,18 @@ jobs:
           python -I "$root/browser_tests/unique_projection.py" capture
           python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"
           python "$root/browser_tests/unique_progression.py" "$root/examples/unique/ledger"
+      - name: Compile a connected native form from public inspection
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          trial=$(mktemp -d)
+          cp -R examples/unique/ledger "$trial/ledger"
+          cd "$trial/ledger"
+          python -I native.py
+          hug build entry --platform linux --output release --trusted-action http://127.0.0.1:8731/api/record
+          cd release/runner
+          flutter analyze --no-pub
+          flutter test --no-pub
       - name: Verify an ephemeral Android signature without publishing
         if: matrix.target == 'android'
         shell: bash

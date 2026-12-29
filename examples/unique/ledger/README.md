@@ -32,3 +32,29 @@ Move Copies one step with the right arrow. Margin changes from $720 to
 $738. Reset inputs restores the starting scenario. These numbers stay
 separate from transactions and disappear on reload. The planner never
 calls record or writes to the journal.
+
+## Connect a native entry screen
+
+From a fresh copy of Ledger with Hug installed, generate a separate entry
+screen with the original record function. The authoring script only reads
+source evidence. Run it before starting the trusted app.
+
+```sh
+python -I native.py
+hug build entry --platform linux --output native-linux \
+  --trusted-action http://127.0.0.1:8731/api/record
+hug build . --platform web --output site
+python -I app.py
+```
+
+Run the executable under the artifact directory in native-linux/build.json.
+Submit Paper with 0 and correct the amount to 2.75. Expect the form to
+retain the description and return 275 cents. This screen validates entries.
+It does not write to the separate browser journal.
+
+For an isolated x86-64 Android emulator, use a disposable home and
+development key. Build with `--platform android --android-arch android-x64`
+in a separate output directory. Install the APK on that emulator and use
+`adb -s SERIAL reverse tcp:8731 tcp:8731` in its isolated ADB session.
+Remove the mapping when finished. The test URL refers to the device's own
+loopback. Use a reviewed HTTPS endpoint for a remote service.

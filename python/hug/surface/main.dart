@@ -87,12 +87,12 @@ class Surface extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 2),
         );
       case 'form':
-        if (spec['action'] != null) {
-          throw const FormatException(
-            'A connected form requires the web renderer',
-          );
+        final action = spec['action'];
+        final url = plugins.endpoints[action];
+        if (action != null && url == null) {
+          throw const FormatException('Unbound native action');
         }
-        return PreviewForm(spec);
+        return PreviewForm(spec, endpoint: url == null ? null : Uri.parse(url));
       case 'calculation':
         return Calculation(spec);
       case 'board':
@@ -156,28 +156,170 @@ class Surface extends StatelessWidget {
   }
 }
 
-/// Local controls only. No Python call, saved input or inferred route.
-class PreviewForm extends StatelessWidget {
-  const PreviewForm(this.spec, {super.key});
+/// One explicit submission. Never follow redirects or retry a write.
+Future<String> postForm(Uri endpoint, Node values) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..autoUncompress = false;
+  Future<String> send() async {
+    final request = await client.postUrl(endpoint);
+    request.followRedirects = false;
+    request.headers.contentType = ContentType.json;
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.add(utf8.encode(jsonEncode(values)));
+    final response = await request.close();
+    switch (response.statusCode) {
+      case 400:
+      case 422:
+        return 'Entry rejected. Check the submitted values.';
+      case 401:
+        return 'Sign in to continue.';
+      case 403:
+        return 'Access denied.';
+      case 409:
+        return 'Conflict. Refresh before editing again.';
+      case 204:
+        return 'Submitted.';
+    }
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        response.headers.contentType?.mimeType != 'application/json') {
+      throw const FormatException('Unconfirmed response');
+    }
+    final bytes = <int>[];
+    await for (final chunk in response) {
+      if (bytes.length + chunk.length > 65536) {
+        throw const FormatException('Response too large');
+      }
+      bytes.addAll(chunk);
+    }
+    return 'Result: ${jsonEncode(jsonDecode(utf8.decode(bytes)))}';
+  }
+
+  try {
+    return await send().timeout(const Duration(seconds: 15));
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Object? fieldValue(Node field, String raw) {
+  if (raw.isEmpty) {
+    if (field['required'] == true) throw const FormatException('Required');
+    return null;
+  }
+  if (field['type'] == 'bool') return raw == 'yes';
+  if (field['type'] == 'float') {
+    final number = double.tryParse(raw);
+    if (number == null || !number.isFinite) {
+      throw const FormatException('Enter a finite number');
+    }
+    return number;
+  }
+  if (field['type'] != 'int') return raw;
+  if (field['control'] == 'currency') {
+    final amount = RegExp(r'^(-?)([0-9]+)(?:\.([0-9]{1,2}))?$').firstMatch(raw);
+    if (amount == null) {
+      throw const FormatException('Use up to two decimal places');
+    }
+    raw = '${amount[1]}${amount[2]}${(amount[3] ?? "").padRight(2, "0")}';
+  }
+  final number = int.tryParse(raw, radix: 10);
+  if (number == null ||
+      number < -9007199254740991 ||
+      number > 9007199254740991) {
+    throw const FormatException(
+      'Enter a whole number within the supported range',
+    );
+  }
+  return number;
+}
+
+/// A disconnected form stays editable and cannot submit.
+class PreviewForm extends StatefulWidget {
+  const PreviewForm(
+    this.spec, {
+    super.key,
+    this.endpoint,
+    this.submit = postForm,
+  });
   final Node spec;
+  final Uri? endpoint;
+  final Future<String> Function(Uri, Node) submit;
+
+  @override
+  State<PreviewForm> createState() => _FormState();
+}
+
+class _FormState extends State<PreviewForm> {
+  final form = GlobalKey<FormState>();
+  final values = <String, dynamic>{};
+  bool pending = false, uncertain = false;
+  String status = '';
+
+  Future<void> send() async {
+    final endpoint = widget.endpoint;
+    if (pending ||
+        uncertain ||
+        endpoint == null ||
+        !form.currentState!.validate()) {
+      return;
+    }
+    values.clear();
+    form.currentState!.save();
+    setState(() {
+      pending = true;
+      status = 'Checking…';
+    });
+    String message;
+    try {
+      message = await widget.submit(endpoint, Node.unmodifiable(values));
+    } catch (_) {
+      uncertain = true;
+      message = 'Outcome unknown. Check the server before submitting again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      pending = false;
+      status = message;
+    });
+  }
+
   Widget input(Node field) {
     final String label = field['label'], name = field['name'];
     final String? hint = field['hint'];
     final optional = field['required'] == false;
+
+    String? validate(String? raw) {
+      try {
+        fieldValue(field, raw ?? '');
+        return null;
+      } on FormatException catch (error) {
+        return error.message;
+      }
+    }
+
+    void save(String? raw) {
+      final value = fieldValue(field, raw ?? '');
+      if (value != null) values[name] = value;
+    }
+
     if (field['type'] == 'bool') {
       return DropdownButtonFormField<String>(
         key: ValueKey(name),
-        initialValue: 'default',
+        initialValue: '',
+        validator: validate,
+        onSaved: save,
         decoration: InputDecoration(labelText: label, helperText: hint),
         items: [
           DropdownMenuItem(
-            value: 'default',
+            value: '',
             child: Text(optional ? 'Use Python default' : 'Choose yes or no'),
           ),
           DropdownMenuItem(value: 'yes', child: Text('Yes')),
           DropdownMenuItem(value: 'no', child: Text('No')),
         ],
-        onChanged: (_) {},
+        onChanged: pending ? null : (_) {},
       );
     }
     final rows = field['control'] == 'textarea'
@@ -187,6 +329,9 @@ class PreviewForm extends StatelessWidget {
     return TextFormField(
       key: ValueKey(name),
       maxLines: rows,
+      readOnly: pending,
+      validator: validate,
+      onSaved: save,
       keyboardType: numeric
           ? TextInputType.numberWithOptions(
               signed: true,
@@ -213,14 +358,34 @@ class PreviewForm extends StatelessWidget {
     alignment: Alignment.topLeft,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 600),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 18,
-        children: [
-          for (final field in spec['fields']) input(field),
-          FilledButton(onPressed: null, child: Text(spec['button'])),
-          const Text('Preview only. No action connected.'),
-        ],
+      child: Form(
+        key: form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 18,
+          children: [
+            for (final field in widget.spec['fields']) input(field),
+            if (widget.endpoint != null) Text('Send to ${widget.endpoint}'),
+            FilledButton(
+              onPressed: widget.endpoint == null || pending || uncertain
+                  ? null
+                  : send,
+              child: Text(widget.spec['button']),
+            ),
+            if (widget.endpoint == null)
+              const Text('Preview only. No action connected.'),
+            if (status.isNotEmpty)
+              Semantics(liveRegion: true, child: Text(status)),
+            if (uncertain)
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  uncertain = false;
+                  status = '';
+                }),
+                child: const Text('I checked the outcome'),
+              ),
+          ],
+        ),
       ),
     ),
   );

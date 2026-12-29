@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -149,4 +150,113 @@ void main() {
       isNull,
     );
   });
+  testWidgets('validate locally, submit once, preserve values on failure', (
+    tester,
+  ) async {
+    final calls = <Node>[];
+    final gate = Completer<String>();
+    final endpoint = Uri.parse('https://example.org/api/estimate');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PreviewForm(
+              {
+                'fields': [
+                  {
+                    'name': 'memo',
+                    'type': 'str',
+                    'label': 'Memo',
+                    'required': true,
+                  },
+                  {
+                    'name': 'qty',
+                    'type': 'int',
+                    'label': 'Count',
+                    'required': false,
+                  },
+                  {
+                    'name': 'tax',
+                    'type': 'bool',
+                    'label': 'Include tax',
+                    'required': true,
+                  },
+                  {
+                    'name': 'cost',
+                    'type': 'int',
+                    'control': 'currency',
+                    'label': 'Cost',
+                    'required': true,
+                  },
+                ],
+                'button': 'Estimate',
+                'action': '/api/estimate',
+              },
+              endpoint: endpoint,
+              submit: (url, values) async {
+                expect(url, endpoint);
+                calls.add(values);
+                if (calls.length == 1) return gate.future;
+                throw const SocketException('PRIVATE');
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final button = find.text('Estimate');
+    final memo = find.byKey(const ValueKey('memo'));
+    await tester.enterText(memo, 'Clay');
+    await tester.enterText(find.byKey(const ValueKey('cost')), '1.25');
+    expect(calls, isEmpty);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Required'), findsOneWidget);
+    expect(calls, isEmpty);
+    await tester.tap(find.text('Choose yes or no'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No').last);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(calls, [
+      {'memo': 'Clay', 'tax': false, 'cost': 125},
+    ]);
+    gate.complete('Access denied.');
+    await tester.pumpAndSettle();
+    expect(find.text('Access denied.'), findsOneWidget);
+    expect(find.text('Clay'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Outcome unknown'), findsOneWidget);
+    expect(find.textContaining('PRIVATE'), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    expect(calls.length, 2);
+    await tester.tap(find.text('I checked the outcome'));
+    await tester.pumpAndSettle();
+    expect(calls.length, 2);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+  });
+  test(
+    'typed native values never round cents or overflow a portable integer',
+    () {
+      final cents = {'type': 'int', 'control': 'currency'};
+      expect(fieldValue(cents, '-1.05'), -105);
+      expect(() => fieldValue(cents, '1.055'), throwsFormatException);
+      expect(
+        () => fieldValue({'type': 'int'}, '9007199254740992'),
+        throwsFormatException,
+      );
+      expect(() => fieldValue({'type': 'float'}, 'NaN'), throwsFormatException);
+      expect(fieldValue({'type': 'float'}, '1.25'), 1.25);
+      expect(fieldValue({'type': 'bool'}, ''), isNull);
+    },
+  );
 }

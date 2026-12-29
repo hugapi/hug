@@ -431,20 +431,32 @@ function fields(spec, parent, submit) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!spec.action || send.disabled) return;
-    const values = Object.fromEntries(
-      entries
-        .filter(([f, i]) => f.required || i.value !== "")
-        .map(([f, i]) => [
-          f.name,
-          f.control === "currency"
-            ? Math.round(Number(i.value) * 100)
-            : f.type === "bool"
-              ? i.value === "true"
-              : f.type === "int" || f.type === "float"
-                ? Number(i.value)
-                : i.value,
-        ]),
-    );
+    const values = Object.create(null);
+    for (const [field, input] of entries) {
+      const raw = input.value;
+      if (!field.required && raw === "") continue;
+      let value = raw;
+      if (field.control === "currency") {
+        const amount = /^(-?)([0-9]+)(?:\.([0-9]{1,2}))?$/.exec(raw);
+        value = amount
+          ? Number(amount[1] + amount[2] + (amount[3] || "").padEnd(2, "0"))
+          : NaN;
+      } else if (field.type === "bool") value = raw === "true";
+      else if (field.type === "int" || field.type === "float")
+        value = Number(raw);
+      if (
+        (field.type === "int" && !Number.isSafeInteger(value)) ||
+        (field.type === "float" && !Number.isFinite(value))
+      ) {
+        result.textContent =
+          field.control === "currency"
+            ? "Use up to two decimal places within the supported range."
+            : "Enter a number within the supported range.";
+        input.focus();
+        return;
+      }
+      values[field.name] = value;
+    }
     send.disabled = true;
     result.textContent = "Checking…";
     const finish = submit?.(values);
@@ -457,6 +469,7 @@ function fields(spec, parent, submit) {
     try {
       const r = await fetch(spec.action, {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
       });
