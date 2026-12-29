@@ -266,7 +266,7 @@ For final registrations use
 The text view groups registrations by function. Each registration shows
 its own defaults, any CLI overrides and declared public result fields.
 Stream results describe one item. Use `--json` for a comparison snapshot
-or `--openapi` for the registered JSON routes.
+or `--openapi` for the registered HTTP operations.
 This imports the trusted app and can evaluate annotations. It does not
 call the registered handlers. See the registered timer example below.
 
@@ -696,8 +696,9 @@ Pass a function name before `--openapi` to narrow the export. This imports
 trusted code and resolves annotations. It skips handler calls, lifespans
 and provider acquisition. It adds no route to your app.
 
-The export covers registered JSON GET and POST operations. It excludes
-pages, forms, streams and CLI commands. Public dataclass fields follow
+The export covers registered HTTP operations and streams. It excludes
+pages, forms and CLI commands. See [application documentation](application-openapi.md)
+for the interactive explorer and generated clients. Public dataclass fields follow
 the same selection as responses, including `include=[]`. An empty schema
 `{}` means the output is unspecified, for example a dynamic dictionary
 or a recursive model. Review the file before sharing. It can contain

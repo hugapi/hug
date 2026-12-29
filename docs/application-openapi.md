@@ -1,0 +1,100 @@
+# Explore an application API
+
+Run `hug dev app.py` from `examples/inventory`. Open the printed loopback
+address with `/docs` appended. Filter for Stock and expand PUT. Use item
+7, enter `Bearer demo` in the authorization field and set the JSON body to
+`{"stock": 5}`. Choose **Send request**. Expect 201 for the first write
+and 200 for a replacement. Expand GET and use the same item and demo
+authorization to see the public result. DELETE returns 204. The next GET
+returns a typed 404. Restarting this example clears its process-local data.
+
+**Opening the page never submits a request to an operation.** Sending uses
+your browser session and can change data. No redirects are followed. Check
+the outcome of an interrupted write before sending again. The browser
+controls cookies. The cURL and Python HTTPX snippets omit browser cookies
+and redact entered header values. Review query and body values before
+sharing. Use the read-only reference at `/redoc` for a walkthrough without
+send controls. Both pages use Hug's own local assets and need JavaScript.
+
+## Choose what to publish
+
+```python
+import hug
+
+app = hug.Group(title="Warehouse", version="1.0", docs_url="/explore",
+                redoc_url=None, openapi_url="/spec.json")
+
+@app.put("/items/{sku}", status=201, operation_id="save_stock", tags=["Stock"])
+@hug.example(sku=7, stock=5)
+def save(sku: int, stock: int) -> int:
+    """Preview a stock update without storing it."""
+    return stock
+
+hug.mount(app)
+```
+
+The default group paths are `/openapi.json`, `/docs` and `/redoc`. Set
+an individual URL to `None` to remove that route. The HTML pages embed the
+schema even when the JSON route is disabled. Set `docs=False` on the
+mounted root group to disable all three. Paths must be fixed and must
+avoid other registered routes. Direct module decorators alone do not add
+documentation routes.
+
+Use `hug.openapi(app)` in Python to obtain an independent OpenAPI 3.1
+document even with serving disabled. Use
+`hug inspect --runtime app.py --openapi > inventory.json` to export the
+registered HTTP operations of a trusted module, including routes outside
+mounted groups. Both resolve live annotations without running handlers,
+providers or examples. Imports themselves can execute code.
+
+Review published docstrings, tags, defaults and examples. Public
+dataclass fields follow the response projection. Use `responses={404:
+Problem}` to describe an alternate response record. Use `security={"Staff":
+{"type": "http", "scheme": "bearer"}}` to describe an authorization header.
+The provider must still check access. A protected operation's path and
+description remain public in the documentation.
+
+Operation names default to the method and normalized path. Set an explicit
+`operation_id` to retain client names across path changes or resolve a
+collision. Use `@hug.example` for public scalar inputs. With no authored
+example, the explorer suggests editable sample values that may need
+correction. It does not run validators to generate these suggestions.
+
+The schema describes declared statuses, typed bodies, known HTTP failures
+and timeouts. It cannot predict undeclared dynamic status codes, response
+headers, media-type changes or arbitrary dictionary keys. File responses
+default to binary downloads. Streams use `application/x-ndjson` with an
+`x-hug-item-schema` for each line. Client support for this extension varies.
+
+## Generate and exercise clients
+
+Use a disposable environment with the Hug wheel installed and its scripts
+on PATH. From the repository root, install the optional verification tools.
+
+```sh
+python -m pip install openapi-spec-validator==0.9.0 openapi-python-client==0.30.0
+python -I tools/check_openapi_clients.py
+```
+
+For TypeScript as well, use Node 22 and a disposable npm prefix.
+
+```sh
+prefix=$(mktemp -d)
+npm install --prefix "$prefix" --ignore-scripts openapi-typescript@7.10.1 openapi-fetch@0.15.0 typescript@5.9.3
+python -I tools/check_openapi_clients.py --typescript "$prefix"
+```
+
+The check copies the inventory example, starts a loopback server, validates
+the served schema and generates clients in a temporary directory. The
+TypeScript check compiles the request code in strict mode before calling
+the service. To keep a client for your own trusted export, run either
+generator directly in a new output directory.
+
+```sh
+openapi-python-client generate --path inventory.json
+"$prefix/node_modules/.bin/openapi-typescript" inventory.json -o inventory.d.ts
+```
+
+Use the generated Python package's client or pass the generated TypeScript
+`paths` type to `createClient<paths>` from `openapi-fetch`. The inventory
+exercise in `tools/check_openapi_clients.py` shows both calls.

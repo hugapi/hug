@@ -23,6 +23,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/actions.md",
     "docs/adapt.md",
     "docs/application-authoring.md",
+    "docs/application-openapi.md",
     "docs/application-sharing.md",
     "docs/async-workflows.md",
     "docs/author-suggestions.md",
