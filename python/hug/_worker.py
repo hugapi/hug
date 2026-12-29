@@ -1407,8 +1407,12 @@ def _handler(
     from ._local import guard, raw
     from ._providers import bind
     from ._providers import plan as provider_plan
+    from ._registry import _HTTP
+    from ._signatures import require_shared_args
 
     function = raw(function)
+    if not binding or binding.kind not in _HTTP:
+        require_shared_args(function, signature)
     status_field = False
     if getattr(binding, "raise_on_invalid", False) and (
         not getattr(await_result, "raise_validation", False) or binding.provide
@@ -1912,13 +1916,15 @@ def _adapter(
         project_result = finish
 
         def arguments(kwargs):
+            # A caller may already be inside an except block. CPython chains
+            # that exception even when no converter actually raised it.
+            outer = sys.exception()
             try:
                 return bind_values(kwargs)
             except InputError as error:
-                # Only the legacy test client can retrieve a converter error.
-                # Never run the converter again to recover its exception.
+                cause = error.__context__
                 error._hug_validation = (
-                    error.__context__ if error.__context__ is not None else error
+                    cause if cause is not None and cause is not outer else error
                 )
                 raise
 

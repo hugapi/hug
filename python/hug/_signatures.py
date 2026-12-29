@@ -498,6 +498,20 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     return sig, info
 
 
+def require_shared_args(fn, sig):
+    """A second interface must not silently lose HTTP-only validation or projection."""
+    for name, hint in getattr(fn, "__hug_http_args__", {}).items():
+        if name == "return":
+            declared = sig.return_annotation
+        else:
+            param = sig.parameters.get(name)
+            declared = param.annotation if param else sig.empty
+        if declared is not hint:
+            raise ValueError(
+                f"{fn.__name__}: declare the args= converter or projection for {name} on the function or use separate wrappers."
+            )
+
+
 def operation_signature(sig, entry):
     """Apply HTTP converters to this registration only, after resolving the Python signature."""
     hints = getattr(entry, "args", None)

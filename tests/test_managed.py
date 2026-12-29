@@ -377,7 +377,8 @@ def sample(item:{annotation}{actor}):
 
         hints["n"] = bool
         self.assertIs(inspect.signature(read).parameters["n"].annotation, str)
-        self.assertEqual(read(1), "str:1")
+        with self.assertRaisesRegex(ValueError, "args="):
+            read(1)
         self.assertEqual(read.raw(1), "int:1")
         docs = hug.openapi(app)["paths"]
         self.assertEqual(
@@ -405,6 +406,57 @@ def sample(item:{annotation}{actor}):
         self.assertEqual(hug.use.Local(api, version=2).double(3), 6)
 
     def test_http_args_policy(self):
+        from hug._errors import InputError
+        from hug.wsgi import Application
+
+        commands = hug.Group()
+        routes = hug.Group()
+        invoked = []
+
+        @commands.cli("pay")
+        @routes.get("/pay", args={"amount": hug.types.in_range(1, 10)})
+        def pay(amount: int) -> int:
+            invoked.append(amount)
+            return amount
+
+        result = hug.CliRunner(commands).invoke(["pay", "99"])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("args=", result.stderr)
+        with self.assertRaisesRegex(ValueError, "args="):
+            hug.call(pay, 99)
+        with hug.TestClient(routes) as client:
+            self.assertEqual(client.get("/pay?amount=99").status_code, 400)
+            self.assertEqual(client.get("/pay?amount=3").json(), 3)
+        self.assertEqual(invoked, [3])
+        self.assertEqual(pay(99), 99)
+
+        @hug.local()
+        @routes.get("/same", args={"n": int})
+        @routes.get("/empty", args={})
+        def same(n: int) -> int:
+            return n
+
+        self.assertEqual(same("3"), 3)
+        with hug.TestClient(routes) as client:
+            self.assertEqual(client.get("/empty?n=2").json(), 2)
+
+        class Rec(hug.types.Schema):
+            n = hug.types.number
+
+        trusted = hug.Group()
+
+        @trusted.post("/s", args={"item": Rec}, raise_on_invalid=True)
+        def store(item) -> int:
+            return item.n
+
+        with self.assertRaisesRegex(ValueError, "/s: raise_on_invalid"):
+            Application(trusted, host="local")
+        try:
+            raise OSError("unrelated")
+        except OSError:
+            with self.assertRaises(InputError):
+                hug.test.post(trusted, "/s", {"item": {"n": "x"}})
+
         for key in ("_actor", 42, ""):
             with self.assertRaisesRegex(ValueError, "public parameter"):
                 hug.get("/policy", args={key: str})
@@ -501,7 +553,7 @@ def sample(item:{annotation}{actor}):
 
         result = hug.CliRunner(exposed).invoke(["profile"])
         self.assertEqual(result.exit_code, 2)
-        self.assertIn("args= projection", result.stderr)
+        self.assertIn("args=", result.stderr)
         self.assertNotIn("private", result.stdout)
 
         tests = hug.Group()

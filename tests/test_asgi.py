@@ -108,6 +108,20 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b"private-input", invalid[-1]["body"])
         self.assertEqual(calls, [3, "3"])
 
+        tests = hug.Group()
+
+        @tests.get("/test-only", args={"n": hug.types.number}, raise_on_invalid=True)
+        def test_only(n):
+            raise AssertionError
+
+        messages = await exchange(
+            Application(tests, host="testserver", legacy_http=True),
+            {"type": "lifespan"},
+            {"type": "lifespan.startup"},
+        )
+        self.assertEqual(messages[0]["type"], "lifespan.startup.failed")
+        self.assertIn("/test-only: raise_on_invalid", messages[0]["message"])
+
     async def test_module_context_denies_before_plain_http(self):
         import sys
         from unittest.mock import patch

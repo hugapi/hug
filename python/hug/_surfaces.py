@@ -571,10 +571,6 @@ def check_policy(module, fn, entry):
             continue
         if entry and entry.http and other.http:
             continue
-        if "return" in other.args:
-            raise ValueError(
-                f"{fn.__name__}: declare the public result on the function or use separate wrappers for an args= projection."
-            )
         if entry and entry.kind == other.kind == "cli":
             # Combining HTTP contracts can return copies of a command.
             same_origin = (

@@ -5,7 +5,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
-from ._client import TestClient, application
+from ._client import TestClient, application, check_served_validation
 from ._registry import _HTTP, bindings
 
 
@@ -87,6 +87,11 @@ class Application:
         loop = asyncio.get_running_loop()
         self._streams = set()
         for route in bindings(self._app):
+            try:
+                check_served_validation(route)
+            except ValueError as exc:
+                await send({"type": "lifespan.startup.failed", "message": str(exc)})
+                return
             if route.kind == "stream":
                 if (
                     "{" in route.name
