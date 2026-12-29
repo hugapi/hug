@@ -647,7 +647,7 @@ class Session:
             token = _json_fields.set(())
             try:
                 reply = prepared.submit(inputs)
-                json_failure = any(name in inputs for name in _json_fields.get())
+                json_fields = _json_fields.get()
             finally:
                 _json_fields.reset(token)
         if reply["status"] == "invalid":
@@ -658,10 +658,28 @@ class Session:
         if reply["status"] != "ok":
             if (
                 reply["status"] == "failed"
-                and json_failure
+                and any(name in inputs for name in json_fields)
                 and not self.shared
                 and self.protected is None
             ):
+                # Empty strings can share identity, even with unrelated data.
+                # Offer a conditional hint only for one unambiguous field.
+                if len(json_fields) == 1:
+                    field = json_fields[0]
+                    control = controls[field]
+                    if (
+                        inputs[field] == ""
+                        and control["kind"] == "str"
+                        and control["required"]
+                        and not control["nullable"]
+                    ):
+                        return {
+                            "errors": {
+                                field: "This field was blank. If it should contain "
+                                "JSON, enter a complete value."
+                            },
+                            "error": UNKNOWN,
+                        }
                 return {
                     "error": "Check that any JSON you supplied is complete and valid. "
                     + UNKNOWN

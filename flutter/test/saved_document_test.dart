@@ -124,12 +124,14 @@ void main() {
       expect(controller.text, isEmpty);
       const unknown =
           'Could not confirm the result. Check the outcome before trying again.';
+      const blank =
+          'This field was blank. If it should contain JSON, enter a complete value.';
       const hint = 'Check that any JSON you supplied is complete and valid.';
       String document(String name) =>
           jsonEncode({'name': name, 'notes': 'orchard ' * 100});
       var count = 1;
       for (final (value, error, result) in [
-        ('', '$hint $unknown', null),
+        ('', unknown, null),
         ('{', '$hint $unknown', null),
         ('{}', unknown, null),
         (document('Pear'), null, 'Pear'),
@@ -151,6 +153,10 @@ void main() {
         expect(requests, hasLength(count));
         expect(tester.widget<TextField>(input).controller, same(controller));
         expect(controller.text, value);
+        expect(find.text(blank), value.isEmpty ? findsOneWidget : findsNothing);
+        if (value.isEmpty) {
+          expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+        }
         if (error != null) {
           expect(find.text(error), findsOneWidget);
           if (error == unknown) expect(find.textContaining(hint), findsNothing);
