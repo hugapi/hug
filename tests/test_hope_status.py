@@ -320,6 +320,111 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(OSError):
             identify(wheel, files, cli)
 
+    def mixed_check(self, suite, name):
+        import runpy
+        from unittest.mock import Mock, patch
+        from zipfile import ZipFile
+
+        module = runpy.run_path(str(self.data.parent / SCRIPT.name))
+        path = self.root / name
+        path.parent.mkdir(parents=True)
+        if suite == "browser":
+            path.write_text(SOURCE)
+            selector = "Case.test_double"
+        else:
+            path.write_text("testWidgets('double', () {});")
+            selector = "double"
+        test = f"{name}::{selector}"
+        self.row.update(suite=suite, tests=[test])
+        self.save()
+        cli = "hug.exe" if os.name == "nt" else "hug"
+        package = "hug/_native.so"
+        (self.root / "hug").mkdir()
+        (self.root / "bin").mkdir()
+        (self.root / package).write_bytes(b"extension")
+        (self.root / "bin" / cli).write_bytes(b"launcher")
+        core = self.root / "core.whl"
+        with ZipFile(core, "w") as wheel:
+            wheel.writestr(package, b"extension")
+            wheel.writestr(f"hug-1.data/scripts/{cli}", b"launcher")
+        dist = Mock(version="1", files=[package, f"bin/{cli}"])
+        dist.locate_file.side_effect = self.root.joinpath
+        command = module["test_command"](suite, test)
+        if suite == "browser":
+            command[3] = "<UNITTEST_RUNNER>"
+        run = Mock(
+            return_value={
+                "test": test,
+                "command": command,
+                "state": "Verified",
+                "exit": 0,
+                "output_sha256": "e" * 64,
+            }
+        )
+
+        def verify(renderer=None):
+            with (
+                patch("importlib.metadata.distribution", return_value=dist),
+                patch.object(sys, "executable", str(self.root / "bin/python")),
+                patch.dict(module["verify"].__globals__, run_test=run),
+            ):
+                receipt = module["verify"](
+                    self.row,
+                    module["fingerprint"](self.row, self.proposal),
+                    core,
+                    None,
+                    renderer,
+                )
+            directory = self.root / "target/hope/receipts"
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "328-double.json").write_text(json.dumps(receipt))
+            return receipt["state"]
+
+        return verify, run, core
+
+    def test_saved_document_uses_installed_core(self):
+        verify, run, core = self.mixed_check(
+            "flutter", "flutter/test/saved_document_test.dart"
+        )
+        self.assertEqual(verify(), "Verified")
+        self.assertEqual(self.state("--wheel", core), "Verified")
+        original = core.read_bytes()
+        core.write_bytes(b"replacement")
+        self.assertEqual(self.state("--wheel", core), "Stale evidence")
+        core.write_bytes(original)
+        (self.root / "hug/_native.so").write_bytes(b"wrong extension")
+        self.assertEqual(verify(), "Environment unavailable")
+        run.assert_called_once()
+
+    def test_renderer_payload_and_receipt_must_match_selected_wheel(self):
+        from zipfile import ZipFile
+
+        verify, run, core = self.mixed_check(
+            "browser", "browser_tests/test_flutter_accessibility.py"
+        )
+        renderer = self.root / "renderer.whl"
+        asset = self.root / "hug_flutter/build/web/main.dart.js"
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes(b"app")
+        with ZipFile(renderer, "w") as wheel:
+            wheel.write(asset, asset.relative_to(self.root))
+        self.assertEqual(verify(), "Verified")
+        self.assertEqual(self.state(), "Verified")
+        flags = ("--wheel", core, "--renderer-wheel", renderer)
+        self.assertEqual(self.state(*flags), "Stale evidence")
+        self.assertEqual(verify(renderer), "Verified")
+        self.assertEqual(self.state(*flags), "Verified")
+        with ZipFile(renderer, "a") as wheel:
+            wheel.comment = b"another build"
+        self.assertEqual(self.state(*flags), "Stale evidence")
+        extra = asset.with_name("extra.js")
+        extra.write_bytes(b"untracked")
+        self.assertEqual(verify(renderer), "Environment unavailable")
+        extra.unlink()
+        asset.write_bytes(b"other")
+        self.assertEqual(verify(renderer), "Environment unavailable")
+        self.assertEqual(run.call_count, 2)
+
     def test_paired_studio_executable_changes_independently_of_core(self):
         import hashlib
 

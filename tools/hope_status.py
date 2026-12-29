@@ -153,6 +153,19 @@ def wheel_identity(path, files, binary):
     return digest(path.read_bytes())
 
 
+def uses_core(row):
+    return row["suite"] in ("installed", "browser") or any(
+        t.startswith("flutter/test/saved_document_test.dart::") for t in row["tests"]
+    )
+
+
+def uses_renderer(row):
+    return any(
+        t.startswith("browser_tests/test_flutter_accessibility.py::")
+        for t in row["tests"]
+    )
+
+
 def uses_studio(row):
     return any(
         t.startswith("tests/test_studio_compatibility.py::") for t in row["tests"]
@@ -164,7 +177,37 @@ def file_sha256(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def installed(row, wheel):
+def renderer_identity(path):
+    # The browser serves files from build/web, including files outside RECORD.
+    dist = importlib.metadata.distribution("hug-flutter")
+    package = Path(dist.locate_file("hug_flutter"))
+    files = {
+        p.relative_to(package.parent).as_posix(): p
+        for p in package.rglob("*")
+        if p.is_file() and p.parent != package / "__pycache__"
+    }
+    with ZipFile(path) as wheel:
+        members = [
+            entry
+            for entry in wheel.infolist()
+            if entry.filename.startswith("hug_flutter/") and not entry.is_dir()
+        ]
+        if (
+            not files
+            or len(members) != len(files)
+            or {entry.filename for entry in members} != files.keys()
+            or any(
+                digest(wheel.read(entry)) != file_sha256(files[entry.filename])
+                for entry in members
+            )
+        ):
+            raise OSError(
+                "Installed hug-flutter does not match the selected renderer wheel"
+            )
+    return file_sha256(path)
+
+
+def installed(row, wheel, renderer_wheel=None):
     dist = importlib.metadata.distribution("hug")
     files = {}
     for f in dist.files or []:
@@ -201,6 +244,8 @@ def installed(row, wheel):
         "installed_sha256": digest(encode(files).encode()),
         "cli_sha256": digest(binary.read_bytes()),
     }
+    if renderer_wheel and uses_renderer(row):
+        artifact["renderer_sha256"] = renderer_identity(renderer_wheel)
     if uses_studio(row):
         editor = Path(sysconfig.get_path("scripts")) / ("hug-studio" + binary.suffix)
         if editor.is_file():
@@ -393,7 +438,7 @@ def outcome(results):
     return PASS if states == {PASS} else "Contradictory evidence"
 
 
-def verify(row, inputs, wheel, source_commit):
+def verify(row, inputs, wheel, source_commit, renderer_wheel=None):
     if source_commit:
         # A release archive may have no .git directory. Check each mapped
         # implementation and test file against the local commit before entry.
@@ -423,8 +468,8 @@ def verify(row, inputs, wheel, source_commit):
         ).splitlines()
     artifact = {}
     try:
-        if row["suite"] in ("installed", "browser"):
-            artifact = installed(row, wheel)
+        if uses_core(row):
+            artifact = installed(row, wheel, renderer_wheel)
         results = [run_test(row["suite"], test) for test in row["tests"]]
     except (OSError, BadZipFile, importlib.metadata.PackageNotFoundError) as exc:
         results = [
@@ -705,7 +750,9 @@ def evaluate(row, proposal, args, inputs, *, execute):
         return row["state"], None, ""
     if execute and row["tests"]:
         previous = receipt
-        receipt = verify(row, inputs, args.wheel, args.source_commit)
+        receipt = verify(
+            row, inputs, args.wheel, args.source_commit, args.renderer_wheel
+        )
         if receipt["state"] != PASS and previous:
             if (
                 previous.get("state") == PASS
@@ -739,7 +786,7 @@ def evaluate(row, proposal, args, inputs, *, execute):
     if row["suite"] == "manual":
         return manual_state(row, receipt, args)
     if (
-        row["suite"] in ("installed", "browser")
+        uses_core(row)
         and receipt.get("state") == PASS
         and (
             not isinstance(receipt.get("artifact"), dict)
@@ -752,11 +799,19 @@ def evaluate(row, proposal, args, inputs, *, execute):
         return "Contradictory evidence", receipt, "Missing installed artifact identity"
     if (
         args.wheel
-        and row["suite"] in ("installed", "browser")
+        and uses_core(row)
         and receipt.get("state") == PASS
         and receipt["artifact"].get("wheel_sha256") != digest(args.wheel.read_bytes())
     ):
         return STALE, receipt, "Verify this exact wheel before qualifying the candidate"
+    if (
+        args.renderer_wheel
+        and uses_renderer(row)
+        and receipt.get("state") == PASS
+        and receipt["artifact"].get("renderer_sha256")
+        != file_sha256(args.renderer_wheel)
+    ):
+        return STALE, receipt, "Verify this exact renderer wheel"
     if (
         row["suite"] == "installed"
         and uses_studio(row)
@@ -1101,7 +1156,7 @@ def main():
     p.add_argument(
         "--wheel",
         type=Path,
-        help="Require this exact installed Hug wheel for installed and browser checks",
+        help="Require this exact installed Hug wheel for checks using installed Python code",
     )
     p.add_argument(
         "--studio-launcher",
@@ -1111,7 +1166,7 @@ def main():
     p.add_argument(
         "--renderer-wheel",
         type=Path,
-        help="Compare desktop and browser observations with this renderer wheel",
+        help="Require this renderer wheel for Flutter browser checks and desktop and browser observations",
     )
     p.add_argument(
         "--check-renders",
