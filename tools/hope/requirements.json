@@ -10412,6 +10412,22 @@
     "gap": "Private Run response and direct projections only. Public key rejection and client reuse controls require separate checks."
   },
   {
+    "id": "317-key-reuse",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Show the loss of key types in an incomplete preview and withhold reuse of the full result and individual values.",
+    "source": [
+      "flutter/lib/explorer_result.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_projection_test.dart::Projected dictionary keys warn and block result and value reuse"
+    ],
+    "gap": "Widget response fixture. Public serialization and the worker are separate."
+  },
+  {
     "id": "328-url-properties",
     "hope": "328",
     "section": "Find the right code",
@@ -10449,6 +10465,22 @@
     "gap": "Requires Pillow. Checks the adapter diagnostic and saved wrapper. Guidance shown before preview needs a widget check."
   },
   {
+    "id": "328-fallback-correction",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Adaptation",
+    "category": "normative",
+    "description": "Explain the required fallback type before preview and recover from a rejected default with an integer.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_projection_test.dart::Adaptation explains fallback types and accepts a corrected integer default"
+    ],
+    "gap": "Simulated preview replies. File creation and replay are separate."
+  },
+  {
     "id": "311-json-correction",
     "hope": "311",
     "section": "A useful default for every state",
@@ -10464,6 +10496,48 @@
       "flutter/test_form_json.py::FormJson.test_only_submitted_json_and_only_this_attempt"
     ],
     "gap": "Local form session with short fixture inputs. No rendered error placement or saved long-document journey."
+  },
+  {
+    "id": "311-iterator-restart",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Explain a one-shot preview limit. Offer a single fresh review only where already eligible and transfer the current inputs without executing them.",
+    "source": [
+      "flutter/lib/explorer_result.dart",
+      "flutter/lib/explorer.dart",
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_iterator_test.dart::count preview opens one fresh draft without executing it",
+      "flutter/test/explorer_iterator_test.dart::iterator warning does not enable Objects",
+      "flutter/test/explorer_iterator_test.dart::ordinary truncation keeps the original action"
+    ],
+    "gap": "Widget using count inputs. A fresh run can repeat side effects."
+  },
+  {
+    "id": "311-iterator-pages",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Limit the restart cue to top-level iterator cutoffs. Copy the current inputs to a fresh draft, cancel a take and read two consecutive pages in a terminal.",
+    "source": [
+      "python/hug/_explorer_call.py",
+      "python/hug/_tui_explorer.py",
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_results.py::ResultTests.test_iteration_looks_ahead_once_and_propagates_failure",
+      "tests/test_explorer_results.py::ResultTests.test_only_a_cut_short_top_level_iterator_offers_a_restart",
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_iterator_preview_opens_a_fresh_draft_without_calling",
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_iterator_guidance_requires_the_flag_and_objects_shortcut",
+      "tests/test_tui_pty.py::Terminal.test_iterator_preview_and_deliberate_pages"
+    ],
+    "gap": "POSIX terminal using itertools.count. One-shot preview reads one item ahead. No retained iterator from the prior process."
   },
   {
     "id": "311-opening-status",
