@@ -101,6 +101,16 @@ origin cannot assume that adding an OPTIONS handler enables CORS.
 Review [ASGI interoperability](asgi.md) before moving middleware, background
 work or WebSockets. The bridge is intended for bounded local applications.
 Native HTTP supports [NDJSON and server-sent events](streams.md).
+A [background callback](http-responses.md) is best effort. It can start
+before socket delivery. Use durable storage when losing the task would
+lose a business transaction.
+
+## Plan for overload
+
+One worker admits 16 callbacks and allows eight more to wait up to
+5 ms. Under sustained load a 503 can arrive before a handler runs.
+Check [deadlines](deadlines.md) before retrying a write. When comparing
+with another server, count rejections as well as latency and throughput.
 
 ## Test the installed shop
 

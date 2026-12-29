@@ -42,7 +42,7 @@ def lookup(user: str) -> str:
     )
 
 
-def lifespan(app):
+def lifespan(app, *, grouped=False):
     setup = (
         """
 app = hug.Group()
@@ -62,6 +62,8 @@ async def start(app):
     yield
     ready = False
 """
+    if app.native and grouped:
+        setup = setup.replace("@hug.lifespan", "@app.lifespan")
     if not app.native:
         setup += "app = FastAPI(lifespan=start)"
     http(
@@ -81,7 +83,7 @@ assert ready is False
     )
 
 
-def bare_body(app):
+def bare_body(app, *, explicit=False):
     http(
         app,
         """
@@ -94,7 +96,12 @@ class Item:
 @app.post("/items")
 def add(item: Item) -> str:
     return item.name
-""",
+""".replace(
+            '@app.post("/items")',
+            '@app.post("/items", inputs={"item": ("body", "")})'
+            if app.native and explicit
+            else '@app.post("/items")',
+        ),
         """
     result = client.post("/items", json={"name": "seed"})
     assert result.status_code == 200 and result.json() == "seed", result.status_code
@@ -174,7 +181,13 @@ app()
 PROBES = {
     "Literal /users/me before /users/{user}": literal,
     "TestClient(app) runs mounted lifespan and cleanup": lifespan,
+    "TestClient(app) with the lifespan on the group": lambda app: lifespan(
+        app, grouped=True
+    ),
     "Bare dataclass JSON with default binding": bare_body,
+    "Bare dataclass JSON with explicit whole-body binding": lambda app: bare_body(
+        app, explicit=True
+    ),
     "CORS preflight allowlist (Hug defaults, FastAPI middleware)": preflight,
     "Attached short option -rreader": short_option,
     "Path positional with Argument help": path_help,
