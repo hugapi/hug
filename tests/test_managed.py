@@ -1599,6 +1599,106 @@ def submit(order:schema)->int:
             self.assertFalse(getattr(mod.schema, "context", None))
             self.assertFalse(getattr(mod.nested, "context", None))
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_lazy_schema_context(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        mod = ModuleType("lazy_schema_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug, threading
+from marshmallow import Schema, fields, validates_schema, post_dump
+barrier = None
+@hug.context_factory()
+def create(api_version):
+    return {"version":api_version}
+class Detail(Schema):
+    n = fields.Integer(required=True)
+    @validates_schema
+    def verify(self,data,**kwargs):
+        if barrier:
+            barrier.wait(5)
+        assert self.context == {"version":data["n"]}
+    @post_dump
+    def show(self,data,**kwargs):
+        assert self.context == {"version":data["n"]}
+        return data
+shared = Detail()
+class Order(Schema):
+    item = fields.Nested(lambda:shared)
+class Pair(Schema):
+    pair = fields.Tuple((fields.Nested(lambda:shared),fields.Integer()))
+schema = Order()
+@hug.local(version=1)
+def one(x:schema)->schema: return x
+@hug.local(version=2)
+def two(x:schema)->schema: return x
+@hug.local(version=3)
+def three(x:Pair()): return x["pair"]
+@hug.local(version=4)
+def wrapped(x:Detail())->hug.types.MarshmallowReturnSchema(shared):
+    return dict(x, extra="private")
+""",
+                vars(mod),
+            )
+            a, b = ({"item": {"n": n}} for n in (1, 2))
+            self.assertEqual(mod.one(a), a)
+            self.assertFalse(mod.shared.context)
+            self.assertEqual(mod.two(b), b)
+            mod.barrier = threading.Barrier(2)
+            with ThreadPoolExecutor(2) as pool:
+                jobs = [pool.submit(mod.one, a), pool.submit(mod.two, b)]
+                self.assertEqual([j.result(10) for j in jobs], [a, b])
+            mod.barrier = None
+            self.assertEqual(mod.three({"pair": [{"n": 3}, "1"]}), ({"n": 3}, 1))
+            self.assertEqual(mod.wrapped({"n": 4}), {"n": 4})
+            self.assertFalse(mod.shared.context)
+            self.assertFalse(mod.schema.context)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("marshmallow"), "optional Marshmallow"
+    )
+    def test_schema_validator_identity(self):
+        mod = ModuleType("schema_validator_fixture")
+        with fixture_modules(mod):
+            exec(  # noqa: S102 - fixed fixture
+                """import hug,threading
+from marshmallow import Schema,fields
+@hug.context_factory()
+def create():
+    return {}
+missing=object()
+class Counter:
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.calls=0
+    def __call__(self,value):
+        with self.lock:
+            self.calls+=1
+counter=Counter()
+class Entry(Schema):
+    n=fields.Integer(validate=counter,required=True)
+    other=fields.Integer(load_default=missing)
+schema=Entry()
+schema.lock=threading.Lock()
+@hug.post("/read")
+@hug.local()
+def read(x:schema)->bool:
+    return x["other"] is missing
+@hug.local()
+def many(rows:list[schema]):
+    return all(row["other"] is missing for row in rows)
+""",
+                vars(mod),
+            )
+            self.assertIs(mod.read({"n": 1}), True)
+            self.assertIs(mod.many([{"n": 1}] * 100), True)
+            with hug.TestClient(mod) as client:
+                self.assertIs(client.post("/read", json={"x": {"n": 1}}).json(), True)
+            self.assertEqual(mod.counter.calls, 102)
+
     def test_local_policy(self):
         app = hug.Group()
 

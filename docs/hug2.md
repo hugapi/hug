@@ -585,8 +585,17 @@ The local adapter accepts a dictionary or bounded JSON text and retains
 Marshmallow's field errors. Use `raise_on_invalid=True` to catch
 `hug.exceptions.InvalidTypeData` and inspect `.reasons`. A schema in
 `transform=` can also format the result. Local loading and dumping run
-with copies of the schema bound to the current context. Local dump hooks
-can access the original Python result. Keep their output private.
+with copies of the schema bound to the current context. For a typed list,
+the adapter binds the input schema once for the call. It resolves nested
+schema factories when binding, including fields omitted from the input.
+Use nonrecursive schemas with up to 512 fields and 16 nested levels.
+Application validators, default values and other resources retain their
+identity. Make shared validators safe for concurrent use. Store per-call
+data in the context.
+
+Local dump hooks on a bare schema can access the original Python result.
+Keep their output private. Use `hug.types.MarshmallowReturnSchema(Line())`
+to project declared public fields before and after the dump hook.
 
 On HTTP operations with module context hooks, input validators receive
 that request's context, including validators in nested schemas. Keep

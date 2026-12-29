@@ -23,38 +23,67 @@ def is_schema(hint):
 
 def with_context(schema, context):
     """Bind a private schema to this invocation, including cached nested fields."""
-    from copy import deepcopy
+    from copy import copy
 
     from marshmallow import fields
 
-    # Marshmallow shallow-copies Field even under deepcopy. Rebind each
-    # field's parent, root and cached methods to the copied object graph.
-    memo = {}
-    result = deepcopy(schema, memo)
     if context is None:
-        context = getattr(result, "context", {})
-    pending = [schema]
-    seen = set()
-    while pending:
-        source = pending.pop()
-        if id(source) in seen:
-            continue
-        seen.add(id(source))
-        target = memo.get(id(source))
-        if target is None or target is source:
+        context = dict(getattr(schema, "context", None) or {})
+    remaining = 512
+
+    def private(obj):
+        other = copy(obj)
+        if other is obj:
             raise UnsupportedSchema(
                 "Use copyable Marshmallow schemas and fields for context."
             )
+        return other
 
-        if is_schema(source):
-            target.context = context
-            pending.extend(source.fields.values())
-        else:
-            vars(target).update(deepcopy(vars(source), memo))
-            for child in vars(source).values():
-                if isinstance(child, fields.Field) or is_schema(child):
-                    pending.append(child)
-    return result
+    def bind(field, parent, root, depth):
+        nonlocal remaining
+        remaining -= 1
+        if remaining < 0 or depth > 16:
+            raise UnsupportedSchema(
+                "Use up to 512 fields and 16 nested levels for context."
+            )
+        # Keep user validators, defaults and resources by identity. Only
+        # schema ownership and bound field methods belong to the invocation.
+        bound = private(field)
+        bound.parent = parent
+        bound.root = root
+        if isinstance(field, fields.Nested):
+            # Nested.schema may shallow-copy the result of a lazy factory,
+            # then update its context in place. Resolve with an empty parent
+            # context before attaching any per-call data.
+            bound._schema = clone(bound.schema, depth + 1)
+        elif isinstance(field, fields.Tuple):
+            bound.tuple_fields = [
+                bind(item, bound, root, depth + 1) for item in field.tuple_fields
+            ]
+        elif isinstance(field, fields.List):
+            bound.inner = bind(field.inner, bound, root, depth + 1)
+        elif isinstance(field, fields.Mapping):
+            for key in ("key_field", "value_field"):
+                child = getattr(field, key)
+                if child is not None:
+                    setattr(bound, key, bind(child, bound, root, depth + 1))
+        elif isinstance(field, fields.Method):
+            bound._bind_to_schema(field.name, parent)
+        return bound
+
+    def clone(model, depth):
+        result = private(model)
+        result.context = {}
+        result.fields = {
+            k: bind(f, result, result, depth) for k, f in model.fields.items()
+        }
+        result.declared_fields = {**model.declared_fields, **result.fields}
+        result.load_fields = {k: result.fields[k] for k in model.load_fields}
+        result.dump_fields = {k: result.fields[k] for k in model.dump_fields}
+        result.context = context
+        return result
+
+    return clone(schema, 0)
 
 
 def local_dump(schema, context):

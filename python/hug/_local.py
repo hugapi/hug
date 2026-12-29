@@ -10,7 +10,7 @@ from ._marshmallow import is_schema as marshmallow_schema
 from ._marshmallow import local_dump
 from ._signatures import require_shared_args, signature
 from .exceptions import InvalidTypeData
-from .types import convert
+from .types import MarshmallowReturnSchema, _convert
 
 
 def _hook(name):
@@ -150,6 +150,7 @@ def _invocation(
                     yield None, denied, output
                     return
             errors = {}
+            converters = {}
             for name, p in sig.parameters.items():
                 public = aliases.get(name, name)
                 hint = p.annotation
@@ -173,8 +174,8 @@ def _invocation(
                             stack.push(cleanup)
                 elif validate and name in bound.arguments:
                     try:
-                        bound.arguments[name] = convert(
-                            hint, bound.arguments[name], context
+                        bound.arguments[name] = _convert(
+                            hint, bound.arguments[name], context, converters
                         )
                     except Exception as error:
                         if raise_on_invalid:
@@ -217,6 +218,12 @@ def _invocation(
             )
             from ._postconditions import guarantees, postconditions
 
+            if type(transform) is MarshmallowReturnSchema:
+                from ._marshmallow import with_context
+
+                transform = MarshmallowReturnSchema(
+                    with_context(transform.schema, context)
+                )
             if marshmallow_schema(transform):
                 transform = local_dump(transform, context)
             if guarantees(fn):

@@ -387,13 +387,17 @@ class MarshmallowInputSchema(Codec):
         self.__doc__ = schema.__doc__ or type(schema).__name__
 
     def __call__(self, value, context=None):
+        from ._marshmallow import with_context
+
+        return self._load(with_context(self.schema, context), value)
+
+    @staticmethod
+    def _load(schema, value):
         from marshmallow import ValidationError
 
-        from ._marshmallow import with_context
         from .exceptions import InvalidTypeData
         from .input_format import _parse_document
 
-        schema = with_context(self.schema, context)
         try:
             if isinstance(value, str):
                 value = _parse_document(value.encode())[0]
@@ -454,6 +458,10 @@ def wire_codec(hint):
 
 
 def convert(hint, value, context=None):
+    return _convert(hint, value, context, {})
+
+
+def _convert(hint, value, context, cache):
     from ._schema import as_input, is_schema
 
     if is_schema(hint):
@@ -464,7 +472,7 @@ def convert(hint, value, context=None):
     if origin is Annotated:
         from ._invariants import bounds
 
-        result = convert(args[0], value, context)
+        result = _convert(args[0], value, context, cache)
         rule = bounds(args[0], args[1:], "value")
         if rule and not rule[0].accepts(result):
             raise ValueError(rule[2][1])
@@ -473,7 +481,9 @@ def convert(hint, value, context=None):
         return (
             None
             if value is None
-            else convert(next(t for t in args if t is not type(None)), value, context)
+            else _convert(
+                next(t for t in args if t is not type(None)), value, context, cache
+            )
         )
     if origin is Literal:
         return OneOf(args)(value)
@@ -482,15 +492,17 @@ def convert(hint, value, context=None):
             raise ValueError("Expected at most 4096 items")
         if origin is tuple and args and args[-1] is not Ellipsis:
             return tuple(
-                convert(t, v, context) for t, v in zip(args, value, strict=True)
+                _convert(t, v, context, cache) for t, v in zip(args, value, strict=True)
             )
-        return origin(convert(args[0] if args else Any, v, context) for v in value)
+        return origin(
+            _convert(args[0] if args else Any, v, context, cache) for v in value
+        )
     if origin is dict:
         if not isinstance(value, dict) or len(value) > 4096:
             raise ValueError("Expected at most 4096 entries")
         k, v = args or (Any, Any)
         return {
-            convert(k, key, context): convert(v, item, context)
+            _convert(k, key, context, cache): _convert(v, item, context, cache)
             for key, item in value.items()
         }
     if hint in (date, time, datetime):
@@ -502,20 +514,33 @@ def convert(hint, value, context=None):
         return result
     if hint is UUID and type(value) is UUID:
         return value
-    if getattr(hint, "__hug_codec__", False):
+    if type(hint) is MarshmallowInputSchema:
+        hint = hint.schema
+    elif getattr(hint, "__hug_codec__", False):
         return hint(value, context=context) if uses_context(hint) else hint(value)
+
+    # One schema binding or signature check per annotation within this call.
+    key = id(hint)
+    if key not in cache:
+        cache[key] = _input_handler(hint, context)
+    return cache[key](value)
+
+
+def _input_handler(hint, context):
+    from functools import partial
+
     if hasattr(hint, "from_string"):
         hint = hint.from_string
     elif hasattr(hint, "model_validate"):
-        return hint.model_validate(value)
+        return hint.model_validate
     elif hasattr(hint, "deserialize"):
         hint = hint.deserialize
     elif hasattr(hint, "load"):
-        from ._marshmallow import is_schema
+        from ._marshmallow import is_schema, with_context
 
         if is_schema(hint):
-            return MarshmallowInputSchema(hint)(value, context=context)
-        return hint.load(value)
+            return partial(MarshmallowInputSchema._load, with_context(hint, context))
+        return hint.load
     if context is not None and not isinstance(hint, type):
         from inspect import signature
 
@@ -529,8 +554,8 @@ def convert(hint, value, context=None):
             and param.kind in (Parameter.KEYWORD_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
             and next(iter(parameters)) != "context"
         ):
-            return hint(value, context=context)
-    return hint(value)
+            return partial(hint, context=context)
+    return hint
 
 
 def result_type(hint):
