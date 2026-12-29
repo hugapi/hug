@@ -82,13 +82,16 @@ jobs:
         shell: bash
         run: |
           python -m pip install ./designer ./examples/unique/plugins playwright starlette uvicorn pexpect
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium firefox
           python -I -m unittest discover -s tests -p test_surface_inference.py
           python -I -m unittest discover -s .github/scripts -p test_surface_hosts.py
           python -I -m unittest discover -s designer/tests -p test_surface_session.py
           root=$PWD
           cd "$(mktemp -d)"
           python -I "$root/browser_tests/unique_projection.py" capture
+          for browser in chromium firefox; do
+            python -I "$root/browser_tests/unique_apps.py" "$root/examples/unique" "offline-$browser" --browser "$browser"
+          done
           python -I "$root/browser_tests/unique_studio.py" "$root/examples/unique/ledger/surface.json"
           python "$root/browser_tests/unique_progression.py" "$root/examples/unique/ledger"
       - name: Compile a connected native form from public inspection
