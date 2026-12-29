@@ -128,7 +128,7 @@ def check(hug, output, extended=False, installed=None, receivers=False):
                 )
                 expect(
                     button.or_(
-                        page.get_by_role("group", name="No matches", exact=True)
+                        page.get_by_role("status", name="No matches", exact=True)
                     ).first
                 ).to_be_attached()
                 if (

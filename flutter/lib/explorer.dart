@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart'
@@ -1120,7 +1121,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       child: Center(
                         child: Semantics(
                           container: true,
-                          liveRegion: true,
+                          role: SemanticsRole.status,
                           child: const Text('No matches'),
                         ),
                       ),

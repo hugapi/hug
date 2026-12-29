@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
@@ -131,7 +133,7 @@ void main() {
         .getSemantics(find.text('No matches'))
         .getSemanticsData();
     expect(status.label, 'No matches');
-    expect(status.flagsCollection.isLiveRegion, isTrue);
+    expect(status.role, SemanticsRole.status);
   });
 
   testWidgets(
