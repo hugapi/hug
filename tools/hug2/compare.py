@@ -1,6 +1,7 @@
 """Run trusted archived examples with network access disabled, under both interpreters."""
 
 import ast
+import base64
 import hashlib
 import importlib
 import json
@@ -24,7 +25,7 @@ CASES = {
         ("/authenticated", {}),
         (
             "/authenticated",
-            {"headers": {"Authorization": "Basic VXNlcjE6bXlwYXNzd29yZA=="}},
+            {"headers": {"Authorization": "fixture"}},
         ),
     ],
     "versioning": [("/v1/echo", {"text": "hello"}), ("/v3/echo", {"text": "hello"})],
@@ -137,6 +138,19 @@ def probe(key, old):
     module = importlib.import_module(
         "demo.app" if key.endswith("demo/app") else path.stem
     )
+    if key == "authentication":
+        # Take the public demonstration pair from the pinned example itself.
+        verify = next(
+            n
+            for n in ast.walk(ast.parse(path.read_bytes()))
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "verify"
+        )
+        sample = ":".join(ast.literal_eval(arg) for arg in verify.args)
+        CASES[key][1][1]["headers"]["Authorization"] = (
+            "Basic " + base64.b64encode(sample.encode()).decode()
+        )
     if key == "cli_object":
         return (
             hug.test.cli(module.GIT.push)
@@ -273,12 +287,27 @@ def main():
                 "candidate": pair[1],
                 "match": pair[0] == pair[1] and not isinstance(pair[0], dict),
             }
+        baseline = HERE.with_name("cases.json")
+        if sys.argv[2:] == ["--check"]:
+            expected = json.loads(baseline.read_text())
+            changes = sorted(
+                k
+                for k in expected.keys() | report["cases"].keys()
+                if expected.get(k) != report["cases"].get(k)
+            )
+            if changes:
+                print("Changed observations:", ", ".join(changes), file=sys.stderr)
+                return 1
+            print(
+                f"{len(expected)} stable observations, {sum(v['match'] for v in expected.values())} exact matches"
+            )
+            return 0
         print(json.dumps(report, indent=2))
         return int(any(not case["match"] for case in report["cases"].values()))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[2] in ("old", "new"):
         print(json.dumps(probe(sys.argv[1], sys.argv[2] == "old")))
     else:
         sys.exit(main())

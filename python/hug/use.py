@@ -176,16 +176,24 @@ class Local(Service):
     def __init__(self, api, *, interface=None, **options):
         super().__init__(**options)
         self.client = TestClient(api)
+        self._discover = interface is None
         install(self, interface, self.version)
 
     def __getattr__(self, name):
         from ._registry import bindings
 
-        if name.startswith("_") or not any(
-            e.http and e.function.__name__ == name for e in bindings(self.client.app)
+        if (
+            name.startswith("_")
+            or not self._discover
+            or not any(
+                e.http and e.function.__name__ == name
+                for e in bindings(self.client.app)
+            )
         ):
             raise AttributeError(name)
         install(self, self.client.app, self.version)
+        if name not in vars(self):
+            raise AttributeError(name)
         return vars(self)[name]
 
     def _describe(self):
@@ -271,6 +279,7 @@ class Socket:
                     "Hug execution sockets have a fixed protocol and timeout."
                 )
             self.endpoints = connect_to
+            self._discover = interface is None
             install(self, interface)
             return
         if interface is not None:
@@ -281,15 +290,32 @@ class Socket:
             raise ValueError("Use tcp or udp.")
         self.address, self.proto, self.timeout = connect_to, proto, timeout
 
-    def _invoke(self, op, values):
+    def __getattr__(self, name):
+        if (
+            name.startswith("_")
+            or not name.isidentifier()
+            or not vars(self).get("_discover")
+        ):
+            raise AttributeError(name)
+        from ._contracts import from_execution
+
+        service = Execution(name, on=self._endpoint(name), remote_only=True)
+        method = from_execution(self, service.contract)
+        setattr(self, name, method)
+        return method
+
+    def _endpoint(self, name):
         endpoint = self.endpoints
         if isinstance(endpoint, dict):
-            if op.name not in endpoint:
-                raise ValueError("Missing execution socket for " + op.name)
-            endpoint = endpoint[op.name]
+            if name not in endpoint:
+                raise ValueError("Missing execution socket for " + name)
+            endpoint = endpoint[name]
         elif Path(endpoint).is_dir():
-            endpoint = Path(endpoint) / (op.name + ".sock")
-        return _execute(op, values, on=endpoint)
+            endpoint = Path(endpoint) / (name + ".sock")
+        return endpoint
+
+    def _invoke(self, op, values):
+        return _execute(op, values, on=self._endpoint(op.name))
 
     def request(self, message, *, timeout=None):
         if hasattr(self, "endpoints"):

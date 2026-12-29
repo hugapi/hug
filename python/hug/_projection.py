@@ -184,6 +184,9 @@ def compile_result(annotation, include=None, *, local_datetime=False):
     The return value accepts one result. Each invocation owns its cycle
     detection state so sharing a child across siblings or requests is safe.
     """
+    from .types import result_type
+
+    annotation = result_type(annotation)
     dynamic_records = {}
 
     def record_plan(cls, path, records, selection=None):

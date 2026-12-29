@@ -269,13 +269,12 @@ class Application:
                 stopped = True
 
         async def deliver(item):
-            nonlocal started, watcher
+            nonlocal started
             if stopped:
                 raise BrokenPipeError
             async with asyncio.timeout(10):
                 if isinstance(item, list):
                     started = True
-                    watcher = asyncio.create_task(disconnected())
                     fields = [(k.encode("ascii"), v.encode("latin1")) for k, v in item]
                     await send(
                         {
@@ -300,6 +299,8 @@ class Application:
         streaming = scope["path"][len(self._prefix) :] in self._streams
         if streaming and len(self._stream_pending) >= 2:
             return await _reply(send, 503)
+        if streaming:
+            watcher = asyncio.create_task(disconnected())
         pool = self._stream_pool if streaming else self._pool
         request = pool.submit(
             self._client.request,
@@ -307,7 +308,7 @@ class Application:
             target,
             headers=headers,
             content=bytes(body),
-            _emit=emit,
+            _emit=emit if streaming else None,
         )
         future = asyncio.wrap_future(request)
         if streaming:

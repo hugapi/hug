@@ -139,6 +139,9 @@ class Inventory(unittest.TestCase):
                 url = "http://" + endpoint
                 self.exercise(self.select("http", f'url="{url}"'))
                 self.assertEqual(use.HTTP(url, interface=api.routes).get_product(42), 8)
+                self.assertEqual(
+                    use.HTTP(url, interface=api.inventory).get_product(42), 8
+                )
                 client = use.HTTP(
                     url, interface=self.stub, description=hug.openapi(api.routes)
                 )
@@ -180,6 +183,11 @@ class Inventory(unittest.TestCase):
                 self.fail(process.stderr.read().decode())
             self.assertTrue(endpoint.exists())
         self.exercise(self.select("socket", 'socket="."'))
+        discovered = use.Socket(self.root)
+        self.assertEqual(discovered.get_product(42), 8)
+        self.assertEqual(
+            inspect.signature(discovered.reserve).parameters["quantity"].default, 1
+        )
         self.assertNotIn("inventory", sys.modules)
 
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")

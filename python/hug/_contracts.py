@@ -160,7 +160,21 @@ def _stub(path):
 def _module(module, version):
     from ._signatures import signature
 
-    for entry in bindings(module):
+    entries = bindings(module)
+    if not entries and version is None:
+        for name in vars(module).get("__all__", ()):
+            fn = vars(module).get(name)
+            if (
+                not inspect.isfunction(fn)
+                or fn.__module__ != module.__name__
+                or fn.__name__ != name
+            ):
+                raise ValueError("Use explicit public functions in a module contract.")
+            yield Operation(
+                name, signature(fn), inspect.getdoc(fn) or "", "post", "/" + name
+            )
+        return
+    for entry in entries:
         if entry.kind not in _HTTP or entry.version != version:
             continue
         fn = entry.function
@@ -187,6 +201,38 @@ def _module(module, version):
         )
 
 
+def from_execution(client, contract):
+    from ._execution import digest, encode
+
+    params = []
+    for key, kind, choices, default, keyword, nullable, required in contract["fields"]:
+        if kind not in _TYPES or choices or nullable:
+            raise ValueError(f"Unsupported execution field {key}")
+        params.append(
+            P(
+                key,
+                P.KEYWORD_ONLY if keyword else P.POSITIONAL_OR_KEYWORD,
+                annotation=_TYPES[kind],
+                default=P.empty if required else default,
+            )
+        )
+    results = [
+        kind
+        for name, kind in _TYPES.items()
+        if digest(encode(name)) == contract["result"]
+    ]
+    if not results:
+        raise ValueError("Use a scalar execution return type.")
+    op = Operation(
+        contract["name"],
+        inspect.Signature(params, return_annotation=results[0]),
+        contract["doc"],
+        "post",
+        "/" + contract["name"],
+    )
+    return _method(client, op)
+
+
 def install(client, interface, version=None):
     if interface is None:
         return
@@ -198,7 +244,8 @@ def install(client, interface, version=None):
     selected = {}
     for op in operations:
         if (
-            op.name.startswith("_")
+            not op.name.isidentifier()
+            or op.name.startswith("_")
             or op.name in selected
             or inspect.getattr_static(client, op.name, None) is not None
         ):

@@ -29,6 +29,18 @@ def _inputs(entry, plan, result):
     # in the native generator. The registration only selects their locations.
     body = entry.kind in ("post", "put", "patch")
     op = _native_operation(entry, plan, "post" if body else "get", result)
+    from .types import schema_for
+
+    hints = signature(entry.function).parameters
+    for param in op.get("parameters", ()):
+        if param["name"] in hints:
+            param["schema"].update(schema_for(hints[param["name"]].annotation))
+    if body:
+        for name, field in op["requestBody"]["content"][_JSON]["schema"][
+            "properties"
+        ].items():
+            if name in hints:
+                field.update(schema_for(hints[name].annotation))
     locations = entry.inputs
     whole = next(
         (name for name, source in locations.items() if source == ("body", "")), None
@@ -273,3 +285,32 @@ def documentation_routes(group, plans):
         # only read this string and never call into Python.
         routes.append((kind, path, (None, key, data, []), None, None, None, None))
     return routes
+
+
+def version_diff(app, before: int, after: int):
+    """Compare the published operations of two explicit versions without invoking handlers."""
+    from ._registry import _versions, bindings
+
+    versions = _versions((before, after))
+    doc = openapi(app)
+
+    def collect(version):
+        snapshot = {}
+        for entry in bindings(app):
+            if entry.version != version:
+                continue
+            prefix, _, tail = entry.name.rpartition(f"/v{version}/")
+            op = doc["paths"][entry.name][entry.kind].copy()
+            if not entry.operation_id:
+                op.pop("operationId", None)
+            snapshot[f"{entry.kind.upper()} {prefix}/{tail}"] = op
+        if not snapshot:
+            raise ValueError(f"No routes for version {version}.")
+        return snapshot
+
+    left, right = map(collect, versions)
+    return {
+        "removed": sorted(left.keys() - right.keys()),
+        "added": sorted(right.keys() - left.keys()),
+        "changed": sorted(k for k in left.keys() & right.keys() if left[k] != right[k]),
+    }

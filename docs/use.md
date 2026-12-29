@@ -1,0 +1,158 @@
+# Decide where a Python function runs
+
+The [inventory example](../examples/inventory_client) keeps the call site stable.
+Copy that directory to a disposable folder and run `python shop.py` there with
+the Hug wheel installed. Product 42 starts with 12 units. Each successful
+reservation writes to a SQLite database beside the example. Use a separate
+shared database for distributed workers. This is a private demonstration
+without customer authentication.
+
+```python
+from typing import TYPE_CHECKING
+import hug
+
+if TYPE_CHECKING:
+    import catalog as inventory
+else:
+    inventory = hug.use("inventory", config="services.toml")
+
+print(inventory.get_product(42))
+print(inventory.reserve(42, quantity=3))
+```
+
+The external [catalog.pyi](../examples/inventory_client/catalog.pyi) supplies
+both editor completion and runtime signatures. No server module is required
+on a remote client. The installed test runs mypy on the good example and
+checks diagnostics for a string product, a positional quantity and assignment
+of a count to a string. Dynamic configuration alone cannot tell a static
+analyzer which module it represents. Keep the type-only import. Both
+`import hug.use` and `from hug.use import HTTP` retain normal module identity.
+
+## Change services.toml
+
+Choose **one** of these tables. The explicit config path wins, then the
+`HUG_SERVICES` environment variable, then `~/.config/hug/services.toml`.
+File paths in the table are relative to that file. Explicit `interface=`
+wins over the table. Treat config as trusted code. Local imports the
+configured module. MCP launches the selected script in a Python subprocess.
+Missing config, unknown transports and incompatible capabilities fail.
+No destination falls back to a local call.
+
+```toml
+[services.inventory]
+transport = "local"
+module = "api"
+group = "routes"
+interface = "catalog.pyi"
+```
+
+Local goes through the HTTP router, requirements, providers and public
+response projection. Use `with hug.use.Local(api.routes) as inventory:`
+to keep the application open between calls. A raw function call can have
+different authority. Supply HTTP credentials separately via `headers=`.
+A service protected by HTTP identity needs equivalent explicit permission
+at any other destination. Execution workers and MCP have their own trust
+boundaries and cannot forward an HTTP credential.
+
+For a loopback host run `python -m uvicorn api:app --host 127.0.0.1 --port 8080 --lifespan on --no-proxy-headers` beside the example.
+
+```toml
+[services.inventory]
+transport = "http"
+interface = "catalog.pyi"
+url = "http://127.0.0.1:8080"
+timeout = 10
+```
+
+For private Unix execution start a server per operation from a folder containing
+only inventory.py. Use an absolute private directory owned by your account,
+mode 0700, with short socket paths. For example run
+`hug serve reserve --socket "$HOME/run/reserve.sock"` and
+`hug serve get_product --socket "$HOME/run/get_product.sock"` separately.
+Adjust the path in the table to that directory.
+
+```toml
+[services.inventory]
+transport = "socket"
+interface = "catalog.pyi"
+socket = "run"
+```
+
+For local stdio install the optional MCP SDK. Each synchronous operation
+opens a fresh session, checks the listed tool, calls once and closes.
+The default deadline is 15 seconds. Use `asyncio.to_thread` in async code
+or `await hug.use.MCP(session).request("get_product", product=42)` with an
+initialized session.
+
+```toml
+[services.inventory]
+transport = "mcp"
+interface = "catalog.pyi"
+script = "inventory.py"
+```
+
+The AWS adapter requires an existing reviewed deployment, an explicit profile,
+account, region and function mapping. The following values describe the
+**offline fixture only**. The fixture replaces the AWS SDK client and uses
+the existing version-pinned Lambda adapter and local execution dispatcher.
+It makes no AWS calls. The SQLite demo cannot persist across Lambdas.
+
+```toml
+[services.inventory]
+transport = "aws"
+interface = "catalog.pyi"
+account = "000000000000"
+profile = "offline"
+region = "us-west-2"
+functions = {get_product = "get_product", reserve = "reserve"}
+```
+
+## Contracts and failures
+
+* Select clients directly with `hug.use.Local(api.routes)`,
+  `hug.use.HTTP(url, interface=inventory)`, `hug.use.Socket(path)`,
+  `hug.use.MCP("inventory")` or `hug.use.AWS("inventory")`. The last two
+  select matching named config. An execution socket without a supplied
+  interface describes the requested operation on first attribute access.
+* A registered module or group supplies its explicit GET or POST signatures.
+  A plain module with an explicit `__all__` or an external scalar function
+  stub maps each operation to POST /name. Stub parsing uses the AST and
+  literal defaults. Imported dependencies, arbitrary statements, decorators,
+  overloads, variadics, optional unions and model reconstruction are unsupported.
+  The checked return types are str, bool, finite float and signed 64-bit int.
+  Ordinary Python argument binding applies before transport. Richer clients
+  need explicit adapters. Use distinct Python names and avoid service method
+  names such as get and request.
+* Local compiles the live public description. HTTP reads /openapi.json before
+  each typed call. Set `description=` to another local path or a trusted
+  document. A document snapshot cannot detect subsequent deployment changes.
+  HTTP and MCP check scalar shapes and required fields. Neither protocol
+  pins the server between discovery and submission. Unix and AWS also check
+  the execution contract and pin a generation for submission. A matching
+  shape cannot prove identical business behavior.
+* For HTTP style calls `service.get("/items/{id}", url_params={"id":42})`
+  and `service.post("/reserve", product=42, quantity=3)` return data,
+  status_code and headers. Set `version=2` for /v2 paths. The typed version
+  selector requires matching versioned module registrations. Other transports
+  use their own generation or tool contract. For a trusted OpenAPI description
+  `service.operation(document, operation_id)` creates a keyword-only scalar
+  request returning the same response envelope.
+* Typed calls return a checked value for 200. Catch `hug.use.ServiceError`
+  and inspect `exc.response` for service errors. MCP does not supply HTTP
+  headers or exact failure codes. Tool errors map to 400. Transport failure
+  before discovery can raise an OS or contract error. A timeout or lost reply
+  after submission may leave a committed write. Treat `OutcomeUnknown`,
+  server errors and malformed results as requiring an outcome check. No
+  automatic write retries or redirect following. HTTP timeouts apply to socket
+  operations. Execution uses its existing fixed transport limits.
+
+## Measure a switch
+
+Run `python -I tools/hug2/measure.py` with the installed wheel, Uvicorn, MCP
+and botocore. It times two reads and three reservations per destination in
+disposable databases. One Linux run measured median milliseconds of 18.77
+local, 17.81 HTTP, 17.76 Unix, 337.39 MCP and 16.68 with the offline AWS
+fixture. The 30-byte JSON request took about 2.7 microseconds to encode
+and decode in isolation. This tiny sample includes SQLite writes, discovery
+and process startup where applicable. It does not estimate cloud latency
+or predict sustained throughput.

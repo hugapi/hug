@@ -74,6 +74,10 @@ boundary. Attach different policies to separate wrappers around a shared core.
 
 ## Serve and switch destinations
 
+For typed clients and config-only switches, follow [Decide where a Python
+function runs](use.md). The same `inventory.reserve(42, quantity=3)` call is
+tested over five destinations including an offline AWS fixture.
+
 Install Uvicorn in the same environment. From the directory containing demo.py run
 
 ```sh
@@ -118,12 +122,32 @@ for admission, cancellation and cleanup.
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
 | Models | Existing Pydantic v2 plan, Marshmallow field conversion and local schema load/dump | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
-| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls, generated clients, schema examples and version diffs need further coverage. |
+| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Scalar clients support explicit stubs. |
 
 Supply `versions=1` or `versions=range(2,5)` for explicit /v1 or /v2 through /v4
 routes. Use distinct function names for import-free review. X-API-Version and
 api_version select a version in TestClient and ASGI. Conflicts return 400.
 Choose `default_version=` explicitly. Set `deprecated=True` for OpenAPI.
+`hug.version_diff(app, 1, 2)` compares published paths after removing the version
+segment and generated IDs. It returns added, removed and changed operations.
+It cannot compare application behavior. For native serving use explicit URL
+paths. Header and query selection require TestClient or ASGI.
+
+Register `hug.middleware.LogMiddleware()` with `hug.API(__name__).add_middleware`
+to record method, status and byte count. SessionMiddleware requires an
+application store with exists, get and set. Supply atomic commit_session
+for concurrent use. The store owns expiry, revocation and capacity. By default
+the cookie is Secure, HttpOnly and SameSite=Lax. Use a trusted TLS terminator.
+`session: hug.directives.session` receives the session mapping. Only successful
+responses persist changes. Session data alone does not establish identity.
+CORS preflight accepts explicit origins and fixed registered methods with
+Content-Type, Authorization or X-Api-Key. Wildcards are refused.
+
+Plain bool in a managed Python call retains Python truthiness, so the string
+`"false"` is true. Use `hug.types.smart_boolean` to parse textual flags.
+Native boolean wire fields have their own strict input grammar. Keep a
+single shared requirement function when stacking. Repeated references to the
+same check run once. Different checks all apply.
 
 The ASGI and in-process form adapters accept at most 64 KiB, 64 URL-encoded fields
 or 32 multipart fields. A multipart `body: hug.input_format.upload` maps field
@@ -147,6 +171,7 @@ mkdir -p "$TMPDIR"
 python3.12 -m venv "$TMPDIR/oracle-env"
 "$TMPDIR/oracle-env/bin/python" -m pip install -r tools/hug2/requirements.txt
 python -m pip install -r tools/hug2/requirements.txt
+python tools/hug2/compare.py "$TMPDIR/oracle-env/bin/python" --check
 python tools/hug2/compare.py "$TMPDIR/oracle-env/bin/python" > "$TMPDIR/report.json"
 ```
 
@@ -155,3 +180,34 @@ example files and Python API candidates, then runs each selected example in fres
 interpreters. It blocks socket connections, substitutes a fixed news response
 and uses SQLite in memory. It exits nonzero on differences. No live credentials
 or network service are needed. Review the report before changing any expectation.
+
+## Recorded migration gaps
+
+The [case baseline](../tools/hug2/cases.json) records exact observed outcomes.
+`--check` fails on any changed observation, including a changed oracle. The
+full report intentionally returns 1 while differences remain. The inventory
+counts 74 archived example files, 56 Python files and public candidates from
+29 framework modules. Decorators and imports are syntax evidence. Dynamic
+exports and wildcard imports need runtime review. The 16 example probes
+use the archived source unchanged. The remaining Python files include support
+modules and examples without an independent probe.
+
+| Observation | Result and migration |
+| --- | --- |
+| Local binding, options, CLI object, PNG, static file, movie bytes | Six exact observations. CLI uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
+| Write once, versions, upload, CORS middleware, 404, sink, multiple files | Same selected body and status. The JSON Content-Type omits the legacy charset. Write once makes two fixture calls. |
+| Happy birthday | The native error list replaces a per-field error map. Adapt clients reading errors. |
+| Authentication | The archived module also declares untyped login inputs. The native planner refuses them. Use explicit typed fields and credential verifiers. Denial is 403 without a Basic challenge. |
+| Per-route wildcard CORS | Use exact origins with CORSMiddleware. |
+| SQLAlchemy | The untyped data parameter blocks the archived app. Move transaction lifetime to a request provider and project public fields. |
+| Marshmallow | A timezone-naive result fails public projection. Return an aware datetime or explicit ISO text. |
+
+The unchanged source delta is zero. Each legacy HTTP probe keeps its request
+and uses the compatibility test helper. The selected dependency pins are
+fixture dependencies, including Falcon, Pillow, Marshmallow and SQLAlchemy.
+They are optional to the installed Hug 3 framework. The managed tutorial
+adds local, HTTP, CLI, desktop, web, TUI and MCP registrations to one function.
+The inventory example separates the ordinary implementation, HTTP registration,
+typed stub, destination config and caller. Compare the line counts, imports and
+interfaces in the generated report before drawing conclusions about port size.
+No per-example port or full API equivalence is implied.

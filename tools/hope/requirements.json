@@ -185,11 +185,13 @@
     "category": "normative",
     "description": "Public projection never calls getters or repr.",
     "source": [
-      "python/hug/_projection.py"
+      "python/hug/_projection.py",
+      "python/hug/_response.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_projection.py::ProjectionTests.test_no_getters_or_repr_even_for_declared_fields"
+      "tests/test_projection.py::ProjectionTests.test_no_getters_or_repr_even_for_declared_fields",
+      "tests/test_managed.py::Managed.test_output_is_public"
     ],
     "gap": ""
   },
@@ -569,11 +571,15 @@
     "category": "normative",
     "description": "Providers retain task ownership and unwind acquired resources on denial.",
     "source": [
-      "python/hug/_providers.py"
+      "python/hug/_providers.py",
+      "python/hug/_local.py",
+      "python/hug/_compat.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup"
+      "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup",
+      "tests/test_managed.py::Managed.test_parent_policy",
+      "tests/test_managed.py::Managed.test_negotiation_middleware_and_wsgi"
     ],
     "gap": ""
   },
@@ -4321,12 +4327,16 @@
     "description": "Refuse a changed source, unknown generation or rebound function before invoking it.",
     "source": [
       "python/hug/_execution.py",
-      "python/hug/_worker.py"
+      "python/hug/_worker.py",
+      "python/hug/use.py",
+      "python/hug/_contracts.py"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_execution.py::Execution.test_refuse_unknown_generation_or_changed_source_without_import",
-      "tests/test_execution.py::Execution.test_rebound_function_cannot_replace_reviewed_definition"
+      "tests/test_execution.py::Execution.test_rebound_function_cannot_replace_reviewed_definition",
+      "tests/test_use_contracts.py::Inventory.test_socket",
+      "tests/test_use_contracts.py::Inventory.test_local"
     ],
     "gap": ""
   },

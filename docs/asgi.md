@@ -59,28 +59,31 @@ asyncio.run(check())
 
 Pass a group or an imported trusted module with explicit API registrations.
 A module runs its own `@hug.lifespan` hooks. A group runs its explicit
-`@group.lifespan` hooks and the providers required by its routes. CLI registrations stay private. Pages, UI and
-stream registrations fail startup. Select a smaller group to leave them out.
+`@group.lifespan` hooks and the providers required by its routes. CLI registrations stay private. Pages and UI registrations fail startup. Select a smaller group to leave them out.
 Group documentation settings apply to the mounted HTTP routes. No
 foreign routes, automatic discovery or foreign
 dependency injection are added. Other ASGI applications must manage their
-own lifespans, policies, schemas and errors. Run this bridge at the root
-with an empty `root_path`. Prefix mounts are unsupported.
+own lifespans, policies, schemas and errors. For loopback serving, set `host="127.0.0.1:8080"` and run
+`python -m uvicorn stock:app --host 127.0.0.1 --port 8080 --lifespan on --no-proxy-headers`.
+Use the root by default. Behind a trusted prefix-stripping proxy, set
+`prefix="/tools"` and Uvicorn `--root-path /tools`. Both the scope path and
+root_path must include the prefix. Each process has independent resources
+and admission limits. Multiple workers need shared storage for shared state.
 
 Use one instance per asyncio loop and lifespan. Wait for startup, drain
 requests and sockets, then send shutdown. HTTP outside that lifetime gets
-503. The bridge serializes native calls on one dedicated worker thread.
+503. The bridge serializes ordinary API calls on one dedicated worker thread.
 Async Hug handlers use the native client's separate asyncio loop. Keep
 ASGI loop objects and request context variables out of handlers. Use Hug
 providers for authorization and Hug return annotations for public projection.
 
 Configure the exact Host including any port. Use local HTTP and WS only.
-Exactly one Host and at most one matching HTTP Origin are accepted.
+Exactly one Host and at most one matching HTTP Origin are accepted. HTTP can also opt into an exact origin allowlist via CORSMiddleware.
 The bridge translates those fields to the fixture's local authority after
 checking them. Routes binding either as input fail startup. Forwarded
 headers never select the authority. Configure the host server's own network,
 message and connection limits. This adapter does not terminate TLS or
-support proxy or public deployment. Middleware can see private headers and
+establish a public deployment policy. Middleware can see private headers and
 rewrite requests, so use only trusted middleware.
 
 * Up to 16 active exchanges and eight outstanding native calls. Excess HTTP
@@ -88,9 +91,14 @@ rewrite requests, so use only trusted middleware.
   running native call can still finish and commit. Never retry writes blindly.
 * ASCII headers up to 100 fields and 16 KiB combined, target up to 8 KiB.
   The bridge buffers up to 64 KiB in 1,024 request events within ten seconds.
-  An early disconnect stops dispatch. Native responses are buffered up to
-  16 MiB. Use the native server for streaming. Set handler deadlines separately.
-* Provider cleanup finishes before the ASGI response. Shutdown queues
+  An early disconnect stops dispatch. Ordinary responses buffer up to
+  16 MiB. Two dedicated threads admit fixed-path NDJSON or SSE streams.
+  Keep stream resources safe for concurrent use. The adapter waits for each
+  send before reading another chunk. Disconnects cancel async producers.
+  Synchronous generators must yield or return for cleanup to proceed.
+  Stream apps reject compatibility middleware and negotiation. Wrap the ASGI
+  app with ordinary ASGI middleware instead. Set handler deadlines separately.
+* Ordinary provider cleanup finishes before the ASGI response. Streaming providers stay open during iteration. Shutdown queues
   resource cleanup behind outstanding native calls.
 
 ## Opt into post-response work and WebSockets

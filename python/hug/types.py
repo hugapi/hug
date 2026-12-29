@@ -224,3 +224,27 @@ def convert(hint, value, context=None):
     if hasattr(hint, "load"):
         return hint.load(value)
     return hint(value)
+
+
+def result_type(hint):
+    """Legacy result names declare the same public scalar as their Python type."""
+    for codec, kind in (
+        (number, int),
+        (text, str),
+        (float_number, float),
+        (decimal, Decimal),
+        (uuid, UUID),
+        (boolean, bool),
+        (smart_boolean, bool),
+    ):
+        if hint is codec:
+            return kind
+    return hint
+
+
+def schema_for(hint):
+    if hint is UUID or hint is uuid:
+        return {"format": "uuid"}
+    if hint is Decimal or hint is decimal:
+        return {"format": "decimal"}
+    return {}

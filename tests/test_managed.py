@@ -229,6 +229,9 @@ class Managed(unittest.TestCase):
             )
             self.assertEqual(c.get("/v1/add?n=1&api_version=2").status_code, 400)
         description = hug.openapi(app)
+        self.assertEqual(
+            hug.version_diff(app, 1, 2), {"added": [], "removed": [], "changed": []}
+        )
         self.assertTrue(description["paths"]["/v1/add"]["get"]["deprecated"])
         typed = hug.use.Local(app).operation(description, "get_v2_add")
         self.assertEqual(typed(n=2).data, 4)
@@ -396,7 +399,7 @@ def other(request):return request.path
     )
     def test_loopback(self):
         import time
-        from collections.abc import Iterator
+        from collections.abc import AsyncIterator, Iterator
         from http.client import HTTPConnection
 
         import uvicorn
@@ -416,6 +419,16 @@ def other(request):return request.path
         @app.get("/echo")
         def echo(n: int) -> int:
             return n
+
+        closed = threading.Event()
+
+        @app.stream("/idle")
+        async def idle() -> AsyncIterator[int]:
+            try:
+                yield 1
+                await asyncio.sleep(10)
+            finally:
+                closed.set()
 
         @app.stream("/feed")
         def feed() -> Iterator[int]:
@@ -465,6 +478,20 @@ def other(request):return request.path
                     .data,
                     8,
                 )
+                second = HTTPConnection(host, port, timeout=3)
+                self.addCleanup(second.close)
+                second.request("GET", "/idle")
+                idle_response = second.getresponse()
+                self.assertEqual(idle_response.readline(), b"1\n")
+                self.assertEqual(
+                    hug.use.HTTP("http://" + endpoint, timeout=2)
+                    .get("/idle")
+                    .status_code,
+                    503,
+                )
+                idle_response.close()
+                second.close()
+                self.assertTrue(closed.wait(2))
                 release.set()
                 self.assertEqual(r.read(), b"2\n")
             finally:

@@ -6,6 +6,8 @@
 
 Try [recursive discovery](docs/project-discovery.md) with the zero-Hug shop. Start with `hug inspect . --discovery`.
 
+Try [managed Python calls and Hug 2 migration](docs/hug2.md) or [switch an inventory service between destinations](docs/use.md).
+
 ## One file, six interfaces
 
 Save this calculator as `app.py` in an

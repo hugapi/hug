@@ -1,0 +1,455 @@
+{
+  "local": {
+    "oracle": [
+      3,
+      {
+        "errors": {
+          "a": "invalid literal for int() with base 10: 'x'"
+        }
+      },
+      {
+        "errors": {
+          "a": "Required parameter 'a' not supplied",
+          "b": "Required parameter 'b' not supplied"
+        }
+      }
+    ],
+    "candidate": [
+      3,
+      {
+        "errors": {
+          "a": "invalid literal for int() with base 10: 'x'"
+        }
+      },
+      {
+        "errors": {
+          "a": "Required parameter 'a' not supplied",
+          "b": "Required parameter 'b' not supplied"
+        }
+      }
+    ],
+    "match": true
+  },
+  "local_options": {
+    "oracle": [
+      "6",
+      {
+        "denied": true
+      },
+      "2",
+      7,
+      [
+        "check",
+        "inject",
+        "actor",
+        "deny"
+      ]
+    ],
+    "candidate": [
+      "6",
+      {
+        "denied": true
+      },
+      "2",
+      7,
+      [
+        "check",
+        "inject",
+        "actor",
+        "deny"
+      ]
+    ],
+    "match": true
+  },
+  "happy_birthday": {
+    "oracle": [
+      [
+        200,
+        "Happy 1 Birthday HUG!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        400,
+        {
+          "errors": {
+            "age": "Invalid whole number provided"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Happy 1 Birthday HUG!",
+        {
+          "content-type": "application/json"
+        }
+      ],
+      [
+        400,
+        {
+          "errors": [
+            {
+              "code": "input_error",
+              "field": "age",
+              "message": "Invalid value."
+            }
+          ]
+        },
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "write_once": {
+    "oracle": [
+      "fixture",
+      [
+        200,
+        "fixture",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      2
+    ],
+    "candidate": [
+      "fixture",
+      [
+        200,
+        "fixture",
+        {
+          "content-type": "application/json"
+        }
+      ],
+      2
+    ],
+    "match": false
+  },
+  "authentication": {
+    "oracle": [
+      [
+        401,
+        {
+          "errors": {
+            "Authentication Required": "Please provide valid Basic HTTP Authentication credentials"
+          }
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": "basic realm=\"simple\""
+        }
+      ],
+      [
+        200,
+        "Successfully authenticated with user: User1",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": ""
+        }
+      ]
+    ],
+    "candidate": {
+      "error": "ValueError: username: choose a supported Python type such as username: str"
+    },
+    "match": false
+  },
+  "versioning": {
+    "oracle": [
+      [
+        200,
+        "hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "hello",
+        {
+          "content-type": "application/json"
+        }
+      ],
+      [
+        200,
+        "Echo: hello",
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "file_upload_example": {
+    "oracle": [
+      [
+        200,
+        {
+          "filename": "sample",
+          "filesize": 3
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "filename": "sample",
+          "filesize": 3
+        },
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "image_serve": {
+    "oracle": [
+      [
+        200,
+        {
+          "bytes": 22032,
+          "sha256": "20950515e98c7d236a357ad5486632aea6008253f9fba7b0eb8967bdd6d0605b"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "bytes": 22032,
+          "sha256": "20950515e98c7d236a357ad5486632aea6008253f9fba7b0eb8967bdd6d0605b"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "cors_middleware": {
+    "oracle": [
+      [
+        200,
+        {
+          "result": "Hello World"
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "https://app.example"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "result": "Hello World"
+        },
+        {
+          "content-type": "application/json",
+          "access-control-allow-origin": "https://app.example"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "cors_per_route": {
+    "oracle": [
+      [
+        200,
+        "Hello world!",
+        {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*"
+        }
+      ]
+    ],
+    "candidate": {
+      "error": "ValueError: Use CORSMiddleware with an explicit origin allowlist."
+    },
+    "match": false
+  },
+  "override_404": {
+    "oracle": [
+      [
+        404,
+        {
+          "Nothing": "to see"
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        404,
+        {
+          "Nothing": "to see"
+        },
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "sink_example": {
+    "oracle": [
+      [
+        200,
+        "/hello",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "/hello",
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "cli_object": {
+    "oracle": "Pushing master",
+    "candidate": "Pushing master",
+    "match": true
+  },
+  "multiple_files/api": {
+    "oracle": [
+      [
+        200,
+        "part1",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "part1",
+        {
+          "content-type": "application/json"
+        }
+      ]
+    ],
+    "match": false
+  },
+  "sqlalchemy_example/demo/app": {
+    "oracle": [
+      [
+        200,
+        "hello world :)",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": {
+      "error": "ValueError: data: choose a supported Python type such as data: str"
+    },
+    "match": false
+  },
+  "marshmallow_example": {
+    "oracle": [
+      [
+        200,
+        {
+          "result": "2020-01-02T10:00:00"
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        500,
+        {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {}
+      ]
+    ],
+    "match": false
+  },
+  "static_serve": {
+    "oracle": [
+      [
+        200,
+        "Hi World!",
+        {
+          "content-type": "text/plain"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Hi World!",
+        {
+          "content-type": "text/plain"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "streaming_movie_server/movie_server": {
+    "oracle": [
+      [
+        200,
+        {
+          "bytes": 383631,
+          "sha256": "1d720916a831c45454925dea707d477bdd2368bc48f3715bb5464c2707ba9859"
+        },
+        {
+          "content-type": "video/mp4"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "bytes": 383631,
+          "sha256": "1d720916a831c45454925dea707d477bdd2368bc48f3715bb5464c2707ba9859"
+        },
+        {
+          "content-type": "video/mp4"
+        }
+      ]
+    ],
+    "match": true
+  }
+}

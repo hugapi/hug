@@ -19,7 +19,25 @@ fn dispatch(
         .enable_all()
         .build()?
         .block_on(async {
-            let response = router.oneshot(request).await.expect("infallible router");
+            let pending = router.oneshot(request);
+            tokio::pin!(pending);
+            let response = if let Some(callback) = &send {
+                // A producer may be awaiting its first item when the peer leaves.
+                loop {
+                    match tokio::time::timeout(std::time::Duration::from_millis(200), &mut pending)
+                        .await
+                    {
+                        Ok(reply) => break reply,
+                        Err(_) => {
+                            Python::attach(|py| callback.call1(py, (py.None(),)))
+                                .map_err(io::Error::other)?;
+                        }
+                    }
+                }
+            } else {
+                pending.await
+            }
+            .expect("infallible router");
             let (parts, body) = response.into_parts();
             if let Some(send) =
                 send.filter(|_| parts.extensions.get::<super::stream::Streaming>().is_some())
