@@ -30,6 +30,7 @@ jobs:
           ruff check extensions ai
           ruff format --check extensions
           python -I tools/check_extension_boundaries.py
+          python -I -m unittest discover -s tests -p test_extension_boundaries.py
           ruff format --check ai
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - name: Verify native dependency notices across release targets
