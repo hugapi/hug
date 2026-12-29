@@ -482,6 +482,34 @@ def _environment(root):
     return env
 
 
+def _extension_settings() -> bytes | None:
+    """Freeze only normalized distribution choices. Never copy project secrets."""
+    from .extensions import _settings
+
+    try:
+        enabled, disabled = _settings()
+    except (OSError, ValueError, RecursionError):
+        raise ValueError("Check [tool.hug.extensions] in pyproject.toml.") from None
+    if not enabled and not disabled:
+        return None
+    # _settings accepts only ASCII distribution names, valid in both JSON
+    # and TOML strings. Disabled wins, independent of spelling or order.
+    return (
+        "[tool.hug.extensions]\n"
+        f"enabled = {json.dumps(sorted(enabled - disabled))}\n"
+        f"disabled = {json.dumps(sorted(disabled))}\n"
+    ).encode("ascii")
+
+
+def _stage(root, source, stub, extensions):
+    if source is not None:
+        Path(root, "case.py").write_bytes(source)
+    if stub is not None:
+        Path(root, "case.pyi").write_bytes(stub)
+    if extensions is not None:
+        Path(root, "pyproject.toml").write_bytes(extensions)
+
+
 def _process(
     cmd,
     adapter,
@@ -491,12 +519,10 @@ def _process(
     *,
     companion=None,
     stub=None,
+    extensions=None,
 ):
     with tempfile.TemporaryDirectory(prefix="hug fixture ") as root:
-        if source is not None:
-            Path(root, "case.py").write_bytes(source)
-        if stub is not None:
-            Path(root, "case.pyi").write_bytes(stub)
+        _stage(root, source, stub, extensions)
         if companion is not None:
             filename, contents = companion
             Path(root, filename).write_bytes(contents)
@@ -561,11 +587,11 @@ class AdapterFailure(Exception):
     """A fixed, value-free reason safe to include in the suite report."""
 
 
-def _check(cli, source, name, adapter, case, presentation, *, stub):
+def _check(cli, source, name, adapter, case, presentation, *, stub, extensions):
     if adapter == "mcp":
         from ._fixture_mcp import run
 
-        return run(source, name, case, stub)
+        return run(source, name, case, stub, extensions)
     target = f"case.py:{name}"
     payload = ""
     if adapter == "cli":
@@ -575,7 +601,9 @@ def _check(cli, source, name, adapter, case, presentation, *, stub):
     else:
         cmd = [sys.executable, "-I", "-B", "-m", "hug._fixtures", adapter, name]
         payload = json.dumps(case)
-    proc = _process(cmd, adapter, source, payload, presentation, stub=stub)
+    proc = _process(
+        cmd, adapter, source, payload, presentation, stub=stub, extensions=extensions
+    )
     if adapter == "test":
         if proc.returncode == 2 and "no runnable examples" in proc.stderr:
             return None
@@ -692,6 +720,7 @@ def _snapshot(path, name, cli, source, stub, fixture, raw, named, companion):
             )
         if not page:
             presentation = _native.presentation_source(path)
+    extensions = _extension_settings()
     revision = _revision(
         os.fsencode(path.absolute()),
         name.encode("utf-8"),
@@ -700,8 +729,9 @@ def _snapshot(path, name, cli, source, stub, fixture, raw, named, companion):
         companion,
         presentation,
         stub,
+        *((extensions,) if extensions else ()),
     )
-    return fixture, source, named, selected, presentation, stub, revision
+    return fixture, source, named, selected, presentation, stub, extensions, revision
 
 
 def unavailable(adapter):
@@ -757,7 +787,9 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
 
 
 def _execute(path, name, cli, report, snapshot, metadata, *, options=""):
-    fixture, source, named, selected, presentation, stub, revision = snapshot
+    fixture, source, named, selected, presentation, stub, extensions, revision = (
+        snapshot
+    )
     machine = report.machine
     report.binding_notes(named)
     checks = []
@@ -816,7 +848,16 @@ def _execute(path, name, cli, report, snapshot, metadata, *, options=""):
     for index, adapter, case in checks:
         reason = ""
         try:
-            result = _check(cli, source, name, adapter, case, presentation, stub=stub)
+            result = _check(
+                cli,
+                source,
+                name,
+                adapter,
+                case,
+                presentation,
+                stub=stub,
+                extensions=extensions,
+            )
         except AdapterFailure as error:
             reason = str(error)
             result = False

@@ -79,7 +79,7 @@ def run(path, name, cli, metadata, selection, mode):
         )
     except ValueError as error:
         return report.finish("not_executed", diagnostic=str(error))
-    fixture, _, named, selected, presentation, _, revision = snapshot
+    fixture, _, named, selected, presentation, _, _, revision = snapshot
     if mode == "plan":
         return show(fixture, named, selected, presentation, revision)
     if mode == "text" and fixture["excluded"]:

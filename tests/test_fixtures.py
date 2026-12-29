@@ -46,6 +46,23 @@ class Fixtures(unittest.TestCase):
         fixture = {"version": 1, "cases": cases, **extra}
         self.sidecar.write_text(json.dumps(fixture), encoding="utf-8")
 
+    def test_each_adapter_receives_only_extension_settings(self):
+        (self.root / "pyproject.toml").write_text(
+            'private="not for staging"\n[tool.hug.extensions]\ndisabled=["Other_Wheel"]'
+        )
+        self.file.write_text("""import tomllib
+from pathlib import Path
+
+def quote():
+    settings = Path("pyproject.toml")
+    config = tomllib.loads(settings.read_text())
+    settings.unlink()
+    assert config == {"tool":{"hug":{"extensions":{"enabled":[],"disabled":["other-wheel"]}}}}
+    return 42
+""")
+        self.configure({"python": {}, "cli": [], "http": {}, "expect": 42})
+        self.assertIn("3 passed", self.invoke("quote", "--interfaces").stdout)
+
     def test_timeout_names_the_case_without_captured_text(self):
         self.file.write_text("def quote(): return 1")
         self.configure({"cli": [], "expect": 1})

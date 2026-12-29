@@ -69,6 +69,11 @@ snapshot beside their copy of the script. The native path submits through
 Qt and the compiled form plan. The browser path intercepts the form in a
 headless browser and runs the in-memory Rust router. Neither adapter needs
 a running service. Ordinary Python may still access external resources.
+The case review binds the effective extension selection in the working
+directory. Each child receives a fresh minimal pyproject.toml when the
+selection is nonempty. It contains only normalized enabled and disabled
+distribution names. Changing the effective selection requires a new review.
+Installed wheel contents remain an environment dependency.
 Use [disposable examples](docs/fixtures.md).
 
 ## One application, two interfaces
@@ -366,6 +371,13 @@ Enable command groups explicitly under `[tool.hug.extensions]` in the
 working directory with `enabled = ["hug-tasks"]`. A direct Python alias
 selects one hook. The `disabled` list takes precedence. Explicit Python
 imports remain ordinary trusted Python. Metadata is never a sandbox.
+
+Use `hug extensions inspect DIST --source FILE` to locate literal decorator
+calls and direct type annotations. This follows top-level import aliases and
+reports field names and line numbers without evaluating defaults. Dynamic
+expressions and nested types require separate inspection. The extension
+index cannot infer runtime constraints from arbitrary Python. Exercise them
+with explicit interface cases before relying on a named example.
 
 Core owns source discovery, signatures, binding, validation, providers,
 effects, progress and cancellation. HTTP, CLI, TUI and optional MCP stay

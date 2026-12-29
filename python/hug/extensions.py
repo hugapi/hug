@@ -241,6 +241,13 @@ def select(
     return tuple(available[name] for name in (names or sorted(available)))
 
 
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate extension metadata field")
+    return fields
+
+
 def _read(ep):
     dist = ep.dist
     package = ep.value
@@ -248,7 +255,10 @@ def _read(ep):
         raise ValueError(f"Invalid extension identity for {dist.name}")
     path = f"{package}/hug-extension.json"
     location = _installed_file(dist, path)
-    data = json.loads(location.read_bytes())
+    try:
+        data = json.loads(location.read_bytes(), object_pairs_hook=_unique_fields)
+    except RecursionError:
+        raise ValueError("Extension metadata too deeply nested") from None
     if (
         not isinstance(data, dict)
         or set(data) != {"api", "hooks"}
@@ -607,7 +617,7 @@ def documentation(distribution: str) -> dict[str, str]:
 
 
 def inspect_source(path: Path, distribution: str):
-    """Project literal decorator locations and dependency names, omitting values."""
+    """Project literal decorators and direct type references, omitting values."""
     hooks = [
         h
         for h in inventory()[0]
@@ -617,6 +627,11 @@ def inspect_source(path: Path, distribution: str):
     qualified = {
         h.target.replace(":", "."): h.name for h in hooks if h.kind == Kind.DECORATOR
     }
+    types = {}
+    for hook in hooks:
+        if hook.kind == Kind.TYPE:
+            types[f"hug.{hook.name}"] = hook.name
+            types[hook.target.replace(":", ".")] = hook.name
     notes = {h.target: h.description for h in hooks if h.kind == Kind.INSPECT}
     explanations = {
         h.name: notes[h.target]
@@ -625,15 +640,25 @@ def inspect_source(path: Path, distribution: str):
     }
     with _source_limits(distribution):
         tree = ast.parse(path.read_bytes(), filename=str(path))
-    imports = {}
+    imports: dict[str, str] = {}
+
+    def target_of(expr):
+        parts = []
+        while isinstance(expr, ast.Attribute):
+            parts.append(expr.attr)
+            expr = expr.value
+        if not isinstance(expr, ast.Name):
+            return None
+        return ".".join([imports.get(expr.id, expr.id), *reversed(parts)])
+
     for node in tree.body:
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
+        if isinstance(node, ast.Import):
             for entry in node.names:
-                imports[entry.asname or entry.name.split(".")[0]] = (
-                    f"{node.module}.{entry.name}"
-                    if isinstance(node, ast.ImportFrom)
-                    else entry.name
-                )
+                root = entry.name.split(".")[0]
+                imports[entry.asname or root] = entry.name if entry.asname else root
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            for entry in node.names:
+                imports[entry.asname or entry.name] = f"{node.module}.{entry.name}"
         elif isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef)
         ) and not node.name.startswith("_"):
@@ -641,9 +666,9 @@ def inspect_source(path: Path, distribution: str):
             for call in node.decorator_list:
                 if not isinstance(call, ast.Call):
                     continue
-                with _source_limits(distribution):
-                    root, sep, member = ast.unparse(call.func).partition(".")
-                target = imports.get(root, root) + sep + member
+                target = target_of(call.func)
+                if not target:
+                    continue
                 name = (
                     target.removeprefix("hug.")
                     if target.startswith("hug.")
@@ -665,11 +690,30 @@ def inspect_source(path: Path, distribution: str):
                             "options": [k.arg for k in call.keywords if k.arg],
                         }
                     )
-            if markers:
+            args = node.args
+            annotations = [
+                (arg.arg, arg.annotation)
+                for arg in (
+                    *args.posonlyargs,
+                    *args.args,
+                    args.vararg,
+                    *args.kwonlyargs,
+                    args.kwarg,
+                )
+                if arg is not None
+            ]
+            annotations.append(("return", node.returns))
+            references = [
+                {"name": types[target], "field": field, "line": annotation.lineno}
+                for field, annotation in annotations
+                if annotation is not None and (target := target_of(annotation)) in types
+            ]
+            if markers or references:
                 yield {
                     "function": node.name,
                     "line": node.lineno,
                     "decorators": markers,
+                    **({"types": references} if references else {}),
                 }
 
 

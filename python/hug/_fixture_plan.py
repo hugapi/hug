@@ -26,7 +26,7 @@ def _summary(index, case, named):
 
 def plan(path: Path, name: str, cli: Path) -> int:
     try:
-        fixture, _, named, selected, presentation, _, revision = prepared(
+        fixture, _, named, selected, presentation, _, _, revision = prepared(
             path, name, cli
         )
     except FileNotFoundError:

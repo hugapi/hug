@@ -95,6 +95,24 @@ def quote(weight: int):
         self.assertFalse(self.log.exists())
         return plan["revision"]
 
+    def test_review_binds_only_effective_extension_selection(self):
+        project = self.root / "pyproject.toml"
+        project.write_text(
+            '[tool.hug.extensions]\nenabled=["One", "Other_Wheel"]\ndisabled=["one"]'
+        )
+        revision = self.review()
+        project.write_text(
+            'private="CANARY"\n[tool.hug.extensions]\ndisabled=["ONE"]\nenabled=["other-wheel"]'
+        )
+        self.assertEqual(self.review(), revision)
+        project.write_text('[tool.hug.extensions]\ndisabled=["Other.Wheel"]')
+        self.assertIn(
+            "Review a fresh plan",
+            self.invoke(*self.selection(1, "python", revision), status=2),
+        )
+        project.write_text('[tool.hug.extensions]\ndisabled="CANARY"')
+        self.invoke("--plan", "--json", status=2)
+
     @staticmethod
     def selection(index, adapter, revision):
         return (

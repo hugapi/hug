@@ -129,6 +129,45 @@ class Contract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No decorator"):
             extensions.select(extensions.Kind.DECORATOR, "demo")
 
+    def test_ambiguous_or_deep_metadata_is_local(self):
+        for text in ('{"api":[1,1],"hooks":[],"hooks":[]}', "[" * 3000 + "]" * 3000):
+            self.path.write_text(text)
+            hooks, errors = extensions.inventory()
+            self.assertFalse(hooks)
+            self.assertIn("demo", errors[0])
+
+    def test_static_type_aliases_omit_values(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    "api": [1, 1],
+                    "hooks": [
+                        {"kind": "type", "name": "units", "target": "meter.types:Units"}
+                    ],
+                }
+            )
+        )
+        source = self.path.with_name("app.py")
+        source.write_text("""import hug as h
+import meter.types
+from hug import units as Amount
+from meter.types import Units as Value
+raise AssertionError()
+def double(n: h.units, /, m: Amount, *, k: Value = "private") -> meter.types.Units: ...
+def _hidden(n: h.units): ...
+def dynamic(n: unknown(h.units)): ...
+""")
+        with patch.object(extensions, "import_module", side_effect=AssertionError):
+            (row,) = extensions.inspect_source(source, "demo")
+        self.assertEqual(
+            row["types"],
+            [
+                {"name": "units", "field": field, "line": 6}
+                for field in ("n", "m", "k", "return")
+            ],
+        )
+        self.assertNotIn("private", str(row))
+
     def test_static_binding(self):
         self.write("measure")
         dist = extensions.metadata.entry_points.return_value[0].dist

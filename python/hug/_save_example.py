@@ -171,6 +171,7 @@ def _observe(code, name, stub, case):
         code,
         json.dumps(case),
         stub=stub,
+        extensions=_fixtures._extension_settings(),
     )
     if result.returncode or not result.stdout:
         raise Refused(

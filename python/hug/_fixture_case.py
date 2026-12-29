@@ -13,7 +13,9 @@ from ._worker import _handshake
 
 def run(path, name, cli, number, adapter, revision, metadata):
     try:
-        fixture, source, _, _, presentation, stub, current = prepared(path, name, cli)
+        fixture, source, _, _, presentation, stub, extensions, current = prepared(
+            path, name, cli
+        )
         if revision != current:
             print("The test inputs changed. Review a fresh plan.", file=sys.stderr)
             return 2
@@ -45,7 +47,16 @@ def run(path, name, cli, number, adapter, revision, metadata):
         print(issue[1], file=sys.stderr)
         return 2
     try:
-        passed = _check(cli, source, name, adapter, case, presentation, stub=stub)
+        passed = _check(
+            cli,
+            source,
+            name,
+            adapter,
+            case,
+            presentation,
+            stub=stub,
+            extensions=extensions,
+        )
     except (AdapterFailure, OSError, ValueError, subprocess.TimeoutExpired):
         passed = False
     print(

@@ -74,7 +74,10 @@ with tempfile.TemporaryDirectory() as directory:
     marker = root / "imported"
     (package / "__init__.py").write_text(f"""
 from pathlib import Path
+from typing import Annotated
+import hug
 from hug.extensions import execution
+Units = Annotated[int, hug.Range(ge=1, le=10)]
 Path({str(marker)!r}).touch()
 def display(*, total):
     import hug
@@ -107,6 +110,7 @@ def decorate():
                 "target": "meter_demo:decorate",
                 "description": "Records progress",
             },
+            {"kind": "type", "name": "meter_units", "target": "meter_demo:Units"},
             {"kind": "docs", "name": "meter", "target": "meter_demo.tools:double"},
             {
                 "kind": "studio",
@@ -238,6 +242,47 @@ def double(number: int) -> int:
         command = ["hug", "test", "double", "--interfaces"]
         run(*command, "--plan")
         assert not marker.exists()
+        assert "from meter_demo import Units as meter_units" in run(
+            "hug", "extensions", "stubs"
+        )
+        assert not marker.exists()
+        run(
+            sys.executable,
+            "-I",
+            "-c",
+            "import hug; from hug.extensions import Kind, resolve; assert hug.meter_units is resolve(Kind.TYPE, 'meter_units')",
+        )
+        assert marker.exists()
+        marker.unlink()
+        (root / "units.py").write_text("""import hug
+def scale(number: hug.meter_units) -> int:
+    assert type(number) is int
+    return number*2
+""")
+        (inspected,) = json.loads(
+            run("hug", "extensions", "inspect", "meter-demo", "--source", "units.py")
+        )
+        assert inspected["types"] == [
+            {"name": "meter_units", "field": "number", "line": 2}
+        ]
+        cases = []
+        for number, expected in [
+            (2, {"expect": 4}),
+            (0, {"error": {"field": "number", "code": "outside_bounds"}}),
+        ]:
+            case = {"cli": [str(number)], "http": {"number": number}, **expected}
+            for adapter in ("native", "browser"):
+                if adapter in adapters:
+                    case[adapter] = {"number": str(number)}
+            cases.append(case)
+        (root / "units.scale.hug.json").write_text(
+            json.dumps({"version": 1, "cases": cases})
+        )
+        run("hug", "test", "units.py:scale", "--interfaces", "--plan")
+        assert not marker.exists()
+        run("hug", "test", "units.py:scale", "--interfaces")
+        assert marker.exists()
+        marker.unlink()
         widget = [
             sys.executable,
             "-I",
@@ -288,9 +333,29 @@ factor=3
         run(*command)
         assert marker.exists()
         marker.unlink()
+        (root / "app.py").write_text("""import hug
+@hug.example(number=2).named("Double").returns(4)
+def double(number: int) -> int:
+    assert not hasattr(hug, "meter_demo") and not hasattr(hug, "meter_units")
+    return number*2
+""")
+        revision = json.loads(run(*command, "--plan"))["revision"]
         (root / "pyproject.toml").write_text(
             '[tool.hug.extensions]\ndisabled=["meter-demo"]'
         )
+        run(
+            *command,
+            "--case",
+            "1",
+            "--adapter",
+            "cli",
+            "--review",
+            revision,
+            "--json",
+            error="Review a fresh plan",
+        )
+        run(*command)
+        assert not marker.exists()
         run("hug", "extensions", "inspect", "meter-demo", error="Missing or disabled")
         run(*mcp, error="No mcp hooks")
         run(*client, error="No backend hooks")

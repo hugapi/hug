@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ._fixtures import AdapterFailure, _environment, _equal
+from ._fixtures import AdapterFailure, _environment, _equal, _stage
 
 
 async def _call(root, name, inputs, log):
@@ -31,14 +31,12 @@ async def _call(root, name, inputs, log):
         return await client.call_tool(name, inputs)
 
 
-def run(source, name, case, stub):
+def run(source, name, case, stub, extensions):
     with (
         tempfile.TemporaryDirectory(prefix="hug fixture ") as root,
         open(os.devnull, "w") as log,
     ):
-        Path(root, "case.py").write_bytes(source)
-        if stub is not None:
-            Path(root, "case.pyi").write_bytes(stub)
+        _stage(root, source, stub, extensions)
         try:
             reply = asyncio.run(_call(root, name, case["mcp"], log))
         except TimeoutError:
