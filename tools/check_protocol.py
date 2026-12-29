@@ -96,6 +96,13 @@ async def greet(word: str):
 """)
     (app / "messages.pyi").write_text("def greet(word:str)->list[str]: ...")
     run(sys.executable, "-m", "build", "--no-isolation", str(src))
+    run(
+        sys.executable,
+        "-I",
+        Path(__file__).resolve().with_name("check_extension_boundaries.py"),
+        src / "dist/*.tar.gz",
+        src / "dist/*.whl",
+    )
     pip = (sys.executable, "-m", "pip")
     run(*pip, "install", "--no-index", str(next((src / "dist").glob("*.whl"))))
     try:

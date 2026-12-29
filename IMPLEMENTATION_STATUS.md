@@ -2,7 +2,7 @@
 
 **GraphQL · experimental local implementation.** The
 [interface draft](../HOPE/drafts/HOPE-9999--GraphQL-Interface.md) at
-`479f9c252d97087023dda9e2e9f2b86603c052c4` remains under review. See the
+`35f1df2c5a57e1b0cfa157b64b1abbf9bd78ec4c` remains under review. See the
 [build and migration guide](extensions/graphql/README.md), [inventory SDL](extensions/graphql/examples/inventory.graphql)
 and [synthetic BenefitPredict SDL](extensions/graphql/examples/benefit.graphql).
 Use the matching development core wheel. Older builds with the same version

@@ -12,8 +12,10 @@ work=$(mktemp -d)
 python -m pip install build
 python -m pip wheel . --no-deps -w "$work/dist"
 cp -r extensions/graphql "$work/source"
+python -m build "$work/source" -o "$work/dist"
+python -I tools/check_extension_boundaries.py \
+  "$work/dist/hug_graphql-*.tar.gz" "$work/dist/hug_graphql-*.whl"
 cd "$work"
-python -m build source -o dist
 python -m pip install --find-links dist 'hug[graphql]==3.0.0a2'
 # Or install both local wheels directly
 python -I -m unittest discover -s source/tests -v

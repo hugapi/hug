@@ -154,6 +154,22 @@ jobs:
           python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task
           python -m pip uninstall -y hug-tasks
           python -I -c 'import hug; assert not hasattr(hug, "task")'
+      - name: Check an independent protocol and the optional GraphQL distribution
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
+        run: |
+          python -I tools/check_protocol.py
+          cp -R extensions/graphql "$RUNNER_TEMP/graphql"
+          python -m build "$RUNNER_TEMP/graphql" -o "$RUNNER_TEMP/graphql-dist"
+          python -I tools/check_extension_boundaries.py \
+            "$RUNNER_TEMP/graphql-dist/hug_graphql-*.tar.gz" \
+            "$RUNNER_TEMP/graphql-dist/hug_graphql-*.whl"
+          python -m pip install --only-binary=:all: --find-links "$RUNNER_TEMP/graphql-dist" "${HUG_TRIAL_WHEEL}[graphql]"
+          hug extensions check
+          mkdir "$RUNNER_TEMP/graphql-source"
+          tar -xzf "$RUNNER_TEMP"/graphql-dist/hug_graphql-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/graphql-source"
+          python -I -m unittest discover -s "$RUNNER_TEMP/graphql-source/tests" -v
+          python -m pip uninstall -y hug-graphql
+          python -I -c 'import hug.use; assert not hasattr(hug, "graphql") and not hasattr(hug.use, "GraphQL")'
       - name: Install shared libraries required by Qt on the headless runner
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'
         run: |
