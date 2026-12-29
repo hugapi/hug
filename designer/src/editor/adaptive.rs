@@ -592,8 +592,8 @@ impl Project {
             }
             _ => return Err("Open the project folder to change the application layout.".into()),
         };
-        // The transaction seals every input. Only public discovery entries
-        // belong in the visual model, just as in the opening scan.
+        // Keep every dependency in the transaction seal. Project discovery
+        // can omit private and ignored modules from the editable projection.
         let discovered = if self.scope.recursive() {
             Some(
                 adaptive::files(&self.root)?
@@ -606,7 +606,7 @@ impl Project {
         let visible = |path: &Path| {
             discovered
                 .as_ref()
-                .is_none_or(|set| set.contains(&self.root.join(path)))
+                .is_none_or(|paths| paths.contains(&self.root.join(path)))
         };
         let mut symbols = Vec::new();
         for (path, bytes) in &files {
