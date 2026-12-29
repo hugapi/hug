@@ -1,0 +1,7 @@
+{"api":[1,1],"hooks":[
+{"kind":"decorator","name":"graphql","target":"hug_graphql:graphql"},
+{"kind":"group","name":"graphql","target":"hug_graphql.cli:main","completion":{"flags":{"--explicit":null,"--ide":null,"--introspection":null,"--port":[]},"positional":[["schema","diff","inspect","check","docs"]]}},
+{"kind":"protocol","name":"graphql","target":"hug_graphql.cli:main"},
+{"kind":"transport","name":"GraphQL","target":"hug_graphql.client:GraphQL"},
+{"kind":"docs","name":"graphql","target":"hug_graphql.cli:main"}
+]}

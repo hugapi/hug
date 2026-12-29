@@ -292,6 +292,29 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "dev" | "serve") {
+        let mut words: Vec<_> = env::args().skip(2).collect();
+        let position = usize::from(words.first().is_some_and(|word| !word.starts_with('-')));
+        if let Some(flag) = words.get(position) {
+            let name = if flag == "--interface" {
+                words.remove(position);
+                Some(
+                    words
+                        .get(position)
+                        .ok_or("Expected --interface NAME")?
+                        .clone(),
+                )
+            } else {
+                flag.strip_prefix("--interface=").map(str::to_owned)
+            };
+            if let Some(name) = name {
+                words.remove(position);
+                let mut command = catalog(&interpreter()?, "hug._extension_cli");
+                command.args(["--interface", &name, &action]);
+                return launch(command, words.into_iter());
+            }
+        }
+    }
     if let Some(result) = project::dispatch(&action, &env::args().skip(2).collect::<Vec<_>>()) {
         return result;
     }

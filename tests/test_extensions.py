@@ -106,6 +106,36 @@ class Contract(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     extensions.discover()
 
+    def test_transport_conflicts_before_import(self):
+        from hug import use
+
+        def declare(*names):
+            self.path.write_text(
+                json.dumps(
+                    {
+                        "api": [1, 1],
+                        "hooks": [
+                            {
+                                "kind": "transport",
+                                "name": name,
+                                "target": "meter:connect",
+                            }
+                            for name in names
+                        ],
+                    }
+                )
+            )
+
+        with patch.object(extensions, "import_module", side_effect=AssertionError):
+            declare("Echo", "Echo")
+            with self.assertRaisesRegex(AttributeError, "duplicate transport Echo"):
+                _ = use.Echo
+            declare("HTTP")
+            with self.assertRaisesRegex(
+                ValueError, "Reserved or duplicate transport HTTP"
+            ):
+                extensions.discover()
+
     def test_completion_metadata(self):
         spec = {
             "flags": {"--format": ["json", "text"], "-q": None},

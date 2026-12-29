@@ -183,3 +183,18 @@ For configuration, interface and backend hooks, see the
 [service client guide](use.md). Project only public fields into rendered
 views and progress summaries. Check permissions
 again at the operation that reads data or changes state.
+
+## Hosting a protocol
+
+The optional GraphQL wheel (see `extensions/graphql/README.md`) pairs a group
+and a protocol hook. The latter accepts command arguments and a mode from
+`hug serve --interface NAME` or `hug dev --interface NAME`. A transport hook
+contributes a capitalized constructor under hug.use. Resolve conflicts before
+import. The independent tests in `tests/test_protocol_hooks.py`
+exercise public discovery, private provider scopes, record fields, an ASGI
+mount and typed response binding without importing the GraphQL package.
+
+In a fresh disposable environment with the development Hug wheel, build,
+setuptools and wheel, run `python -I tools/check_protocol.py`. It builds a
+community line protocol, checks inert preview, invokes it through a typed
+client and a generic server command, then removes the wheel.

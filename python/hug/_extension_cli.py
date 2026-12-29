@@ -14,10 +14,12 @@ from .extensions import (
     _reserved_aliases,
     _settings,
     aliases,
+    application_sources,
     check_target,
     discover,
     documentation,
     inspect_source,
+    interface_review,
     inventory,
     namespace,
     project_plan,
@@ -119,6 +121,64 @@ def _completion(shell):
     print(script)
 
 
+def _protocol_review(hook, args, hooks):
+    """Use only literal completion metadata to skip actions and flag values."""
+    command = next(
+        (
+            h
+            for h in hooks
+            if h.distribution == hook.distribution
+            and h.name == hook.name
+            and namespace(h.kind) == "command"
+        ),
+        hook,
+    )
+    hints = command.completion
+    flags = hints.flags if hints else {}
+    actions = hints.positional[0] if hints and hints.positional else ()
+    words = iter(args)
+    paths = []
+    for word in words:
+        if word.startswith("-"):
+            if flags.get(word) is not None:
+                next(words, None)
+        elif word not in actions or Path(word).exists():
+            paths.append(word)
+    target = paths[-1] if paths else "."
+    entries = []
+    seen = {}
+    for path, parts, _ in application_sources(target):
+        declarations = list(inspect_source(path, hook.distribution))
+        if args and args[0] == "check":
+            for declaration in declarations:
+                for marker in declaration["decorators"]:
+                    if "public" not in marker:
+                        continue
+                    key = (
+                        marker["member"],
+                        tuple(marker["references"]),
+                        marker["public"],
+                    )
+                    here = f"{path}:{marker['line']}"
+                    if key in seen:
+                        raise ValueError(
+                            f"Duplicate {key[0]} {key[2]} at {seen[key]} and {here}"
+                        )
+                    seen[key] = here
+        candidates = (
+            {} if declarations or "--explicit" in args else interface_review(path)
+        )
+        entries.append(
+            {
+                "path": str(path),
+                "prefix": parts,
+                "declarations": declarations,
+                "candidates": candidates,
+            }
+        )
+    print(json.dumps({"executed": False, "modules": entries}, indent=2))
+
+
 def main(action, *args):
     if action == "extensions":
         verb, *rest = args or ("list",)
@@ -203,8 +263,30 @@ def main(action, *args):
         print(json.dumps([asdict(h) for h in hooks], indent=2))
         return
     hooks, issues = inventory()
+    interface = action == "--interface"
+    if interface:
+        action, mode, *args = args
     for hook in hooks:
-        if namespace(hook.kind) == "command" and action == hook.name:
+        if (
+            namespace(hook.kind) == ("protocol" if interface else "command")
+            and action == hook.name
+        ):
+            protocol = any(
+                h.kind == Kind.PROTOCOL
+                and h.distribution == hook.distribution
+                and h.name == action
+                for h in hooks
+            )
+            if protocol and (
+                "--preview" in args
+                or "--dry-run" in args
+                or args
+                and args[0] in ("inspect", "check", "docs")
+            ):
+                if args and args[0] == "docs":
+                    print(documentation(hook.distribution)[action])
+                    return
+                return _protocol_review(hook, args, hooks)
             if "--preview" in args or "--dry-run" in args:
                 selectors = [a for a in args if a.startswith("@")]
                 if len(selectors) > 1:
@@ -249,7 +331,11 @@ def main(action, *args):
                 raise ValueError(
                     f"Enable {hook.distribution} in [tool.hug.extensions].enabled"
                 )
-            return hook.load()(list(args))
+            return (
+                hook.load()(list(args), mode=mode)
+                if interface
+                else hook.load()(list(args))
+            )
     if issues:
         raise ValueError(f'Unknown command "{action}". ' + "\n".join(issues))
     raise ValueError(f'Unknown command "{action}". Try hug --help.')

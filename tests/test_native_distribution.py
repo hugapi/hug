@@ -42,6 +42,7 @@ class NativeDistribution(unittest.TestCase):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         expected = {
+            "graphql": "hug-graphql==0.1.0a1",
             "tasks": "hug-tasks==0.1.0a1",
             "app": "hug-flutter==0.1.0a1",
             "aws": "boto3[crt]<2,>=1.41",
@@ -77,7 +78,7 @@ Path("imported").touch()
 
 def quote(weight: float):
     import hug
-    if {"PySide6", "shiboken6", "hug_studio", "boto3", "botocore", "awscrt"}.intersection(sys.modules):
+    if {"PySide6", "shiboken6", "hug_studio", "boto3", "botocore", "awscrt", "graphql", "hug_graphql"}.intersection(sys.modules):
         raise RuntimeError("Unexpected user interface import")
     return weight * 1.25
 """,

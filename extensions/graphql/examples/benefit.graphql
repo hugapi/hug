@@ -1,0 +1,12 @@
+type Plan {
+  name: String!
+  providers: [Provider!]!
+}
+
+type Provider {
+  name: String!
+}
+
+type Query {
+  benefit_plans: [Plan!]!
+}
