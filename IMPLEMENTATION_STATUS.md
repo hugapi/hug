@@ -4,9 +4,19 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `a5600f128d55114c5df590f1c18b31731ae14b07`. Both remain drafts.
+at HOPE revision `fe9cbf4a6689f0178a0dc2c7823997d5769f6ac1`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py --studio`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
+[Community wheel checks](tools/check_community.py) exercise a constrained
+integer type, a decorator with progress and a disabled extension in disposable
+adapters. The static extension inspector identifies direct annotations.
+Use explicit interface inputs to check the type's runtime constraints.
+Named example planning cannot derive those constraints from wheel code.
+The [case review](tests/test_fixture_case.py) binds the effective extension
+selection. [Authoring](tests/test_save_example.py) checks for changes again
+before saving. The [SDK fixture](tests/test_fixture_mcp.py) checks that the
+disposable server sees only the extension settings from the project file.
+
 The [interruption](extensions/tasks/examples/kill_write.py) and
 [partition refresh](extensions/tasks/examples/refresh.py) exercise recovery
 after process death. The refresh kills two independent POSIX workers and
