@@ -635,6 +635,58 @@ def describe_composition(review):
     )
 
 
+def matches_source(fn, node, path):
+    from typing import Annotated, get_args, get_origin
+
+    from ._signatures import shape
+
+    if (
+        Path(fn.__code__.co_filename).resolve() != path
+        or fn.__code__.co_firstlineno != (node.decorator_list or [node])[0].lineno
+        or inspect.iscoroutinefunction(fn) != isinstance(node, ast.AsyncFunctionDef)
+    ):
+        return False
+    sig = shape(fn)
+    args = node.args
+    params = [*args.args, *args.kwonlyargs]
+    if [p.arg for p in params] != list(sig.parameters):
+        return False
+    defaults = (
+        [None] * (len(args.args) - len(args.defaults))
+        + args.defaults
+        + args.kw_defaults
+    )
+    for param, default in zip(params, defaults):
+        live = sig.parameters[param.arg]
+        if (default is None) != (live.default is live.empty):
+            return False
+        if isinstance(default, ast.Constant) and (
+            type(live.default) is not type(default.value)
+            or live.default != default.value
+        ):
+            return False
+        if param.arg.startswith("_") or param.annotation is None:
+            continue
+        hint = live.annotation
+        if isinstance(hint, str):
+            if hint != ast.unparse(param.annotation) and hint != literal(
+                param.annotation
+            ):
+                return False
+        elif isinstance(param.annotation, ast.Name) and param.annotation.id in (
+            "int",
+            "str",
+            "bool",
+            "float",
+            "bytes",
+        ):
+            if get_origin(hint) is Annotated:
+                hint = get_args(hint)[0]
+            if getattr(hint, "__name__", None) != param.annotation.id:
+                return False
+    return True
+
+
 def reconcile(module, fn, review):
     from ._composition import Plan
     from ._local import raw
@@ -646,6 +698,22 @@ def reconcile(module, fn, review):
             f"{fn.__name__}: use literal @hug.inject bindings to local loaders."
         )
     plan = Plan(fn)
+    # The source tree is inert. Compare simple declarations before giving
+    # the adapter a live operation, including lookups hidden by a prefix.
+    path = Path(module.__file__).resolve()
+    definitions = {
+        node.name: node
+        for node in ast.parse(path.read_bytes()).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    for step in plan.steps:
+        definition = definitions.get(step.function.__name__)
+        if definition is None or not matches_source(
+            original(step.function), definition, path
+        ):
+            raise ValueError(
+                f"{fn.__name__}: composition changed. Review the loader definitions."
+            )
     fields = [
         [name, p.default is p.empty]
         for name, p in plan.fields.items()

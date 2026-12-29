@@ -498,6 +498,68 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     return sig, info
 
 
+def require_shared_args(fn, sig):
+    """A second interface must not silently lose HTTP-only validation or projection."""
+    for name, hint in getattr(fn, "__hug_http_args__", {}).items():
+        if name == "return":
+            declared = sig.return_annotation
+        else:
+            param = sig.parameters.get(name)
+            declared = param.annotation if param else sig.empty
+        if declared is not hint:
+            raise ValueError(
+                f"{fn.__name__}: declare the args= converter or projection for {name} on the function or use separate wrappers."
+            )
+
+
+def operation_signature(sig, entry):
+    """Apply HTTP converters to this registration only, after resolving the Python signature."""
+    hints = getattr(entry, "args", None)
+    if not hints:
+        return sig
+    from ._marshmallow import is_schema
+
+    params = dict(sig.parameters)
+    result = sig.return_annotation
+    for key, hint in hints.items():
+        if hint is sig.empty or isinstance(hint, str):
+            raise ValueError(f"{key}: supply an actual type or converter in args=.")
+        if key == "return":
+            if not (
+                result is sig.empty
+                or result is hint
+                or result is dict
+                and is_schema(hint)
+            ):
+                raise ValueError(
+                    "return: keep the declared projection or use a separate HTTP wrapper."
+                )
+            result = hint
+            continue
+        if key not in params:
+            raise ValueError(f"{key}: unknown HTTP args= parameter.")
+        param = params[key]
+        old = param.annotation
+        if (
+            key in entry.provide
+            or _sensitive(key)
+            or key in ("request", "response", "hug_timer")
+            or getattr(old, "directive", False)
+            or getattr(hint, "directive", False)
+        ):
+            raise ValueError(
+                f"{key}: keep providers, credentials and directives out of args=."
+            )
+        if old is not hint and all(
+            old is not kind for kind in (sig.empty, int, float, bool, str)
+        ):
+            raise ValueError(
+                f"{key}: keep the declared converter or constraint. Use a separate HTTP wrapper."
+            )
+        params[key] = param.replace(annotation=hint)
+    return sig.replace(parameters=params.values(), return_annotation=result)
+
+
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
     sig = resolve(fn, command_help=getattr(entry, "command_version", None) is not None)[
@@ -509,5 +571,5 @@ def signature(fn, entry=None) -> inspect.Signature:
     if getattr(target, "__hug_inject__", None):
         from ._composition import Plan
 
-        return Plan(target, sig).signature
-    return sig
+        sig = Plan(target, sig).signature
+    return operation_signature(sig, entry)

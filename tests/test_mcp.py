@@ -315,6 +315,22 @@ async def schedule()->int:
             self.assertEqual(p.stdout, "")
         self.assertFalse((self.root / "provider").exists())
 
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_http_args_cannot_be_lost_by_tool(self):
+        self.script.write_text("""import hug
+from pathlib import Path
+
+@hug.mcp()
+@hug.get("/pay", args={"amount":hug.types.in_range(1,10)})
+def pay(amount:int)->int:
+    Path("invoked").touch()
+    return amount
+""")
+        result = self.launch("tools.py")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("args=", result.stderr)
+        self.assertFalse((self.root / "invoked").exists())
+
     @asynccontextmanager
     async def session(self, *args):
         from mcp import ClientSession, StdioServerParameters

@@ -223,7 +223,13 @@ class WebSockets(unittest.TestCase):
             ("error", 1011),
         ):
             with self.subTest(code=code), self.open() as client:
-                client.send(message)
+                try:
+                    client.send(message)
+                except ConnectionClosed:
+                    # The peer can refuse a fragmented message before the
+                    # client sends the final frame. Still require its code.
+                    if code != 1009:
+                        raise
                 self.closed(client, code)
 
     def test_message_count_and_shared_capacity(self):

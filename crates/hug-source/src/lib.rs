@@ -19,13 +19,14 @@ mod source;
 pub use parse::modeling;
 pub use parse::storage;
 pub use parse::{
-    actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
-    check_with_examples, has_page_declaration, has_page_declaration_from_text, hide_default,
-    inspect_adjacent, inspect_data, local_imports, numeric_page_path, numeric_pages_from_text,
-    pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace, script_metadata,
-    stable_binding, symbols_from_text, ActorControl, ActorPageLayout, ActorReference, ByteSpan,
-    Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, NumericPage, PageLayout,
-    RowEdit, ScriptMetadata, Span, StorageField,
+    actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check,
+    check_report, check_text, check_with_examples, has_page_declaration,
+    has_page_declaration_from_text, hide_default, inspect_adjacent, inspect_data, local_imports,
+    numeric_page_path, numeric_pages_from_text, pages, pages_from_text, pages_in_workspace,
+    pages_with_actor_in_workspace, script_metadata, stable_binding, symbols_from_text,
+    ActorControl, ActorPageLayout, ActorReference, ByteSpan, CheckedComposition, Diagnostic,
+    EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, NumericPage, PageLayout, RowEdit,
+    ScriptMetadata, Span, StorageField,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
@@ -106,6 +107,25 @@ pub struct Composition {
     pub dependencies: Vec<String>,
     pub hug_signature: String,
     pub unresolved: Option<String>,
+}
+
+impl Composition {
+    /// Plain text shared by the checker, terminal and inert form preview.
+    pub fn describe(&self, name: &str, signature: &str) -> String {
+        let hug = match &self.unresolved {
+            Some(reason) => format!("unresolved ({reason})"),
+            None => format!("{name}{}", self.hug_signature),
+        };
+        let mut text = format!(
+            "Python: {name}{signature} (local: {})\nHug: {hug}",
+            self.local
+        );
+        for edge in &self.dependencies {
+            text.push_str("\n  ");
+            text.push_str(edge);
+        }
+        text
+    }
 }
 
 /// A source fact, not permission to publish or import a callable.

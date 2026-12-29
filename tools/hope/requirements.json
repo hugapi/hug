@@ -4345,7 +4345,10 @@
       "tests/test_use_contracts.py::Inventory.test_socket",
       "tests/test_use_contracts.py::Inventory.test_local",
       "tests/test_use_contracts.py::Inventory.test_calendar",
-      "tests/test_use_contracts.py::Inventory.test_scalar_lists"
+      "tests/test_use_contracts.py::Inventory.test_scalar_lists",
+      "tests/test_use_contracts.py::Inventory.test_record_contract",
+      "tests/test_use_contracts.py::Inventory.test_record_scalars",
+      "tests/test_use_contracts.py::Inventory.test_record_stub_restrictions"
     ],
     "gap": ""
   },
@@ -11281,6 +11284,8 @@
     "source": [
       "python/hug/_models.py",
       "python/hug/_schema.py",
+      "python/hug/_signatures.py",
+      "python/hug/_registry.py",
       "python/hug/_marshmallow.py",
       "python/hug/_worker.py",
       "crates/hug-python/src/web.rs"
@@ -11292,7 +11297,11 @@
       "tests/test_managed.py::Managed.test_schema_plan",
       "tests/test_managed.py::Managed.test_mutable_schema",
       "tests/test_managed.py::Managed.test_schema_wire_contract",
-      "tests/test_managed.py::Managed.test_schema_context"
+      "tests/test_managed.py::Managed.test_schema_context",
+      "tests/test_managed.py::Managed.test_schema_declarations",
+      "tests/test_managed.py::Managed.test_http_args",
+      "tests/test_managed.py::Managed.test_http_args_policy",
+      "tests/test_managed.py::Managed.test_http_args_marshmallow"
     ],
     "gap": ""
   },
@@ -11505,6 +11514,8 @@
       "python/hug/_worker.py",
       "python/hug/_surfaces.py",
       "crates/hug-source/src/parse/composition.rs",
+      "crates/hug-source/src/parse/checks.rs",
+      "crates/hug-render/src/preview.rs",
       "examples/composition/articles.py"
     ],
     "suite": "installed",
@@ -11512,6 +11523,8 @@
       "tests/test_composition.py::Composition.test_article",
       "tests/test_composition.py::Composition.test_two_nested",
       "tests/test_composition.py::Composition.test_provider_and_spoofing",
+      "tests/test_composition_interfaces.py::Interfaces.test_review_before_import",
+      "tests/test_composition_interfaces.py::Interfaces.test_unresolved_review",
       "tests/test_composition_interfaces.py::Interfaces.test_discovery_and_wire",
       "tests/test_composition_interfaces.py::Interfaces.test_mcp",
       "tests/test_composition_interfaces.py::Interfaces.test_remote_inventory",

@@ -39,8 +39,8 @@ pub mod storage;
 mod surfaces;
 use checks::siblings::Inputs;
 pub use checks::{
-    analyze_editor, analyze_editor_workspace, check, check_text, check_with_examples, Diagnostic,
-    EditorAnalysis, Span, StorageField,
+    analyze_editor, analyze_editor_workspace, check, check_report, check_text, check_with_examples,
+    CheckedComposition, Diagnostic, EditorAnalysis, Span, StorageField,
 };
 pub use hover::FieldHover;
 pub use imports::local_imports;

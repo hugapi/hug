@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from functools import wraps
 
 from ._invariants import evaluate, requirements
-from ._signatures import signature
+from ._signatures import require_shared_args, signature
 from .types import convert
 
 _strict = ContextVar("strict local invocation", default=False)
@@ -103,6 +103,7 @@ def _invocation(
     if getattr(fn, "__hug_provider_inputs__", False):
         raise PermissionError("Use hug.use.Local for routes with providers.")
     sig = composed_signature or signature(fn)
+    require_shared_args(fn, sig)
     result_hint = sig.return_annotation
     if transform is None and result_hint is not sig.empty:
         from typing import Any, get_origin
@@ -298,7 +299,9 @@ def local(
             if getattr(fn, "__hug_provider_inputs__", False) or getattr(
                 fn, "__hug_protected__", False
             ):
-                raise PermissionError("Use a registered adapter for private providers.")
+                raise PermissionError(
+                    "Use the registered adapter to enforce its policies."
+                )
             if not validate:
                 raise ValueError("Composed inputs require validation.")
             plan = Plan(fn)
@@ -376,6 +379,7 @@ class _LegacyContext(dict):
 
     challenge = None
     basic_verified = False
+    validation = None
 
 
 def http_context_owner(fn, binding, owner):
@@ -410,7 +414,14 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
     http_hooks = context_module is not None
     if not http_hooks:
         context_module = module
-    if not checks and not injections and not http_hooks and codec_context is None:
+    raise_invalid = getattr(binding, "raise_on_invalid", False)
+    if (
+        not checks
+        and not injections
+        and not http_hooks
+        and codec_context is None
+        and not raise_invalid
+    ):
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -507,6 +518,17 @@ def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
                     directives.push(cleanup)
             if codec_context is not None:
                 directives.callback(codec_context.reset, codec_context.set(context))
+            if raise_invalid:
+                from ._errors import InputError
+                from ._projection import ProjectionError
+
+                if not legacy:
+                    raise PermissionError("Validation exceptions require hug.test.")
+                try:
+                    return handler(authorization, *args, **kwargs)
+                except (InputError, ProjectionError) as error:
+                    request.context.validation = getattr(error, "_hug_validation", None)
+                    raise
             return handler(authorization, *args, **kwargs)
 
     checked.__hug_request__ = True

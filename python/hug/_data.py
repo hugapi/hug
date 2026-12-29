@@ -13,7 +13,7 @@ from ._postconditions import guarantees
 from ._projection import planning
 from ._records import row_type
 from ._registry import bindings
-from ._signatures import _hide_default, signature
+from ._signatures import _hide_default, operation_signature, signature
 from ._snapshot import _inputs, _shape
 
 
@@ -200,7 +200,8 @@ def inspect_data(filename, name, machine, load, handler, selected_signature):
             else:
                 sig = signature(fn)
             reports = [
-                _report(fn, sig, entry, review, handler) for entry in entries or [None]
+                _report(fn, operation_signature(sig, entry), entry, review, handler)
+                for entry in entries or [None]
             ]
     except (Exception, SystemExit):  # noqa: BLE001 - exceptions can contain private project values
         print(

@@ -86,6 +86,42 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_http_args_use_route_signature(self):
+        routes = hug.Group()
+        calls = []
+
+        @routes.get("/text", args={"value": str})
+        @routes.get("/number", args={"value": int})
+        async def read(value) -> str:
+            calls.append(value)
+            return type(value).__name__
+
+        app = Application(routes, host="testserver")
+        await self.start(app)
+        self.assertEqual(calls, [])
+        for path, expected in (("/number", b'"int"'), ("/text", b'"str"')):
+            result = await http(app, path=path, query_string=b"value=3")
+            self.assertEqual(result[0]["status"], 200)
+            self.assertEqual(result[-1]["body"], expected)
+        invalid = await http(app, path="/number", query_string=b"value=private-input")
+        self.assertEqual(invalid[0]["status"], 400)
+        self.assertNotIn(b"private-input", invalid[-1]["body"])
+        self.assertEqual(calls, [3, "3"])
+
+        tests = hug.Group()
+
+        @tests.get("/test-only", args={"n": hug.types.number}, raise_on_invalid=True)
+        def test_only(n):
+            raise AssertionError
+
+        messages = await exchange(
+            Application(tests, host="testserver", legacy_http=True),
+            {"type": "lifespan"},
+            {"type": "lifespan.startup"},
+        )
+        self.assertEqual(messages[0]["type"], "lifespan.startup.failed")
+        self.assertIn("/test-only: raise_on_invalid", messages[0]["message"])
+
     async def test_module_context_denies_before_plain_http(self):
         import sys
         from unittest.mock import patch

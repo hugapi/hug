@@ -33,13 +33,16 @@ impl Form {
         f: &StmtFunctionDef,
         sibling: Option<(&Arc<str>, usize)>,
         hover: &[super::hover::FieldHover],
+        composed: Option<&[crate::StaticField]>,
     ) -> Self {
         let params = &f.parameters;
         let mut fields = BTreeMap::new();
         let mut examples = String::new();
         let start = hover.partition_point(|h| h.span.start < params.start().to_usize());
         let end = hover.partition_point(|h| h.span.start < params.end().to_usize());
-        let names: Vec<_> = if start < end && params.vararg.is_none() && params.kwarg.is_none() {
+        let names: Vec<_> = if let Some(inputs) = composed {
+            inputs.iter().map(|f| f.name.as_str()).collect()
+        } else if start < end && params.vararg.is_none() && params.kwarg.is_none() {
             hover[start..end].iter().map(|h| h.name.as_str()).collect()
         } else {
             params
@@ -158,10 +161,21 @@ pub(super) fn resolve<'a>(
         };
         match &public {
             Ok(exports) if exports.includes(name) && exports.remains_function(name) => {
-                result.insert(name, (f.name.range(), Rc::new(Form::new(f, None, hover))));
+                result.insert(
+                    name,
+                    (
+                        f.name.range(),
+                        Rc::new(Form::new(
+                            f,
+                            None,
+                            hover,
+                            checks.compositions.get(name).map(Vec::as_slice),
+                        )),
+                    ),
+                );
             }
             Err(issue) if issue.unresolved && !name.starts_with('_') => {
-                let mut form = Form::new(f, None, &[]);
+                let mut form = Form::new(f, None, &[], None);
                 form.examples = None;
                 result.insert(name, (f.name.range(), Rc::new(form)));
             }
@@ -286,7 +300,7 @@ pub(super) fn resolve<'a>(
             };
             let (form, filter, row) = resolved.entry(original).or_insert_with(|| {
                 (
-                    Rc::new(Form::new(f, Some((&filename, line)), &hover)),
+                    Rc::new(Form::new(f, Some((&filename, line)), &hover, None)),
                     hints
                         .as_ref()
                         .filter(|_| filters)

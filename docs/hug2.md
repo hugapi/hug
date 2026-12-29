@@ -173,6 +173,10 @@ boundary. Attach different policies to separate wrappers around a shared core.
 For typed clients and config-only switches, follow [Decide where a Python
 function runs](use.md). The same `inventory.reserve(42, quantity=3)` call is
 tested over five destinations including an offline AWS fixture.
+For dataclass operations, [declare the public record fields](use.md#share-a-record-contract)
+with `TypedDict` in a client stub. Local, HTTP and MCP check the projected
+shape and restore nested UUID and Decimal values. Use explicit adapters for
+optional record fields and legacy model reconstruction.
 
 Install Uvicorn in the same environment. From the directory containing demo.py run
 
@@ -247,8 +251,14 @@ a timer explicitly with `hug.directives.Timer`.
 | Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Scalar lists accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect.to, Response | Files are bounded downloads. Use `@hug.stream` for incremental NDJSON or SSE. No movie seeking or automatic redirect to a returned callable. |
 | HTTP | TestClient, hug.test methods, ASGI, opt-in local WSGI, version paths, requires, exception handlers, object methods, extend_api | TestClient and ASGI add request/response middleware, form decoding, static, sink, not_found and version header/query support. Native listener capabilities differ. |
-| Models | Existing Pydantic v2 plan, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
-| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Scalar clients support explicit stubs. |
+| Models | `args=`, `hug.types.Schema`, Pydantic v2, Marshmallow field conversion, local load/dump and named or whole JSON schemas | Keep timestamps timezone-aware. Migrate private database sessions to scoped providers. Sensitive fields require an explicit adapter. |
+| UI and tools | The shared runtime field plan serves CLI, HTTP, Flutter, TUI and MCP | Static readers do not execute converters. Custom controls and schema examples need more coverage. Explicit stubs cover scalars, bounded lists and closed records on Local, HTTP and named MCP. |
+
+For a local WSGI host, pass `hug.wsgi.Application(routes, host="127.0.0.1:8080")`
+to a WSGI server after importing `hug.wsgi`. This opt-in adapter opens a legacy
+test client per request. It requires an exact Host and plain HTTP, rejects
+transfer encoding and accepts up to 65,536 bytes with a known Content-Length.
+Use [ASGI](asgi.md) for application-wide lifespan and streaming.
 
 Supply `versions=1` or `versions=range(2,5)` for explicit /v1 or /v2 through /v4
 routes. Use distinct function names for import-free review. X-API-Version and
@@ -325,6 +335,49 @@ rendered. A valid `hug.redirect.to` is a successful response and lets
 providers commit. If cleanup fails, the redirect is withheld. Keep request
 middleware on the declaring module. Serving only a group with module
 middleware is refused, even for handlers imported from another module.
+
+## Keep converters on a single HTTP route
+
+Use `args=` when the HTTP input or public result needs a different
+representation from an existing Python function. Here the service
+accepts an integer query field. Ordinary calls keep Python multiplication.
+
+```python
+import hug
+
+@hug.get("/double", args={"n": int, "return": int})
+def double(n):
+    return n * 2
+
+assert double("3") == "33"
+```
+
+GET `/double?n=3` returns the JSON number `6`. A non-integer returns 400.
+The operation stores a snapshot of the mapping. Hug 3 applies it only
+to this HTTP registration, including its path aliases and versions.
+Other HTTP registrations use their own declarations. Untouched fields
+retain their annotations. An empty mapping leaves them all intact. Hug 2 used the first interface's entire
+mapping for the function. Check omitted fields when porting.
+
+Use actual types, `@hug.type` converters or supported Marshmallow fields.
+A Marshmallow schema under `"return"` can narrow an unannotated result
+or a bare `dict` annotation to named public fields. Declare shared converters
+and projections on the function itself. A command, tool, form or managed
+Python call refuses to drop an HTTP-only override. To keep separate
+contracts, register distinct wrappers around a plain function. To call
+the HTTP contract in process, use `hug.use.Local`. Ordinary undecorated
+Python calls and explicit `.raw` access keep Python semantics. Keep credentials, providers and directives out of
+`args=`. Unknown names, replacement of existing constraints, and changes
+to an existing typed result fail during planning.
+
+Only trusted `hug.test` calls without providers support HTTP
+`raise_on_invalid=True`. A Python converter exception, including a
+Marshmallow `ValidationError`, reaches that test caller. A failed
+Marshmallow result projection raises `hug.exceptions.InvalidTypeData`.
+Native binding errors such as malformed requests still return 400.
+Omit the option on served operations and when generating OpenAPI.
+Test invalid requests against HTTP responses there. No endpoint runs
+a second time to recover an exception.
 
 ## Validate a mutable record
 
@@ -464,14 +517,16 @@ modules and examples without an independent probe.
 | MongoDB | The original fails on missing `hug.falcon` in the oracle. Hug 3 lists, inserts with 201 and lists again against an in-memory collection. The private `_id` stays in storage. Return an explicit public `id` to expose it. |
 | Force HTTPS | Falcon 4 lacks the extension’s request protocol attribute. Hug 3 rejects this middleware at registration. Enforce TLS at the proxy and limit forwarded headers to trusted peers. |
 
-45 of 51 observations match, including four local probes and a converter
+46 of 52 observations match, including four local probes and a converter
 comparison. The archived type suite counts as a single differing observation.
-Hug 2 passes all 37 tests and Hug 3 passes 30. Seven tests cover the following gaps.
+Hug 2 passes all 37 tests and Hug 3 passes 31. Six tests cover the following gaps.
 
 * An inline dictionary with a third type argument is rejected instead of silently discarding it.
 * Process-wide Marshmallow context hooks are unsupported. Keep context local to an operation.
 * Three tests expect raw exception text, aggregated converter failures or repeated registrations of one route. Use explicit error messages and unique paths.
-* Two tests expect HTTP `args=` and `raise_on_invalid=`. Use annotations and handle validation responses.
+* The two HTTP `args=` tests both register GET `/hello`. The second fails on
+  duplicate registration in the full suite. A separate fresh-process probe
+  runs that unchanged test and confirms both expected exceptions.
 
 The remaining 13 Python files are package, helper or setup modules. The SMTP probe uses an in-memory outbox and
 compares the recipient and message after cleanup. The socket example uses

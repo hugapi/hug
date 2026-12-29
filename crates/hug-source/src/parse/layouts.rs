@@ -292,6 +292,7 @@ fn project(
         !s.contains([':', '\\']) && !s.split('/').any(|p| matches!(p, "" | "." | ".."))
     });
     let mut base = Scope {
+        body,
         local_path,
         hints: &hints,
         functions: &local,
@@ -438,18 +439,14 @@ struct ControlFields {
     filters: Arc<[StaticField]>,
 }
 
-type LocalFields<'a> = BTreeMap<&'a str, (&'a StmtFunctionDef, OnceCell<ControlFields>)>;
+type LocalFields<'a> = BTreeMap<&'a str, (&'a StmtFunctionDef, OnceCell<Option<ControlFields>>)>;
 
-fn control_fields(
-    source: Option<&str>,
-    function: &StmtFunctionDef,
-    hints: &aliases::Aliases<'_>,
-) -> ControlFields {
+fn control_fields(source: Option<&str>, inputs: Vec<StaticField>) -> ControlFields {
     let mut standalone_only = false;
     let mut fields = Vec::new();
     let mut controls = BTreeSet::new();
     let mut filters = Vec::new();
-    for field in signature_with_aliases(function, hints).1 {
+    for field in inputs {
         standalone_only |= field.has_file_hint();
         if field.control.is_some() {
             controls.insert(field.name.clone());
@@ -567,7 +564,10 @@ fn sibling_fields<'a>(
                 if let Some(catalog) = &mut catalog {
                     catalog.record(&sibling, f);
                 }
-                fields.insert(id, control_fields(source_path, f, &hints));
+                fields.insert(
+                    id,
+                    control_fields(source_path, signature_with_aliases(f, &hints).1),
+                );
             }
         }
     }
@@ -748,6 +748,7 @@ fn literal(expr: &Expr) -> Option<String> {
 }
 
 struct Scope<'a> {
+    body: &'a [Stmt],
     guarded: bool,
     local_path: Option<&'a str>,
     hints: &'a aliases::Aliases<'a>,
@@ -906,10 +907,35 @@ impl Scope<'_> {
                 node.target = Some(target.id.to_string());
                 let fields =
                     if let Some((function, fields)) = self.functions.get(target.id.as_str()) {
-                        if !rows::plain_or_constrained(function) {
+                        let plain = rows::plain_or_constrained(function);
+                        if !plain && kind != "form" {
                             return None;
                         }
-                        fields.get_or_init(|| control_fields(self.local_path, function, self.hints))
+                        fields
+                            .get_or_init(|| {
+                                let mut inputs = signature_with_aliases(function, self.hints).1;
+                                if !plain {
+                                    if !function.decorator_list.iter().all(|d| {
+                                        matches!(
+                                            d.expression.as_call_expr().and_then(checks::member),
+                                            Some("inject" | "local")
+                                        )
+                                    }) {
+                                        return None;
+                                    }
+                                    let review = super::composition::expand(
+                                        function,
+                                        self.body,
+                                        self.hints,
+                                        &mut inputs,
+                                    )?;
+                                    if review.unresolved.is_some() {
+                                        return None;
+                                    }
+                                }
+                                Some(control_fields(self.local_path, inputs))
+                            })
+                            .as_ref()?
                     } else {
                         self.imported.get(target.id.as_str())?
                     };

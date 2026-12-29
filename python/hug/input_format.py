@@ -194,7 +194,7 @@ def decode(content, pairs, app, method, path, *, documents=()):
         for entry in bindings(app):
             if entry.kind != method or entry.name != path:
                 continue
-            for key, p in signature(entry.function).parameters.items():
+            for key, p in signature(entry.function, entry).parameters.items():
                 if key in data and p.annotation in (int, float, bool):
                     try:
                         data[key] = (

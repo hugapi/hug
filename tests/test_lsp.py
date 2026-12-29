@@ -316,6 +316,21 @@ def save(parcel: Parcel, label: str): pass
     @unittest.skipUnless(
         os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
     )
+    def test_composed_parameter_hover(self):
+        source = """import hug
+def lookup(number:int, *, _actor="hidden-value")->str: pass
+@hug.inject(item=hug.bind(lookup, prefix="from_"))
+def show(item:str)->str: return item
+"""
+        (hover,) = self.hovers((1, source), (3, 10))
+        value = hover["result"]["contents"]["value"]
+        self.assertIn("show.item <- lookup", value)
+        self.assertIn("from_number", value)
+        self.assertNotIn("_actor", value)
+
+    @unittest.skipUnless(
+        os.environ.get("HUG_TEST_LSP") == "1", "requires experimental-lsp feature"
+    )
     def test_hover_latest_valid_coordinates_and_inspection_parity(self):
         text = (
             'from pathlib import Path\r\nPath("imported").touch()\r\n'

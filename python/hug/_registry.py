@@ -40,6 +40,8 @@ class _StreamOptions(TypedDict, total=False):
 
 
 class _Operation(_StreamOptions, total=False):
+    args: Mapping[str, Any]
+    raise_on_invalid: bool
     requires: Callable | tuple[Callable, ...]
     output: Callable
     versions: int | str | range | tuple[int, ...]
@@ -87,6 +89,8 @@ class Registration:
     examples: str | None = None
     deprecated: bool = False
     version: int | None = None
+    args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    raise_on_invalid: bool = False
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -212,6 +216,8 @@ def _register(
     requires=None,
     versions=None,
     command_version=None,
+    args=None,
+    raise_on_invalid=False,
     examples=None,
     deprecated=False,
 ):
@@ -308,6 +314,18 @@ def _register(
 
     from ._local import hooks, raw
 
+    if type(raise_on_invalid) is not bool:
+        raise TypeError("Use a boolean for raise_on_invalid.")
+    if args is not None and (
+        not isinstance(args, Mapping)
+        or len(args) > 513
+        or any(
+            type(key) is not str or not key.isidentifier() or key.startswith("_")
+            for key in args
+        )
+    ):
+        raise ValueError("Use args= with public parameter names or 'return'.")
+    annotations = MappingProxyType(dict(args) if args is not None else {})
     checks = hooks(requires)
     if not all(callable(check) for check in checks):
         raise TypeError("Use callable requirements.")
@@ -328,6 +346,19 @@ def _register(
             raise TypeError("Register a business function, not a managed operation.")
         if not callable(function):
             raise TypeError("Register a callable.")
+        if annotations:
+            # Non-HTTP interfaces can be mounted without the route. Keep
+            # at most one requirement per field, even across app factories.
+            target = getattr(function, "__func__", function)
+            if not inspect.isfunction(target):
+                raise TypeError("Use args= on a Python function or method.")
+            shared = dict(getattr(target, "__hug_http_args__", {}))
+            for key, hint in annotations.items():
+                if shared.setdefault(key, hint) is not hint:
+                    # No single annotation can satisfy conflicting routes.
+                    shared[key] = object()
+            if len(shared) > 513:
+                raise ValueError("Use up to 512 HTTP inputs and one return type.")
         if (
             command_version is not None
             and "version" in inspect.signature(function).parameters
@@ -387,6 +418,8 @@ def _register(
             ),
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
+            args=annotations,
+            raise_on_invalid=raise_on_invalid,
             command_version=command_version,
             examples=examples,
             deprecated=deprecated,
@@ -411,9 +444,16 @@ def _register(
                 group.__hug_bindings__[-len(entries) :]
             )
         if (
-            providers or security or include is not None or inputs or callable(output)
+            providers
+            or security
+            or include is not None
+            or inputs
+            or callable(formatter)
+            or callback is not None
         ) and inspect.isfunction(function):
             function.__hug_protected__ = True
+        if annotations:
+            target.__hug_http_args__ = MappingProxyType(shared)
         if checks:
             from ._local import add_checks
 
@@ -928,6 +968,9 @@ class Group:
                 entry = replace(
                     entry,
                     grouped=True,
+                    # Loaders may be declared above this registration. Recheck
+                    # group requirements on the final expanded command plan.
+                    command_requires=entry.command_requires.union(unbound),
                     name=nested(entry.name),
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -944,8 +987,10 @@ class Group:
             additions.append(entry)
         _extend(vars(self), additions)
         for registered in additions:
+            target = getattr(registered.function, "__func__", registered.function)
+            if registered.callbacks and inspect.isfunction(target):
+                target.__hug_protected__ = True
             if registered.provide:
-                target = getattr(registered.function, "__func__", registered.function)
                 target.__hug_provider_inputs__ = True
 
     def include(self, group, *, prefix="", name=None, http=True, cli=True):

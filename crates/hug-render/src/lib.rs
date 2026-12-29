@@ -394,12 +394,21 @@ pub fn presented_form(
     if !local_path(action) {
         return expired(action);
     }
-    standalone(plan, state, Some(action), presentation, focus_nonce)
+    standalone(plan, state, Some(action), presentation, focus_nonce, None)
 }
 
 /// Local, synthetic inspection. Inputs have no form owner, so even pressing
 /// Enter cannot submit values or navigate to a handler.
 pub fn preview_form(plan: &Plan, values: &hug_core::Inputs, presentation: &Presentation) -> String {
+    reviewed_preview(plan, values, presentation, None)
+}
+
+fn reviewed_preview(
+    plan: &Plan,
+    values: &hug_core::Inputs,
+    presentation: &Presentation,
+    review: Option<&str>,
+) -> String {
     let state = FormState {
         token: "",
         values,
@@ -408,7 +417,7 @@ pub fn preview_form(plan: &Plan, values: &hug_core::Inputs, presentation: &Prese
         codes: &BTreeMap::new(),
         result: None,
     };
-    standalone(plan, &state, None, presentation, None)
+    standalone(plan, &state, None, presentation, None, review)
 }
 
 fn has_file(plan: &Plan) -> bool {
@@ -423,6 +432,7 @@ fn standalone(
     action: Option<&str>,
     presentation: &Presentation,
     focus_nonce: Option<&str>,
+    review: Option<&str>,
 ) -> String {
     let heading = humanize(&plan.name);
     let title = Escape(presentation.button.as_deref().unwrap_or(&heading));
@@ -442,6 +452,14 @@ fn standalone(
         .join(" ");
     if !description.is_empty() {
         write!(html, "<p>{}</p>", Escape(&description)).unwrap();
+    }
+    if let Some(text) = review {
+        write!(
+            html,
+            "<details><summary>Python and Hug signatures</summary><pre>{}</pre></details>",
+            Escape(text)
+        )
+        .unwrap();
     }
     html.push_str("</header>");
     if let Some(value) = result {

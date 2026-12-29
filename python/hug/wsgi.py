@@ -3,11 +3,14 @@
 from http import HTTPStatus
 from urllib.parse import quote
 
-from ._client import TestClient
+from ._client import TestClient, application, check_served_validation
+from ._registry import bindings
 
 
 class Application:
     def __init__(self, app, *, host):
+        for entry in bindings(application(app)):
+            check_served_validation(entry)
         self.app = app
         self.host = host
 
