@@ -123,7 +123,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
   @override
   Widget build(BuildContext context) {
     final inputs = widget.options['inputs'] as List;
-    return AlertDialog(
+    final dialog = AlertDialog(
       // Each step has its own scroll position, even after editing a late input.
       key: ValueKey((preview != null, saved != null)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
@@ -134,11 +134,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
           ? Text('Saved $saved')
           : preview == null
           ? const Text('Save as function')
-          : const Focus(
-              autofocus: true,
-              skipTraversal: true,
-              child: Text('Review function'),
-            ),
+          : const Focus(autofocus: true, child: Text('Review function')),
       content: SizedBox(
         width: 520,
         child: Column(
@@ -317,6 +313,13 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
             child: Text(preview == null ? 'Preview function' : 'Save function'),
           ),
       ],
+    );
+    if (preview == null || saved != null) return dialog;
+    // At large text sizes the filename can sit below the fixed action bar.
+    // Keep it next to the heading so Shift+Tab restores keyboard paging.
+    return FocusTraversalGroup(
+      policy: WidgetOrderTraversalPolicy(),
+      child: dialog,
     );
   }
 }

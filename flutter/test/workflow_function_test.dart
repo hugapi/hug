@@ -98,6 +98,28 @@ void main() {
         );
         expect(previews.single['parameters'], {'11': 'width'});
         expect(previews.single['prefix'], true);
+        final heading = find.text('Review function');
+        expect(Focus.of(tester.element(heading)).hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(heading).dy, lessThan(viewport.top));
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        final filename = find.descendant(
+          of: find.byKey(const ValueKey('Python filename')),
+          matching: find.byType(EditableText),
+        );
+        expect(filename.hitTestable(), findsOneWidget);
+        expect(
+          tester.widget<EditableText>(filename).focusNode.hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(Focus.of(tester.element(heading)).hasPrimaryFocus, isTrue);
+        expect(heading.hitTestable(), findsOneWidget);
         final code = find.text(source);
         expect(tester.getBottomLeft(code).dy, greaterThan(viewport.bottom));
         for (
