@@ -45,7 +45,7 @@ exited 2 with guidance to install `hug[native]` or explicitly use
 
 ### Method
 
-Use [native_startup.py](native_startup.py) at `a9ac8a21`. Its
+Use native_startup.py (`7d29a570:benchmarks/native_startup.py`) at `a9ac8a21`. Its
 `project(root, False)` copies [shipping](../examples/shipping/file.py)
 unchanged into a temporary package. The package initializer starts
 QApplication and installs a timer to find the visible window. Use

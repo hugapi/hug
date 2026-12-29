@@ -73,7 +73,7 @@ Chromium, Firefox and WebKit each passed 12 adaptive and project cases.
 The studio team reported 18 Qt, 15 service, 13 session and 16 browser cases
 per engine, plus three nested launches. These are automated checks.
 
-See [native tests](../tests/test_project_desktop.py),
+See native tests (`7d29a570:tests/test_project_desktop.py`),
 [web tests](../browser_tests/test_project_browser.py) and
 [authority checks](../tests/test_adaptive_authority.py). Project-wide
 search and named groups came after this archive. Physical desktop and

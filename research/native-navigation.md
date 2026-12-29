@@ -12,7 +12,7 @@ Enter 10 for Weight. Use Tab or Shift+Tab to reach Packing guide and press
 Space. Read the instructions and choose Back. Weight should still be 10.
 Leave International unchecked and submit for a result of 12.5.
 
-The [navigator](../python/hug/_desktop_navigation.py) starts at `/`. A
+The navigator (`7d29a570:python/hug/_desktop_navigation.py`) starts at `/`. A
 `hug.site` menu and inline `hug.link` buttons open only exact, registered,
 public component pages in the selected application. Hug captures the menu and
 registrations before startup hooks initialize resources. Link resolution
@@ -41,7 +41,7 @@ From the checkout with the wheel and PySide6 installed, run
 python -IB -m unittest discover -s tests -p test_desktop_navigation.py -v
 ```
 
-On Linux CPython 3.15 and PySide6 6.11.2, the [offscreen tests](../tests/test_desktop_navigation.py)
+On Linux CPython 3.15 and PySide6 6.11.2, the offscreen tests (`7d29a570:tests/test_desktop_navigation.py`)
 covered the shipping draft and result, one-way links, lazy construction,
 a failed destination, blocked targets, pending writes and delayed reads.
 One installed CLI fixture replaces the entire menu and root registration

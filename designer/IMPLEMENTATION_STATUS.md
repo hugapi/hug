@@ -51,16 +51,16 @@ The [native editor](docs/native.md) uses Qt Widgets and the shared Rust
 project. Installed Linux checks cover draft history, label and heading edits,
 new public pages, reversal, external edits and a round trip through the web
 editor API. The next installed Linux build passed 45 checks including
-[typed function creation](tests/qt_function.py), [manual recovery](tests/qt_recovery.py),
+typed function creation (`7d29a570:designer/tests/qt_function.py`), manual recovery (`7d29a570:designer/tests/qt_recovery.py`),
 source location and refusal to remove a changed implementation. See
 [Wayland accessibility](research/acceptance/assistive.md) for focus behavior
 and the open express selection issue.
 
 The protocol 24 Linux pair (studio wheel prefix `21e44f1d`, hug `e5aca13c`)
 passed 86 checks across twelve installed suites. They include
-[insertion](tests/qt_insert.py), [form and table options](tests/qt_options.py),
-[site settings](tests/qt_site.py), pipe behavior and local execution.
-The expanded [round trip](tests/qt_roundtrip.py) on that pair also checks
+insertion (`7d29a570:designer/tests/qt_insert.py`), form and table options (`7d29a570:designer/tests/qt_options.py`),
+site settings (`7d29a570:designer/tests/qt_site.py`), pipe behavior and local execution.
+The expanded round trip (`7d29a570:designer/tests/qt_roundtrip.py`) on that pair also checks
 single-target refusal and exact restoration of a multi-page site's CRLF source.
 The protocol 25 Linux pair (`2b79dab4` studio, `04df2dd4` hug) passed
 117 checks in 16 installed suites, including explicit provider selection
@@ -69,15 +69,15 @@ previews and reversal. A review transmits only helper roots in scope
 and placements on the proposed page. Its 16 MiB combined limit now
 counts serialized layout descriptions alongside HTML.
 A later protocol 25 pair (`26c5dd03` studio, `04df2dd4` hug) passed 141
-checks across 19 installed suites. They include [refreshing the project](tests/qt_chooser.py),
-[repairing saved input references](tests/qt_repair.py), two-page undo,
+checks across 19 installed suites. They include refreshing the project (`7d29a570:designer/tests/qt_chooser.py`),
+repairing saved input references (`7d29a570:designer/tests/qt_repair.py`), two-page undo,
 offscreen Qt pointer moves and a function repair projection that matches
 the reopened settings. These checks do not measure physical pointer use.
 The desktop development wheels `7690abcd` (studio) and `c1c85f83`
 (hug, including an experimental Qt choice widget) passed 165 tests
-in 21 suites on Linux. These include [standalone form repair](tests/qt_presentation_repair.py),
-a narrow 18-input dialog, [layer settings](tests/qt_layer_settings.py)
-and [inert choices and filters](tests/qt_options.py). The development
+in 21 suites on Linux. These include standalone form repair (`7d29a570:designer/tests/qt_presentation_repair.py`),
+a narrow 18-input dialog, layer settings (`7d29a570:designer/tests/qt_layer_settings.py`)
+and inert choices and filters (`7d29a570:designer/tests/qt_options.py`). The development
 wheel differs from the committed core. Recheck the final pair.
 The protocol 26 pair at `76d4be0b` used hug `d6255f74` and studio
 `c3ba0815`. CPython 3.12 and 3.15 passed 336 installed checks in 52 suites
@@ -673,7 +673,7 @@ an unchanged form with a top-level import tripwire.
 before either new module exists. [Source navigation](docs/jump.md)
 points at the exact generated placeholder, then the definition after an
 implementation edit. Refreshing available functions before insertion
-keeps the [saved page](tests/qt_insert.py) and selected layer intact.
+keeps the saved page (`7d29a570:designer/tests/qt_insert.py`) and selected layer intact.
 Seven focused [browser checks](tests/test_editor.py) passed in each of
 Chromium, Firefox and WebKit. They covered keyboard filter creation,
 renamed filters and success fields, missing functions, new inputs,

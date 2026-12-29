@@ -72,13 +72,13 @@ export QT_QPA_PLATFORM=offscreen GUIBUILDER_BROWSER=chromium
 python -IB designer/research/acceptance/native_converters.py -v
 ```
 
-The [driver](native_converters.py) adds an import marker to each disposable
+The driver (`7d29a570:designer/research/acceptance/native_converters.py`) adds an import marker to each disposable
 Python module while editing. It checks that neither editor triggers it
 and that the changes preserve unrelated settings, including the pasted
 image form. It restores and verifies the example bytes before invoking
 the trusted applications.
 
-The [Qt observer](native_converter_runtime.py) runs in a separate
+The Qt observer (`7d29a570:designer/research/acceptance/native_converter_runtime.py`) runs in a separate
 `hug ui --native` process. A temporary package initializer schedules
 the keyboard exercise and re-exports the original converter. Both `app.py`
 and `file.py` keep their original bytes. The test substitutes a

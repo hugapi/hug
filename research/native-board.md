@@ -21,7 +21,7 @@ step runs synchronously, without calling a provider or action. The
 actual submission checks the entire form again. The same behavior
 applies when opening `hug ui create_post` on its own.
 
-The [controller](../python/hug/_desktop_page.py) uses the shared page
+The controller (`7d29a570:python/hug/_desktop_page.py`) uses the shared page
 description and a Rust form plan. Each table has its own cursor, choices
 and optional timer. A choice stays a draft until Apply. Polling and linked
 saves use the last applied choices. Applying a different choice resets
@@ -60,7 +60,7 @@ HUG_AUTHOR_FIXTURE="$PWD/target/debug/examples/author_fixture" \
   python -IB -m unittest discover -s tests -p test_desktop_page.py -v
 ```
 
-On Linux CPython 3.15 with PySide6 6.11.2, the [offscreen checks](../tests/test_desktop_page.py)
+On Linux CPython 3.15 with PySide6 6.11.2, the offscreen checks (`7d29a570:tests/test_desktop_page.py`)
 covered the original 20-row page and an unmodified 10-row proposal with a
 Publish message button. They exercised correction before a write, a save
 from an older page, public columns, linked and independent reads, failure,

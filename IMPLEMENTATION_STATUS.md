@@ -398,7 +398,7 @@ The worker checks the source location, name and parameter list before
 using text in its local signature. Direct Python and automatic module
 eligibility stay unchanged. Trusted imports still execute project code.
 
-- Linux CPython 3.12 passed [native](tests/test_desktop_greeting.py)
+- Linux CPython 3.12 passed native (`7d29a570:tests/test_desktop_greeting.py`)
   and [browser](tests/test_web_command.py) checks for empty input,
   spaces and leading zeroes. Missing input and conditional replacement
   were refused in web tests. The [source tests](crates/hug-source/tests/selected_text.rs)
@@ -486,10 +486,10 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   expected failure. The kit predates typed links and mounted Qt images.
 - M4/309–311/326. [Page navigation](research/native-destinations.md),
   [mounted images](tests/test_desktop_image.py) and
-  [guarded bindings](tests/test_desktop_bound.py) passed installed Linux
+  guarded bindings (`7d29a570:tests/test_desktop_bound.py`) passed installed Linux
   checks on a subsequent development build. Qt offscreen on CPython
   3.15.2 and PySide6 6.11.2 ran 97 desktop cases with three skips.
-  [Protected navigation](tests/test_desktop_protected_navigation.py)
+  Protected navigation (`7d29a570:tests/test_desktop_protected_navigation.py`)
   rechecks authorization before showing retained drafts. The tests
   include revocation on Back, updated labels and a changed record ID.
 - M4–7/326. The [shipping](research/native-shipping.md) and
@@ -507,7 +507,7 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
   [expected WebKit failure](research/webkit-fragments.md).
 - M4–7/326. The [shared board](research/native-coexistence.md) exercised
   simultaneous writes and independent updates on desktop and web.
-  Unix [interrupt tests](tests/test_desktop_stop.py) cover idle shutdown,
+  Unix interrupt tests (`7d29a570:tests/test_desktop_stop.py`) cover idle shutdown,
   sign-in cancellation and one completed in-flight write on Linux with
   Qt 6.11.2. Repeat with the exact paired artifacts. The
   [upgrade and rollback run](https://github.com/hugapi/hug/actions/runs/51842890871)
@@ -1717,7 +1717,7 @@ and [companion tests](crates/hug-source/tests/example_catalog.rs) cover
 stale, untrusted, conflicting and sensitive cases.
 [Runtime tests](tests/test_named_examples.py) exercise the Python decorator.
 [Installed examples](tests/test_example_inspect.py), [explicit checks](tests/test_selected_example.py),
-[adapter cases](tests/test_example_fixtures.py), [native](tests/test_desktop_examples.py)
+[adapter cases](tests/test_example_fixtures.py), native (`7d29a570:tests/test_desktop_examples.py`)
 and [web drafts](browser_tests/test_example_loading.py) check reuse.
 [OpenAPI](tests/test_openapi_example.py) and [project references](tests/test_docs_examples.py)
 require opt-in for generated examples. See [the guide](docs/fixtures.md).
@@ -1747,7 +1747,7 @@ page fixtures remain open.
 ### 328 · Using existing Python libraries
 
 [Source](crates/hug-source/src/library.rs) inspects one level at a time.
-[The SDK](docs/library-api.md) exposes the same data. [Native](tests/test_desktop_library_browser.py)
+[The SDK](docs/library-api.md) exposes the same data. Native (`7d29a570:tests/test_desktop_library_browser.py`)
 and [web](browser_tests/test_library_browser.py) let a developer inspect a
 function and select types before trusting the import. The [command tests](tests/test_library_command.py)
 check origin changes and the [parcel ledger trial](research/library-acceptance.md)
@@ -1763,9 +1763,9 @@ on both surfaces. [Moving the generated application](research/library-relocation
 exposed a new optional field after a dependency update. The saved binding
 now requires explicit types for every input. A reopened editor can call
 `check_library_binding` with a fresh catalog and a reviewed signature for
-a file-backed extension. [Cancellation](tests/test_desktop_library_browser.py)
+a file-backed extension. Cancellation (`7d29a570:tests/test_desktop_library_browser.py`)
 covers stalled native imports before a window becomes interactive.
-[Keyboard checks](tests/test_library_keyboard.py) and [browser checks](browser_tests/test_library_browser.py)
+Keyboard checks (`7d29a570:tests/test_library_keyboard.py`) and [browser checks](browser_tests/test_library_browser.py)
 cover deliberate inspection of compiled functions and a separate launch.
 Verify the reviewed selection and generated app in both studio hosts.
 Broader stub coverage and authoring from built-in modules remain open.
@@ -1775,9 +1775,9 @@ Broader stub coverage and authoring from built-in modules remain open.
 The [source model](crates/hug-source/src/adaptive.rs) selects a layout
 from public declarations. [Settings](crates/hug-source/src/adaptive/settings.rs)
 preserve unmodified TOML and review order by project-relative identity.
-[Desktop](tests/test_adaptive_desktop.py) and [browser](browser_tests/test_adaptive.py)
+Desktop (`7d29a570:tests/test_adaptive_desktop.py`) and [browser](browser_tests/test_adaptive.py)
 check independent forms and narrow displays. See the [beta checklist](PRIVATE_BETA.md).
-The [native project browser](tests/test_project_desktop.py) and
+The native project browser (`7d29a570:tests/test_project_desktop.py`) and
 [web project browser](browser_tests/test_project_browser.py) read one level
 at a time. [Authority checks](tests/test_adaptive_authority.py) cover
 authored pages and live registrations on implicit launches. Module launches

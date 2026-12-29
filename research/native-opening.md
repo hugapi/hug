@@ -1,8 +1,8 @@
 # Opening a public native page
 
 The first public page now uses the same
-[opening dialog](../python/hug/_desktop_open.py) as
-[protected pages](../python/hug/_desktop_guard.py). Qt can respond while
+opening dialog (`7d29a570:python/hug/_desktop_open.py`) as
+protected pages (`7d29a570:python/hug/_desktop_guard.py`). Qt can respond while
 the factory prepares its first layout. The dialog stays hidden for
 120 ms to avoid a flash on quick launches. Cancel, Escape, window close
 and Ctrl+C discard the pending result. Lifespan cleanup waits for the
@@ -33,9 +33,9 @@ The [installed regression](../tests/test_desktop_open.py) uses an event
 barrier instead of timing assertions. A Qt callback releases the factory
 or provider after observing the wait or cancellation. The test also
 checks public validation diagnostics, generic permission denial and
-cleanup ordering. [Stop checks](../tests/test_desktop_stop.py) send a
+cleanup ordering. Stop checks (`7d29a570:tests/test_desktop_stop.py`) send a
 real process signal to idle, prompting and writing applications.
-[Board checks](../tests/test_desktop_coexistence.py) also passed with a
+Board checks (`7d29a570:tests/test_desktop_coexistence.py`) also passed with a
 local Chromium session and a separate native process sharing SQLite.
 
 With the native wheel installed, repeat the opening and stop checks

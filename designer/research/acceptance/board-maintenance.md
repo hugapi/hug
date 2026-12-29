@@ -179,14 +179,14 @@ The first study used 4, 5, 20 and 21. The second used 6, 7, 22 and 23.
 
 ## Native creation, ten edits and two repairs
 
-The [native rehearsal](native_maintenance.py) starts with the tutorial's
+The native rehearsal (`7d29a570:designer/research/acceptance/native_maintenance.py`) starts with the tutorial's
 `posts.py`. It opens the project picker and uses the keyboard to make
 the form, select which input to clear and focus, choose public columns,
 connect refresh and set the 30-second interval. It cancels the first
 review and verifies the complete Python diff again before saving. The
 saved page must match the web tutorial byte for byte.
 
-After reopening, the [keyboard driver](native_maintenance_edits.py)
+After reopening, the keyboard driver (`7d29a570:designer/research/acceptance/native_maintenance_edits.py`)
 reviews each of the seven visual edits, cancels, checks the retained
 draft and reviews the same diff again. For edits 1, 8 and 9 the driver
 changes the Python file on disk and waits for the editor's watcher.
@@ -212,7 +212,7 @@ after a successful submission. Public table rows omitted the email.
 The web editor comparison also checks that a multiline post reaches
 the reader with exactly the CRLF sent by the browser.
 
-On separate copies of edits 2 and 10, the [repair driver](native_maintenance_repair.py)
+On separate copies of edits 2 and 10, the repair driver (`7d29a570:designer/research/acceptance/native_maintenance_repair.py`)
 renamed the input in Python and used the desktop repair dialog. Escape
 kept the replacement choice and left both files untouched. Saving
 updated only the two success options. A fresh worker rejected an invalid
@@ -226,7 +226,7 @@ human build time or deployment evidence.
 
 ### Run each saved checkpoint on desktop
 
-The [Qt observer](native_maintenance_window.py) runs in a disposable copy
+The Qt observer (`7d29a570:designer/research/acceptance/native_maintenance_window.py`) runs in a disposable copy
 of each browser checkpoint. The driver backs up SQLite after the web
 worker exits and adds the observer to a copy of the generated page module.
 It launches the default `hug ui` in the Qt environment. Only the test

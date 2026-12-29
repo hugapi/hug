@@ -1,6 +1,6 @@
 # Reopen a generated board in the other hug studio editor
 
-[roundtrip.py](roundtrip.py) is a separate trusted application test for
+roundtrip.py (`7d29a570:research/authoring/roundtrip.py`) is a separate trusted application test for
 [release evidence item 2](../release-evidence.md). The ordinary
 [pair verifier](../../tools/verify_pair.py) stays preview-only.
 

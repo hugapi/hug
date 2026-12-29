@@ -29,7 +29,7 @@ Each quote used a fresh process. Linux `VmHWM` at Python exit measures
 the worker's high-water RSS including shared pages. It excludes other
 processes. CLI and offscreen Qt workloads check 12.5 and 45.0 respectively
 on the [same function](../examples/shipping/file.py). The desktop probe
-uses the [event-loop driver](../benchmarks/native_startup.py) with the
+uses the event-loop driver (`7d29a570:benchmarks/native_startup.py`) with the
 optional packages installed from wheels. This is a local footprint
 measurement, independent of the [startup study](../benchmarks/native_startup.md).
 
@@ -60,7 +60,7 @@ Host shared libraries still matter. Inspection with `readelf -d` and
 
 Use a trusted wheelhouse containing only the three wheels below. Choose
 a CPython 3.12 driver environment with pip. Adapt the CPU mask to the
-host. The [driver](../tools/check_native_install.py) checks installed
+host. The driver (`7d29a570:tools/check_native_install.py`) checks installed
 distribution locations, quote results and optional imports and emits
 ordered samples and wheel digests. It uses no network.
 

@@ -102,10 +102,10 @@ renamed field into the interactive preview.
 
 For a synthetic Boolean choice, the Qt adapter expects the data value
 `"false"` and displays **No**. A string literal with the same spelling
-must still display **false**. The [native checks](tests/qt_options.py)
+must still display **false**. The native checks (`7d29a570:designer/tests/qt_options.py`)
 cover both a standalone form and a form in a composed page. The live
 required Boolean stays unselected until the user chooses an answer.
-The [framework checks](../tests/test_desktop_defaults.py) also verify
+The framework checks (`7d29a570:tests/test_desktop_defaults.py`) also verify
 that an unanswered submission never calls the handler.
 
 The following local Linux pair passed those preview and live choice
@@ -144,7 +144,7 @@ Rust project and transaction code used by the web editor. The pipe never
 listens on a network port. [Desktop checks and limits](docs/native.md)
 track the HOPE 326 requirements independently of browser evidence.
 
-At `f8a794a9`, the [native preview](hug_studio/canvas.py) passes validated
+At `f8a794a9`, the native preview (`7d29a570:designer/hug_studio/canvas.py`) passes validated
 site preferences to hug's page widgets and shows inert navigation labels.
 The desktop pipe uses a separate [native runner](src/run/native.rs).
 The web editor retains its loopback runner. Neither transport lets a
@@ -594,7 +594,7 @@ adds native and browser adapters to a temporary copy of the International
 case in [quotes](../examples/quotes). The same saved assertion passed
 at 4.50 and failed at 4.75 using Qt, Chromium, Firefox and WebKit.
 The trial uses studio's native transport. The separate
-[desktop](tests/qt_examples.py) and [browser](tests/test_editor.py)
+desktop (`7d29a570:designer/tests/qt_examples.py`) and [browser](tests/test_editor.py)
 checks exercise the controls and one-use review in each host.
 [Installed tests](tests/test_examples_runtime.py) count imports and
 calls, including an HTTP validation error with no handler invocation.

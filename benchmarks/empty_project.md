@@ -47,7 +47,7 @@ on even pairs and the web path first on odd pairs.
 * **Desktop** installs `hug[native]` with PySide6 Essentials and shiboken6
   6.12.1. It runs `hug ui calculate_shipping` without a renderer flag.
   The copy interval includes creating the temporary package initializer
-  that attaches the [Qt probe](native_startup.py). It reuses the worker's
+  that attaches the Qt probe (`7d29a570:benchmarks/native_startup.py`). It reuses the worker's
   QApplication and waits for visible, enabled weight, international and
   submit controls. It enters 10, clicks the checkbox and submits. A timer
   checks the visible result and enabled button on the event loop.

@@ -71,9 +71,9 @@ selected the first interpreter. A separate install from the archived wheels
 and identical Qt packages exercised the update without switching the user.
 
 * **7859bf1f** passed 106 focused Qt checks including recovery, libraries,
-  drafts and round trips. Other scenarios exercised [shipping](native_shipping.py),
+  drafts and round trips. Other scenarios exercised shipping (`7d29a570:designer/research/acceptance/native_shipping.py`),
   [board maintenance](board-maintenance.md) with ten changes and two repairs,
-  polling and retry, and [issue desk](native_issue.py) access denial.
+  polling and retry, and issue desk (`7d29a570:designer/research/acceptance/native_issue.py`) access denial.
   A narrow native window could lose its Run action after the first save.
   The saved files remained intact.
 * **3622566d** keeps Run owned by the window across toolbar rebuilds and
@@ -86,7 +86,7 @@ and identical Qt packages exercised the update without switching the user.
   scenarios. These covered drag and drop, linked board review, stale writes,
   nesting, Classic blue, regression capture and reversal, adapter review,
   launch and editor synchronization. Chromium, Firefox and WebKit each
-  ran the [shipping launch trial](beta_web_run.py) against both builds.
+  ran the shipping launch trial (`7d29a570:designer/research/acceptance/beta_web_run.py`) against both builds.
   Cancel avoided import. The browser editor started and stopped the native
   and browser applications independently.
 

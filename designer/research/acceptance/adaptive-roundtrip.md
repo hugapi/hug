@@ -1,6 +1,6 @@
 # Nested application preferences across installed hosts
 
-The [round-trip exercise](adaptive_roundtrip.py) uses a temporary delivery
+The round-trip exercise (`7d29a570:designer/research/acceptance/adaptive_roundtrip.py`) uses a temporary delivery
 project. Both `delivery/north/tools.py` and `delivery/south/tools.py` define
 `sum` and `calculate_shipping`. South re-exports its own sum and also
 contains a function with an unsupported input. Each module records its

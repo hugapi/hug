@@ -5,7 +5,7 @@ their own tickets at `/`. A reviewer should see the queue at `/triage`
 without contact details. The two pages have different account providers.
 Choosing a desktop page selects which provider checks the sign-in.
 
-The [installed exercise](native_issue.py) takes the actual `app.py` and
+The installed exercise (`7d29a570:designer/research/acceptance/native_issue.py`) takes the actual `app.py` and
 `desk.py` bytes saved and exercised by the [browser case](test_issue_desk.py).
 It opens both pages in separate native launches, then uses the native editor
 to change the queue address. The app's Python functions handle access,
@@ -71,7 +71,7 @@ visible application window before looking for the table and form.
 | 25 | hug-studio 0.1.0a1 | `7690abcd0240791e58dc007d821f9e85c1c7c387e438dd03db7508e20c43924d` |
 
 The [web driver](native_issue_web.py) returns the two files only after
-the browser test passes. The [Qt observer](native_issue_window.py) runs
+the browser test passes. The Qt observer (`7d29a570:designer/research/acceptance/native_issue_window.py`) runs
 as a temporary package initializer beside the unmodified page module.
 It supplies synthetic accounts through the real sign-in dialog. To model
 a second user in the same desktop process, it calls the original Python

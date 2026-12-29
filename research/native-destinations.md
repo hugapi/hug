@@ -49,7 +49,7 @@ each value survives a round trip through the route's input plan. Resolving
 a link does not visit the page or invoke its provider. Web links disclose
 the label and destination to the viewer. Keep credentials out of paths.
 
-The [native navigator](../python/hug/_desktop_navigation.py) retains a
+The native navigator (`7d29a570:python/hug/_desktop_navigation.py`) retains a
 widget per canonical address. It passes the validated values directly
 to Python. The application controls the displayed heading and window title.
 Argument values stay out of link widget identifiers. Returning to the same
@@ -137,7 +137,7 @@ title stayed around 102.5 ms. These figures describe waiting on a
 simulated read. CPU-heavy Python, widget construction and painting
 can still affect responsiveness.
 
-The [navigation tests](../tests/test_desktop_navigation.py) hold the
+The navigation tests (`7d29a570:tests/test_desktop_navigation.py`) hold the
 factory until a Qt timer releases it. They verify that another link and
 a write cannot compete with the pending visit, failure preserves the
 draft for retry, and closing the window discards a late result.
@@ -145,7 +145,7 @@ Closing does not interrupt a running Python callback.
 
 ## Responsiveness during access checks
 
-The [navigator](../python/hug/_desktop_navigation.py) disables the panel
+The navigator (`7d29a570:python/hug/_desktop_navigation.py`) disables the panel
 and prepares a protected transition in a worker. The Qt thread updates the
 widgets when the result arrives. This keeps account checks on both pages
 and prevents a second visit from racing the first.
@@ -174,10 +174,10 @@ done
 ```
 
 All 40 checks passed on Linux CPython 3.15 with PySide6 6.11.2 offscreen.
-The [desktop checks](../tests/test_desktop_destinations.py) kept two book
+The desktop checks (`7d29a570:tests/test_desktop_destinations.py`) kept two book
 drafts separate, submitted only the selected one and lowered the capacity
 to two to test refusal. The [web checks](../tests/test_callable_links.py)
 cover encoded Unicode, reserved characters, invalid bindings and revocation.
-The [protected CLI checks](../tests/test_desktop_protected_navigation.py)
+The protected CLI checks (`7d29a570:tests/test_desktop_protected_navigation.py`)
 verify refreshed captions, no credential forwarding, denial on first visit
 and revocation on Back. The denied cached input received no Qt show event.

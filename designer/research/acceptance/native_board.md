@@ -1,6 +1,6 @@
 # One saved board in two applications
 
-The [installed exercise](native_board.py) uses the board example's supplied
+The installed exercise (`7d29a570:designer/research/acceptance/native_board.py`) uses the board example's supplied
 Python writer and reader. Starting with only that module, the Qt editor
 creates a page with a heading, description, form and table. Its review
 shows the linked refresh and the lack of a provider. The exercise
@@ -22,7 +22,7 @@ single line. The exercise compares their Python syntax trees and runs
 each saved file in a separate trusted copy. It removes the inspection
 tripwire, seeds two posts through the CLI, and serves the exact generated
 page with `hug ui --web --no-open app.py`. For the offscreen process only,
-it appends the framework's [desktop observer](../../../tests/test_desktop_coexistence.py)
+it appends the framework's desktop observer (`7d29a570:tests/test_desktop_coexistence.py`)
 to a copy of the same source. The observer uses keyboard input and
 temporary signal files to take turns with the [browser](native_board_web.py).
 

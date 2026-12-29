@@ -1,3 +1,5 @@
+> Historical Qt procedure at `7d29a570`. For current desktop builds see the [Flutter editor guide](../flutter/README.md).
+
 # Turn a saved group into a reusable section
 
 Open a public page in [hug studio](native.md). Save or reset any pending
@@ -33,7 +35,7 @@ keyed groups, unresolved layouts, links, images, shared calls and groups
 containing forms or tables cannot be extracted. Keep protected wording
 inside the guarded page.
 
-The [offscreen tests](../tests/qt_section_extract.py) use disposable files
+The offscreen tests (`7d29a570:designer/tests/qt_section_extract.py`) use disposable files
 and the installed editor to check keyboard use, placement, name conflicts,
 review, cancellation, guarded content and stale writes. The editor uses
 static source descriptions throughout. The tests do not run the application.
