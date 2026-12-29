@@ -49,6 +49,29 @@ class Principals(unittest.TestCase):
         self.assertFalse(second.exists())
         self.assertEqual(Queue(self.path, principal="south").list(), [])
 
+    def test_journal_upgrade_retries_only_busy(self):
+        connect = sqlite3.connect
+        errors = [sqlite3.SQLITE_BUSY]
+
+        class Contention(sqlite3.Connection):
+            def execute(self, sql, *args):
+                if sql.lower() == "pragma journal_mode=wal" and errors:
+                    exc = sqlite3.OperationalError("injected journal error")
+                    exc.sqlite_errorcode = errors.pop()
+                    raise exc
+                return super().execute(sql, *args)
+
+        def open_store(*args, **kwargs):
+            return connect(*args, **kwargs, factory=Contention)
+
+        with patch("sqlite3.connect", open_store):
+            queue = Queue(self.path)
+            with queue.transaction(read=True) as db:
+                self.assertEqual(db.execute("pragma journal_mode").fetchone()[0], "wal")
+            errors.append(sqlite3.SQLITE_IOERR)
+            with self.assertRaisesRegex(sqlite3.OperationalError, "injected"):
+                Queue(self.path)
+
     def test_interrupted_provision(self):
         with (
             patch("sqlite3.connect", side_effect=sqlite3.OperationalError),

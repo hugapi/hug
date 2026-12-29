@@ -216,7 +216,21 @@ class Queue:
 
         db = self._connect()
         try:
-            db.execute("pragma journal_mode=wal")
+            # SQLite can return BUSY immediately during concurrent journal
+            # upgrades, even with a busy timeout. Only retry this pragma.
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    db.execute("pragma journal_mode=wal").fetchone()
+                    break
+                except sqlite3.OperationalError as error:
+                    if (
+                        getattr(error, "sqlite_errorcode", 0) & 0xFF
+                        != sqlite3.SQLITE_BUSY
+                        or time.monotonic() >= deadline
+                    ):
+                        raise
+                    time.sleep(0.02)
         finally:
             db.close()
         self.outbox = Outbox(self)
