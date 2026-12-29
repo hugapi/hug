@@ -18,21 +18,26 @@ class Remote(unittest.TestCase):
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         endpoint = path / "jobs.sock"
         (path / "app.py").write_text("""from pathlib import Path
-from hug_tasks import Queue,task
+from hug_tasks import Controls,Queue,task
 @task()
 def double(value:int)->int:
     return value*2
 
-def run_next()->bool:
+def run_job(job:str)->bool:
     queue=Queue(Path(__file__).with_name("jobs.sqlite3"))
     queue.register(double)
-    return queue.run_one()
+    controls=Controls(queue,authorize=lambda actor,action,key:actor=="socket-owner" and action=="run")
+    return controls.run("socket-owner",job)
 """)
         module = hug.extensions.load_application(path / "app.py")
         queue = Queue(path / "jobs.sqlite3")
         future = queue.submit(module.double, 21)
+        other = queue.submit(module.double, 3)
+        (path / "pyproject.toml").write_text(
+            '[tool.hug.extensions]\nenabled=["hug-tasks"]'
+        )
         with subprocess.Popen(
-            ["hug", "serve", "run_next", "--socket", endpoint],
+            ["hug", "serve", "run_job", "--socket", endpoint],
             cwd=path,
             stdout=subprocess.PIPE,
         ) as server:
@@ -43,8 +48,17 @@ def run_next()->bool:
                         self.fail("Execution socket unavailable")
                     time.sleep(0.02)
                 client = hug.use.Socket(endpoint)
-                self.assertTrue(client.run_next())
-                self.assertFalse(client.run_next())
+                result = subprocess.run(
+                    ["hug", "worker", "--socket", endpoint, "--job", future.id],
+                    cwd=path,
+                    timeout=10,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.stdout.strip(), "true")
+                self.assertFalse(client.run_job(future.id))
+                self.assertEqual(other.status(), "queued")
                 self.assertEqual(future.result(2), 42)
             finally:
                 server.terminate()

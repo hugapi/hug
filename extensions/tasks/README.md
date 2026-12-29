@@ -114,3 +114,21 @@ trusted identity provider and isolate each principal's database.
 Run `hug test manage --interfaces` in examples to exercise cancellation,
 retry, resume, schedule inspection and event history with synthetic data.
 Each example owns a new workflow. No external writes or services are needed.
+
+## Remote worker
+
+Keep the database and registered handlers on the worker host. Expose
+an ordinary Hug operation `run_job(job: str) -> bool` that calls
+`controls.run(actor, job)`. Supply the actor from the trusted transport.
+Only the authorized job may be claimed or recovered. The boolean reports
+whether a claim ran. Check the durable state separately for the outcome.
+A lost response does not authorize a retry.
+
+For a same-account worker use a private mode 0700 directory and
+`hug serve run_job --socket /absolute/private/jobs.sock`. In another
+process run `hug worker --socket /absolute/private/jobs.sock --job ID`.
+The [socket test](tests/test_socket.py) trusts access to that directory.
+For HTTP, [the loopback test](tests/test_events.py) supplies an identity
+provider and scopes permission to one ID. Its synthetic identity is a test
+fixture. Supply real authentication and transport protection in deployments.
+Neither client sends code, inputs or credentials inside job IDs.

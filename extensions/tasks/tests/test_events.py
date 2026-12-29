@@ -82,3 +82,59 @@ def feed(job:str,*,_actor)->Iterator[Event]:
                         conn.close()
             finally:
                 child.terminate()
+
+    def test_remote_worker(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def double(value: int) -> int:
+            return value * 2
+
+        other = queue.submit(double, 19)
+        allowed = queue.submit(double, 21)
+        (root / "service.py").write_text(
+            """from pathlib import Path
+import hug
+from hug_tasks import Queue, Controls
+
+def identify(request):
+    if request.authorization != "synthetic":
+        raise PermissionError()
+    return "operator"
+
+@hug.task()
+def double(value: int) -> int:
+    return value * 2
+
+@hug.post("/run_job", provide={"_actor": identify})
+def run_job(job: str, *, _actor) -> bool:
+    queue = Queue(Path(__file__).with_name("jobs"))
+    queue.register(double)
+    controls = Controls(queue, authorize=lambda actor, action, key:
+        actor == "operator" and action == "run" and key == JOB)
+    return controls.run(_actor, job)
+""".replace("JOB", repr(allowed.id))
+        )
+        with subprocess.Popen(
+            ["hug", "serve", "service.py"], cwd=root, stdout=subprocess.PIPE, text=True
+        ) as child:
+            try:
+                origin = child.stdout.readline().strip().rstrip("/")
+                self.assertTrue(origin.startswith("http://127.0.0.1:"), origin)
+                guest = hug.use.HTTP(origin)
+                worker = hug.use.HTTP(origin, headers={"Authorization": "synthetic"})
+                self.assertIn(
+                    guest.post("/run_job", job=allowed.id).status_code, (401, 403)
+                )
+                denied = worker.post("/run_job", job=other.id)
+                self.assertIn(denied.status_code, (401, 403))
+                self.assertEqual(allowed.status(), "queued")
+                for expected in (True, False):
+                    response = worker.post("/run_job", job=allowed.id)
+                    self.assertEqual(response.status_code, 200, response)
+                    self.assertIs(response.data, expected)
+                self.assertEqual(allowed.result(1), 42)
+                self.assertEqual(other.status(), "queued")
+            finally:
+                child.terminate()

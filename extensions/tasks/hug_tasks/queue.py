@@ -469,6 +469,8 @@ class Queue:
             for row in db.execute(
                 "select * from jobs where state='running' and expires<=?", (now,)
             ).fetchall():
+                if only is not None and row["id"] not in only:
+                    continue
                 self._failure(db, row, lost=True)
             for row in db.execute(
                 "select * from jobs where state='queued' and available<=? order by rowid",

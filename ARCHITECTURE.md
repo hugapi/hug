@@ -383,3 +383,17 @@ Keep AWS as an optional execution adapter, AI as an independent consumer,
 data contracts in core and browser automation as a test extra. Evaluate
 hug-sites against the static-sites branch after a public export and asset
 contract exists. Moving paths alone would leave private dependencies.
+
+For extension commands, `hug.extensions.project_plan(command, name)`
+reads named calls under `[tool.hug.commands.COMMAND.NAME]`. It returns
+dependency order and the declared positional arguments. A static preview
+uses only the call names, function names, argument counts and dependencies.
+It cannot grant authority or bind runtime providers. The selected command
+decides how to execute the plan. The queue combines plan edges with
+decorator prerequisites before committing a single SQLite transaction.
+
+Remote worker calls reuse the same Hug HTTP or Unix execution operation.
+The application authenticates the caller, selects its private database,
+registers handlers and authorizes one job ID. An operation can return a
+claim indication without exposing arguments or results. A second claim
+can only run work still eligible under the original queue policy.

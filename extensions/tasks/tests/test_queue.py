@@ -423,3 +423,26 @@ class Jobs(unittest.TestCase):
             ["queued", "blocked", "resumed", "running", "done"],
         )
         self.assertNotIn("private", str(view.request("owner", "events", parent.id)))
+
+    def test_targeted_claim_does_not_recover_another_lease(self):
+        @hug.task()
+        def work():
+            return 42
+
+        abandoned = self.q.submit(work)
+        row, *_ = self.q.claim()
+        self.q.update(row, expires=0)
+        target = self.q.submit(work)
+        view = hug_tasks.Controls(
+            self.q,
+            authorize=lambda actor, action, key: (
+                actor == "operator" and action == "run" and key == target.id
+            ),
+        )
+        with self.assertRaises(PermissionError):
+            view.run("operator", abandoned.id)
+        self.assertTrue(view.run("operator", target.id))
+        self.assertEqual(target.result(1), 42)
+        self.assertEqual(abandoned.status(), "running")
+        self.q.drain()
+        self.assertEqual(abandoned.status(), "uncertain")

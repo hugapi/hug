@@ -137,7 +137,7 @@ jobs:
           python -m pip install --no-index --find-links "$RUNNER_TEMP/task-dist" --pre 'hug[tasks]'
           hug extensions check
           python -I -m unittest discover -s extensions/tasks/tests
-          python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task_report
+          python -I -m unittest discover -s tests -p test_tui_pty.py -k test_task
           python -m pip uninstall -y hug-tasks
           python -I -c 'import hug; assert not hasattr(hug, "task")'
       - name: Install shared libraries required by Qt on the headless runner

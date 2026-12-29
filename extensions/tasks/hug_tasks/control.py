@@ -18,6 +18,13 @@ class Controls:
             and self.authorize(actor, "inspect", job["id"]) is True
         ]
 
+    def run(self, actor, job: str) -> bool:
+        """Claim only this job on the trusted worker. Never accept code or inputs."""
+        if self.authorize(actor, "run", job) is not True:
+            raise PermissionError("Task access denied")
+        self.queue.get(job)
+        return self.queue.run_one({job})
+
     def request(self, actor, action, job):
         """Supply actor from trusted application context, never a form parameter."""
         if (

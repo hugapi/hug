@@ -64,11 +64,32 @@ def task(args):
 
 def worker(args):
     parser = argparse.ArgumentParser(prog="hug worker")
-    parser.add_argument("path")
+    parser.add_argument("path", nargs="?")
+    parser.add_argument("--socket", type=Path)
+    parser.add_argument("--job")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--lease", type=float, default=30)
     options = parser.parse_args(args)
+    if options.socket is not None or options.job is not None:
+        if (
+            not options.socket
+            or not options.job
+            or options.path
+            or options.workers != 1
+            or options.lease != 30
+        ):
+            parser.error("Use --socket PATH --job ID for a single remote claim")
+        from hug.use import Socket
+
+        client = Socket(options.socket.resolve())
+        claimed = client.run_job(options.job)
+        if type(claimed) is not bool:
+            raise ValueError("Unknown worker outcome. Inspect the job before retrying.")
+        print(json.dumps(claimed))
+        return
+    if not options.path:
+        parser.error("Supply a project path or --socket PATH --job ID")
     queue = project(options.path)
     if not 0.1 <= options.lease <= 86400:
         raise ValueError("Lease must be 0.1 to 86400 seconds")
