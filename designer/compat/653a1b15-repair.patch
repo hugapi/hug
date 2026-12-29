@@ -1,0 +1,547 @@
+diff --git a/designer/flutter/launch.py b/designer/flutter/launch.py
+index 2697dd5..a7b833a 100644
+--- a/designer/flutter/launch.py
++++ b/designer/flutter/launch.py
+@@ -42,6 +42,7 @@ PROJECT = frozenset(
+         "actors",
+         "open",
+         "status",
++        "repair",
+         "review",
+         "preview",
+         "save",
+@@ -177,6 +178,7 @@ class Forms:
+         self.library = library
+         self.session = session
+         self.opened = set()
++        self.repairs = {}
+         self.preview = None
+         self.pending = False
+         self.initial_tree = directory
+@@ -208,6 +210,7 @@ class Forms:
+             self.pending = bool(result.get("recovery"))
+             if self.pending or op != "project":
+                 self.opened.clear()
++                self.repairs.clear()
+             return {
+                 **result,
+                 "can_create": self.directory and not self.pending,
+@@ -296,6 +299,7 @@ class Forms:
+             }
+         if op not in (
+             "open",
++            "repair",
+             "image_preview",
+             "website",
+             "websiteundo",
+@@ -312,10 +316,31 @@ class Forms:
+         ):
+             return self.session.request(op, **payload)
+         target = payload.get("target")
+-        if type(target) is not int or (op != "open" and target not in self.opened):
++        if type(target) is not int:
++            raise StudioError("Open the form again before editing it.")
++        if op == "repair":
++            # Flutter only offers explicit remaps. Rust owns candidate membership,
++            # collisions, revision checks and the reviewed write.
++            plan = payload.get("plan")
++            fields = plan.get("fields") if isinstance(plan, dict) else None
++            if (
++                target not in self.repairs
++                or self.repairs[target] != payload.get("revision")
++                or not isinstance(fields, dict)
++                or not fields
++                or not all(isinstance(name, str) for name in fields.values())
++                or plan.get("order") not in (None, "reset", "remap")
++            ):
++                raise StudioError(
++                    "Open the repair and choose a replacement for each input."
++                )
++        elif op == "status" and target in self.repairs:
++            return self.session.request(op, **payload)
++        elif op != "open" and target not in self.opened:
+             raise StudioError("Open the form again before editing it.")
+         if op == "open":
+             self.opened.discard(target)
++            self.repairs.pop(target, None)
+         if op in ("website", "websiteundo"):
+             saving = payload.get("mode") == "save" or "digest" in payload
+             if saving and (
+@@ -333,7 +358,10 @@ class Forms:
+                 from website import Preview
+             self.preview = Preview(result.get("website_document"))
+             return {"url": self.preview.url, "website": result["website"]}
+-        if op in ("open", "save"):
++        if op == "repair" and payload.get("mode") == "review":
++            return {"diff": result["diff"], "digest": result["digest"]}
++        if op in ("open", "save", "repair"):
++            self.repairs.pop(target, None)
+             if result.get("source_only"):
+                 raise StudioError(result["source_only"])
+             if result.get("page") is not None:
+@@ -341,10 +369,19 @@ class Forms:
+                     result["local_png_preview"] = os.name == "posix"
+                 self.opened.add(target)
+                 return result
+-            if result.get("repair"):
+-                raise StudioError(
+-                    "The saved settings need repair. Compare them with the Python signature."
+-                )
++            if repair := result.get("repair"):
++                stale = repair["stale"]
++                if (
++                    not stale
++                    or any(name in repair["fields"] for name in stale)
++                    or len(repair["candidates"]) < len(stale)
++                ):
++                    raise StudioError(
++                        "Compare the saved settings with the Python signature. "
++                        "This repair needs a text editor."
++                    )
++                self.repairs[target] = result["revision"]
++                return result
+             if result.get("surfaces") or "defaults" not in result:
+                 raise StudioError("This registration has no editable standalone form.")
+             if result.get("warnings") or any(
+diff --git a/designer/flutter/lib/main.dart b/designer/flutter/lib/main.dart
+index df2972c..a498765 100644
+--- a/designer/flutter/lib/main.dart
++++ b/designer/flutter/lib/main.dart
+@@ -76,8 +76,17 @@ class _EditorState extends State<Editor> {
+   int generation = 0;
+   bool busy = false;
+   bool canCreate = false;
+-  bool get dirty =>
+-      doc != null && jsonEncode(draft) != jsonEncode(doc!['overrides']);
++  Data? get repair => doc?['repair'];
++  Data get original =>
++      repair == null ? doc!['overrides'] : {'fields': <String, dynamic>{}};
++  bool get dirty => doc != null && jsonEncode(draft) != jsonEncode(original);
++  bool get canReview {
++    final issue = repair;
++    if (issue == null) return dirty;
++    return !changed &&
++        (draft['fields'] as Data).length == (issue['stale'] as Data).length &&
++        (issue['order'] == null || draft['order'] != null);
++  }
+
+   @override
+   void initState() {
+@@ -158,7 +167,7 @@ class _EditorState extends State<Editor> {
+   void install(Data? next) {
+     changed = false;
+     doc = next;
+-    draft = next == null ? {} : copy(next['overrides']);
++    draft = next == null ? {} : copy(original);
+     history.clear();
+     future.clear();
+     editing = null;
+@@ -318,7 +327,7 @@ class _EditorState extends State<Editor> {
+       pageDoc = result;
+       return;
+     }
+-    projection(result, result['overrides']);
++    if (result['repair'] == null) projection(result, result['overrides']);
+     install(result);
+   }
+
+@@ -351,13 +360,18 @@ class _EditorState extends State<Editor> {
+   }
+
+   Future<void> review() => protect(() async {
+-    if (!dirty) return;
++    if (!canReview) return;
++    final repairing = repair != null;
+     final payload = {
+       'target': selected,
+       'revision': doc!['revision'],
+-      'overrides': copy(draft),
++      if (repairing) 'plan': copy(draft) else 'overrides': copy(draft),
+     };
+-    final result = await call({...payload, 'op': 'review'});
++    final result = await call({
++      ...payload,
++      'op': repairing ? 'repair' : 'review',
++      if (repairing) 'mode': 'review',
++    });
+     if (!mounted) return;
+     final diff = result['diff'] as String;
+     if (diff.isEmpty) {
+@@ -398,13 +412,18 @@ class _EditorState extends State<Editor> {
+       'Save changes',
+     );
+     if (!ok || !mounted) return;
+-    final previous = copy(doc!['overrides']);
++    final previous = repairing ? null : copy(original);
+     final saved = await call({
+       ...payload,
+-      'op': 'save',
++      'op': repairing ? 'repair' : 'save',
++      if (repairing) 'mode': 'save',
+       'digest': result['digest'],
+     });
+     install(saved);
++    if (previous == null) {
++      notice = 'Saved ${saved['settings']}. The form now uses the new inputs.';
++      return;
++    }
+     history.add(previous);
+     notice = 'Saved ${saved['settings']}. Undo prepares a draft for review.';
+   });
+@@ -501,6 +520,88 @@ class _EditorState extends State<Editor> {
+     ),
+   );
+
++  Widget repairPanel(Data issue) {
++    final stale = issue['stale'] as Data;
++    final choices = draft['fields'] as Data;
++    final order = issue['order'] as List?;
++    final keepOrder = order?.length == (issue['fields'] as List).length;
++    return Padding(
++      padding: const EdgeInsets.symmetric(horizontal: 16),
++      child: panel(
++        Column(
++          crossAxisAlignment: CrossAxisAlignment.start,
++          spacing: 12,
++          children: [
++            heading('Repair renamed inputs'),
++            Text(
++              'Choose where to move each saved setting in ${doc!['settings']}. Review the changes before saving. Python stays untouched.',
++            ),
++            for (final old in stale.keys) ...[
++              Text('$old · ${(stale[old] as List).join(', ')}'),
++              Wrap(
++                spacing: 8,
++                runSpacing: 8,
++                children: [
++                  for (final name in issue['candidates'] as List)
++                    ChoiceChip(
++                      label: Text('$old → $name'),
++                      selected: choices[old] == name,
++                      onSelected:
++                          busy ||
++                              (choices[old] != name &&
++                                  choices.containsValue(name))
++                          ? null
++                          : (selected) => change(null, (d) {
++                              if (selected) {
++                                d['fields'][old] = name;
++                              } else {
++                                d['fields'].remove(old);
++                              }
++                            }),
++                    ),
++                ],
++              ),
++            ],
++            if (order != null) ...[
++              Text('Saved order: ${order.join(', ')}'),
++              if (!keepOrder)
++                const Text(
++                  'The number of inputs changed. Use Python order to include every input.',
++                ),
++              Wrap(
++                spacing: 8,
++                children: [
++                  for (final option in {
++                    if (keepOrder) 'remap': 'Keep saved order',
++                    'reset': 'Use Python order',
++                  }.entries)
++                    ChoiceChip(
++                      label: Text(option.value),
++                      selected: draft['order'] == option.key,
++                      onSelected: busy
++                          ? null
++                          : (_) => change(null, (d) => d['order'] = option.key),
++                    ),
++                ],
++              ),
++            ],
++            TextButton(
++              onPressed: busy || !dirty
++                  ? null
++                  : () => setState(() {
++                      draft = copy(original);
++                      history.clear();
++                      future.clear();
++                      notice = problem = null;
++                    }),
++              child: const Text('Cancel repair'),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++
+   Widget recovery() => panel(
+     Column(
+       crossAxisAlignment: CrossAxisAlignment.start,
+@@ -724,7 +825,7 @@ class _EditorState extends State<Editor> {
+             icon: const Icon(Icons.account_tree_outlined),
+             label: const Text('Project'),
+           ),
+-        if (project['version'] != null)
++        if (project['version'] != null && repair == null)
+           LaunchActions(
+             call: call,
+             target: selected,
+@@ -738,9 +839,10 @@ class _EditorState extends State<Editor> {
+             icon: const Icon(Icons.dashboard_customize_outlined),
+             label: const Text('New page'),
+           ),
+-        if (doc?['example_editable'] == true ||
+-            doc?['examples'] != null ||
+-            doc?['example_issues'] != null)
++        if (repair == null &&
++            (doc?['example_editable'] == true ||
++                doc?['examples'] != null ||
++                doc?['example_issues'] != null))
+           TextButton.icon(
+             onPressed: busy || dirty || changed
+                 ? null
+@@ -781,7 +883,7 @@ class _EditorState extends State<Editor> {
+           busy || future.isEmpty ? null : () => restore(future, history),
+         ),
+         FilledButton(
+-          onPressed: busy || !dirty ? null : review,
++          onPressed: busy || !canReview ? null : review,
+           child: const Text('Review changes'),
+         ),
+       ],
+@@ -933,7 +1035,12 @@ class _EditorState extends State<Editor> {
+                             label: const Text('Edit page'),
+                           ),
+                         ),
+-                      if (doc != null)
++                      if (repair != null)
++                        if (wide && !tiny)
++                          Expanded(child: scroll(repairPanel(repair!)))
++                        else
++                          repairPanel(repair!)
++                      else if (doc != null)
+                         if (wide && !tiny)
+                           Expanded(
+                             child: Padding(
+diff --git a/designer/flutter/test/editor_test.dart b/designer/flutter/test/editor_test.dart
+index b01ada2..ea14d82 100644
+--- a/designer/flutter/test/editor_test.dart
++++ b/designer/flutter/test/editor_test.dart
+@@ -522,4 +522,100 @@ void main() {
+     expect(_input('Parcel mass (required)'), findsOneWidget);
+     expect(session.operations, ['project', 'open', 'review', 'save']);
+   });
++  for (final extra in [false, true]) {
++    testWidgets('repair requires a choice and review (extra input: $extra)', (
++      tester,
++    ) async {
++      tester.view.devicePixelRatio = 1;
++      tester.view.physicalSize = const Size(1280, 920);
++      addTearDown(tester.view.resetDevicePixelRatio);
++      addTearDown(tester.view.resetPhysicalSize);
++      final session = _Session();
++      final repairs = <Data>[];
++      bool renamed = false;
++      Future<Data> request(Data message) async {
++        if (message['op'] == 'rescan') {
++          renamed = true;
++          return session.request({'op': 'project'});
++        }
++        if (renamed && message['op'] == 'open') {
++          return {
++            'ok': true,
++            'result': {
++              'name': 'calculate_shipping',
++              'settings': 'rates.hug.toml',
++              'revision': 'issued',
++              'repair': {
++                'stale': {
++                  'mass': ['label', 'order'],
++                },
++                'fields': ['weight', 'express', if (extra) 'volume'],
++                'candidates': ['weight', if (extra) 'volume'],
++                'order': ['express', 'mass'],
++              },
++            },
++          };
++        }
++        if (message['op'] == 'repair') {
++          repairs.add(message);
++          return {
++            'ok': true,
++            'result': message['mode'] == 'review'
++                ? {'diff': _diff, 'digest': 'approved'}
++                : session.shipping(_labelChange),
++          };
++        }
++        return session.request(message);
++      }
++
++      await tester.pumpWidget(Studio(request: request));
++      await tester.pumpAndSettle();
++      Future<void> tap(Finder finder) async {
++        await tester.tap(finder);
++        await tester.pumpAndSettle();
++      }
++
++      await tap(find.bySemanticsLabel('Refresh from disk'));
++      expect(find.byType(HugForm), findsNothing);
++      final mapping = find.text('mass → weight');
++      final review = find.widgetWithText(FilledButton, 'Review changes');
++      expect(tester.widget<FilledButton>(review).onPressed, isNull);
++      expect(find.text('mass → express'), findsNothing);
++      expect(find.text('mass → volume'), extra ? findsOneWidget : findsNothing);
++      final order = find.text(extra ? 'Use Python order' : 'Keep saved order');
++      await tap(order);
++      expect(tester.widget<FilledButton>(review).onPressed, isNull);
++      await tap(mapping);
++      await tap(find.bySemanticsLabel('Undo'));
++      expect(tester.widget<FilledButton>(review).onPressed, isNull);
++      await tap(find.bySemanticsLabel('Redo'));
++      await tap(find.text('Cancel repair'));
++      expect(tester.widget<FilledButton>(review).onPressed, isNull);
++      expect(repairs, isEmpty);
++      await tap(mapping);
++      expect(tester.widget<FilledButton>(review).onPressed, isNull);
++      await tap(order);
++      await _review(tester);
++      await tap(find.text('Cancel'));
++      expect(repairs, hasLength(1));
++      await _review(tester);
++      await tap(find.text('Save changes'));
++      final payload = {
++        'op': 'repair',
++        'target': 3,
++        'revision': 'issued',
++        'plan': {
++          'fields': {'mass': 'weight'},
++          'order': extra ? 'reset' : 'remap',
++        },
++      };
++      expect(repairs, [
++        {...payload, 'mode': 'review'},
++        {...payload, 'mode': 'review'},
++        {...payload, 'mode': 'save', 'digest': 'approved'},
++      ]);
++      expect(find.byType(HugForm), findsOneWidget);
++      expect(find.text('Repair renamed inputs'), findsNothing);
++    });
++  }
+ }
+diff --git a/designer/flutter/test_web_host.py b/designer/flutter/test_web_host.py
+index 6215b89..166216c 100644
+--- a/designer/flutter/test_web_host.py
++++ b/designer/flutter/test_web_host.py
+@@ -6,6 +6,7 @@ import os
+ import sys
+ import sysconfig
+ import tempfile
++import tomllib
+ import unittest
+ from contextlib import redirect_stderr, redirect_stdout
+ from http.client import HTTPConnection
+@@ -299,6 +300,104 @@ class WebHost(unittest.TestCase):
+         self.assertNotIn("private", self.api("open", expected=500))
+         self.assertEqual(self.pipe.request.call_count, 2)
+
++    def test_rename_needs_a_prior_open_and_an_exact_reviewed_mapping(self):
++        project = self.root / "shipping"
++        project.mkdir()
++        source = project / "rates.py"
++        settings = project / "rates.hug.toml"
++        original = SOURCE.replace(b"weight: float", b"weight: float, express: bool")
++        renamed = original.replace(b"weight", b"mass")
++        saved = b"""[fee]
++button = "Estimate"
++order = ["express", "weight"]
++[fee.fields.weight]
++label = "Mass (kg)"
++hint = "Include packaging"
++[sibling]
++button = "sibling-canary"
++"""
++        settings.write_bytes(saved)
++        scripts = Path(sysconfig.get_path("scripts"))
++
++        def connect():
++            session = self.enterContext(
++                Session(
++                    scripts / "hug-studio",
++                    [
++                        "--project",
++                        str(project),
++                        "--hug",
++                        str(scripts / "hug"),
++                        "--hug-protocol",
++                        PROTOCOL_TAG,
++                    ],
++                    native=True,
++                )
++            )
++            self.server.session = Forms(session, directory=True)
++            self.api("project")
++
++        source.write_bytes(renamed)
++        connect()
++        self.api("open", target=0, expected=409)
++        source.write_bytes(original)
++        self.api("rescan")
++        self.api("open", target=0)
++        for extra in (True, False):
++            code = (
++                renamed.replace(b"mass: float", b"mass: float, volume: float")
++                if extra
++                else renamed
++            )
++            source.write_bytes(code)
++            self.api("rescan")
++            doc = self.api("open", target=0)
++            self.assertEqual(
++                doc["repair"]["candidates"], ["mass", "volume"] if extra else ["mass"]
++            )
++            draft = {"target": 0, "revision": doc["revision"]}
++            self.assertEqual(self.api("status", target=0)["revision"], doc["revision"])
++            self.api("review", overrides={}, expected=409, **draft)
++            order = "reset" if extra else "remap"
++            for fields in (
++                {},
++                {"weight": None},
++                {"weight": "express"},
++                {"weight": "unknown"},
++            ):
++                self.api(
++                    "repair",
++                    mode="review",
++                    plan={"fields": fields, "order": order},
++                    expected=409,
++                    **draft,
++                )
++            plan = {"fields": {"weight": "mass"}, "order": order}
++            self.api("repair", mode="save", plan=plan, expected=409, **draft)
++            review = self.api("repair", mode="review", plan=plan, **draft)
++            self.assertIn("mass", review["diff"])
++            self.assertNotIn("sibling-canary", json.dumps(review))
++            save = dict(draft, mode="save", digest=review["digest"])
++            if extra:
++                other = {"fields": {"weight": "volume"}, "order": order}
++                self.api("repair", plan=other, expected=409, **save)
++                source.write_bytes(renamed)
++                self.api("repair", plan=plan, expected=409, **save)
++            self.assertEqual(settings.read_bytes(), saved)
++            self.assertEqual(source.read_bytes(), renamed)
++        result = self.api("repair", plan=plan, **save)
++        self.assertEqual(result["overrides"]["order"], ["express", "mass"])
++        self.api("repair", plan=plan, expected=409, **save)
++        connect()
++        reopened = self.api("open", target=0)
++        self.assertEqual(reopened["overrides"], result["overrides"])
++        self.assertEqual(
++            tomllib.loads(settings.read_text()),
++            tomllib.loads(saved.replace(b"weight", b"mass").decode()),
++        )
++        self.assertEqual(source.read_bytes(), renamed)
++        self.assertCountEqual(project.iterdir(), [source, settings])
++
+     def test_create_only_a_reviewed_function_in_a_directory(self):
+         project = self.root / "empty"
+         project.mkdir()

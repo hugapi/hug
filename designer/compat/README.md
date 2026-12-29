@@ -36,6 +36,23 @@ Missing or unsupported declarations still use labeled sample values.
 The [structured example guide](structured.md) explains how to keep an
 array or object assertion in a Core interface case. Studio now points to
 that editor and preserves the unsaved draft for reference.
+
+The repair patch exposes the Rust editor’s existing rename plan in both
+Flutter hosts. Open a valid form, rename a Python input externally with the
+same settings file, then choose **Refresh from disk**. Select each old → new
+input explicitly, even when there is only one candidate. If an order was
+saved, choose whether to keep it or use Python order. Adding inputs requires
+Python order. Undo, redo or cancel the draft, then review the settings diff
+before saving. The editor rejects stale files and changes to a reviewed plan.
+Python stays untouched. Undo applies only to the draft before repair is saved.
+
+A cold open of invalid settings has no trusted baseline. Compare the settings
+with Python in a text editor in that case, or when there are too few replacements,
+only the order changed or a row setting is incompatible. This workflow does
+not discard field settings, repair page bindings or change example inputs.
+The paired tests in `designer/flutter/test/editor_test.dart` and
+`designer/flutter/test_web_host.py` cover the choices and editor session.
+
 The two file checks catch older revisions. Only the installed tests
 establish behavior. Use new disposable environments, keeping the original
 pair available for rollback. Install both newly built wheels in each.
