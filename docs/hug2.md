@@ -562,6 +562,10 @@ for concurrent use. The store owns expiry, revocation and capacity. By default
 the cookie is Secure, HttpOnly and SameSite=Lax. Use a trusted TLS terminator.
 `session: hug.directives.session` receives the session mapping. Only successful
 responses persist changes. Session data alone does not establish identity.
+Without an `Origin` header, an `OPTIONS` request follows its own route even
+when it carries `Access-Control-Request-Method`. Older middleware subclasses
+that configure only `origins` and `max_age` default to credentials off.
+
 CORS preflight selects the version and most specific registered path before
 checking the requested method. A literal path can shadow a capture. Allowed
 request headers are Content-Type, Authorization and X-Api-Key. Register each

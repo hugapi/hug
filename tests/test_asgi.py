@@ -292,6 +292,10 @@ def observe(request,response):
 @hug.post("/reserved",versions=2)
 def signup(password:str):
     events.append("signup")
+@hug.options("/reserved",versions=2)
+def options()->str:
+    events.append("custom")
+    return "custom"
 @hug.post("/items/{sku}",versions=2)
 def update(sku:int)->int:
     events.append(sku)
@@ -332,6 +336,16 @@ def update(sku:int)->int:
         )
         self.assertEqual(result[0]["status"], 200)
         self.assertEqual(mod.events, ["OPTIONS"])
+        mod.events.clear()
+        result = await http(
+            server,
+            method="OPTIONS",
+            path="/v2/reserved",
+            headers=(HOST, preflight),
+        )
+        self.assertEqual(result[0]["status"], 200)
+        self.assertEqual(mod.events, ["OPTIONS", "custom"])
+        self.assertNotIn(b"access-control-allow-origin", dict(result[0]["headers"]))
 
     async def test_patch_omission_keeps_provider_and_validation(self):
         events = []

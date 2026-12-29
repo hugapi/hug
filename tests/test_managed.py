@@ -2421,6 +2421,63 @@ for scheme in (hug.auth.basic,hug.auth.bearer,hug.auth.token,hug.auth.api_key):
                     ],
                 )
 
+    def test_options_without_origin_keeps_its_own_route(self):
+        module = ModuleType("custom_options")
+        with fixture_modules(module):
+            exec(  # noqa: S102 - isolated registration fixture
+                """import hug
+events=[]
+@hug.post("/x")
+def reserved(password:str):
+    events.append("reserved")
+@hug.options("/x")
+def options()->str:
+    events.append("options")
+    return "custom"
+""",
+                vars(module),
+            )
+            headers = {"Access-Control-Request-Method": "POST"}
+            with (
+                self.assertWarns(RuntimeWarning),
+                hug.TestClient(module, legacy_http=True) as client,
+            ):
+                for fields in ({}, headers):
+                    response = client.request("OPTIONS", "/x", headers=fields)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json(), "custom")
+                denied = client.request(
+                    "OPTIONS",
+                    "/x",
+                    headers=headers | {"Origin": "https://foreign.example"},
+                )
+                self.assertEqual(denied.status_code, 403)
+                self.assertEqual(module.events, ["options", "options"])
+
+    def test_cors_subclass_without_constructor_defaults_to_no_credentials(self):
+        class LegacyCors(hug.middleware.CORSMiddleware):
+            def __init__(self):
+                self.origins = {"https://ok.example"}
+                self.max_age = 30
+
+        module = ModuleType("legacy_cors_subclass")
+        with fixture_modules(module):
+            hug.API(module.__name__).add_middleware(LegacyCors())
+            exec(  # noqa: S102 - isolated registration fixture
+                """import hug
+@hug.get("/item")
+def item()->int:
+    return 1
+""",
+                vars(module),
+            )
+            with hug.TestClient(module) as client:
+                origin = "https://ok.example"
+                response = client.get("/item", headers={"Origin": origin})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["access-control-allow-origin"], origin)
+            self.assertNotIn("access-control-allow-credentials", response.headers)
+
     def test_cors_preflight_selection(self):
         module = ModuleType("cors_selection")
         with fixture_modules(module):

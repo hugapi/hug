@@ -489,6 +489,9 @@ class TestClient:
                         if preflight is not None:
                             return TestResponse(400, Message(), b"")
                         preflight = value
+                # A requested method alone does not make this a CORS request.
+                if not any(key.lower() == "origin" for key, _ in pairs):
+                    preflight = None
             if self._select_versions:
                 selection = (preflight or method).lower()
                 selected = version_path(

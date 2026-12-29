@@ -2,6 +2,8 @@
 
 
 class CORSMiddleware:
+    allow_credentials = False
+
     def __init__(self, api, *, allow_origins, max_age=600, allow_credentials=False):
         self.api = api
         self.origins = frozenset(
