@@ -86,7 +86,6 @@ class App:
             "HOME": str(cwd),
             "HUG_PYTHON": str(self.bin / "python"),
             "NO_COLOR": "1",
-            "PYTHONDONTWRITEBYTECODE": "1",
             "LANG": "C.UTF-8",
         }
         self.observations = []
@@ -188,5 +187,5 @@ class App:
 
 @contextmanager
 def fixture(stack, name, venv):
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(dir=venv.parent) as directory:
         yield App(stack, name, venv, Path(directory))

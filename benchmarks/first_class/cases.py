@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 
 
 def check(condition, detail):
@@ -78,9 +79,10 @@ def inventory(app):
             api.get("/stock", stock)
         api.request("/stock", "POST", {"stock": 3})
         api.get("/stock", 3)
-    with sqlite3.connect(f"file:{app.cwd}/stock.db?mode=ro", uri=True) as db:
+    with closing(
+        sqlite3.connect((app.cwd / "stock.db").as_uri() + "?mode=ro", uri=True)
+    ) as db:
         check(db.execute("SELECT stock FROM inventory").fetchall() == [(3,)], "SQLite")
-    db.close()
     with app.serve() as api:
         api.get("/stock", 3)
 
