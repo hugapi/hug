@@ -150,9 +150,17 @@ class _PageLink extends StatelessWidget {
     final path = link['path'] as String?;
     final unavailable = site == null || path == null;
     final active = !unavailable && path == site._current;
+    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       selected: active,
       child: TextButton(
+        // A current destination cannot be activated, but it still orients the reader.
+        style: active
+            ? TextButton.styleFrom(
+                disabledForegroundColor: scheme.onSecondaryContainer,
+                disabledBackgroundColor: scheme.secondaryContainer,
+              )
+            : null,
         onPressed: unavailable || active ? null : () => site.visit(path),
         child: Text(
           unavailable ? "${link['text']} (unavailable)" : link['text'],

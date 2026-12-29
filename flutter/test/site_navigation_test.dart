@@ -395,8 +395,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('First page'), findsOneWidget);
       expect(find.text('Private (unavailable)'), findsOneWidget);
+      void expectCurrent(String name) {
+        final label = find.text(name);
+        final context = tester.element(label);
+        final scheme = Theme.of(context).colorScheme;
+        expect(
+          DefaultTextStyle.of(context).style.color,
+          scheme.onSecondaryContainer,
+        );
+        final button = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, name),
+        );
+        expect(button.onPressed, isNull);
+        expect(
+          button.style?.backgroundColor?.resolve({WidgetState.disabled}),
+          scheme.secondaryContainer,
+        );
+        final unavailable = tester.element(find.text('Private (unavailable)'));
+        expect(
+          DefaultTextStyle.of(unavailable).style.color,
+          isNot(scheme.onSecondaryContainer),
+        );
+      }
+
+      expectCurrent('Home');
       await tester.enterText(find.byType(TextField), 'draft');
       await press(find.text('Details'));
+      expectCurrent('Next');
       expect(find.text('Second page'), findsOneWidget);
       expect(find.text('draft'), findsNothing);
       await tester.enterText(find.byType(TextField), 'different');
