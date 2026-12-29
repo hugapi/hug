@@ -490,6 +490,44 @@ def sealed():
         self.assertEqual((await replies.get())["type"], "lifespan.shutdown.complete")
         self.assertEqual(events, ["open", "checked", "close"])
 
+    @unittest.skipUnless(find_spec("anyio"), "requires AnyIO")
+    async def test_cancel_scope_during_close(self):
+        import time
+        from unittest.mock import patch
+
+        import anyio
+
+        loop = asyncio.get_running_loop()
+        events = []
+        routes = hug.Group()
+
+        @routes.get("/")
+        def hello():
+            return True
+
+        @routes.lifespan
+        def lifetime():
+            yield
+            loop.call_soon_threadsafe(scope.cancel)
+            time.sleep(0.1)
+            events.append("closed")
+
+        app = Application(routes, host="testserver")
+        # Count waits rather than timing CPU use on a loaded machine.
+        with (
+            patch.object(asyncio, "wait", wraps=asyncio.wait) as wait,
+            anyio.CancelScope() as scope,
+        ):
+            await exchange(
+                app,
+                {"type": "lifespan"},
+                {"type": "lifespan.startup"},
+                {"type": "lifespan.shutdown"},
+            )
+        self.assertTrue(scope.cancelled_caught)
+        self.assertEqual(events, ["closed"])
+        self.assertLess(wait.await_count, 10)
+
     async def test_concurrent_drain(self):
         for cancel in (False, "shutdown", "receive"):
             with self.subTest(cancel_shutdown=cancel):

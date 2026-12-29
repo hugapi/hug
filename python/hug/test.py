@@ -17,12 +17,18 @@ class _Headers(MutableMapping):
         self.update(headers)
 
     def __getitem__(self, key):
+        if not isinstance(key, str):
+            raise KeyError(key)
         return self._fields[key.lower()][1]
 
     def __setitem__(self, key, value):
+        if not isinstance(key, str):
+            raise TypeError("Use a string header name.")
         self._fields[key.lower()] = (key, value)
 
     def __delitem__(self, key):
+        if not isinstance(key, str):
+            raise KeyError(key)
         del self._fields[key.lower()]
 
     def __iter__(self):
@@ -34,9 +40,14 @@ class _Headers(MutableMapping):
     def __eq__(self, other):
         if not isinstance(other, Mapping):
             return NotImplemented
+        if not all(isinstance(key, str) for key in other):
+            return False
         return {k: pair[1] for k, pair in self._fields.items()} == {
             k.lower(): v for k, v in other.items()
         }
+
+    def __repr__(self):
+        return repr(dict(self.items()))
 
     def copy(self):
         return _Headers(self.items())

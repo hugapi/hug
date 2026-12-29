@@ -336,6 +336,7 @@ class Request:
     def __init__(self, path, headers, source=None):
         self.path = path
         self.context = source.context if source else {}
+        self._legacy = source._legacy if source else None
         self.env = source.env if source else {}
         self.headers = {key.lower(): value for key, value in headers}
 
@@ -343,7 +344,7 @@ class Request:
         return self.headers.get(name.lower(), default)
 
 
-class _LegacyContext(dict):
+class _LegacyState:
     """Per-request metadata stays out of the application mapping."""
 
     challenge = None
@@ -475,7 +476,7 @@ def guard(
     def require(context, request):
         from .authentication import _Challenge
 
-        legacy = request is not None and isinstance(request.context, _LegacyContext)
+        legacy = request is not None and request._legacy is not None
         check_active(request)
         for check in checks:
             try:
@@ -490,7 +491,7 @@ def guard(
                 )
             except _Challenge as error:
                 if legacy:
-                    request.context.challenge = error.response()
+                    request._legacy.challenge = error.response()
                 raise
             except PermissionError:
                 raise
@@ -501,13 +502,13 @@ def guard(
                     raise
                 raise RuntimeError("HTTP requirement failed.") from None
             if legacy and getattr(check, "scheme", None) == "basic":
-                request.context.basic_verified = True
+                request._legacy.basic_verified = True
             if denied is False or (denied and denied is not True):
                 raise PermissionError
             check_active(request)
 
     def execute(context, request, authorization, args, kwargs):
-        legacy = request is not None and isinstance(request.context, _LegacyContext)
+        legacy = request is not None and request._legacy is not None
         with ExitStack() as directives:
             for p in injections:
                 info = {
@@ -539,7 +540,7 @@ def guard(
                 try:
                     return handler(authorization, *args, **kwargs)
                 except (InputError, ProjectionError) as error:
-                    request.context.validation = getattr(error, "_hug_validation", None)
+                    request._legacy.validation = getattr(error, "_hug_validation", None)
                     raise
             return handler(authorization, *args, **kwargs)
 

@@ -410,9 +410,9 @@ class TestClient:
         request = Request(path.partition("?")[0], pairs)
         request.method = method.upper()
         if self.legacy_http:
-            from ._local import _LegacyContext
+            from ._local import _LegacyState
 
-            request.context = _LegacyContext()
+            request._legacy = _LegacyState()
         public_cors = (
             unavailable is None
             and request.method == "GET"
@@ -543,9 +543,9 @@ class TestClient:
                     "Do not combine wildcard CORS with cookies or additional CORS headers."
                 )
             fields["access-control-allow-origin"] = "*"
-        if self.legacy_http and isinstance(request.context, _LegacyContext):
-            if status == 403 and request.context.challenge:
-                failure, challenge = request.context.challenge
+        if self.legacy_http and request._legacy is not None:
+            if status == 403 and request._legacy.challenge:
+                failure, challenge = request._legacy.challenge
                 status = 401
                 body = (
                     b"" if method.upper() == "HEAD" else _json.dumps(failure).encode()
@@ -556,7 +556,7 @@ class TestClient:
                 fields["www-authenticate"] = challenge
             elif (
                 200 <= status < 300
-                and request.context.basic_verified
+                and request._legacy.basic_verified
                 and "www-authenticate" not in fields
             ):
                 fields["www-authenticate"] = ""
@@ -616,10 +616,10 @@ class TestClient:
             self.legacy_http
             and self._caller_thread
             and status != 504
-            and isinstance(request.context, _LegacyContext)
-            and request.context.validation is not None
+            and request._legacy is not None
+            and request._legacy.validation is not None
         ):
-            raise request.context.validation
+            raise request._legacy.validation
         return response
 
     def get(self, path, **kwargs):

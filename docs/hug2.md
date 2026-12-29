@@ -424,7 +424,8 @@ Hug's normal response header restrictions. The operation's own headers
 take precedence over pending request headers. Return the body and status
 from the operation. In legacy tests, `result.headers_dict["X-Service"]`
 and `result.headers_dict["x-service"]` read the same header. This mapping
-is a mutable snapshot. Use `result.headers` to see repeated fields.
+is a mutable mapping. Use `dict(result.headers_dict)` for JSON serialization
+and `result.headers` to see repeated fields.
 Shorter Hug 3 hooks remain available as
 `before(request)` and `after(request, response)`. The latter gets the
 completed test response with its mutable header collection.
@@ -446,7 +447,9 @@ def mark(request):
 Use synchronous hooks. Return None or pass through the original request
 or response. A generator can also use a bare yield and finish after setting
 headers. Use `request.env` for per-request application entries. It starts
-empty and does not contain server or process variables.
+empty and does not contain server or process variables. Request hooks may
+replace `request.context` without changing the legacy authentication challenge
+or validation error handling.
 
 Variadic hooks receive two request arguments, three response arguments
 or four arguments for a class response method. For optional arguments

@@ -3660,6 +3660,7 @@ def around(request: str):
 def before(*args):
     request,response=args
     request.env["SERVER_NAME"]="Bacon"
+    request.context={"replacement":True}
     return request
 
 @hug.response_middleware()
@@ -3674,6 +3675,9 @@ def around(request):
     response,resource=yield request
     response.set_header("Ham","Buu!!")
     yield response
+
+@hug.get("/protected",requires=hug.auth.basic(lambda name,password: None))
+def protected():raise AssertionError
 
 @hug.get()
 def hello(request):
@@ -3695,6 +3699,12 @@ def hello(request):
             self.assertNotIn("Absent", result.headers_dict)
             with self.assertRaises(KeyError):
                 result.headers_dict["Absent"]
+            denied = hug.test.get(archived, "/protected")
+            self.assertEqual(denied.status_code, 401)
+            self.assertIn("WWW-Authenticate", denied.headers_dict)
+            self.assertIn("Yumm", repr(result.headers_dict))
+            self.assertNotIn(1, result.headers_dict)
+            self.assertNotEqual(result.headers_dict, {1: 2})
             snapshot = result.headers_dict.copy()
             self.assertEqual(snapshot, {k.upper(): v for k, v in snapshot.items()})
             snapshot["hAM"] = "changed"
