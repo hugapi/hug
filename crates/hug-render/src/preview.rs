@@ -144,7 +144,16 @@ pub fn render(symbol: &Symbol, presentation: &Presentation) -> Result<String, St
         fields,
     };
     crate::validate_web_form(&plan)?;
-    Ok(crate::preview_form(&plan, &values, presentation))
+    let review = symbol
+        .composition
+        .as_ref()
+        .map(|c| c.describe(&symbol.name, &symbol.signature));
+    Ok(crate::reviewed_preview(
+        &plan,
+        &values,
+        presentation,
+        review.as_deref(),
+    ))
 }
 
 mod page;

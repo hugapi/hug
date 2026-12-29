@@ -26,12 +26,15 @@ def comments(article: Article) -> list[str]:
 
 ```sh
 hug inspect app.py:comments --json
+hug check --strict app.py --json
 hug run app.py comments --article-id 42
 hug web --preview app.py:comments
 ```
 
 Inspection shows the source signature, the dependency and the expanded
-Hug signature. Preview does no lookup. Stop it with Ctrl+C. Running trusted
+Hug signature. Compare these with `compositions` in the check report.
+In the browser preview, expand **Python and Hug signatures** to see how
+the article number supplies the article. Preview does no lookup. Stop it with Ctrl+C. Running trusted
 code can execute imports and arbitrary I/O. The loader has no automatic
 command, form, route or MCP tool of its own. A separate explicit registration
 can expose a loader. Review that choice as a separate public operation.

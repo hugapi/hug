@@ -60,3 +60,24 @@ fn unresolved_bindings_never_advertise_the_object() {
         assert!(!check_text(path, &code).is_empty());
     }
 }
+
+#[test]
+fn page_controls_and_reset_targets_use_public_leaves() {
+    let code = r#"import hug
+def load(article_id: int, *, _actor=None) -> str: pass
+@hug.inject(article=load)
+def save(article: str): pass
+@hug.page("/")
+def home(): return hug.form(save, focus_on_success="article_id")
+"#;
+    let path = Path::new("app.py");
+    assert!(check_text(path, code).is_empty());
+    let pages = hug_source::pages_from_text(path, code).unwrap();
+    let fields = pages[0].root.form_fields();
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].name, "article_id");
+    let spoof = code.replace("\"article_id\"", "\"article\"");
+    assert!(check_text(path, &spoof)
+        .iter()
+        .any(|d| d.code == "HUG-FORM-001"));
+}

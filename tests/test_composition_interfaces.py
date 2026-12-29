@@ -50,7 +50,12 @@ class Interfaces(unittest.TestCase):
         self.assertTrue(data["composition"]["local"])
         self.assertIn("article_id: int", data["composition"]["hug_signature"])
         self.assertEqual([f["name"] for f in data["fields"]], ["article_id"])
-        self.cli("check", "--strict", "app.py", static=True)
+        report = self.cli("check", "--strict", "app.py", static=True)
+        self.assertIn("comments.article <- load_article", report)
+        checked = json.loads(self.cli("check", "app.py", "--json", static=True))
+        (review,) = checked["compositions"]
+        self.assertEqual(review["signature"], data["signature"])
+        self.assertEqual(review["composition"], data["composition"])
         self.assertIn(
             "--article-id",
             self.cli("completion", "--", "run", "app.py:comments", "--a", static=True),
@@ -60,9 +65,28 @@ class Interfaces(unittest.TestCase):
         self.assertIn("Hug signature", page)
         self.assertIn("article_id", page)
         with preview(self.root, "web", "--preview", "app.py:comments") as get:
-            self.assertIn("article_id", get()[1])
+            html = get()[1]
+            for detail in (
+                "article_id",
+                "article: Article",
+                "local: true",
+                "load_article",
+                "Hug: comments",
+            ):
+                self.assertIn(detail, html)
         for surface in ("run", "serve", "ui", "web", "tui", "mcp"):
             self.assertIn("article_id", self.cli(surface, "app.py", "--preview"))
+
+    def test_unresolved_review(self):
+        self.app.write_text(ARTICLE.replace("article=load_article", "article=unknown"))
+        review = json.loads(self.cli("check", "app.py", "--json", static=True))
+        self.assertIn(
+            "unresolved", review["compositions"][0]["composition"]["unresolved"]
+        )
+        self.assertIn(
+            "HUG-COMPOSE-001",
+            self.cli("check", "--strict", "app.py", ok=False, static=True),
+        )
 
     def test_discovery_and_wire(self):
         for decorators in ("", REGISTRATIONS):

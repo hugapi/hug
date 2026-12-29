@@ -92,10 +92,8 @@ fn location(root: &Path, s: &Symbol) -> String {
 
 fn requirements(s: &Symbol) {
     if let Some(c) = &s.composition {
-        println!("  Python: {}{} (local: {})", s.name, s.signature, c.local);
-        println!("  Hug: {}{}", s.name, c.hug_signature);
-        for edge in &c.dependencies {
-            println!("    {edge}");
+        for line in c.describe(&s.name, &s.signature).lines() {
+            println!("  {line}");
         }
     }
     if !s.authored_surfaces.is_empty() {

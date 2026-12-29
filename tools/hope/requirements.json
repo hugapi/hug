@@ -11511,6 +11511,8 @@
       "python/hug/_worker.py",
       "python/hug/_surfaces.py",
       "crates/hug-source/src/parse/composition.rs",
+      "crates/hug-source/src/parse/checks.rs",
+      "crates/hug-render/src/preview.rs",
       "examples/composition/articles.py"
     ],
     "suite": "installed",
@@ -11518,6 +11520,8 @@
       "tests/test_composition.py::Composition.test_article",
       "tests/test_composition.py::Composition.test_two_nested",
       "tests/test_composition.py::Composition.test_provider_and_spoofing",
+      "tests/test_composition_interfaces.py::Interfaces.test_review_before_import",
+      "tests/test_composition_interfaces.py::Interfaces.test_unresolved_review",
       "tests/test_composition_interfaces.py::Interfaces.test_discovery_and_wire",
       "tests/test_composition_interfaces.py::Interfaces.test_mcp",
       "tests/test_composition_interfaces.py::Interfaces.test_remote_inventory",

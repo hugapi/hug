@@ -1,10 +1,9 @@
 //! Import-free checks for unsaved buffers. The protocol adapter is opt-in.
 use std::io::{self, Read};
-use std::path::Path;
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
-pub fn check_stdin(path: &Path) -> Result<Vec<hug_source::Diagnostic>, String> {
+pub fn read_stdin() -> Result<String, String> {
     let mut text = String::new();
     io::stdin()
         .lock()
@@ -14,7 +13,7 @@ pub fn check_stdin(path: &Path) -> Result<Vec<hug_source::Diagnostic>, String> {
     if text.len() > MAX_BYTES {
         return Err("Editor input exceeds the 16 MiB limit.".into());
     }
-    Ok(hug_source::check_text(path, &text))
+    Ok(text)
 }
 
 #[cfg(feature = "experimental-lsp")]

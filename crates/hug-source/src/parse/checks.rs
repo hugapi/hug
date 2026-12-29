@@ -698,6 +698,42 @@ impl<'a> Visitor<'a> for Checks<'a> {
     }
 }
 
+#[derive(Serialize)]
+pub struct CheckedComposition {
+    pub name: String,
+    pub signature: String,
+    pub composition: crate::Composition,
+}
+
+/// Include public composition evidence from the exact syntax being checked.
+/// An editor buffer never consults the filesystem, including for companions.
+pub fn check_report(
+    path: &Path,
+    buffer: Option<&str>,
+    examples: bool,
+) -> Result<(Vec<Diagnostic>, Vec<CheckedComposition>), String> {
+    let mut reviews = vec![];
+    let diagnostics = match buffer {
+        Some(text) => analyze(
+            path,
+            &normalize(text),
+            None,
+            siblings::Inputs::Isolated,
+            false,
+            Some(&mut reviews),
+        ),
+        None => analyze(
+            path,
+            &source::read(path)?,
+            None,
+            siblings::Inputs::Disk,
+            examples,
+            Some(&mut reviews),
+        ),
+    };
+    Ok((diagnostics, reviews))
+}
+
 /// Parse the selected file once, checking direct form imports against saved
 /// sibling declarations where available. Missing dependencies stay unresolved.
 pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
@@ -707,6 +743,7 @@ pub fn check(path: &Path) -> Result<Vec<Diagnostic>, String> {
         None,
         siblings::Inputs::Disk,
         false,
+        None,
     ))
 }
 
@@ -719,6 +756,7 @@ pub fn check_with_examples(path: &Path) -> Result<Vec<Diagnostic>, String> {
         None,
         siblings::Inputs::Disk,
         true,
+        None,
     ))
 }
 
@@ -731,6 +769,7 @@ pub fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
         None,
         siblings::Inputs::Isolated,
         false,
+        None,
     )
 }
 
@@ -807,7 +846,7 @@ fn editor_analysis<'a>(
 ) -> EditorAnalysis<'a> {
     let text = normalize(text);
     let mut editor = EditorIndex::default();
-    let diagnostics = analyze(path, &text, Some(&mut editor), inputs, false);
+    let diagnostics = analyze(path, &text, Some(&mut editor), inputs, false, None);
     editor.resets.sort_by_key(|r| r.span.start);
     EditorAnalysis {
         text,
@@ -833,6 +872,7 @@ fn analyze(
     editor: Option<&mut EditorIndex>,
     inputs: siblings::Inputs<'_>,
     companions: bool,
+    mut reviews: Option<&mut Vec<CheckedComposition>>,
 ) -> Vec<Diagnostic> {
     let parsed = ruff_python_parser::parse_module(text);
     let mut checks = Checks {
@@ -904,6 +944,7 @@ fn analyze(
     }
     let mut columns = BTreeMap::new();
     if let (Ok(exports), Ok(_)) = (exports, &script) {
+        let mut lookup_hovers = BTreeMap::new();
         let check_records = text.contains("dataclass");
         let check_columns = text.contains("columns") && check_records;
         let check_examples = text.contains("example") || text.contains(">>> ");
@@ -928,16 +969,47 @@ fn analyze(
                     else {
                         continue;
                     };
-                    checks.compositions.insert(f.name.as_str(), fields);
-                    if let Some(reason) = review.unresolved {
+                    let name = f.name.as_str();
+                    if checks.editor.is_some() && review.unresolved.is_none() {
+                        // Expose names only. The rendered signature may include defaults.
+                        let public = fields
+                            .iter()
+                            .map(|field| field.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        for parameter in f.parameters.iter() {
+                            let id = parameter.name();
+                            let prefix = format!("{name}.{id} <- ");
+                            if let Some(edge) =
+                                review.dependencies.iter().find(|s| s.starts_with(&prefix))
+                            {
+                                lookup_hovers.insert(
+                                    id.start().to_usize(),
+                                    format!("{edge}\nHug inputs: {public}"),
+                                );
+                            }
+                        }
+                    }
+                    checks.compositions.insert(name, fields);
+                    if let Some(reason) = &review.unresolved {
                         checks.report(
                             "HUG-COMPOSE-001",
                             "unresolved",
                             f.name.range(),
                             None,
-                            reason,
+                            reason.as_str(),
                             "Use distinct named inputs and local loader definitions.",
                         );
+                    }
+                    if let Some(out) = reviews
+                        .as_deref_mut()
+                        .filter(|_| exports.includes(name) && exports.remains_function(name))
+                    {
+                        out.push(CheckedComposition {
+                            name: name.to_owned(),
+                            signature: super::signature_with_aliases(f, &checks.hints).0,
+                            composition: review,
+                        });
                     }
                 }
             }
@@ -1048,6 +1120,12 @@ fn analyze(
             });
             if let Some(index) = &mut checks.editor {
                 index.fields = fields;
+                for field in &mut index.fields {
+                    if let Some(reason) = lookup_hovers.get(&field.span.start) {
+                        field.control = Some("injected");
+                        field.reason.clone_from(reason);
+                    }
+                }
             }
         }
     }

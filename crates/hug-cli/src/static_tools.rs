@@ -55,14 +55,9 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         if runtime {
             return super::runtime_check(file, strict, json);
         }
-        let findings = if stdin {
-            super::lsp::check_stdin(file)?
-        } else if examples {
-            source::check_with_examples(file)?
-        } else {
-            source::check(file)?
-        };
-        report(findings, strict, json, examples)
+        let buffer = stdin.then(super::lsp::read_stdin).transpose()?;
+        let (findings, compositions) = source::check_report(file, buffer.as_deref(), examples)?;
+        report(findings, compositions, strict, json, examples)
     } else {
         let root = env::current_dir()
             .and_then(|p| p.canonicalize())
@@ -135,6 +130,7 @@ pub fn list(root: &Path, target: &str, json: bool, form_drafts: bool) -> Result<
 
 fn report(
     findings: Vec<source::Diagnostic>,
+    compositions: Vec<source::CheckedComposition>,
     strict: bool,
     json: bool,
     examples: bool,
@@ -148,11 +144,19 @@ fn report(
         "Checked source only. Imports, permissions and runtime registrations were not verified."
     };
     if json {
-        println!(
-            "{}",
-            json!({"version": 1, "evidence":"source", "scope":scope, "diagnostics": findings})
-        );
+        let mut report =
+            json!({"version": 1, "evidence":"source", "scope":scope, "diagnostics": findings});
+        if !compositions.is_empty() {
+            report["compositions"] = json!(compositions);
+        }
+        println!("{report}");
     } else {
+        for review in compositions {
+            println!(
+                "{}",
+                review.composition.describe(&review.name, &review.signature)
+            );
+        }
         for d in &findings {
             let span = &d.span;
             eprintln!(
