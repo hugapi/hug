@@ -45,7 +45,21 @@ def _public_strings(fn, strings):
     )
 
 
-def _runtime_signature(fn) -> inspect.Signature:
+def _description(value):
+    """Only legacy prose that cannot be a Python expression is CLI help."""
+    if len(value) > 256 or not value.isprintable():
+        return False
+    words = value.split()
+    if len(words) < 2 or not all(word.isalpha() for word in words):
+        return False
+    try:
+        ast.parse(value, mode="eval")
+    except SyntaxError:
+        return True
+    return False
+
+
+def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
     """Keep private parameters for binding while ignoring their annotations."""
     if sys.version_info >= (3, 14):
         # Preserve actual types (including local aliases) when available.
@@ -60,7 +74,14 @@ def _runtime_signature(fn) -> inspect.Signature:
         if name.startswith("_"):
             replacements[name] = inspect.Parameter.empty
         elif isinstance(param.annotation, str):
-            strings[name] = param.annotation
+            if command_help and _description(param.annotation):
+                from ._commands import Argument
+
+                replacements[name] = typing.Annotated[
+                    str, Argument(help=param.annotation)
+                ]
+            else:
+                strings[name] = param.annotation
     if isinstance(sig.return_annotation, str):
         strings["return"] = sig.return_annotation
     if strings:
@@ -442,9 +463,9 @@ def _merge(fn, sig, info):
     )
 
 
-def resolve(fn) -> tuple[inspect.Signature, dict]:
+def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     """Trusted inspection with per-field origins and inert stub alternatives."""
-    sig = _runtime_signature(fn)
+    sig = _runtime_signature(fn, command_help=command_help)
     origin = "runtime" if getattr(fn, "__signature__", None) is not None else "inline"
     annotations = {
         p.name: origin for p in sig.parameters.values() if p.annotation is not _EMPTY

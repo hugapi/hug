@@ -161,7 +161,14 @@ def selected_signature(function, path, name, review):
 
 
 def _fields(
-    signature, overrides, converters=None, records=None, *, patch=False, cli=False
+    signature,
+    overrides,
+    converters=None,
+    records=None,
+    *,
+    patch=False,
+    cli=False,
+    codec_context=None,
 ):
     empty = inspect.Parameter.empty
     for name, param in signature.parameters.items():
@@ -303,7 +310,7 @@ def _fields(
                     raise ValueError(f"{name}: email addresses require a single line")
                 choices = [str(controls[0].rows)]
                 kind = "nonempty_textarea" if kind else "textarea"
-        from .types import Mapping, OneOf, convert, wire_codec
+        from .types import Mapping, OneOf, convert, number, wire_codec
 
         if (
             converters is not None
@@ -313,7 +320,11 @@ def _fields(
 
             def parse(value, hint=annotation, key=name):
                 try:
-                    return convert(hint, value)
+                    return convert(
+                        hint,
+                        value,
+                        codec_context.get() if codec_context is not None else None,
+                    )
                 except Exception:  # noqa: BLE001 - never expose converter failures
                     from ._errors import InputError
 
@@ -323,6 +334,11 @@ def _fields(
             converters[name] = parse
             if isinstance(annotation, OneOf) and not isinstance(annotation, Mapping):
                 choices = list(annotation.values)
+            if param.default is None:
+                nullable = True
+                param = param.replace(default=empty)
+            if annotation is number and type(param.default) is int:
+                param = param.replace(default=str(param.default))
             if param.default is not empty and type(param.default) is not str:
                 raise ValueError(f"{name}: use a text default or omit it")
             annotation = str
@@ -1341,8 +1357,47 @@ def _handler(
     from ._providers import plan as provider_plan
 
     function = raw(function)
+    status_field = False
     if binding and binding.http and getattr(await_result, "legacy_http", False):
-        from .directives import Timer, request
+        from .directives import Timer, _Status, request
+
+        params = tuple(signature.parameters.values())
+        if (
+            binding.kind == "get"
+            and "{" not in binding.name
+            and len(params) == 1
+            and params[0].kind == inspect.Parameter.VAR_KEYWORD
+            and params[0].annotation is inspect.Parameter.empty
+        ):
+            # The native binder refuses every undeclared query argument.
+            signature = signature.replace(parameters=[])
+        response = signature.parameters.get("response")
+        if (
+            response
+            and response.annotation is response.empty
+            and response.default is response.empty
+        ):
+            if (
+                response.kind
+                not in (response.POSITIONAL_OR_KEYWORD, response.KEYWORD_ONLY)
+                or binding.kind not in ("get", "post")
+                or binding.output
+                or binding.responses
+                or binding.status != 200
+                or binding.provide
+                or binding.media_type
+                or signature.return_annotation is not signature.empty
+            ):
+                raise ValueError(
+                    "Return hug.Response instead of injecting response on this operation."
+                )
+            status_field = True
+            signature = signature.replace(
+                parameters=[
+                    p.replace(annotation=_Status) if p is response else p
+                    for p in signature.parameters.values()
+                ]
+            )
 
         signature = signature.replace(
             parameters=[
@@ -1436,12 +1491,24 @@ def _handler(
                 p for p in signature.parameters.values() if p.name not in providers
             ]
         )
+    from contextvars import ContextVar
+
+    codec_context = (
+        ContextVar("hug_codec_context", default=None)
+        if any(
+            getattr(p.annotation, "__hug_context__", False) is True
+            for p in signature.parameters.values()
+        )
+        else None
+    )
     handler, name, doc, fields = _adapter(
         function,
         signature,
         action,
         binding,
         await_result,
+        codec_context=codec_context,
+        status_field=status_field,
         scoped=bool(asynchronous),
         local_form=local_form,
         destinations=destinations,
@@ -1484,6 +1551,7 @@ def _handler(
         binding,
         injections,
         owner=getattr(await_result, "context_owner", None),
+        codec_context=codec_context,
     )
     if respond:
         bound = respond(bound)
@@ -1507,6 +1575,8 @@ def _adapter(
     await_result,
     *,
     scoped=False,
+    codec_context=None,
+    status_field=False,
     destinations=(),
     local_form=False,
 ):
@@ -1568,6 +1638,7 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
+        codec_context=codec_context,
     ):
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
@@ -1724,6 +1795,20 @@ def _adapter(
         def finish(value, args, named):
             public = project(value)
             return ensure(public, args, named) if ensure else public
+
+    if status_field:
+        from ._response import FileResponse, Response
+
+        finish_response = finish
+
+        def finish(value, args, named):
+            if isinstance(value, (Response, FileResponse)):
+                raise ProjectionError(
+                    "Use either response.status or a response envelope."
+                )
+            return finish_response(
+                Response(value, status=named["response"]._code), args, named
+            )
 
     # Classify only an explicit refusal from the operation. A provider,
     # converter, result projection or cleanup may fail after a write.

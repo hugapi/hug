@@ -85,6 +85,7 @@ class Registration:
     examples: str | None = None
     deprecated: bool = False
     version: int | None = None
+    command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
     )
@@ -208,6 +209,7 @@ def _register(
     stream_format="ndjson",
     requires=None,
     versions=None,
+    command_version=None,
     examples=None,
     deprecated=False,
 ):
@@ -356,6 +358,7 @@ def _register(
             ),
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
+            command_version=command_version,
             examples=examples,
             deprecated=deprecated,
         )
@@ -390,11 +393,13 @@ def cli(
     *,
     provide: Mapping[str, Callable] | None = None,
     requires: Callable | tuple[Callable, ...] | None = None,
+    version: str | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     return _register(
         "cli",
         name,
+        command_version=_word(version) if version is not None else None,
         defaults=defaults,
         output=output,
         provide=provide,

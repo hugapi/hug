@@ -302,9 +302,11 @@ class HTTP(Service):
 
 
 class Socket:
-    def __init__(self, connect_to, proto=None, *, timeout=None, interface=None):
+    def __init__(
+        self, connect_to, proto=None, *, timeout=None, interface=None, pool=None
+    ):
         if isinstance(connect_to, (str, Path, dict)):
-            if proto is not None or timeout is not None:
+            if proto is not None or timeout is not None or pool is not None:
                 raise ValueError(
                     "Hug execution sockets have a fixed protocol and timeout."
                 )
@@ -318,7 +320,29 @@ class Socket:
         timeout = 10 if timeout is None else timeout
         if proto not in ("tcp", "udp"):
             raise ValueError("Use tcp or udp.")
-        self.address, self.proto, self.timeout = connect_to, proto, timeout
+        from threading import BoundedSemaphore
+
+        if pool is not None and (type(pool) is not int or not 0 <= pool <= 256):
+            raise ValueError("Choose a socket pool size from 0 through 256.")
+        self._slots = BoundedSemaphore(pool or 1) if pool is not None else None
+        self.address, self.proto, self.timeout = (
+            connect_to,
+            proto,
+            self._timeout(timeout),
+        )
+
+    @staticmethod
+    def _timeout(seconds):
+        if type(seconds) not in (int, float) or not 0 < seconds <= 300:
+            raise ValueError(
+                "Choose a socket timeout above zero and at most 300 seconds."
+            )
+        return seconds
+
+    def settimeout(self, timeout):
+        if hasattr(self, "endpoints"):
+            raise ValueError("Hug execution sockets have a fixed timeout.")
+        self.timeout = self._timeout(timeout)
 
     def __getattr__(self, name):
         if (
@@ -353,10 +377,21 @@ class Socket:
         data = message.encode() if isinstance(message, str) else message
         if len(data) > _LIMIT:
             raise ValueError("Message exceeds 16 MiB.")
+        seconds = self.timeout if timeout is None else self._timeout(timeout)
+        if self._slots is None:
+            return self._exchange(data, seconds)
+        if not self._slots.acquire(timeout=seconds):
+            raise TimeoutError("Socket pool full. No message sent.")
+        try:
+            return self._exchange(data, seconds)
+        finally:
+            self._slots.release()
+
+    def _exchange(self, data, seconds):
         with socket.socket(
             type=socket.SOCK_STREAM if self.proto == "tcp" else socket.SOCK_DGRAM
         ) as stream:
-            stream.settimeout(self.timeout if timeout is None else timeout)
+            stream.settimeout(seconds)
             stream.connect(self.address)
             stream.sendall(data)
             if self.proto == "udp":

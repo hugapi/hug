@@ -45,6 +45,65 @@ for the command. With the optional interfaces installed, try
 `python -I -m hug._mcp demo.py`. A local decorator alone does not publish a function.
 Only run trusted applications. A managed call can perform writes.
 
+## Reuse a converter
+
+```python
+import hug
+
+@hug.type(extend=hug.types.greater_than(0), error_text="Choose a positive quantity.")
+def quantity(value):
+    return value
+
+@hug.local()
+@hug.get("/label")
+def label(name: hug.types.length(1, 20), count: quantity):
+    return [name] * min(count, 5)
+
+assert label("Box", "2") == ["Box", "Box"]
+assert "count" in label("Box", "0")["errors"]
+```
+
+`length` and `in_range` include the lower bound and exclude the upper bound.
+`less_than`, `greater_than`, `shorter_than` and `longer_than` are strict.
+`cut_off(n)` keeps the first n characters. `Multiple[int]()` lifts a single
+input into a list. Use `DelimitedList[int](",")` to split one string.
+`InlineDictionary[str, int]()` parses `x:1|y:2`. These helpers allow up to
+4,096 entries. `multi` tries conversions in order on ordinary input errors.
+Unexpected exceptions propagate. `json` accepts JSON text or comma-split
+fragments and enforces the same byte, depth and duplicate-key checks as the
+body decoder. Parsed Python objects passed directly are trusted inputs.
+
+Use `hug.types.accept(converter)` for an existing callable. With
+`accept_context=True`, declare a parameter named `context`. Converters on
+the same operation share its invocation context. Keep application exceptions
+private and use `error_text=` for public validation messages.
+
+## Port a module
+
+`@hug.startup()` runs synchronous or asynchronous initializers in declaration
+order at each module worker startup. A callback can take `api` or no arguments.
+Use `@hug.lifespan` to release resources after serving. Reuse a test client
+to keep a single lifespan across several calls.
+
+`@hug.cli(version="2.3")` enables `command --version` and permits plain
+multiword help text where an annotation cannot be a Python expression.
+Prefer `Annotated[str, hug.Argument(help="The name")]` for new commands.
+A bare `list = None` command parameter takes repeated text options.
+`@hug.extend_api(sub_command="child")` groups included commands under
+`child`, keeping HTTP paths independent.
+
+In legacy HTTP, a fixed GET with only untyped `**kwargs` accepts no query
+fields. Declare any inputs explicitly. A plain GET or POST with an untyped
+result may assign a standard error status such as `response.status = "400 Bad Request"`
+on the implicit `response` parameter. Use `hug.Response` for headers, redirects,
+typed results, providers or combined formats. The helpers `hug.redirect.permanent`,
+`found`, `see_other` and `temporary` send 301, 302, 303 and 307 respectively.
+
+`output=hug.output_format.html` serves trusted HTML strings without escaping.
+The PNG formatter also accepts an unannotated handler returning a loaded
+Pillow Image in RGB, RGBA or L mode up to four megapixels. It encodes the
+pixels without copying image metadata. Downloads are capped at 16 MiB.
+
 ## Choose authority once
 
 ```python
@@ -295,7 +354,7 @@ The case baseline in `tools/hug2/cases.json` records exact observed outcomes.
 full report intentionally returns 1 while differences remain. The inventory
 counts 74 archived example files, 56 Python files and public candidates from
 29 framework modules. Decorators and imports are syntax evidence. Dynamic
-exports and wildcard imports need runtime review. The 23 example probes
+exports and wildcard imports need runtime review. The 39 example probes
 use the archived source unchanged. The remaining Python files include support
 modules and examples without an independent probe.
 
@@ -304,13 +363,31 @@ modules and examples without an independent probe.
 | Local binding, options, CLI object, PNG, static file, movie bytes | These probes match, including local lifecycle and mapped validation errors. The original hug.test.cli call uses CliRunner on the registered group. Byte equality does not establish range or streaming behavior. |
 | Write once, versions, upload, CORS middleware, 404, sink, multiple files | Selected status, body and headers match in compatibility mode. Write once makes two fixture calls. |
 | Hello world, Unicode, JSON POST, birthday tests and three quick-start files | Match. The quick-start fixtures freeze the timer and check local calls plus available HTTP routes. The archived tests import Falcon status strings. |
+| CLI, repeated options, nested CLI, startup, HTML, 400, redirect, quick server and Pillow | Selected outputs match. The image probe compares bytes and the redirect checks Location. Nested command execution has a separate installed test. |
 | Happy birthday | Both selected responses match. Default Hug 3 clients receive an error list. |
 | Authentication | Basic success, missing, invalid and malformed credentials, and missing and invalid API keys and tokens match. The separate login operation requires migration. |
 | Per-route wildcard CORS | The public GET matches with and without an Origin header. Use exact origins with CORSMiddleware for other policies. |
 | SQLAlchemy | The greeting, protected denial, nested schema output and six committed rows in a fresh session match. Both user creation routes require migration. |
 | Marshmallow | The archived date addition matches with legacy HTTP enabled. Default HTTP projection requires an aware datetime or explicit ISO text. |
 
-27 of 29 observations match, including four local probes. The extra login
+44 of 47 observations match, including four local probes and a converter
+comparison. The archived type suite counts as a single differing observation.
+Hug 2 passes all 37 tests and Hug 3 passes 29. Eight tests cover the following gaps.
+
+* An inline dictionary with a third type argument is rejected instead of silently discarding it.
+* The old mutable `Schema` with `force=True` is unavailable. Use typed records or an explicit schema.
+* Process-wide Marshmallow context hooks are unsupported. Keep context local to an operation.
+* Three tests expect raw exception text, aggregated converter failures or repeated registrations of one route. Use explicit error messages and unique paths.
+* Two tests expect HTTP `args=` and `raise_on_invalid=`. Use annotations and handle validation responses.
+
+The remaining 17 Python files include 13 package, helper or setup modules.
+MongoDB, Matplotlib, the external HTTPS middleware and the TinyDB auth example
+still need standalone probes. The SMTP probe uses an in-memory outbox and
+compares the recipient and message after cleanup. The socket example uses
+a fixed datagram and UTC clock conversion. It checks the destination, payload,
+timeout and send count. Neither fixture contacts a live service.
+
+The extra login
 and user creation probes intentionally record differences. The old invalid
 login returns 200 and the unauthenticated creation requests return 401.
 The compatibility client refuses these public password inputs with 501.

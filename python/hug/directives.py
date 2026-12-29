@@ -61,3 +61,37 @@ class Timer:
 
     def __str__(self):
         return str(float(self))
+
+
+@directive()
+class _Status:
+    """Compatibility for an implicit response.status on plain JSON handlers."""
+
+    __slots__ = ("_code",)
+
+    def __init__(self):
+        self._code = 200
+
+    @property
+    def status(self):
+        from http import HTTPStatus
+
+        return f"{self._code} {HTTPStatus(self._code).phrase}"
+
+    @status.setter
+    def status(self, value):
+        from http import HTTPStatus
+
+        if type(value) is str:
+            code = HTTPStatus(int(value.split(" ", 1)[0]))
+            if value != f"{code.value} {code.phrase}":
+                raise ValueError("Expected a standard HTTP status.")
+        elif type(value) in (int, HTTPStatus):
+            code = HTTPStatus(value)
+        else:
+            raise TypeError("Use a standard HTTP status.")
+        if code != 200 and code < 400:
+            raise ValueError(
+                "Return a Response for successful status changes or redirects."
+            )
+        self._code = code.value

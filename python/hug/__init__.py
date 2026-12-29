@@ -50,7 +50,7 @@ from ._invariants import (
     required_if,
     requires_positive,
 )
-from ._lifespan import lifespan
+from ._lifespan import lifespan, startup
 from ._local import call, context_factory, delete_context, local
 from ._pages import HTML as html
 from ._postconditions import ensure
@@ -84,6 +84,10 @@ from .directives import directive
 from .types import create as type
 
 redirect.to = redirect_to
+redirect.permanent = lambda location: redirect_to(location, 301)
+redirect.found = lambda location: redirect_to(location, 302)
+redirect.see_other = lambda location: redirect_to(location, 303)
+redirect.temporary = lambda location: redirect_to(location, 307)
 
 __all__ = [
     "API",
@@ -159,6 +163,7 @@ __all__ = [
     "row",
     "sink",
     "site",
+    "startup",
     "static",
     "stream",
     "table",

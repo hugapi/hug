@@ -20,6 +20,191 @@ import hug
 
 
 class Managed(unittest.TestCase):
+    def test_startup_and_legacy_commands(self):
+        mod = ModuleType("legacy_callbacks")
+        parent = ModuleType("command_parent")
+        with patch.dict(sys.modules, {mod.__name__: mod, parent.__name__: parent}):
+            exec(  # noqa: S102 - test module
+                """import hug
+events=[]
+@hug.startup()
+def initialize(api):
+    events.append(api.name)
+@hug.startup()
+async def ready():
+    events.append("ready")
+@hug.get("/count")
+def count():
+    return len(events)
+""",
+                vars(mod),
+            )
+            self.assertEqual(mod.events, [])
+            with hug.TestClient(mod) as client:
+                for _ in range(2):
+                    self.assertEqual(client.get("/count").json(), 2)
+            self.assertEqual(mod.events, ["legacy_callbacks", "ready"])
+            commands = ModuleType("nested_commands")
+            with patch.dict(sys.modules, {commands.__name__: commands}):
+                exec(  # noqa: S102 - test module
+                    """import hug
+@hug.cli(version="2.3")
+def say(name:"The name", n:hug.types.number):
+    return name*n
+@hug.cli()
+def total(values:list=None):
+    return sum(map(int, values))
+""",
+                    vars(commands),
+                )
+                exec(  # noqa: S102 - test module
+                    """import hug,nested_commands
+@hug.extend_api(sub_command="child")
+def include():
+    return (nested_commands,)
+""",
+                    vars(parent),
+                )
+                runner = hug.CliRunner(parent)
+                self.assertEqual(
+                    runner.invoke(["child", "say", "--version"]).stdout.strip(),
+                    "child say 2.3",
+                )
+                self.assertIn(
+                    "The name", runner.invoke(["child", "say", "--help"]).stdout
+                )
+                self.assertEqual(
+                    runner.invoke(["child", "say", "Hi", "2"]).stdout.strip(), "HiHi"
+                )
+                self.assertEqual(hug.test.cli(commands.total, values=["3", "4"]), 7)
+                self.assertNotEqual(runner.invoke(["say", "Hi", "2"]).exit_code, 0)
+
+    def test_legacy_fixed_get_and_status(self):
+        app = hug.Group()
+        seen = []
+
+        @app.get("/html", output=hug.output_format.html)
+        def page(**kwargs):
+            seen.append(kwargs)
+            return "<p>OK</p>"
+
+        @app.get("/check")
+        def check(value: int, response):
+            seen.append(value)
+            if value < 0:
+                response.status = "400 Bad Request"
+            if value == 0:
+                response.status = "200 OK\r\nX: invalid"
+
+        with hug.test.Client(app) as c:
+            self.assertEqual(c.get("/html").data, "<p>OK</p>")
+            self.assertEqual(c.get("/html", extra="bad").status_code, 400)
+            self.assertEqual(c.get("/check", value=1, response="bad").status_code, 400)
+            self.assertEqual(c.get("/check", value=1).status_code, 200)
+            self.assertEqual(c.get("/check", value=-1).status_code, 400)
+            self.assertEqual(c.get("/check", value=0).status_code, 500)
+        self.assertEqual(seen, [{}, 1, -1, 0])
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "optional Pillow")
+    def test_png_pixels_only(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        app = hug.Group()
+
+        @app.get("/pixels", output=hug.output_format.png_image)
+        def pixels():
+            image = Image.new("RGB", (3, 2), "blue")
+            image.info["icc_profile"] = b"private"
+            return image
+
+        @app.get("/wrong", output=hug.output_format.png_image)
+        def wrong():
+            return Image.new("CMYK", (1, 1))
+
+        with hug.TestClient(app) as c:
+            with Image.open(BytesIO(c.get("/pixels").content)) as image:
+                self.assertEqual(image.getpixel((1, 1)), (0, 0, 255))
+                self.assertNotIn("icc_profile", image.info)
+            self.assertEqual(c.get("/wrong").status_code, 500)
+
+    def test_compatibility_types(self):
+        types = hug.types
+        self.assertEqual(types.Multiple[int]()(["1", "2"]), [1, 2])
+        self.assertEqual(types.multi(types.json, types.smart_boolean)("t"), True)
+        self.assertEqual(types.json(['["a"', '"b"]']), ["a", "b"])
+        for bad in ('{"b":1,"b":2}', "NaN", "[" * 65 + "]" * 65):
+            with self.assertRaises(ValueError):
+                types.json(bad)
+        with self.assertRaisesRegex(ValueError, "key type"):
+            types.InlineDictionary[int, int, int]()("1:2")
+        with self.assertRaisesRegex(ValueError, "4096"):
+            types.comma_separated_list("," * 4096)
+        self.assertEqual(types.accept(int)("1"), 1)
+        self.assertEqual(types.length(2, 3)(42), "42")
+        for rule in (
+            types.less_than,
+            types.greater_than,
+            types.shorter_than,
+            types.longer_than,
+        ):
+            with self.assertRaises(ValueError):
+                rule(1)("1")
+        app = hug.Group()
+
+        @app.get("/tag")
+        @hug.local()
+        def tag(value: types.cut_off(3), count: types.greater_than(0)):
+            return value * count
+
+        self.assertEqual(tag("long", "2"), "lonlon")
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/tag", params={"value": "long", "count": "2"}).json(),
+                "lonlon",
+            )
+            self.assertEqual(
+                client.get("/tag", params={"value": "long", "count": "0"}).status_code,
+                400,
+            )
+
+    def test_codec_context(self):
+        module = ModuleType("converter_context")
+        with patch.dict(sys.modules, {module.__name__: module}):
+            exec(  # noqa: S102 - test module
+                """import hug
+events=[]
+@hug.context_factory()
+def start():
+    events.append("start")
+    return {"n":len(events)}
+@hug.delete_context()
+def end(context):
+    events.append(("end",context["n"]))
+@hug.type(extend=hug.types.number,accept_context=True,error_text="Invalid quantity.")
+def offset(value,context):
+    if value<0:raise ValueError("private")
+    return value+context["n"]
+@hug.get("/quantity")
+@hug.local()
+def quantity(value:offset):
+    return value
+""",
+                vars(module),
+            )
+            self.assertEqual(module.offset("4", {"n": 8}), 12)
+            self.assertEqual(module.quantity("1"), 2)
+            with hug.test.Client(module) as client:
+                self.assertEqual(client.get("/quantity", value="1").data, 4)
+                failure = client.get("/quantity", value="-1")
+                self.assertEqual(failure.status_code, 400)
+                self.assertNotIn("private", str(failure.data))
+            self.assertEqual(
+                module.events,
+                ["start", ("end", 1), "start", ("end", 3), "start", ("end", 5)],
+            )
+
     def test_old_command_spelling(self):
         api = hug.API("shop")
 
@@ -863,6 +1048,30 @@ def other(request):return request.path
                 self.assertNotEqual(
                     client.get("/existing").content, b'{"missing": true}'
                 )
+
+    def test_socket_admission(self):
+        with socket.socket(type=socket.SOCK_DGRAM) as server:
+            server.bind(("127.0.0.1", 0))
+            server.settimeout(3)
+            peer = hug.use.Socket(server.getsockname(), "udp", pool=1)
+            with self.assertRaises(ValueError):
+                peer.settimeout(float("inf"))
+            peer.settimeout(3)
+            results = []
+            worker = threading.Thread(
+                target=lambda: results.append(peer.request("first").data.read())
+            )
+            worker.start()
+            body, address = server.recvfrom(512)
+            self.assertEqual(body, b"first")
+            with self.assertRaisesRegex(TimeoutError, "No message sent"):
+                peer.request("second", timeout=0.01)
+            server.sendto(b"reply", address)
+            worker.join(4)
+            self.assertEqual(results, [b"reply"])
+            server.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                server.recvfrom(512)
 
     def test_socket(self):
         with socket.socket() as listener:

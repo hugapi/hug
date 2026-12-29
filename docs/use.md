@@ -107,6 +107,20 @@ region = "us-west-2"
 functions = {get_product = "get_product", reserve = "reserve"}
 ```
 
+## Raw sockets
+
+For a raw TCP or UDP endpoint, use
+`hug.use.Socket((host, port), proto="udp", pool=4, timeout=5)`.
+Read bytes with `client.request(message).data.read()`. This contract has no
+HTTP status, typed method discovery or automatic retry. An explicit pool
+bounds simultaneous exchanges, with zero selecting one slot and a maximum
+of 256. Each exchange opens and closes its own socket. Waiting for a slot
+can time out before sending. Once transmission begins, a timeout leaves
+the outcome unknown. The timeout applies separately to admission and socket
+operations and must be positive and at most 300 seconds. Use
+`client.settimeout(seconds)` to change it. Path-based execution sockets
+retain their fixed protocol and reject pool and timeout options.
+
 ## Contracts and failures
 
 * Select clients directly with `hug.use.Local(api.routes)`,

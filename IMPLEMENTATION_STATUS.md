@@ -7,7 +7,8 @@ HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static
 negative calls, drift refusal before submission, no write replay and
 documented transport costs. Multi-model contracts, complete version parity
-and all legacy examples remain open. The work leaves the beta unchanged.
+and full legacy coverage remain open. The differential suite runs 39 unchanged
+example files and the archived type tests. The work leaves the beta unchanged.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
 

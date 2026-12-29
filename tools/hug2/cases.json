@@ -61,6 +61,386 @@
     ],
     "match": true
   },
+  "type_suite": {
+    "oracle": [
+      [
+        "test_type",
+        "passed"
+      ],
+      [
+        "test_number",
+        "passed"
+      ],
+      [
+        "test_range",
+        "passed"
+      ],
+      [
+        "test_less_than",
+        "passed"
+      ],
+      [
+        "test_greater_than",
+        "passed"
+      ],
+      [
+        "test_multiple",
+        "passed"
+      ],
+      [
+        "test_delimited_list",
+        "passed"
+      ],
+      [
+        "test_comma_separated_list",
+        "passed"
+      ],
+      [
+        "test_float_number",
+        "passed"
+      ],
+      [
+        "test_decimal",
+        "passed"
+      ],
+      [
+        "test_boolean",
+        "passed"
+      ],
+      [
+        "test_mapping",
+        "passed"
+      ],
+      [
+        "test_smart_boolean",
+        "passed"
+      ],
+      [
+        "test_text",
+        "passed"
+      ],
+      [
+        "test_uuid",
+        "passed"
+      ],
+      [
+        "test_length",
+        "passed"
+      ],
+      [
+        "test_shorter_than",
+        "passed"
+      ],
+      [
+        "test_longer_than",
+        "passed"
+      ],
+      [
+        "test_cut_off",
+        "passed"
+      ],
+      [
+        "test_inline_dictionary",
+        "passed"
+      ],
+      [
+        "test_one_of",
+        "passed"
+      ],
+      [
+        "test_accept",
+        "passed"
+      ],
+      [
+        "test_accept_custom_exception_text",
+        "passed"
+      ],
+      [
+        "test_accept_custom_exception_handlers",
+        "passed"
+      ],
+      [
+        "test_json",
+        "passed"
+      ],
+      [
+        "test_multi",
+        "passed"
+      ],
+      [
+        "test_chain",
+        "passed"
+      ],
+      [
+        "test_nullable",
+        "passed"
+      ],
+      [
+        "test_schema_type",
+        "passed"
+      ],
+      [
+        "test_marshmallow_schema",
+        "passed"
+      ],
+      [
+        "test_create_type",
+        "passed"
+      ],
+      [
+        "test_marshmallow_custom_context",
+        "passed"
+      ],
+      [
+        "test_extending_types_with_context_with_no_error_messages",
+        "passed"
+      ],
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "passed"
+      ],
+      [
+        "test_extending_types_with_exception_in_function",
+        "passed"
+      ],
+      [
+        "test_validate_route_args_positive_case",
+        "passed"
+      ],
+      [
+        "test_validate_route_args_negative_case",
+        "passed"
+      ]
+    ],
+    "candidate": [
+      [
+        "test_type",
+        "passed"
+      ],
+      [
+        "test_number",
+        "passed"
+      ],
+      [
+        "test_range",
+        "passed"
+      ],
+      [
+        "test_less_than",
+        "passed"
+      ],
+      [
+        "test_greater_than",
+        "passed"
+      ],
+      [
+        "test_multiple",
+        "passed"
+      ],
+      [
+        "test_delimited_list",
+        "passed"
+      ],
+      [
+        "test_comma_separated_list",
+        "passed"
+      ],
+      [
+        "test_float_number",
+        "passed"
+      ],
+      [
+        "test_decimal",
+        "passed"
+      ],
+      [
+        "test_boolean",
+        "passed"
+      ],
+      [
+        "test_mapping",
+        "passed"
+      ],
+      [
+        "test_smart_boolean",
+        "passed"
+      ],
+      [
+        "test_text",
+        "passed"
+      ],
+      [
+        "test_uuid",
+        "passed"
+      ],
+      [
+        "test_length",
+        "passed"
+      ],
+      [
+        "test_shorter_than",
+        "passed"
+      ],
+      [
+        "test_longer_than",
+        "passed"
+      ],
+      [
+        "test_cut_off",
+        "passed"
+      ],
+      [
+        "test_inline_dictionary",
+        "failed"
+      ],
+      [
+        "test_one_of",
+        "passed"
+      ],
+      [
+        "test_accept",
+        "passed"
+      ],
+      [
+        "test_accept_custom_exception_text",
+        "passed"
+      ],
+      [
+        "test_accept_custom_exception_handlers",
+        "passed"
+      ],
+      [
+        "test_json",
+        "passed"
+      ],
+      [
+        "test_multi",
+        "passed"
+      ],
+      [
+        "test_chain",
+        "passed"
+      ],
+      [
+        "test_nullable",
+        "passed"
+      ],
+      [
+        "test_schema_type",
+        "failed"
+      ],
+      [
+        "test_marshmallow_schema",
+        "passed"
+      ],
+      [
+        "test_create_type",
+        "passed"
+      ],
+      [
+        "test_marshmallow_custom_context",
+        "failed"
+      ],
+      [
+        "test_extending_types_with_context_with_no_error_messages",
+        "failed"
+      ],
+      [
+        "test_extending_types_with_context_with_error_messages",
+        "failed"
+      ],
+      [
+        "test_extending_types_with_exception_in_function",
+        "failed"
+      ],
+      [
+        "test_validate_route_args_positive_case",
+        "failed"
+      ],
+      [
+        "test_validate_route_args_negative_case",
+        "failed"
+      ]
+    ],
+    "match": false
+  },
+  "codecs": {
+    "oracle": [
+      [
+        1,
+        2
+      ],
+      [
+        "a",
+        "b"
+      ],
+      true,
+      1,
+      "abc",
+      "42",
+      [
+        "ValueError",
+        "'hi' is longer then the allowed limit of 2"
+      ],
+      [
+        "ValueError",
+        "'2' must be less than 2"
+      ],
+      [
+        "ValueError",
+        "'1' must be greater than 1"
+      ],
+      [
+        "ValueError",
+        "'a' must be longer than 1"
+      ],
+      [
+        "ValueError",
+        "'b' is longer then the allowed limit of 1"
+      ],
+      {
+        "x": 3
+      }
+    ],
+    "candidate": [
+      [
+        1,
+        2
+      ],
+      [
+        "a",
+        "b"
+      ],
+      true,
+      1,
+      "abc",
+      "42",
+      [
+        "ValueError",
+        "'hi' is longer then the allowed limit of 2"
+      ],
+      [
+        "ValueError",
+        "'2' must be less than 2"
+      ],
+      [
+        "ValueError",
+        "'1' must be greater than 1"
+      ],
+      [
+        "ValueError",
+        "'a' must be longer than 1"
+      ],
+      [
+        "ValueError",
+        "'b' is longer then the allowed limit of 1"
+      ],
+      {
+        "x": 3
+      }
+    ],
+    "match": true
+  },
   "local_lifecycle": {
     "oracle": [
       "4",
@@ -160,6 +540,414 @@
       "n",
       "n",
       1
+    ],
+    "match": true
+  },
+  "smtp_envelope_example": {
+    "oracle": [
+      [
+        200,
+        null,
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        [
+          "host",
+          "127.0.0.1"
+        ],
+        [
+          "send",
+          {
+            "from_addr": [
+              "me@example.com",
+              "From me"
+            ],
+            "to_addr": [
+              "world@example.com",
+              "To World"
+            ],
+            "subject": "Hello",
+            "text_body": "World!"
+          }
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        null,
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        [
+          "host",
+          "127.0.0.1"
+        ],
+        [
+          "send",
+          {
+            "from_addr": [
+              "me@example.com",
+              "From me"
+            ],
+            "to_addr": [
+              "world@example.com",
+              "To World"
+            ],
+            "subject": "Hello",
+            "text_body": "World!"
+          }
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "use_socket": {
+    "oracle": [
+      [
+        200,
+        "Thu Jan  1 00:00:00 1970",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        [
+          [
+            "127.0.0.1",
+            123
+          ],
+          1,
+          "1b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          5.0
+        ]
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Thu Jan  1 00:00:00 1970",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        [
+          [
+            "127.0.0.1",
+            123
+          ],
+          1,
+          "1b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          5.0
+        ]
+      ]
+    ],
+    "match": true
+  },
+  "docker_nginx/api/__main__": {
+    "oracle": [
+      [
+        200,
+        "<h1>hello world</h1>",
+        {
+          "content-type": "text/html; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        {
+          "res": 3
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        {
+          "res": 2
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "<h1>hello world</h1>",
+        {
+          "content-type": "text/html; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        {
+          "res": 3
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ],
+      [
+        200,
+        {
+          "res": 2
+        },
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "multiple_files/part_1": {
+    "oracle": [
+      [
+        200,
+        "part1",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "part1",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "multiple_files/part_2": {
+    "oracle": [
+      [
+        200,
+        "Part 2",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Part 2",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "import_example/import_example_server": {
+    "oracle": [
+      [
+        200,
+        "hi",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "hi",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "quick_server": {
+    "oracle": [
+      [
+        200,
+        "Serving!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "Serving!",
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "pil_example/pill": {
+    "oracle": [
+      [
+        200,
+        {
+          "bytes": 519,
+          "sha256": "191b01046a468fc62a0bbbc13b8ab04b7d9e813a822b6b9beaca99b9b890c514"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        {
+          "bytes": 519,
+          "sha256": "191b01046a468fc62a0bbbc13b8ab04b7d9e813a822b6b9beaca99b9b890c514"
+        },
+        {
+          "content-type": "image/png"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "html_serve": {
+    "oracle": [
+      [
+        200,
+        "<html>\n    <body>\n        <h1>\n            Header\n        </h1>\n        <p>\n            Contents\n        </p>\n    </body>\n</html>\n",
+        {
+          "content-type": "text/html; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        "<html>\n    <body>\n        <h1>\n            Header\n        </h1>\n        <p>\n            Contents\n        </p>\n    </body>\n</html>\n",
+        {
+          "content-type": "text/html; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "on_startup": {
+    "oracle": [
+      [
+        200,
+        [
+          "It's working",
+          "Even subsequent calls"
+        ],
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        200,
+        [
+          "It's working",
+          "Even subsequent calls"
+        ],
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "return_400": {
+    "oracle": [
+      [
+        400,
+        null,
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        400,
+        null,
+        {
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "redirects": {
+    "oracle": [
+      [
+        302,
+        {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "content-type": "application/json; charset=utf-8",
+          "location": "/sum_two_numbers?number_1=3&number_2=3"
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        302,
+        {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "location": "/sum_two_numbers?number_1=3&number_2=3",
+          "content-type": "application/json; charset=utf-8"
+        }
+      ]
+    ],
+    "match": true
+  },
+  "cli": {
+    "oracle": [
+      "Happy 1 Birthday HUG!\n"
+    ],
+    "candidate": [
+      "Happy 1 Birthday HUG!\n"
+    ],
+    "match": true
+  },
+  "cli_multiple": {
+    "oracle": [
+      3
+    ],
+    "candidate": [
+      3
+    ],
+    "match": true
+  },
+  "multi_file_cli/api": {
+    "oracle": [
+      "Hello"
+    ],
+    "candidate": [
+      "Hello"
+    ],
+    "match": true
+  },
+  "multi_file_cli/sub_api": {
+    "oracle": [
+      "Hello world"
+    ],
+    "candidate": [
+      "Hello world"
     ],
     "match": true
   },

@@ -20,6 +20,22 @@ ADDITIONAL = {
     "sqlalchemy_create": "sqlalchemy_example/demo/app",
 }
 CASES = {
+    "smtp_envelope_example": [("/hello", {})],
+    "use_socket": [("/get_time", {})],
+    "docker_nginx/api/__main__": [("/", {}), ("/add", {"num": "2"}), ("/add", {})],
+    "multiple_files/part_1": [("/part1", {})],
+    "multiple_files/part_2": [("/part2", {})],
+    "import_example/import_example_server": [("/hello", {})],
+    "quick_server": [("/quick", {})],
+    "pil_example/pill": [("/image.png", {})],
+    "html_serve": [("/get/document", {})],
+    "on_startup": [("/test", {})],
+    "return_400": [("/only_positive", {"positive": -1})],
+    "redirects": [("/redirect_set_variables", {"body": {"number": 3}})],
+    "cli": [],
+    "cli_multiple": [],
+    "multi_file_cli/api": [],
+    "multi_file_cli/sub_api": [],
     "authentication_login": [
         ("/token_generation", {"body": {"username": "sample", "password": "invalid"}})
     ],
@@ -115,6 +131,61 @@ def probe(key, old):
                 if not n.startswith("_") and inspect.isfunction(f)
             ),
         }
+    if key == "type_suite":
+        import pytest
+
+        class Observations:
+            def __init__(self):
+                self.tests = []
+
+            def pytest_runtest_logreport(self, report):
+                if report.when == "call":
+                    self.tests.append([report.nodeid.split("::")[-1], report.outcome])
+                elif report.failed:
+                    raise RuntimeError("Archived fixture failed")
+
+        test = Path("test_types.py")
+        test.write_bytes(Path("tests/test_types.py").read_bytes())
+        results = Observations()
+        os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+        status = pytest.main(
+            [
+                "-o",
+                "addopts=",
+                "--import-mode=importlib",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "--tb=no",
+                str(test),
+            ],
+            plugins=[results],
+        )
+        if status not in (0, 1) or len(results.tests) != 37:
+            raise RuntimeError("Incomplete archived type suite")
+        return results.tests
+    if key == "codecs":
+        types = hug.types
+        results = []
+        for cast, value in [
+            (types.Multiple[int](), ["1", "2"]),
+            (types.json, ['["a"', '"b"]']),
+            (types.multi(types.json, types.smart_boolean), "t"),
+            (types.accept(int), "1"),
+            (types.cut_off(3), "abcd"),
+            (types.length(2, 3), 42),
+            (types.length(1, 2), "hi"),
+            (types.less_than(2), 2),
+            (types.greater_than(1), "1"),
+            (types.longer_than(1), "a"),
+            (types.shorter_than(1), "b"),
+            (types.InlineDictionary[str, int](), "x:3"),
+        ]:
+            try:
+                results.append(cast(value))
+            except ValueError as exc:
+                results.append(["ValueError", str(exc)])
+        return results
     if key == "local_lifecycle":
         events = []
 
@@ -225,9 +296,40 @@ def probe(key, old):
     sys.path.insert(
         0, str(path.parent.parent if source.endswith("demo/app") else path.parent)
     )
-    module = importlib.import_module(
-        "demo.app" if source.endswith("demo/app") else path.stem
-    )
+    effects = []
+    if key == "smtp_envelope_example":
+
+        class Outbox:
+            def __init__(self, host):
+                effects.append(["host", host])
+
+            def send(self, envelope):
+                effects.append(["send", envelope])
+
+        sys.modules["envelopes"] = SimpleNamespace(SMTP=Outbox, Envelope=dict)
+    if key == "use_socket":
+        import socket
+        import struct
+        import time
+        from unittest.mock import MagicMock
+
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+        datagram = MagicMock()
+        datagram.__enter__.return_value = datagram
+        reply = struct.pack("!12I", *[0] * 10, 2208988800, 0)
+        datagram.recvfrom.return_value = (reply, ("127.0.0.1", 123))
+        datagram.recv.return_value = reply
+        # Substitute only the OS socket constructor in the destination adapter.
+        transport = MagicMock(wraps=socket)
+        transport.socket.return_value = datagram
+        hug.use.socket = transport
+
+    if source.endswith("demo/app") or path.stem == "__main__":
+        sys.path.insert(0, str(path.parent.parent))
+        module = importlib.import_module(f"{path.parent.name}.{path.stem}")
+    else:
+        module = importlib.import_module(path.stem)
     if key == "test_happy_birthday":
         module.tests_happy_birthday()
         module.tests_season_greetings()
@@ -245,6 +347,14 @@ def probe(key, old):
         CASES[key][1][1]["headers"]["Authorization"] = (
             "Basic " + base64.b64encode(sample.encode()).decode()
         )
+    if key == "cli":
+        return [hug.test.cli(module.cli, "HUG", 1)]
+    if key == "cli_multiple":
+        return [hug.test.cli(module.add, numbers=["1", "2"])]
+    if key == "multi_file_cli/api":
+        return [hug.test.cli(module.echo, "Hello")]
+    if key == "multi_file_cli/sub_api":
+        return [hug.test.cli(module.hello)]
     if key == "cli_object":
         return hug.test.cli(module.GIT.push)
     results = []
@@ -263,7 +373,7 @@ def probe(key, old):
         for path, kwargs in CASES[key]:
             method = "post" if "body" in kwargs else "get"
             r = getattr(hug.test, method)(module, path, **kwargs)
-            body = r.data
+            body = getattr(r, "data", b"") if key == "redirects" else r.data
             if isinstance(body, bytes):
                 body = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
             results.append(
@@ -283,6 +393,18 @@ def probe(key, old):
                     },
                 ]
             )
+        if key == "use_socket":
+            sent = datagram.send if old else datagram.sendall
+            effects.append(
+                [
+                    datagram.connect.call_args.args[0],
+                    sent.call_count,
+                    sent.call_args.args[0].hex(),
+                    datagram.settimeout.call_args.args[0],
+                ]
+            )
+        if effects:
+            results.append(effects)
         if key == "write_once":
             results.append(get.call_count)
         if source == "sqlalchemy_example/demo/app":
@@ -429,6 +551,8 @@ def main():
             "exports",
             "local",
             "local_options",
+            "type_suite",
+            "codecs",
             "local_lifecycle",
             "local_invalid",
             *CASES,

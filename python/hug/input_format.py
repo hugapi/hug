@@ -74,7 +74,7 @@ def _legacy_body(value, *, context=None):
 _legacy_body.__hug_codec__ = True
 
 
-def _document(content):
+def _parse_document(content):
     import json
 
     def unique(pairs):
@@ -105,6 +105,18 @@ def _document(content):
     try:
         document = json.loads(content.decode(), object_pairs_hook=unique)
         value = json.dumps(document, allow_nan=False, ensure_ascii=False)
+        if len(value.encode()) > 65536:
+            raise ValueError("Decoded body exceeds 64 KiB.")
+        return document, value
+    except RecursionError:
+        raise ValueError("JSON nesting exceeds decoder limits.") from None
+
+
+def _document(content):
+    import json
+
+    _, value = _parse_document(content)
+    try:
         encoded = json.dumps({"body": "json:" + value}, ensure_ascii=False).encode()
     except RecursionError:
         raise ValueError("JSON nesting exceeds decoder limits.") from None

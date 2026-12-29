@@ -64,7 +64,7 @@ class Object:
 object_routes = Object()
 
 
-def extend_api(*, prefix=""):
+def extend_api(*, prefix="", sub_command=None):
     from dataclasses import replace
 
     from ._registry import _prefix
@@ -83,6 +83,13 @@ def extend_api(*, prefix=""):
             raise ValueError(
                 "Mount a Group to preserve application resources and middleware."
             )
+        entries = [entry for m in modules for entry in bindings(m)]
+        if sub_command is not None:
+            child = Group(name=sub_command, docs=False)
+            commands = [entry for entry in entries if entry.kind == "cli"]
+            if not commands:
+                raise ValueError("sub_command requires at least one CLI command.")
+            child._add(commands)
         _extend(
             namespace,
             [
@@ -95,7 +102,9 @@ def extend_api(*, prefix=""):
                 else entry
                 for m in modules
                 for entry in bindings(m)
-            ],
+                if sub_command is None or entry.kind != "cli"
+            ]
+            + (list(bindings(child)) if sub_command is not None else []),
         )
         return fn
 

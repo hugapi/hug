@@ -141,3 +141,48 @@ def resources(hooks, bridge):
         if not stop.done():
             stop.set_result(None)
         task.result()
+
+
+def startup():
+    """Run a module initializer during each worker lifespan."""
+    namespace = sys._getframe(1).f_globals
+
+    def declare(fn):
+        from ._compat import API
+        from ._local import _supply
+
+        if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
+            raise TypeError("Use @hug.lifespan for a generator.")
+        params = inspect.signature(fn).parameters
+        if any(
+            p.name != "api"
+            and p.default is p.empty
+            and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)
+            for p in params.values()
+        ):
+            raise TypeError("A startup callback accepts api or no arguments.")
+
+        def initialize():
+            return (
+                {"api": API(namespace["__name__"])}
+                if "api" in params
+                or any(p.kind == p.VAR_KEYWORD for p in params.values())
+                else {}
+            )
+
+        if inspect.iscoroutinefunction(fn):
+
+            async def hook():
+                await fn(**initialize())
+                yield
+        else:
+
+            def hook():
+                _supply(fn, initialize())
+                yield
+
+        register(hook, namespace)
+        namespace.setdefault("__hug_module_hooks__", []).append(hook)
+        return fn
+
+    return declare

@@ -104,6 +104,13 @@ def application(app):
 
 def _legacy_http(status, fields, body):
     """Format the public wire representation after projection and validation."""
+    if (
+        status in (301, 302, 303, 307, 308)
+        and not body
+        and "location" in fields
+        and "content-type" not in fields
+    ):
+        fields["content-type"] = "application/json; charset=utf-8"
     if fields.get("content-type") != "application/json":
         return body
     fields.replace_header("content-type", "application/json; charset=utf-8")

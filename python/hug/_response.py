@@ -391,6 +391,15 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
     )
 
     formatter = getattr(binding, "output", None) if not command else None
+    if formatter and dynamic and include is None:
+        from .output_format import _pixels, png_image
+
+        if formatter is png_image:
+            ordinary = project
+
+            def project(value):
+                pixels = _pixels(value)
+                return ordinary(value) if pixels is None else pixels
 
     def finish(value, args, named):
         if formatter:

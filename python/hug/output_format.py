@@ -3,7 +3,36 @@
 from ._response import FileResponse, Response
 
 
+def html(value):
+    if type(value) is not str:
+        raise TypeError("Return trusted HTML text.")
+    return Response(value, media_type="text/html; charset=utf-8")
+
+
+def _pixels(value):
+    """Extract pixels only from a loaded Pillow image, dropping all metadata."""
+    import sys
+    from io import BytesIO
+
+    module = sys.modules.get("PIL.Image")
+    if module is None or type(value) is not vars(module).get("Image"):
+        return None
+    if (
+        value.mode not in ("RGB", "RGBA", "L")
+        or not 0 < value.width * value.height <= 4_000_000
+    ):
+        raise ValueError("Use a loaded RGB, RGBA or L image up to four megapixels.")
+    pixels = module.frombytes(value.mode, value.size, value.tobytes())
+    buffer = BytesIO()
+    pixels.save(buffer, format="PNG")
+    if buffer.tell() > 16 * 1024 * 1024:
+        raise ValueError("PNG exceeds 16 MiB.")
+    return buffer.getvalue()
+
+
 def png_image(path):
+    if type(path) is bytes:
+        return Response(path, media_type="image/png")
     return FileResponse(path, media_type="image/png")
 
 

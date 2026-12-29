@@ -104,7 +104,12 @@ def _plan(function, bridge, entry=None, sig=None):
     from ._worker import _handler
 
     if sig is None:
-        sig = signature(function)
+        if entry and entry.command_version is not None:
+            from ._signatures import resolve
+
+            sig = resolve(function, command_help=True)[0]
+        else:
+            sig = signature(function)
     validate_metadata(sig)
     hints = {}
     paths = set()
@@ -122,6 +127,8 @@ def _plan(function, bridge, entry=None, sig=None):
                     f"{param.name}: annotate root options or mark private defaults with _."
                 )
             continue
+        if entry and param.annotation is list and param.default is None:
+            param = param.replace(annotation=list[str] | None)
         base = param.annotation
         if get_origin(base) is Annotated:
             base, *metadata = get_args(base)
@@ -501,6 +508,8 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
             check_policy(group, entry.function, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
+        if args == ["--version"] and entry.command_version is not None:
+            return _output(entry.name, entry.command_version)
         plan, options, shorts = _command_plan(entry, bridge, sig)
         if args in (["--help"], ["-h"]):
             _help(plan, options, prog)

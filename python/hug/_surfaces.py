@@ -254,6 +254,7 @@ def scan(path, *, tree=None, imported=None):
         if kind in (
             "provider",
             "lifespan",
+            "startup",
             "directive",
             "context_factory",
             "delete_context",

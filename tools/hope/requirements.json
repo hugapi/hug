@@ -580,7 +580,8 @@
       "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup",
       "tests/test_managed.py::Managed.test_parent_policy",
       "tests/test_managed.py::Managed.test_negotiation_middleware_and_wsgi",
-      "tests/test_managed.py::Managed.test_legacy_context_and_challenges"
+      "tests/test_managed.py::Managed.test_legacy_context_and_challenges",
+      "tests/test_managed.py::Managed.test_codec_context"
     ],
     "gap": ""
   },

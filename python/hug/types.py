@@ -20,7 +20,7 @@ def create(
 ):
     def decorate(fn):
         @wraps(fn)
-        def cast(value, *, context=None):
+        def cast(value, context=None):
             try:
                 if chain and extend is not None:
                     value = convert(extend, value, context)
@@ -39,10 +39,47 @@ def create(
 
         cast.__doc__ = doc or fn.__doc__
         cast.__hug_codec__ = True
+        cast.__hug_context__ = accept_context or (
+            chain and getattr(extend, "__hug_context__", False)
+        )
         cast.__hug_error_text__ = error_text
+        if isinstance(extend, type) and issubclass(extend, Codec):
+
+            @wraps(fn)
+            def construct(*args, **kwargs):
+                return create(
+                    doc,
+                    error_text,
+                    exception_handlers,
+                    extend(*args, **kwargs),
+                    chain,
+                    accept_context,
+                )(fn)
+
+            return construct
         return cast
 
     return decorate
+
+
+def accept(
+    kind, doc=None, error_text=None, exception_handlers=None, accept_context=False
+):
+    return create(
+        doc, error_text, exception_handlers, chain=False, accept_context=accept_context
+    )(kind)
+
+
+class Type:
+    def __call__(self, value):
+        raise NotImplementedError
+
+
+class Codec(Type):
+    def __class_getitem__(cls, items):
+        return type(cls.__name__, (cls,), {"items": items})
+
+    items = None
 
 
 number = create(error_text="Invalid whole number provided")(int)
@@ -71,32 +108,38 @@ def smart_boolean(value):
     raise KeyError("Invalid value passed in for true/false field")
 
 
-class Codec:
-    def __class_getitem__(cls, items):
-        return type(cls.__name__, (cls,), {"items": items})
-
-    items = None
-
-
 class DelimitedList(Codec):
     def __init__(self, using=",", split_repeated=False):
+        self.__doc__ = f"Values separated by {using}"
         self.using, self.split_repeated = using, split_repeated
 
     def __call__(self, value):
         if isinstance(value, str):
-            value = value.split(self.using)
+            value = value.split(self.using, 4096)
         elif self.split_repeated:
-            value = [part for item in value for part in item.split(self.using)]
+            parts = []
+            for item in value:
+                parts.extend(item.split(self.using, 4096 - len(parts)))
+                if len(parts) > 4096:
+                    raise ValueError("Expected at most 4096 items")
+            value = parts
+        if len(value) > 4096:
+            raise ValueError("Expected at most 4096 items")
         return [self.items(item) for item in value] if self.items else value
 
 
 class InlineDictionary(Codec):
     def __call__(self, value):
+        if isinstance(self.items, tuple) and len(self.items) != 2:
+            raise ValueError("InlineDictionary expects a key type and a value type.")
         key, item = (
             self.items if isinstance(self.items, tuple) else (self.items or str, str)
         )
         result = {}
-        for pair in value.split("|"):
+        pairs = value.split("|", 4096)
+        if len(pairs) > 4096:
+            raise ValueError("Expected at most 4096 entries")
+        for pair in pairs:
             k, v = pair.split(":", 1)
             result[key(k.strip())] = item(v.strip())
         return result
@@ -105,11 +148,12 @@ class InlineDictionary(Codec):
 class OneOf(Codec):
     def __init__(self, values):
         self.values = tuple(values)
+        self.__doc__ = "Accepts one of " + "|".join(map(str, self.values))
 
     def __call__(self, value):
         if value not in self.values:
             raise KeyError(
-                f"Invalid value passed. The accepted values are: ({'|'.join(self.values)})"
+                f"Invalid value passed. The accepted values are: ({'|'.join(map(str, self.values))})"
             )
         return value
 
@@ -140,6 +184,7 @@ class Nullable(Chain):
 
 class InRange(Codec):
     def __init__(self, lower, upper, convert=number):
+        self.__doc__ = f"At least {lower} and less than {upper}"
         self.lower, self.upper, self.convert = lower, upper, convert
 
     def __call__(self, value):
@@ -151,6 +196,173 @@ class InRange(Codec):
         return value
 
 
+class Multiple(Codec):
+    def __call__(self, value):
+        values = value if isinstance(value, list) else [value]
+        if len(values) > 4096:
+            raise ValueError("Expected at most 4096 items")
+        return [self.items(item) for item in values] if self.items else values
+
+
+class JSON(Codec):
+    def __call__(self, value):
+        from .input_format import _parse_document
+
+        try:
+            if type(value) is list:
+                if len(value) > 4096 or sum(map(len, value)) > 65536:
+                    raise ValueError
+                value = ",".join(value)
+            if type(value) is str:
+                value = value.encode()
+            return _parse_document(value)[0] if type(value) is bytes else value
+        except (TypeError, ValueError):
+            raise ValueError("Incorrectly formatted JSON provided") from None
+
+
+class Multi(Codec):
+    def __init__(self, *types):
+        self.types = types
+        self.__doc__ = "Accepts any of the following value types:\n" + "\n".join(
+            t.__doc__ or "" for t in types
+        )
+
+    def __call__(self, value):
+        for cast in self.types:
+            try:
+                return cast(value)
+            except (ValueError, TypeError, LookupError, ArithmeticError):
+                continue
+        raise ValueError(self.__doc__)
+
+
+class LessThan(Codec):
+    def __init__(self, limit, convert=number):
+        self.limit, self.convert = limit, convert
+        self.__doc__ = f"Less than {limit}"
+
+    def __call__(self, value):
+        value = self.convert(value)
+        if not value < self.limit:
+            raise ValueError(f"'{value}' must be less than {self.limit}")
+        return value
+
+
+class GreaterThan(Codec):
+    def __init__(self, minimum, convert=number):
+        self.minimum, self.convert = minimum, convert
+        self.__doc__ = f"Greater than {minimum}"
+
+    def __call__(self, value):
+        value = self.convert(value)
+        if not value > self.minimum:
+            raise ValueError(f"'{value}' must be greater than {self.minimum}")
+        return value
+
+
+class Length(Codec):
+    def __init__(self, lower, upper, convert=text):
+        self.lower, self.upper, self.convert = lower, upper, convert
+        self.__doc__ = f"Length at least {lower} and less than {upper}"
+
+    def __call__(self, value):
+        value = self.convert(value)
+        if len(value) < self.lower:
+            raise ValueError(
+                f"'{value}' is shorter than the lower limit of {self.lower}"
+            )
+        if len(value) >= self.upper:
+            raise ValueError(
+                f"'{value}' is longer then the allowed limit of {self.upper}"
+            )
+        return value
+
+
+class ShorterThan(Length):
+    def __init__(self, limit, convert=text):
+        super().__init__(0, limit, convert)
+
+
+class LongerThan(Codec):
+    def __init__(self, limit, convert=text):
+        self.limit, self.convert = limit, convert
+        self.__doc__ = f"Longer than {limit}"
+
+    def __call__(self, value):
+        value = self.convert(value)
+        if len(value) <= self.limit:
+            raise ValueError(f"'{value}' must be longer than {self.limit}")
+        return value
+
+
+class CutOff(Codec):
+    def __init__(self, limit, convert=text):
+        self.limit, self.convert = limit, convert
+        self.__doc__ = f"Keep the first {limit} characters"
+
+    def __call__(self, value):
+        return self.convert(value)[: self.limit]
+
+
+class MarshmallowInputSchema(Codec):
+    __hug_codec__ = True
+    __hug_context__ = True
+
+    def __init__(self, schema):
+        self.schema = schema
+        self.__doc__ = schema.__doc__ or type(schema).__name__
+
+    def __call__(self, value, context=None):
+        from copy import deepcopy
+
+        from marshmallow import ValidationError
+
+        from .exceptions import InvalidTypeData
+        from .input_format import _parse_document
+
+        schema = deepcopy(self.schema)
+        if context is not None:
+            schema.context = context
+        try:
+            if isinstance(value, str):
+                value = _parse_document(value.encode())[0]
+            return schema.load(value)
+        except (ValidationError, ValueError) as exc:
+            raise InvalidTypeData(
+                f"Invalid {type(schema).__name__} passed in",
+                getattr(exc, "messages", [str(exc)]),
+            ) from None
+
+
+class MarshmallowReturnSchema:
+    def __init__(self, schema):
+        from ._marshmallow import result
+
+        self.project = result(schema)
+        self.__doc__ = schema.__doc__ or type(schema).__name__
+
+    def __call__(self, value):
+        from marshmallow import ValidationError
+
+        from .exceptions import InvalidTypeData
+
+        try:
+            return self.project(value, "result", set())
+        except (ValidationError, ValueError) as exc:
+            raise InvalidTypeData(
+                "Invalid schema result", getattr(exc, "messages", [str(exc)])
+            ) from None
+
+
+multiple = Multiple()
+json = JSON()
+multi = Multi
+less_than = LessThan
+greater_than = GreaterThan
+length = Length
+shorter_than = ShorterThan
+longer_than = LongerThan
+cut_off = CutOff
 in_range = InRange
 delimited_list = DelimitedList
 comma_separated_list = DelimitedList()

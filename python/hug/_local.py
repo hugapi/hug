@@ -325,7 +325,7 @@ class _LegacyContext(dict):
     basic_verified = False
 
 
-def guard(handler, fn, binding, injections, *, owner=None):
+def guard(handler, fn, binding, injections, *, owner=None, codec_context=None):
     """Apply the same requirements before any provider or handler runs."""
     checks = getattr(fn, "__hug_checks__", ())
     from ._registry import _HTTP
@@ -346,7 +346,7 @@ def guard(handler, fn, binding, injections, *, owner=None):
         if owners:
             context_module = owners.pop()
             legacy_hooks = True
-    if not checks and not injections and not legacy_hooks:
+    if not checks and not injections and not legacy_hooks and codec_context is None:
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -441,6 +441,8 @@ def guard(handler, fn, binding, injections, *, owner=None):
                         obj.cleanup(exception=exc)
 
                     directives.push(cleanup)
+            if codec_context is not None:
+                directives.callback(codec_context.reset, codec_context.set(context))
             return handler(authorization, *args, **kwargs)
 
     checked.__hug_request__ = True
