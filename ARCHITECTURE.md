@@ -362,12 +362,15 @@ See [working draft decisions](docs/hope-reconciliation.md) and
 [interactive use](docs/objects.md). The worker separates lifetime and
 cancellation. Only run code trusted with the current user's permissions.
 
-## Extension contract 1
+## Extension contracts
 
 A wheel advertises its distribution name and package in the
 `hug.extensions` entry point group. The package ships a RECORD-listed
 `hug-extension.json`. Its inclusive API interval and typed hooks are
-read without loading the entry point. Run `hug extensions new meter`
+read without loading the entry point. The host supports API 1 and API 2.
+Check the overlap before loading any target. A wheel using the runtime
+call validator needs API 2. API 1 decorators still work without changes.
+Run `hug extensions new meter`
 to see the minimal layout. The generated package and decorator share a
 name. Check both against reserved names and installed manifests before
 creating files, including manifests disabled in the active project.
@@ -425,6 +428,17 @@ uses only the call names, function names, argument counts and dependencies.
 It cannot grant authority or bind runtime providers. The selected command
 decides how to execute the plan. The queue combines plan edges with
 decorator prerequisites before committing a single SQLite transaction.
+Use `hug.extensions.validate_call` on every trusted call before enqueueing
+the graph. It checks the shape of an invocation without running a loader
+or granting permission. Values arriving from futures are checked later.
+
+For a pending result in the same database, record the wait under the
+current job lease. Check for cycles through queued dependencies and live
+waits in the same transaction. A nested submission alone does not imply
+a wait. A child may consume its parent's future after that parent returns.
+Local sibling jobs share a pool at each active depth. A driver with no
+claimable work yields its slot so ready siblings can run. Nested pools
+are released when they have no remaining drivers.
 
 Remote worker calls reuse the same Hug HTTP or Unix execution operation.
 The application authenticates the caller, selects its private database,

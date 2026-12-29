@@ -4,7 +4,16 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `ab5214aeafd9d01c32a602cfcf11a61fad60457f`. Both remain drafts.
+at HOPE revision `3169ced93cc56eb858588e96a1b6491de588098b`. Both remain drafts.
+The [API interval tests](tests/test_extensions.py) cover an API 1
+community wheel and API 2 runtime binding. The [workflow tests](extensions/tasks/tests/test_queue.py)
+reject incomplete calls before queueing any node, interrupt waits on
+cancellation or lease loss and check that deferred continuations leave
+room for runnable siblings. The [worker interruption tests](extensions/tasks/tests/test_wait_crash.py)
+kill a process while it waits on another job. Only the explicitly
+repeatable waiter can recover by retrying. The [composition tests](extensions/tasks/tests/test_composed_jobs.py)
+defer value checks until a future resolves.
+
 Start with the [installed extension guide](docs/extensions.md). Run
 `python -I tools/check_community.py --studio --tasks` in a disposable
 environment with build tools, core, tasks, Studio, Flutter, MCP and
