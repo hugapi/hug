@@ -29,6 +29,25 @@ class HttpRoutes(unittest.TestCase):
         plan = (handler, kind, "", list(fields))
         return kind, path, plan, None, None, None, None
 
+    def test_version_header_conflict_before_write(self):
+        route = self.route("post", "/v1/update", ())
+        route[2][0].__hug_version__ = "1"
+        client = _native.fixture_routes([route])
+        self.assertEqual(
+            client.request(
+                "POST", "/v1/update", [*JSON, ("X-Api-Version", "2")], b"{}"
+            )[0],
+            400,
+        )
+        self.assertFalse(self.calls)
+        self.assertEqual(
+            client.request(
+                "POST", "/v1/update", [*JSON, ("X-Api-Version", "1")], b"{}"
+            )[0],
+            200,
+        )
+        self.assertEqual(len(self.calls), 1)
+
     def test_shared_path_and_explicit_methods(self):
         verbs = ("head", "put", "delete", "options", "patch", "post", "get")
         for order in (verbs, reversed(verbs)):

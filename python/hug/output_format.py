@@ -64,3 +64,27 @@ class Negotiation:
                 if q:
                     selected.append((q, specificity, index, formatter))
         return max(selected, key=lambda item: item[:3])[3] if selected else None
+
+
+def content_type(media_type):
+    """Give a public-value formatter an explicit response media type."""
+    from functools import wraps
+
+    from ._response import validate_declarations
+
+    validate_declarations(200, media_type, {})
+
+    def decorate(fn):
+        @wraps(fn)
+        def format_result(public):
+            value = fn(public)
+            if type(value) is Response:
+                if value.media_type != media_type:
+                    raise ValueError("Formatter returned a different media type.")
+                return value
+            return Response(value, media_type=media_type)
+
+        format_result.content_type = media_type
+        return format_result
+
+    return decorate

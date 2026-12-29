@@ -117,10 +117,13 @@ functions = {get_product = "get_product", reserve = "reserve"}
 * A registered module or group supplies its explicit GET or POST signatures.
   A plain module with an explicit `__all__` or an external scalar function
   stub maps each operation to POST /name. Stub parsing uses the AST and
-  literal defaults. Imported dependencies, arbitrary statements, decorators,
+  literal defaults. Arbitrary imports, executable statements, decorators,
   overloads, variadics, optional unions and model reconstruction are unsupported.
   The checked return types are str, bool, finite float and signed 64-bit int.
-  Ordinary Python argument binding applies before transport. Richer clients
+  Local and HTTP also support
+  `from uuid import UUID` and `from decimal import Decimal` in a stub.
+  They encode these values as text and reconstruct typed results after
+  checking the schema format. Ordinary Python argument binding applies before transport. Richer clients
   need explicit adapters. Use distinct Python names and avoid service method
   names such as get and request.
 * Local compiles the live public description. HTTP reads /openapi.json before

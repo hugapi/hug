@@ -141,6 +141,15 @@ fn credential(
     path: &str,
     context: Option<axum::Extension<Context>>,
 ) -> Result<Caller, StatusCode> {
+    if let Some(version) = &site.app.http_inputs.version {
+        if headers
+            .get_all("x-api-version")
+            .iter()
+            .any(|value| value.as_bytes() != version.as_bytes())
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
     let mut caller = Caller::from(authorization(headers)?);
     if site.app.http_inputs.request {
         let mut fields = Vec::new();

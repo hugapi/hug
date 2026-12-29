@@ -154,6 +154,15 @@ or 32 multipart fields. A multipart `body: hug.input_format.upload` maps field
 names to bytes or text. Files are never saved automatically. Only serve a fixed,
 trusted static directory. Keep mutable uploads outside it.
 
+Declare `@hug.default_output_format("text/plain")` before routes in a
+module. The formatter receives the projected value and returns text. Use
+`@hug.output_format.content_type("text/plain")` for a reusable formatter
+passed to `output=`. A route-specific formatter takes precedence.
+`@hug.default_input_format("text/number")` registers an additional decoder
+that receives a byte stream and returns a dictionary of public fields.
+The module must be served through TestClient or ASGI. Built-in media types
+cannot be replaced. Global defaults are refused.
+
 For content negotiation pass `negotiation=hug.output_format.Negotiation(
 {"application/json": hug.output_format.json, "text/plain": hug.output_format.text},
 suffixes={"txt": "text/plain"})` to TestClient or Application. Scope this to
@@ -216,4 +225,10 @@ adds local, HTTP, CLI, desktop, web, TUI and MCP registrations to one function.
 The inventory example separates the ordinary implementation, HTTP registration,
 typed stub, destination config and caller. Compare the line counts, imports and
 interfaces in the generated report before drawing conclusions about port size.
-No per-example port or full API equivalence is implied.
+For the two model probes, `examples/managed/ports.py` provides focused
+ports using a scoped SQLite connection and explicit ISO text. They preserve
+the two selected response bodies. The database demo creates a fresh
+database per request. It does not implement the archived user management
+endpoints. The managed tutorial is 21 lines. The inventory implementation
+is 38 lines plus 9 lines of HTTP registration, a 5-line contract, a 5-line
+config and an 11-line typed caller. Switching transports changes only config.

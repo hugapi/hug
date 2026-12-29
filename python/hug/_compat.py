@@ -316,3 +316,66 @@ def error_boundary(function, binding):
         return respond
 
     return propagate, wrap
+
+
+def default_output_format(
+    content_type="application/json",
+    apply_globally=False,
+    api=None,
+    cli=False,
+    http=True,
+):
+    """Set a module HTTP formatter before registering operations."""
+    from .output_format import content_type as media
+
+    if apply_globally or api is not None or cli or not http:
+        raise ValueError(
+            "Declare the default in its HTTP module. Use output= on individual commands."
+        )
+    namespace = sys._getframe(1).f_globals
+
+    def register(fn):
+        if (
+            "__hug_output__" in namespace
+            or namespace.get("__hug_bindings__")
+            or namespace.get("__hug_group_entries__")
+        ):
+            raise ValueError("Declare a single HTTP output default before routes.")
+        formatter = media(content_type)(fn)
+        namespace["__hug_output__"] = formatter
+        return formatter
+
+    return register
+
+
+def default_input_format(
+    content_type="application/json", apply_globally=False, api=None
+):
+    """Register an explicit, module-scoped decoder for an additional request medium."""
+    from ._response import validate_declarations
+
+    validate_declarations(200, content_type, {})
+    if (
+        apply_globally
+        or api is not None
+        or ";" in content_type
+        or content_type.lower()
+        in (
+            "application/json",
+            "multipart/form-data",
+            "application/x-www-form-urlencoded",
+        )
+    ):
+        raise ValueError(
+            "Use a distinct module-local media type. Built-in decoders cannot be replaced."
+        )
+    namespace = sys._getframe(1).f_globals
+
+    def register(fn):
+        table = namespace.setdefault("__hug_inputs__", {})
+        if content_type.lower() in table or inspect.iscoroutinefunction(fn):
+            raise ValueError("Choose one synchronous decoder per media type.")
+        table[content_type.lower()] = fn
+        return fn
+
+    return register

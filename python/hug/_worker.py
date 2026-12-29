@@ -1445,6 +1445,8 @@ def _handler(
     bound = guard(bound, function, binding, injections)
     if respond:
         bound = respond(bound)
+    if binding and binding.version is not None:
+        bound.__hug_version__ = str(binding.version)
     if binding and binding.inputs:
         unknown = set(binding.inputs) - {field[0].partition(".")[0] for field in fields}
         if unknown:
@@ -1816,9 +1818,13 @@ def _check_transport(target, entries, *, in_process=False):
     ):
         if in_process and ns is namespace:
             continue
-        if ns.get("__hug_middleware__") or ns.get("__hug_fallbacks__"):
+        if (
+            ns.get("__hug_middleware__")
+            or ns.get("__hug_fallbacks__")
+            or ns.get("__hug_inputs__")
+        ):
             raise ValueError(
-                "Serve the declaring module through hug.asgi.Application to preserve middleware and fallback routes."
+                "Serve the declaring module through hug.asgi.Application to preserve middleware, input formats and fallback routes."
             )
 
 

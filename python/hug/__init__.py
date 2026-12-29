@@ -11,6 +11,8 @@ from . import authentication, directives, types
 from . import authentication as auth
 from ._compat import (
     API,
+    default_input_format,
+    default_output_format,
     exception,
     extend_api,
     not_found,
@@ -112,6 +114,8 @@ __all__ = [
     "cli",
     "column",
     "context_factory",
+    "default_input_format",
+    "default_output_format",
     "delete",
     "delete_context",
     "directive",

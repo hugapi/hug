@@ -257,6 +257,8 @@ def scan(path, *, tree=None, imported=None):
             "directive",
             "context_factory",
             "delete_context",
+            "default_input_format",
+            "default_output_format",
             "exception",
             "request_middleware",
             "response_middleware",

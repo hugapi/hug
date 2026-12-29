@@ -312,13 +312,25 @@ def _register(
         # Imported functions belong to the app that binds them. Do not retain frames.
         caller = sys._getframe(1)
         line = caller.f_lineno
+        formatter = output
+        if kind in _HTTP and formatter is None and media_type is None:
+            formatter = caller.f_globals.get("__hug_output__")
+        declared = media_type
+        if (
+            kind in _HTTP
+            and callable(formatter)
+            and isinstance(getattr(formatter, "content_type", None), str)
+        ):
+            if declared and declared != formatter.content_type:
+                raise ValueError("Conflicting output media types.")
+            declared = formatter.content_type
         entry = Registration(
             kind,
             label,
             function,
             selection,
             overrides,
-            output,
+            formatter,
             line,
             template,
             caller.f_globals.get("__file__"),
@@ -332,7 +344,7 @@ def _register(
             tags=_tags(tags),
             operation_id=operation_id,
             status=status,
-            media_type=media_type,
+            media_type=declared,
             response_headers=MappingProxyType(dict(response_headers or {})),
             responses=MappingProxyType(dict(responses or {})),
             security=MappingProxyType(

@@ -120,6 +120,28 @@ class Inventory(unittest.TestCase):
                 client.reserve(42)
             send.assert_called_once()
 
+    def test_wire_types(self):
+        from decimal import Decimal
+        from uuid import UUID
+
+        self.stub.write_text(
+            "from uuid import UUID\nfrom decimal import Decimal\ndef price(item:UUID)->Decimal: ...\n"
+        )
+        app = hug.Group()
+
+        @app.post("/price")
+        def price(item: UUID) -> Decimal:
+            self.assertIs(type(item), UUID)
+            return Decimal("1.230")
+
+        service = Local(app, interface=self.stub)
+        self.assertEqual(str(service.price(UUID(int=1))), "1.230")
+        with self.assertRaises(TypeError):
+            service.price("bad")
+        self.stub.write_text("def price(item:str)->str: ...\n")
+        with self.assertRaises(ValueError):
+            Local(app, interface=self.stub).price("bad")
+
     def test_auth(self):
         app = hug.Group()
         calls = []

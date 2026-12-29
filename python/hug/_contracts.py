@@ -4,13 +4,23 @@ import ast
 import inspect
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 from ._registry import _HTTP, bindings
 from ._signatures import _hide_default
 
 _TYPES = {"int": int, "bool": bool, "str": str, "float": float}
-_JSON = {int: "integer", bool: "boolean", str: "string", float: "number"}
+_JSON = {
+    int: "integer",
+    bool: "boolean",
+    str: "string",
+    float: "number",
+    UUID: "string",
+    Decimal: "string",
+}
+_FORMATS = {UUID: "uuid", Decimal: "decimal"}
 P = inspect.Parameter
 
 
@@ -26,7 +36,10 @@ class Operation:
         bound = self.sig.bind(*args, **kwargs)
         bound.apply_defaults()
         for key, value in bound.arguments.items():
-            _check(self.sig.parameters[key].annotation, value, key)
+            kind = self.sig.parameters[key].annotation
+            _check(kind, value, key)
+            if kind in _FORMATS:
+                bound.arguments[key] = str(value)
         return bound.arguments
 
     def verify(self, schema, result):
@@ -34,6 +47,10 @@ class Operation:
         if (
             properties.keys() != self.sig.parameters.keys()
             or result.get("type") != _JSON[self.sig.return_annotation]
+            or self.sig.return_annotation in _FORMATS
+            and result.get("format") != _FORMATS[self.sig.return_annotation]
+            or self.sig.return_annotation is str
+            and result.get("format") is not None
         ):
             raise ValueError(f"{self.name}: destination contract changed")
         required = set(schema.get("required", ()))
@@ -41,6 +58,10 @@ class Operation:
             spec = properties[key]
             if (
                 spec.get("type") != _JSON[p.annotation]
+                or p.annotation in _FORMATS
+                and spec.get("format") != _FORMATS[p.annotation]
+                or p.annotation is str
+                and spec.get("format") is not None
                 or (key in required) != (p.default is P.empty)
                 or p.default is not P.empty
                 and (
@@ -81,6 +102,8 @@ class Operation:
 def _check(kind, value, name):
     if (
         type(value) is not kind
+        or kind is Decimal
+        and not value.is_finite()
         or kind is float
         and not math.isfinite(value)
         or kind is int
@@ -91,18 +114,25 @@ def _check(kind, value, name):
         )
 
 
-def _annotation(node):
-    if isinstance(node, ast.Name) and node.id in _TYPES:
-        return _TYPES[node.id]
-    raise TypeError(
-        "Use explicit int, float, bool or str annotations in the client stub."
-    )
+def _annotation(node, types):
+    if isinstance(node, ast.Name) and node.id in types:
+        return types[node.id]
+    raise TypeError("Use supported scalar annotations in the client stub.")
 
 
 def _stub(path):
     if path.suffix != ".pyi" or path.stat().st_size > 65536:
         raise ValueError("Select a .pyi file up to 64 KiB.")
+    types = _TYPES.copy()
     for node in ast.parse(path.read_bytes()).body:
+        if isinstance(node, ast.ImportFrom) and not node.level and len(node.names) == 1:
+            imported = node.names[0]
+            kind = {("uuid", "UUID"): UUID, ("decimal", "Decimal"): Decimal}.get(
+                (node.module, imported.name)
+            )
+            if kind and imported.asname is None:
+                types[imported.name] = kind
+                continue
         if (
             isinstance(node, ast.Expr)
             and isinstance(node.value, ast.Constant)
@@ -144,13 +174,15 @@ def _stub(path):
                 P(
                     arg.arg,
                     kind,
-                    annotation=_annotation(arg.annotation),
+                    annotation=_annotation(arg.annotation, types),
                     default=P.empty if default is None else ast.literal_eval(default),
                 )
             )
         yield Operation(
             node.name,
-            inspect.Signature(params, return_annotation=_annotation(node.returns)),
+            inspect.Signature(
+                params, return_annotation=_annotation(node.returns, types)
+            ),
             doc or "",
             "post",
             "/" + node.name,
@@ -281,12 +313,19 @@ def _method(client, op):
 
             raise ServiceError(response)
         try:
-            _check(op.sig.return_annotation, response.data, "result")
-        except TypeError as exc:
+            result = response.data
+            if op.sig.return_annotation in _FORMATS:
+                from .types import convert
+
+                if type(result) is not str:
+                    raise TypeError("Expected a textual result.")
+                result = convert(op.sig.return_annotation, result)
+            _check(op.sig.return_annotation, result, "result")
+        except (TypeError, ValueError, ArithmeticError) as exc:
             raise TypeError(
                 "Unexpected result. Check effects before trying again."
             ) from exc
-        return response.data
+        return result
 
     invoke.__name__ = op.name
     invoke.__doc__ = op.doc

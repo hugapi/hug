@@ -67,6 +67,33 @@ def decode(content, pairs, app, method, path):
     import json
 
     media = [v for k, v in pairs if k.lower() == "content-type"]
+    if len(media) > 1:
+        raise ValueError("Duplicate content type.")
+    decoder = (
+        vars(app).get("__hug_inputs__", {}).get(media[0].strip().lower())
+        if media
+        else None
+    )
+    if decoder:
+        from io import BytesIO
+
+        if len(content) > 65536:
+            raise ValueError("Invalid body size.")
+        data = decoder(BytesIO(content))
+        if (
+            type(data) is not dict
+            or len(data) > 64
+            or any(type(k) is not str for k in data)
+        ):
+            raise ValueError("Expected a mapping of up to 64 public fields.")
+        payload = json.dumps(data, allow_nan=False).encode()
+        if len(payload) > 65536:
+            raise ValueError("Decoded body too large.")
+        return payload, [
+            (k, v)
+            for k, v in pairs
+            if k.lower() not in ("content-type", "content-length")
+        ] + [("content-type", "application/json")]
     if not media or media[0].partition(";")[0].strip().lower() not in (
         "application/x-www-form-urlencoded",
         "multipart/form-data",

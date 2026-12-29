@@ -71,7 +71,10 @@ def probe(key, old):
         from importlib import metadata
 
         return {
-            "names": sorted(n for n in vars(hug) if not n.startswith("_")),
+            "names": sorted(
+                {n for n in dir(hug) if not n.startswith("_")}
+                | set(getattr(hug, "__all__", ()))
+            ),
             "dependencies": sorted(metadata.requires("hug") or [])
             if not old
             else ["falcon>=2,<5", "requests>=2.33"],
@@ -253,6 +256,58 @@ def inventory(root):
     }
 
 
+def gaps(report):
+    """Separate syntax coverage, unchanged probes and focused port costs."""
+    exports = report["exports"]
+    old, new = (set(exports[k]["names"]) for k in ("oracle", "candidate"))
+    report["export_changes"] = {
+        "missing": sorted(old - new),
+        "added": sorted(new - old),
+        "same_name_unverified": sorted(old & new),
+    }
+    for name, entry in report["examples"].items():
+        key = name[9:-3]
+        if not entry["probe"]:
+            entry["status"] = "inventory only"
+            continue
+        case = report["cases"][key]
+        entry["status"] = "exact observation" if case["match"] else "difference"
+        entry["source_line_delta"] = 0
+        entry["client_change"] = (
+            "CliRunner on the object group"
+            if key == "cli_object"
+            else "unchanged request"
+        )
+        entry["added_interfaces"] = []
+    costs = {}
+    root = HERE.parents[2]
+    for folder in ("managed", "inventory_client"):
+        for file in sorted((root / "examples" / folder).iterdir()):
+            if file.suffix not in (".py", ".pyi", ".toml"):
+                continue
+            source = file.read_bytes()
+            tree = (
+                ast.parse(source)
+                if file.suffix != ".toml"
+                else ast.Module(body=[], type_ignores=[])
+            )
+            costs[str(file.relative_to(root))] = {
+                "lines": len(source.splitlines()),
+                "imports": [
+                    ast.unparse(n)
+                    for n in ast.walk(tree)
+                    if isinstance(n, (ast.Import, ast.ImportFrom))
+                ],
+                "decorators": [
+                    ast.unparse(d.func if isinstance(d, ast.Call) else d)
+                    for n in ast.walk(tree)
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    for d in n.decorator_list
+                ],
+            }
+    report["candidate_examples"] = costs
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -287,6 +342,7 @@ def main():
                 "candidate": pair[1],
                 "match": pair[0] == pair[1] and not isinstance(pair[0], dict),
             }
+        gaps(report)
         baseline = HERE.with_name("cases.json")
         if sys.argv[2:] == ["--check"]:
             expected = json.loads(baseline.read_text())

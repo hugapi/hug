@@ -403,6 +403,37 @@ def count(n:int,session:hug.directives.session):
             )
             self.assertEqual(client.get(request + "0").status_code, 400)
 
+    def test_scoped_formats(self):
+        mod = ModuleType("format_demo")
+        with patch.dict(sys.modules, {mod.__name__: mod}):
+            exec(  # noqa: S102 - explicit module fixture
+                """import hug
+@hug.default_input_format("text/number")
+def decode(body):
+    return {"value":int(body.read())}
+@hug.default_output_format("text/plain")
+def label(public):return "Total "+str(public)
+@hug.post("/next")
+def increment(value:int)->int:return value+1
+@hug.get("/explicit",output=hug.output_format.json)
+def explicit()->int:return 2
+""",
+                vars(mod),
+            )
+            with hug.TestClient(mod) as c:
+                headers = {"Content-Type": "text/number"}
+                self.assertEqual(
+                    c.post("/next", headers=headers, content="41").text, "Total 42"
+                )
+                self.assertEqual(
+                    c.post("/next", headers=headers, content="bad").status_code, 400
+                )
+                self.assertEqual(c.get("/explicit").json(), 2)
+            with self.assertRaises(ValueError):
+                hug.default_input_format("application/json")
+            with self.assertRaises(ValueError):
+                hug.default_output_format(apply_globally=True)
+
     def test_file(self):
         app = hug.Group()
 
