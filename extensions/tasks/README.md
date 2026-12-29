@@ -258,7 +258,9 @@ Hug function. Bind the actor from a trusted session. The input is
 refresh and may change. Use `inspect`, `logs`, `dependencies`, `schedule`
 or `result` for inspection and `cancel`, `retry` or `resume` for changes.
 Logs contain UTC timestamps, event kinds and fractions. The result needs
-a separate permission and a projection. No command grants worker access.
+a separate permission and a projection. The sample accepts a nonnegative
+integer from the fetch task or the publication's `rows` field. Unexpected
+shapes are denied. No command grants worker access.
 
 Copy [dashboard](examples/dashboard) to an empty private directory. This
 synthetic example grants the local session operator access to two IDs in
@@ -368,7 +370,15 @@ Each stdio server runs one tool call at a time. A watch on a queued job
 can wait indefinitely. Cancel it or use a separate server process to run
 other tools concurrently.
 
-The tool and HTTP stream share the same scoped controls and durable history.
+To keep the same server available between reads, call `history` with
+`job` and an optional `offset`. This returns up to 128 events without
+waiting for the worker. Save the last offset after processing the page.
+A heartbeat means the job is still active with no new events. Wait before
+polling again. An empty page means there are no more records for this
+attempt. A later retry can append new records. The same job and offset
+work across HTTP and MCP.
+
+Both tools and the HTTP stream share the same scoped controls and durable history.
 Changing `.hug-tasks/scope.json` takes effect at the next authorization
 check, even for an open observer with buffered events. Access loss ends
 the subscription and leaves the worker alone. Read access to the database

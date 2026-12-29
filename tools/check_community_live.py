@@ -156,6 +156,10 @@ async def exercise(terminal, root):
                 "watch", {"job": job}, progress_callback=receive
             )
             assert rejected.isError and notifications.empty()
+            cursor = {"job": job, "offset": offset}
+            hidden = await client.call_tool("history", cursor)
+            assert hidden.isError
+            public(str(hidden))
             assert await progress(output, 1) > offset
             assert await logs.wait() == 0
             assert future.status() == "done"
@@ -175,6 +179,9 @@ async def exercise(terminal, root):
                 ("progress", 1),
                 ("done", None),
             ]
+            page = await client.call_tool("history", cursor)
+            public(str(page))
+            assert not page.isError and page.structuredContent == {"result": tail}
             replay = await client.call_tool(
                 "watch", {"job": job}, progress_callback=receive
             )
@@ -184,7 +191,10 @@ async def exercise(terminal, root):
             ]
             assert notifications.empty()
             await expect("100%")
-            print("Revoked observers stopped. Authorized SSE replay resumed at", offset)
+            print(
+                "Revoked observers stopped. Authorized SSE and MCP history resumed at",
+                offset,
+            )
 
 
 async def main(source):

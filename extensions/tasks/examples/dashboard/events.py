@@ -1,6 +1,8 @@
 """Private loopback demo. Replace the synthetic HTTP identity before real use."""
 
+import json
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 
 from board import _controls
@@ -24,16 +26,29 @@ class Update:
 @hug.stream("/events", format="sse", provide={"_actor": _observer})
 def events(job: str, offset: int = 0, *, _actor) -> Iterator[Update]:
     """Follow one authorized job after the last complete event."""
-    stream = _controls().follow(_actor, job, offset=offset)
-    try:
-        first = next(stream, None)
-    except ValueError:
-        raise hug.InputError("offset", "Use zero or an offset from this job.") from None
-    if first is None:
-        return
-    yield Update(first["offset"], first["kind"], first["fraction"])
-    for event in stream:
-        yield Update(event["offset"], event["kind"], event["fraction"])
+    with closing(_controls().follow(_actor, job, offset=offset)) as stream:
+        try:
+            first = next(stream, None)
+        except ValueError:
+            raise hug.InputError(
+                "offset", "Use zero or an offset from this job."
+            ) from None
+        if first is None:
+            return
+        yield _update(first)
+        for event in stream:
+            yield _update(event)
+
+
+def _update(event):
+    return Update(event["offset"], event["kind"], event["fraction"])
+
+
+@hug.mcp()
+def history(job: str, offset: int = 0) -> list[Update]:
+    """Read one page without waiting. Resume after the last complete event."""
+    lines = _controls().event_lines("observer", job, offset=offset)
+    return [_update(json.loads(line)) for line in lines]
 
 
 @hug.mcp()

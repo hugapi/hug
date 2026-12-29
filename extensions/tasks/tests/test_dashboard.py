@@ -54,6 +54,7 @@ class Dashboard(unittest.TestCase):
         self.assertNotIn("<- events.py:watch", http)
         mcp = self.run_process("hug", "mcp", "events.py", "--preview")
         self.assertIn("mcp watch <- events.py:watch", mcp)
+        self.assertIn("mcp history <- events.py:history", mcp)
         self.assertNotIn("<- events.py:events", mcp)
 
     def test_revoke_open_observer_before_the_next_buffered_event(self):
@@ -72,6 +73,77 @@ class Dashboard(unittest.TestCase):
         self.assertFalse(self.controls.activity("observer"))
         with self.assertRaises(PermissionError):
             self.controls.request("operator", "resume", self.job)
+
+    def test_only_publish_row_counts(self):
+        @task()
+        def partition(value):
+            return value
+
+        scope = self.root / ".hug-tasks/scope.json"
+        for value in (
+            "private output",
+            {"rows": "private"},
+            {"internal": 3},
+            [3],
+            True,
+            -1,
+            None,
+        ):
+            job = self.queue.submit(partition, value)
+            self.queue.drain()
+            self.assertEqual(job.result(0), value)
+            scope.write_text(json.dumps([job.id]))
+            with self.subTest(value=value), self.assertRaises(PermissionError):
+                self.controls.dashboard("operator", "result " + job.id)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_bounded_mcp_history(self):
+        asyncio.run(self.mcp_history())
+
+    async def mcp_history(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        self.queue.retry(self.parent)
+        server = StdioServerParameters(
+            command=str(Path(sys.executable).with_name("hug")),
+            args=["mcp", "events.py"],
+            cwd=self.root,
+        )
+        async with (
+            asyncio.timeout(20),
+            stdio_client(server) as streams,
+            ClientSession(*streams) as client,
+        ):
+            await client.initialize()
+
+            async def page(offset):
+                result = await client.call_tool(
+                    "history", {"job": self.parent, "offset": offset}
+                )
+                self.assertFalse(result.isError, result)
+                self.assertNotIn("private", str(result))
+                return result.structuredContent["result"]
+
+            # A queued job with no worker must release the tool slot.
+            first = await page(0)
+            self.assertTrue(first)
+            self.assertTrue(
+                all(set(event) == {"offset", "kind", "fraction"} for event in first)
+            )
+            cursor = first[-1]["offset"]
+            self.assertEqual(
+                await page(cursor),
+                [{"offset": cursor, "kind": "heartbeat", "fraction": None}],
+            )
+            self.run_process("hug", "worker", "jobs.py", "--once")
+            tail = await page(cursor)
+            self.assertEqual([event["kind"] for event in tail], ["running", "done"])
+            self.assertEqual(await page(tail[-1]["offset"]), [])
+            (self.root / ".hug-tasks/scope.json").unlink()
+            denied = await client.call_tool("history", {"job": self.parent})
+            self.assertTrue(denied.isError)
+            self.assertNotIn(self.parent, str(denied))
 
     def test_scope(self):
         @task()
