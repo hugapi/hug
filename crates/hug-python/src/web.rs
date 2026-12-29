@@ -25,6 +25,7 @@ pub(crate) mod pwa;
 mod response;
 mod stream;
 mod upload;
+mod websocket;
 use super::{projected, App};
 use admission::Capacity;
 use axum::{
@@ -629,6 +630,7 @@ pub fn serve(app: App, api: bool, open: bool, marker: Option<&str>) -> io::Resul
         vec![],
         None,
         marker,
+        BTreeMap::new(),
     )
 }
 
@@ -639,6 +641,7 @@ pub fn listen(
     mounts: Vec<(String, std::path::PathBuf)>,
     profile: Option<profile::Output>,
     marker: Option<&str>,
+    sockets: BTreeMap<String, pyo3::Py<pyo3::PyAny>>,
 ) -> io::Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -666,15 +669,17 @@ pub fn listen(
             let url = format!("http://{host}{path}");
             let start = profile.is_some().then(Instant::now);
             let shutdown = cancel::Flag::default();
+            let origin = Origin::local(host);
             let router = build_router(
                 routes,
                 api,
                 mounts,
-                Origin::local(host),
+                origin.clone(),
                 listener.local_addr()?.port(),
                 profile.clone(),
                 shutdown.clone(),
             )?;
+            let router = websocket::mount(router, sockets, origin, shutdown.clone());
             if let Some(start) = start {
                 eprintln!(
                     "hug profile startup router={}us",

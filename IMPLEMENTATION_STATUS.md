@@ -15,6 +15,14 @@ callback per successful result. Installed client and loopback checks in
 and cancellation before application teardown. Delivery to the peer and
 durable execution remain outside this contract.
 
+Native [loopback WebSockets](docs/asgi.md#serve-the-same-text-callbacks-on-native-loopback)
+use an explicit group and fixed paths. The installed Linux wheel passed
+`tests/test_native_websockets.py` with websockets 15.0.1, including denial,
+HTTP projection, frame and session limits, and Ctrl+C cleanup. Separate
+idle and waiting-handler trials closed at 60 seconds. The group listener
+requires no ASGI packages. Socket callbacks own access and text disclosure.
+No proxy, automatic discovery or deployment support.
+
 **28 December 2026 · [Float example guidance](docs/fixtures.md#when-a-whole-number-should-be-a-float).**
 Saved example checks and interface plans flag explicit integers passed
 to float parameters. Direct Python still receives the original literal.

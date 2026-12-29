@@ -1,0 +1,222 @@
+"""Installed native listener with an optional real WebSocket client."""
+
+import json
+import os
+import signal
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import hug
+from hug.websockets import serve
+from test_runtime import request, server_process
+
+try:
+    from websockets.exceptions import ConnectionClosed, InvalidStatus
+    from websockets.sync.client import connect
+except ImportError:
+    connect = None
+
+
+class Selection(unittest.TestCase):
+    def test_only_fixed_unambiguous_routes_on_an_explicit_group(self):
+        async def deny(scope):
+            raise AssertionError("No callback during planning")
+
+        app = hug.Group()
+
+        @app.get("/items/{sku}")
+        def read(sku: int):
+            raise AssertionError("No HTTP call during planning")
+
+        with self.assertRaisesRegex(TypeError, "hug.Group"):
+            serve(sys.modules[__name__], websockets={"/ping": deny})
+        for mapping in (
+            {},
+            {"/": None},
+            {"/{name}": deny},
+            {"//other": deny},
+            {"/docs": deny},
+            {"/items/1": deny},
+        ):
+            with self.subTest(mapping=mapping), self.assertRaises(ValueError):
+                serve(app, websockets=mapping)
+
+
+APP = """
+import asyncio
+from dataclasses import dataclass
+from pathlib import Path
+import hug
+from hug.websockets import serve
+
+api = hug.Group()
+events = Path("events")
+
+def log(event):
+    with events.open("a") as out:
+        print(event, file=out)
+
+@api.lifespan
+async def startup():
+    log("start")
+    yield
+    log("stop")
+
+@dataclass
+class Record:
+    name: str
+    _secret: str
+
+@api.get("/item")
+def item() -> Record:
+    return Record("apple", "private")
+
+@hug.get("/hidden")
+def hidden():
+    raise AssertionError("module leaked")
+
+async def authorize(scope):
+    log("connect")
+    tokens = [v for k, v in scope["headers"] if k == b"authorization"]
+    if tokens != [b"Bearer demo"]:
+        return None
+    if scope["query_string"] == b"fail":
+        raise ValueError("private")
+    async def reply(text):
+        if text == "stop":
+            return None
+        if text == "invalid":
+            return Record("pear", "private")
+        if text == "oversized":
+            return "é" * 2049
+        if text == "error":
+            raise ValueError("private")
+        if text == "wait":
+            log("wait")
+            try:
+                await asyncio.Event().wait()
+            finally:
+                log("cancelled")
+        return text
+    return reply
+
+serve(api, websockets={"/echo": authorize, "/second": authorize})
+"""
+
+
+@contextmanager
+def listener():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        output, errors = root / "out", root / "err"
+        with server_process(
+            [sys.executable, "-IB", "-c", APP],
+            cwd=root,
+            output=output,
+            errors=errors,
+        ) as child:
+            end = time.monotonic() + 10
+            while child.poll() is None and time.monotonic() < end:
+                url = output.read_text()
+                if url.endswith("\n"):
+                    yield urlsplit(url.strip()).netloc, root / "events", child
+                    break
+                time.sleep(0.01)
+            else:
+                raise RuntimeError(errors.read_text() or "No loopback listener")
+        if "private" in errors.read_text():
+            raise AssertionError("Leaked callback details")
+
+
+@unittest.skipUnless(connect, "Install websockets==15.0.1 for native socket tests")
+class WebSockets(unittest.TestCase):
+    def setUp(self):
+        self.host, self.events, self.child = self.enterContext(listener())
+
+    def open(self, path="/echo", headers=(), token=True, **options):
+        values = [("Authorization", "Bearer demo")] if token else []
+        return connect(
+            f"ws://{self.host}{path}",
+            additional_headers=[*values, *headers],
+            open_timeout=3,
+            close_timeout=2,
+            **options,
+        )
+
+    def refused(self, code, **options):
+        with self.assertRaises(InvalidStatus) as caught:
+            self.open(**options)
+        self.assertEqual(caught.exception.response.status_code, code)
+
+    def test_guards_before_connect_and_denial_before_accept(self):
+        self.refused(403, origin="http://other")
+        self.refused(403, headers=[("Host", "other")])
+        self.refused(403, headers=[("Origin", "http://" + self.host)] * 2)
+        self.refused(400, headers=[("Authorization", "another")])
+        self.refused(400, headers=[("Content-Length", "1")])
+        self.refused(431, headers=[("X-Large", "X" * 16384)])
+        self.refused(404, path="/hidden")
+        self.refused(404, path="/echo/")
+        self.assertNotEqual(request(self.host, path="/echo")[0], 200)
+        self.assertEqual(self.events.read_text(), "start\n")
+        self.refused(403, token=False)
+        self.refused(500, path="/echo?fail")
+        self.assertEqual(self.events.read_text(), "start\nconnect\nconnect\n")
+
+    def test_text_and_projected_http_share_a_listener(self):
+        with self.open(origin="http://" + self.host) as client:
+            client.send("é" * 2048)
+            self.assertEqual(client.recv(timeout=2), "é" * 2048)
+            self.assertEqual(
+                json.loads(request(self.host, path="/item")[2]), {"name": "apple"}
+            )
+            self.assertNotIn("/echo", request(self.host, path="/openapi.json")[2])
+            client.send("stop")
+            self.closed(client, 1000)
+
+    def closed(self, client, code):
+        with self.assertRaises(ConnectionClosed):
+            client.recv(timeout=3)
+        self.assertEqual(client.close_code, code)
+
+    def test_closed_on_invalid_input_and_callback_errors(self):
+        for message, code in (
+            (b"bytes", 1003),
+            ("é" * 2049, 1009),
+            (["x" * 4096, "y"], 1009),
+            ("invalid", 1011),
+            ("oversized", 1011),
+            ("error", 1011),
+        ):
+            with self.subTest(code=code), self.open() as client:
+                client.send(message)
+                self.closed(client, code)
+
+    def test_message_count_and_shared_capacity(self):
+        with ExitStack() as stack:
+            clients = [stack.enter_context(self.open()) for _ in range(16)]
+            self.refused(503, path="/second")
+            self.assertEqual(self.events.read_text().count("connect"), 16)
+            for _ in range(64):
+                clients[0].send("hi")
+                self.assertEqual(clients[0].recv(timeout=2), "hi")
+            self.closed(clients[0], 1000)
+            with self.open(path="/second"):
+                pass
+
+    @unittest.skipIf(os.name == "nt", "POSIX interrupt")
+    def test_shutdown_cancels_before_lifespan_cleanup(self):
+        with self.open() as client:
+            client.send("wait")
+            end = time.monotonic() + 3
+            while "wait" not in self.events.read_text():
+                self.assertLess(time.monotonic(), end)
+                time.sleep(0.01)
+            self.child.send_signal(signal.SIGINT)
+            self.assertEqual(self.child.wait(timeout=4), 0)
+            self.assertTrue(self.events.read_text().endswith("cancelled\nstop\n"))

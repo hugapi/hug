@@ -106,7 +106,9 @@ Serve the browser application from the same origin. A separate frontend
 origin cannot assume that adding an OPTIONS handler enables CORS.
 Review [ASGI interoperability](asgi.md) before moving middleware, background
 work or WebSockets. The bridge is intended for bounded local applications.
-Native HTTP supports [NDJSON and server-sent events](streams.md).
+Native HTTP supports [NDJSON and server-sent events](streams.md). For
+a group with [native loopback WebSockets](asgi.md#serve-the-same-text-callbacks-on-native-loopback),
+pass fixed paths explicitly to `hug.websockets.serve`.
 A [background callback](http-responses.md) is best effort. It can start
 before socket delivery. Use durable storage when losing the task would
 lose a business transaction.

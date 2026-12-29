@@ -138,3 +138,62 @@ projection or schema apply to this separate protocol. Each connection has
 a 60-second cooperative deadline and 64 incoming messages, with 4 KiB of
 UTF-8 per input or reply. Binary messages close with 1003 and oversized
 input with 1009. Handler errors close with 1011 and propagate to the host.
+
+## Serve the same text callbacks on native loopback
+
+Use the `routes` group and `connect` function above. Add this to `stock.py`
+and run `python stock.py`. The native server needs only Hug. The ASGI
+application and middleware are separate and can be omitted.
+
+```python
+if __name__ == "__main__":
+    from hug.websockets import serve
+
+    serve(routes, websockets={"/ping": connect})
+```
+
+The server prints its loopback HTTP URL. In a second terminal with
+`websockets==15.0.1`, run this client and paste that URL when prompted.
+
+```python
+from websockets.sync.client import connect
+
+url = input("Loopback HTTP URL? ").strip().rstrip("/")
+with connect(
+    url.replace("http://", "ws://", 1) + "/ping",
+    additional_headers={"Authorization": "Bearer demo"},
+) as socket:
+    socket.send("ping")
+    assert socket.recv(timeout=2) == "pong"
+```
+
+Pass a `hug.Group` and a nonempty map of fixed absolute paths. Choose
+paths separately from the group prefix. Overlaps with the group's HTTP
+routes, including captures and documentation, fail startup. Group HTTP
+providers, public projection, documentation settings and group lifespans
+still apply to HTTP. No module, CLI command, proxy, ASGI middleware or
+other socket is mounted. Neither `hug dev` nor `hug.TestClient` infers
+sockets. Use a real client to exercise upgrades.
+
+Each connector receives a dictionary with `type`, `scheme`, `path`,
+`raw_path`, empty `root_path`, `query_string` and byte-pair `headers`.
+This is a subset of the ASGI scope. Check access before returning a
+handler and recheck permissions for each protected operation. HTTP
+providers and response projection do not run on socket messages. Only
+plain text or `None` can leave the handler. Objects are rejected without
+serialization. Never include private fields in the text.
+
+* The exact local Host and optional matching HTTP Origin are checked
+  before the connector. Duplicate Authorization headers are rejected.
+  Returning `None` from the connector refuses the upgrade with HTTP 403.
+* At most 16 socket sessions across all paths, including pending
+  connectors. Excess connections receive 503. Each session gets 60
+  seconds from admission, 64 incoming messages including ping and pong,
+  and 4 KiB per complete UTF-8 input or reply. The same binary, size
+  and handler error close codes above apply. A deadline closes with 1001
+  after upgrade. Sending a close frame gets up to one additional second.
+* Ctrl+C stops the server. Cancellation is cooperative on the shared
+  asyncio loop. Keep callbacks nonblocking. A client disconnect during
+  a callback may only be observed after the callback returns. A deadline
+  or disconnect cannot undo a write. No automatic retries or durable
+  sessions. Use only with trusted local applications.

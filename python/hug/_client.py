@@ -27,6 +27,21 @@ class TestResponse:
             raise ValueError(f"HTTP {self.status_code}")
 
 
+def _routes(app, bridge):
+    from . import _worker
+    from ._registry import bindings
+    from ._signatures import signature
+
+    plans = []
+    for entry in bindings(app):
+        if entry.kind == "cli":
+            continue
+        fn = entry.function
+        plan = _worker._handler(fn, signature(fn), "dev", entry, bridge)
+        plans.append((entry, plan))
+    return _worker._http_routes(app, plans, bridge)
+
+
 class TestClient:
     """Use as a context manager to start and close application resources."""
 
@@ -40,25 +55,16 @@ class TestClient:
         self._router = None
 
     def __enter__(self):
-        from . import _native, _worker
+        from . import _native
         from ._async import AsyncBridge
         from ._lifespan import registered, resources
-        from ._registry import bindings
-        from ._signatures import signature
 
         if self._stack is not None:
             raise RuntimeError("Client already started.")
         with ExitStack() as stack:
             bridge = stack.enter_context(AsyncBridge())
             bridge.provider_overrides = self.overrides.copy()
-            plans = []
-            for entry in bindings(self.app):
-                if entry.kind == "cli":
-                    continue
-                fn = entry.function
-                plan = _worker._handler(fn, signature(fn), "dev", entry, bridge)
-                plans.append((entry, plan))
-            routes = _worker._http_routes(self.app, plans, bridge)
+            routes = _routes(self.app, bridge)
             router = _native.fixture_routes(routes)
             stack.enter_context(resources(registered(self.app), bridge))
             self._router = router

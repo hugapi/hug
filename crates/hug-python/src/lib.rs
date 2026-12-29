@@ -520,6 +520,41 @@ fn compile_routes(
 }
 
 #[pyfunction]
+fn serve_websockets(
+    py: Python<'_>,
+    routes: Vec<Route>,
+    sockets: std::collections::BTreeMap<String, Py<PyAny>>,
+) -> PyResult<()> {
+    let routes = compile_routes(py, routes, None, None)?;
+    for path in sockets.keys() {
+        if !hug_core::route::parameters(path).is_ok_and(|names| names.is_empty()) {
+            return Err(PyValueError::new_err(
+                "Use a fixed local WebSocket path such as /ping.",
+            ));
+        }
+        if let Some((_, other, _)) = routes
+            .iter()
+            .find(|(_, other, _)| hug_core::route::overlaps(path, other))
+        {
+            return Err(PyValueError::new_err(format!(
+                "WebSocket path {path} conflicts with {other}."
+            )));
+        }
+    }
+    Ok(py.detach(move || {
+        web::listen(
+            routes,
+            false,
+            (false, "/".into()),
+            vec![],
+            None,
+            None,
+            sockets,
+        )
+    })?)
+}
+
+#[pyfunction]
 fn fixture_routes(py: Python<'_>, routes: Vec<Route>) -> PyResult<web::HttpClient> {
     let routes = compile_routes(py, routes, None, None)?;
     Ok(web::HttpClient::new(routes)?)
@@ -589,7 +624,17 @@ fn dev(
             ));
         }
     }
-    Ok(py.detach(move || web::listen(routes, false, browser, assets, profile, marker))?)
+    Ok(py.detach(move || {
+        web::listen(
+            routes,
+            false,
+            browser,
+            assets,
+            profile,
+            marker,
+            Default::default(),
+        )
+    })?)
 }
 
 #[pyfunction]
@@ -923,6 +968,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(route_conflict, module)?)?;
     module.add_function(wrap_pyfunction!(cancelled, module)?)?;
     module.add_function(wrap_pyfunction!(dev, module)?)?;
+    module.add_function(wrap_pyfunction!(serve_websockets, module)?)?;
     module.add_function(wrap_pyfunction!(check_plan, module)?)?;
     module.add_function(wrap_pyfunction!(prepare_form, module)?)?;
     module.add_function(wrap_pyfunction!(web::assets::desktop_images, module)?)?;
