@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -669,4 +670,84 @@ void main() {
     expect(CollectionStore(file).open('notebook', seed).first['body'], 'Alpha');
     expect(tester.widget<TextField>(body).controller!.text, 'Alpha');
   });
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    testWidgets('new notes take keyboard input twice on $platform', (
+      tester,
+    ) async {
+      final file = notes();
+      await tester.pumpWidget(pocket(file));
+      await tester.tap(find.byType(TextField).last);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        tester.testTextInput.enterText('Title $i');
+        await tester.pumpAndSettle();
+        await waitStatus(tester, 'Saved on this device');
+        expect(
+          CollectionStore(file).open('notebook', seed).first['title'],
+          'Title $i',
+        );
+      }
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+  testWidgets('undo after a cancelled typing burst keeps the input channel', (
+    tester,
+  ) async {
+    final file = notes();
+    await tester.pumpWidget(pocket(file));
+    final body = find.byType(TextField).last;
+    for (final value in ['Textx', 'Text']) {
+      await tester.enterText(body, value);
+      await tester.pump();
+    }
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(body, 'Texty');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(body).controller!.text, 'Text');
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    tester.testTextInput.enterText('Fresh');
+    await tester.pumpAndSettle();
+    await waitStatus(tester, 'Saved on this device');
+    expect(
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.redo))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      CollectionStore(file).open('notebook', seed).single['body'],
+      'Fresh',
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  testWidgets('mouse note selection keeps input and shortcuts active', (
+    tester,
+  ) async {
+    final file = notes()
+      ..writeAsStringSync(
+        '[{"title":"A","body":"Alpha"},{"title":"B","body":"Beta"}]',
+      );
+    await tester.pumpWidget(pocket(file));
+    final fields = find.byType(TextField);
+    await tester.tap(fields.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(fields.first).focusNode!.hasFocus, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

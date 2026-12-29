@@ -496,7 +496,10 @@ class _CollectionState extends State<Collection> {
     final next = jsonEncode(items);
     if (next == saved && !message.startsWith('Could not save')) return;
     final continuing =
-        field != null && field == lastField && typing.elapsedMilliseconds < 800;
+        past.isNotEmpty &&
+        field != null &&
+        field == lastField &&
+        typing.elapsedMilliseconds < 800;
     lastField = field;
     typing
       ..reset()
@@ -505,6 +508,10 @@ class _CollectionState extends State<Collection> {
       past.add((saved, previous ?? current, current));
       if (past.length > 60) past.removeAt(0);
       future.clear();
+    } else if (continuing && past.last.$1 == next) {
+      // Backspacing the entire burst leaves no change to undo.
+      past.removeLast();
+      lastField = null;
     }
     saved = next;
     final ticket = ++revision;
@@ -554,6 +561,8 @@ class _CollectionState extends State<Collection> {
   }
 
   void move(List<(String, int, int)> from, List<(String, int, int)> to) {
+    if (from.isEmpty) return;
+    lastField = null;
     final (snapshot, selected, reverse) = from.removeLast();
     to.add((saved, reverse, selected));
     current = selected;

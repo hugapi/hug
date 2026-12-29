@@ -30,11 +30,8 @@ class _NotebookState extends State<Notebook> {
   final title = TextEditingController(),
       body = TextEditingController(),
       search = TextEditingController();
-  final titleFocus = FocusNode(),
-      bodyFocus = FocusNode(),
-      searchFocus = FocusNode(),
-      modeFocus = FocusNode();
-  int generation = 0;
+  FocusNode titleFocus = FocusNode(), bodyFocus = FocusNode();
+  final searchFocus = FocusNode(), modeFocus = FocusNode();
   bool get commandKey => switch (Theme.of(context).platform) {
     TargetPlatform.macOS || TargetPlatform.iOS => true,
     _ => false,
@@ -51,7 +48,6 @@ class _NotebookState extends State<Notebook> {
   void load() {
     // Start fresh EditableText undo stacks on note and history changes.
     // Keep the same fields across ordinary edits, saves and resize.
-    generation++;
     final note = widget.items[widget.index];
     title.text = note['title'];
     body.text = note['body'];
@@ -61,6 +57,17 @@ class _NotebookState extends State<Notebook> {
   void didUpdateWidget(Notebook oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index != widget.index || oldWidget.items != widget.items) {
+      // Reusing an already-focused node on a new EditableText skips
+      // the focus event that connects the keyboard to its new client.
+      final oldTitle = titleFocus, oldBody = bodyFocus;
+      titleFocus = FocusNode();
+      bodyFocus = FocusNode();
+      if (oldTitle.hasFocus) titleFocus.requestFocus();
+      if (oldBody.hasFocus && !reading) bodyFocus.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldTitle.dispose();
+        oldBody.dispose();
+      });
       load();
     }
   }
@@ -347,7 +354,7 @@ class _NotebookState extends State<Notebook> {
             ],
           ),
           TextField(
-            key: ValueKey(('title', generation)),
+            key: ObjectKey(titleFocus),
             controller: title,
             focusNode: titleFocus,
             readOnly: reading,
@@ -385,7 +392,7 @@ class _NotebookState extends State<Notebook> {
                     format('_'),
               },
               child: TextField(
-                key: ValueKey(('body', generation)),
+                key: ObjectKey(bodyFocus),
                 controller: body,
                 focusNode: bodyFocus,
                 onChanged: edit,
@@ -425,26 +432,31 @@ class _NotebookState extends State<Notebook> {
           meta: commandKey,
         ): add,
       },
-      child: LayoutBuilder(
-        builder: (context, size) {
-          final wide = size.maxWidth >= 760;
-          return Flex(
-            direction: wide ? Axis.horizontal : Axis.vertical,
-            mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
-            crossAxisAlignment: wide
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.stretch,
-            spacing: wide ? 32 : 12,
-            children: [
-              SizedBox(width: wide ? 292 : null, child: library(wide, colors)),
-              Flexible(
-                flex: wide ? 1 : 0,
-                fit: wide ? FlexFit.tight : FlexFit.loose,
-                child: page(wide, colors),
-              ),
-            ],
-          );
-        },
+      child: TextFieldTapRegion(
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final wide = size.maxWidth >= 760;
+            return Flex(
+              direction: wide ? Axis.horizontal : Axis.vertical,
+              mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
+              crossAxisAlignment: wide
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.stretch,
+              spacing: wide ? 32 : 12,
+              children: [
+                SizedBox(
+                  width: wide ? 292 : null,
+                  child: library(wide, colors),
+                ),
+                Flexible(
+                  flex: wide ? 1 : 0,
+                  fit: wide ? FlexFit.tight : FlexFit.loose,
+                  child: page(wide, colors),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -615,3 +615,15 @@ upgraded 6 to 7, filtered by body text, appended “today” and reopened
 the new edit after guest power-off. Delete and Undo restored the note.
 Those builds predate the field undo repair. For another build, pass its
 number via `--current-build` to the Linux harness.
+
+Pocket 8 upgraded from 7 and reopened “Apricot harvest today at dawn”
+after another orderly AOSP shutdown. Toolbar Undo reverted an edit to
+a second note. Injected Android Ctrl+Z did not undo the control edit,
+so the shortcut evidence is limited to widget tests. Linux 5 to 8 and
+rollback also passed. Independent review confirmed the cross-note fix
+and identified a disconnected input client after switching focused fields
+and a redundant history entry when a typing burst cancels itself.
+The follow-up uses fresh focus nodes per field generation, checks that
+text input reaches the file after two New note shortcuts and after a
+toolbar Undo, and drops empty history entries. Use builds newer than 8
+for these fixes.
