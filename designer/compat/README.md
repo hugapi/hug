@@ -23,6 +23,10 @@ The script reads committed files only. It stages the pinned editor with
 the legacy HTML, membership and adjacent type patches, plus Core's form checker.
 The confirmation patch makes the rehearsal wait for the enabled Save button
 after checking the review box. It changes only the Playwright driver.
+The lockfile patch adds the existing strsim pin to hug-core’s dependency list.
+The standalone editor workspace uses its own lockfile. Keep both dependency
+lists aligned when changing a shared crate and build with --locked.
+
 The ordering patch gives each arrow one accessible name on both hosts,
 including disabled moves at the ends of the list. The icon names the field
 and direction. The visible tooltip stays out of the accessibility tree so

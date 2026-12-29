@@ -15,7 +15,7 @@ designer/compat/prepare-pair.sh "$dest/src" "$core"
     git read-tree "$core"
     git ls-files -z designer | git update-index --force-remove -z --stdin
     git read-tree --prefix=designer/ "$pin:designer"
-    for part in legacy membership adjacent confirmation defaults structured ordering; do
+    for part in legacy membership adjacent confirmation defaults structured ordering lock; do
         git show "$core:designer/compat/653a1b15-$part.patch" | git apply --cached
     done
     git restore --source="$core" --staged -- designer/tools/check_form.py

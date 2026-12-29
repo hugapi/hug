@@ -19,7 +19,7 @@ if git -C "$dest" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 git archive "$core" -- . ':!designer' | tar -x -C "$dest"
 git archive "$pin" designer | tar -x -C "$dest"
-for patch in legacy membership adjacent confirmation defaults structured ordering; do
+for patch in legacy membership adjacent confirmation defaults structured ordering lock; do
     git show "$core:designer/compat/653a1b15-$patch.patch" | git -C "$dest" apply
 done
 # The cross-reader tests use the comparator from the same revision as Core.

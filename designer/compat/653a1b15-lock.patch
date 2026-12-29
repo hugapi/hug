@@ -1,0 +1,11 @@
+--- a/designer/Cargo.lock
++++ b/designer/Cargo.lock
+@@ -461,7 +461,8 @@
+ name = "hug-core"
+ version = "3.0.0-alpha.2"
+ dependencies = [
+  "rustix",
+  "serde",
+  "serde_json",
++ "strsim",
+ ]
