@@ -6,6 +6,7 @@ import os
 import runpy
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 
 from setuptools import setup
@@ -110,4 +111,13 @@ commands = {
 }
 if sys.platform == "darwin":
     commands["bdist_wheel"] = MacOSWheel
-setup(cmdclass=commands)
+# Generate both aggregate extras from the individual requirements, including
+# any version constraints, dependency extras and environment markers.
+extras = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["tool"]["hug"][
+    "extras"
+]
+aggregate = list(dict.fromkeys(item for group in extras.values() for item in group))
+setup(
+    cmdclass=commands,
+    extras_require={**extras, "all": aggregate, "everything": aggregate},
+)

@@ -17,10 +17,11 @@ classifiers = [
     "Programming Language :: Rust",
 ]
 
-[project.optional-dependencies]
+dynamic = ["optional-dependencies"]
+
+[tool.hug.extras]
 graphql = ["hug-graphql==0.1.0a1"]
 tasks = ["hug-tasks==0.1.0a1"]
-all = ["hug-graphql==0.1.0a1", "hug-tasks==0.1.0a1", "hug-flutter==0.1.0a1", "hug-studio==0.1.0a1", "boto3[crt]>=1.41,<2", "packaging>=24.2", "Jinja2>=3.1.6", "Markdown>=3.6", "Pygments>=2.17", "beautifulsoup4>=4.12", "Pillow>=11", "PyYAML>=6", "playwright>=1.49", "mcp>=1.30,<2"]
 app = ["hug-flutter==0.1.0a1"]
 aws = ["boto3[crt]>=1.41,<2"]
 studio = ["hug-studio==0.1.0a1"]

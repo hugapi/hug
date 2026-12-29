@@ -68,9 +68,9 @@ class NativeDistribution(unittest.TestCase):
             "browser": "playwright>=1.49",
         }
         self.assertCountEqual(
-            metadata.get_all("Provides-Extra", []), [*expected, "all"]
+            metadata.get_all("Provides-Extra", []), [*expected, "all", "everything"]
         )
-        expected["all"] = set().union(
+        expected["everything"] = expected["all"] = set().union(
             *(
                 (group,) if isinstance(group, str) else group
                 for group in expected.values()

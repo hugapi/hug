@@ -13,7 +13,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, null
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
-from importlib import import_module, metadata
+from importlib import import_module
 from pathlib import Path
 
 from ._local import validate_call as validate_call  # noqa: PLC0414 - public API
@@ -165,6 +165,8 @@ def _installed_file(dist, path: str) -> Path:
 
 def hook_source(hook: Hook) -> Path:
     """Locate a wheel-owned Python source without executing the package loader."""
+    from importlib import metadata
+
     module = hook.target.split(":")[0]
     package = module.split(".")[0]
     if not all(part.isidentifier() for part in module.split(".")):
@@ -364,6 +366,8 @@ def _reserved_aliases():
 
 def _catalog(disabled):
     """Keep conflicts visible to scaffold validation even after suppressing hooks."""
+    from importlib import metadata
+
     found = {}
     hooks = {}
     issues = []

@@ -116,8 +116,8 @@ in the project, output directory or build log.
 
 ## Public authoring boundary
 
-See [Ledger](../examples/unique/ledger/README.md) and its
-[factory](../examples/unique/ledger/design.py). Call a component explicitly
+See Ledger (`examples/unique/ledger/README.md`) and its
+factory (`examples/unique/ledger/design.py`). Call a component explicitly
 when generating a document. Its decorator returns the same function.
 Composition, slots and variants are Python calls and keyword arguments.
 Source inspection reads the original handler without evaluating it.
@@ -242,7 +242,7 @@ python "$ROOT/browser_tests/unique_failures.py"
 ```
 
 The browser workflows use ports 8731–8734. Use another fresh copy for
-[plugin verification](../examples/unique/plugins/README.md). The second
+plugin verification (`examples/unique/plugins/README.md`). The second
 offline trial included stale-tab checks. Its four elapsed times were
 356, 202, 876 and 658 ms in the order above. These include automation
 and are observations, not performance budgets.
@@ -411,7 +411,7 @@ Canvas build 6. The manual workflow includes this check but has not run.
 ## Mobile channel follow-up
 
 The installed ledger-stamp 1.1.0 wheel supplies Dart, Kotlin and Swift in
-addition to JavaScript. See [mobile method channels](../examples/unique/plugins/README.md#mobile-method-channels).
+addition to JavaScript. See mobile method channels (`examples/unique/plugins/README.md#mobile-method-channels`).
 The Linux CLI built the unsigned Android receipt from the installed Dart
 and Kotlin resources. A disposable signature rehearsal passed, then a
 separate debug-signed copy installed and cold-launched on a fresh isolated
@@ -498,7 +498,7 @@ Internet permission and macOS enables outbound client access for these apps.
 A reviewed plugin runs with the app's privileges. These grants govern the
 built-in submitter and do not sandbox arbitrary plugin code.
 
-See [Ledger's entry screen](../examples/unique/ledger/README.md#connect-a-native-entry-screen).
+See Ledger's entry screen (`examples/unique/ledger/README.md#connect-a-native-entry-screen`).
 A test-only HTTP destination must use 127.0.0.1 and an explicit port. For
 remote use, provide HTTPS with a system-trusted certificate. No bearer
 credential, browser session or authentication flow is bundled. The server
@@ -870,7 +870,7 @@ test, 63 runtime tests and 11 picker tests. Studio passed 483 Flutter tests
 and compiled on Linux. The paired installation passed an inert Studio
 preview and live quote. The Studio wheel in the trials was the earlier
 compatible build. To repeat the additional checks on Linux, follow
-[Flutter build preparation](../flutter/BUILD.md) and use disposable output
+Flutter build preparation (`flutter/BUILD.md`) and use disposable output
 directories with the installed packages on PATH.
 
 ```sh
@@ -894,7 +894,7 @@ distinguishes local results from hosted and physical-device checks.
 
 ### Pulse monitoring
 
-[Pulse](../examples/unique/pulse/README.md) uses one feed declaration on
+Pulse (`examples/unique/pulse/README.md`) uses one feed declaration on
 web and native clients. The optional adaptive scale keeps low readings
 visible and the label shows the current ceiling. The default remains
 0–100. For native builds, review each polling route separately from form
@@ -927,7 +927,7 @@ No physical phone, production signing or remote HTTPS service was used.
 ### Installed Ledger journal and monitoring follow-up
 
 Both clients now build directly from their existing documents. The public
-Ledger function is unchanged. Build from [Ledger](../examples/unique/ledger/README.md)
+Ledger function is unchanged. Build from Ledger (`examples/unique/ledger/README.md`)
 in a disposable APP directory with the server stopped. Use the trusted
 tarball from that build. First build the service's static files with
 `hug build . --platform web --output site` in APP if absent. From the
@@ -1486,7 +1486,7 @@ display and terminal trials ran locally. Hosted CI remains unverified.
 
 ### Private Linux service
 
-The [build and rehearsal commands](../examples/unique/README.md#bundle-ledger-and-pulse-with-local-python-on-linux)
+The build and rehearsal commands (`examples/unique/README.md#bundle-ledger-and-pulse-with-local-python-on-linux`)
 reuse the same Ledger and Pulse functions as the browser examples.
 The Linux x86-64 builder accepts one trusted Python file and group via
 `--service FILE.py:GROUP`. It checks syntax and exact grant coverage
@@ -1556,7 +1556,7 @@ The wheel and these results precede this evidence-only edit.
 ### Component order in Studio
 
 Give two or more children of the same layout stable keys. For example,
-[Ledger](../examples/unique/ledger/design.py) keeps the inferred form key
+Ledger (`examples/unique/ledger/design.py`) keeps the inferred form key
 `record` and names its calculation `estimate`. Leave the header unkeyed to
 pin its slot. Use **Move estimate earlier** by pointer or keyboard.
 The position changes in the draft. Review to update the inert preview

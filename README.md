@@ -26,6 +26,10 @@ def subtract(a: int, b: int) -> int:
     return a - b
 ```
 
+The base wheel has no required Python dependencies. With the matching Hug 3
+packages available, `pip install "hug[everything]"` and `pip install "hug[all]"`
+install the same optional dependencies.
+
 After [installing Hug](docs/installation.md), try the commands below.
 Use the app wheel for desktop and browser, and the MCP extra for stdio.
 

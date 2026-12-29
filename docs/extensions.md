@@ -121,7 +121,7 @@ Avoid secrets in progress messages.
 Install matching local development wheels with
 `python -m pip install --no-index --find-links WHEELHOUSE 'hug[tasks]'`.
 Use the path to your wheel folder in place of `WHEELHOUSE`. Installing
-`hug-tasks` directly also pulls in core. Use `hug[all]` only when the
+`hug-tasks` directly also pulls in core. Use `hug[all]` or `hug[everything]` only when the
 other optional dependencies are available too.
 
 Add the following to the application's `pyproject.toml`.

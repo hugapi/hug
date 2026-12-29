@@ -28,9 +28,12 @@ class DesignerIsolation(unittest.TestCase):
         for requirement in hug.requires or ():
             if re.match(r"(?i)^hug[-_.]+studio\b", requirement):
                 studio.append(requirement)
-        self.assertEqual(len(studio), 1)
-        self.assertRegex(
-            studio[0], r"""^hug-studio==0\.1\.0a1\s*;\s*extra\s*==\s*['"]studio['"]$"""
+        self.assertCountEqual(
+            [re.sub(r"\s+", "", item).replace("'", '"') for item in studio],
+            [
+                f'hug-studio==0.1.0a1;extra=="{extra}"'
+                for extra in ("studio", "all", "everything")
+            ],
         )
         with (ROOT / "Cargo.lock").open("rb") as lock:
             names = {item["name"] for item in tomllib.load(lock)["package"]}

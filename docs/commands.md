@@ -77,10 +77,27 @@ wrapper. Save with `hug adapt statistics.mean --output averages.py`.
 Choose a new filename and review the original library before executing it.
 The wrapper imports that library when you run the application.
 
+## hug agents
+
+Read the installed guide with `hug agents instructions`. Use `hug agents check`
+to compare local guidance with the installed version. See [authoring](authoring.md).
+
+## hug init
+
+Preview a starter project and its guidance with `hug init myapp --agents --diff`.
+Review the changes before repeating the command without `--diff`.
+
+## hug extensions
+
+Run `hug extensions check` to validate installed manifests without importing
+providers. Review [extension permissions](extensions.md) before enabling code.
+
 ## hug build
 
 Use `hug build calculate_shipping` to package the defining file.
 Review every included file before sharing. See [Linux bundles](application-sharing.md).
+For [websites](static-sites.md), choose `--static` or `--hybrid`. Use
+`--platform web` for a [bespoke application](unique-apps.md).
 
 ## hug install
 

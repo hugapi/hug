@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import CancelledError
+from importlib import metadata
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -23,9 +24,7 @@ class Contract(unittest.TestCase):
             read_text=lambda _: None,
         )
         ep = SimpleNamespace(name="demo", value="meter", dist=dist)
-        self.enterContext(
-            patch.object(extensions.metadata, "entry_points", return_value=[ep])
-        )
+        self.enterContext(patch.object(metadata, "entry_points", return_value=[ep]))
         self.enterContext(
             patch.object(extensions, "_settings", return_value=(set(), set()))
         )
@@ -326,7 +325,7 @@ class Contract(unittest.TestCase):
         bad = SimpleNamespace(
             name="other", value="invalid-path", dist=SimpleNamespace(name="other")
         )
-        extensions.metadata.entry_points.return_value.append(bad)
+        metadata.entry_points.return_value.append(bad)
         with self.assertRaisesRegex(ValueError, "other"):
             extensions.discover()
         selected = extensions.select(extensions.Kind.DECORATOR, "demo")
@@ -382,10 +381,8 @@ def shadowed(n: hug.units): ...
 
     def test_static_binding(self):
         self.write("measure")
-        dist = extensions.metadata.entry_points.return_value[0].dist
-        self.enterContext(
-            patch.object(extensions.metadata, "distribution", return_value=dist)
-        )
+        dist = metadata.entry_points.return_value[0].dist
+        self.enterContext(patch.object(metadata, "distribution", return_value=dist))
         (hook,) = extensions.discover()
         with self.assertRaisesRegex(ValueError, "installed Python source"):
             extensions.check_target(hook)

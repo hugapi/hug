@@ -9,6 +9,15 @@ Use standard CPython for Hug's `cp311-abi3` wheels. Free-threaded CPython
 needs a separately compiled extension. The free-threaded Linux build is
 experimental and outside the supported installation path.
 
+## Choose optional packages
+
+`pip install "hug[everything]"` and `pip install "hug[all]"` request the same
+packages. Both require compatible application, Studio, tasks and GraphQL
+wheels alongside the external dependencies. For the private build, use a
+complete trusted wheelhouse with `--no-index --find-links=wheelhouse` and
+pin `hug[everything]==3.0.0a2` or `hug[all]==3.0.0a2`. Installing a provider
+does not authorize it to run. Use `hug` alone for the minimal installation.
+
 ## Use a fresh environment
 
 For the Linux x86-64 private build, put the matched `hug`,
