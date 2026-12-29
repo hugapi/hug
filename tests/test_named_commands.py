@@ -165,6 +165,84 @@ class NamedCommands(unittest.TestCase):
             (Path.cwd(), sys.stdin, sys.stdout, sys.stderr, sys.argv, dict(os.environ)),
         )
 
+    def test_traceback_is_explicit_and_does_not_replay(self):
+        @self.app.cli("fail")
+        def fail():
+            self.events.append("write")
+            raise RuntimeError("private details")
+
+        self.assertIn("--traceback", self.runner.invoke(["--help"]).stdout)
+        for args in (["fail"], ["--no-input", "--traceback", "fail"], ["fail"]):
+            result = self.runner.invoke(args)
+            self.assertEqual(result.exit_code, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("RuntimeError", repr(result))
+            if "--traceback" in args:
+                self.assertIn('raise RuntimeError("private details")', result.stderr)
+                self.assertIn("Traceback", result.stderr)
+            else:
+                self.assertNotIn("private details", repr(result))
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.events.count("write"), 3)
+
+    def test_none_is_silent_except_for_explicit_output(self):
+        @self.app.cli("save")
+        def save() -> None:
+            print("progress")
+
+        @self.app.cli("json", output="json")
+        def as_json():
+            return None
+
+        @self.app.cli("format", output=lambda value: "done" if value is None else "bad")
+        def formatted():
+            return None
+
+        @self.app.cli("text")
+        def text(value: str):
+            return value
+
+        result = self.runner.invoke(["save"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "progress\n")
+        self.assertEqual(self.runner.invoke(["json"]).stdout, "null\n")
+        self.assertEqual(self.runner.invoke(["format"]).stdout, "done\n")
+        for value in ("null", "", "--traceback"):
+            self.assertEqual(
+                self.runner.invoke(["text", "--", value]).stdout, value + "\n"
+            )
+
+    def test_invalid_completion_names_command_and_explains_repair(self):
+        reports = hug.Group("reports")
+
+        @reports.cli("export")
+        def export(tag: list[str] = []):  # noqa: B006 - invalid declaration under test
+            self.fail("invalid command ran")
+
+        self.app.include(reports)
+        for args in (["--completion", "bash"], ["reports", "export", "--help"]):
+            result = self.runner.invoke(args, prog_name="inventory")
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("reports export", result.stderr)
+            self.assertIn("tag: list[str] | None = None", result.stderr)
+        self.assertEqual(self.events, [])
+        self.assertEqual(self.runner.invoke(["users", "ls"]).exit_code, 0)
+
+        fixed = hug.Group("reports")
+
+        @fixed.cli("export")
+        def repaired(tag: list[str] | None = None):
+            return tag
+
+        runner = hug.CliRunner(fixed)
+        script = runner.invoke(["--completion", "bash"], prog_name="inventory")
+        self.assertIn("--tag", script.stdout, script)
+        self.assertEqual(runner.invoke(["reports", "export"]).stdout, "")
+        result = runner.invoke(["reports", "export", "--tag", "red", "--tag", "blue"])
+        self.assertEqual(result.stdout, '["red","blue"]\n', result)
+
     def test_denial_scoped_override_and_cleanup(self):
         def deny(request):
             raise PermissionError("private")
@@ -183,10 +261,11 @@ class NamedCommands(unittest.TestCase):
         allowed = hug.CliRunner(self.app, overrides={deny: allow})
         self.assertEqual(allowed.invoke(["read"]).stdout, "reader\n")
         self.assertEqual(self.events[-1], "cleanup")
-        denied = self.runner.invoke(["read"])
-        self.assertEqual(denied.exit_code, 1)
-        self.assertNotIn("private", denied.stderr)
-        self.assertEqual(denied.stdout, "")
+        for args in (["read"], ["--traceback", "read"]):
+            denied = self.runner.invoke(args)
+            self.assertEqual(denied.exit_code, 1)
+            self.assertNotIn("private", denied.stderr)
+            self.assertEqual(denied.stdout, "")
 
     def test_json_formatter_and_failure(self):
         @self.app.cli("json", output="json")
@@ -453,6 +532,92 @@ hug.mount(app)
             self.assertFalse(Path("called").exists())
             result = run("run", "files.py", "read", "-s3", "dir/file")
             self.assertEqual(result, '["file",3]\n')
+
+    def test_mounted_required_root_option_points_to_installed_command(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        with self.runner.isolated_filesystem() as directory:
+            (directory / "team.py").write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+
+def prepare(target_env: Annotated[str, hug.Option("-e")]):
+    Path("prepared").write_text(target_env)
+
+app = hug.Group(callback=prepare)
+users = hug.Group("users")
+
+@users.cli("list")
+def people():
+    Path("called").touch()
+
+app.include(users)
+
+@app.cli("read")
+def read(source: Path):
+    return source.read_text()
+
+hug.mount(app)
+
+@hug.cli("ordinary")
+def ordinary():
+    return None
+
+if __name__ == "__main__":
+    raise SystemExit(app.main())
+""")
+
+            def run(*args):
+                return subprocess.run(
+                    args,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            command = [HUG, "run", "team.py", "users", "list"]
+            self.assertEqual(run(*command, "--help").returncode, 0)
+            result = run(*command)
+            self.assertEqual(result.returncode, 2, result)
+            self.assertIn("--target-env", result.stderr)
+            self.assertIn("installed command", result.stderr)
+            self.assertIn("users list", result.stderr)
+            self.assertFalse(Path("prepared").exists())
+            self.assertFalse(Path("called").exists())
+            ordinary = run(HUG, "run", "team.py", "ordinary")
+            self.assertEqual(ordinary.stdout, "null\n", ordinary)
+            installed = run(
+                sys.executable, "-I", "team.py", "-e", "dev", "users", "list"
+            )
+            self.assertEqual(installed.returncode, 0, installed)
+            self.assertEqual(installed.stdout, "")
+            self.assertEqual(Path("prepared").read_text(), "dev")
+            self.assertTrue(Path("called").exists())
+
+            for flags in ([], ["--traceback", "--no-input"]):
+                failed = run(
+                    sys.executable,
+                    "-I",
+                    "team.py",
+                    *flags,
+                    "-e",
+                    "dev",
+                    "read",
+                    "missing.csv",
+                )
+                self.assertEqual(failed.returncode, 1, failed)
+                self.assertEqual(failed.stdout, "")
+                if flags:
+                    self.assertIn("return source.read_text()", failed.stderr)
+                    self.assertIn("FileNotFoundError", failed.stderr)
+                else:
+                    self.assertNotIn("missing.csv", failed.stderr)
+                    self.assertNotIn("Traceback", failed.stderr)
 
     def test_callback_denial_never_calls_command(self):
         def gate(deny: bool = False):

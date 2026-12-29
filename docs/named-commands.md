@@ -92,12 +92,14 @@ parameter. It preserves the parameter's position and validation rules.
 
 The root group's version also works with `docs=False`. Public annotated
 parameters of its callback function become options before the command.
-Use a leading underscore for private defaults. Pass `--no-input` first
-to suppress prompts. The root and the command can each use the same
+Use a leading underscore for private defaults. Pass `--no-input` before
+root options to suppress prompts. The root and the command can each use the same
 short option. Help, version and completion never run callbacks. Keep
 callbacks on included groups and individual commands callable without
 arguments. The module launcher (`hug run`) starts at the command name
-and uses callback defaults. A group with one command still uses its name.
+and uses callback defaults. For a required root option such as `--env`,
+use the installed entry point, for example `inventory --env dev users list`
+if you add that option. A group with one command still uses its name.
 
 ## Arguments, prompts and output
 
@@ -105,7 +107,10 @@ Required parameters are positional in declaration order. Keyword-only,
 defaulted and `hug.Option` parameters use long flags. Pass `-s active`,
 `-sactive`, `-s=active`, `--status active` or `--status=active`. A short
 option takes one attached value. Write boolean switches separately.
-Repeat `--tag red --tag blue` for `tag: list[str]`. Pass `--show` or `--no-show` for `show: bool = True`.
+Repeat `--tag red --tag blue` for `tag: list[str]`. For an optional list,
+use `tag: list[str] | None = None`. A mutable list default prevents command
+planning and completion generation. Pass `--show` or `--no-show` for
+`show: bool = True`.
 Use `--` before positional text that looks like a flag. Attach such option
 values with `=`. Help takes `-h` or `--help` alone after any command path.
 
@@ -133,12 +138,30 @@ examples, explicit errors and logs. Prompts require interactive stdin and
 stderr and an unset `CI`. Use `inventory --no-input users list` in automation.
 Missing required inputs exit with status 2.
 
-String results print as text. Structured results print as JSON.
-`output="json"` also quotes strings. A custom formatter receives the public
-projected value. Python prints during command execution go to stderr.
+When porting a Typer command, return the result you want to pipe. Use
+`print()` for progress messages, which Hug directs to stderr.
+
+| Named command result | Standard output |
+| --- | --- |
+| Return a string | The text followed by a newline |
+| Return a structured value | Projected JSON |
+| Return `None` or finish without a return statement | No output |
+| Set `output="json"` | JSON including quoted strings and `null` for `None` |
+| Set a custom formatter | The text it returns for the projected value |
+
+This applies to named group commands, including mounted ones. Plain
+`@hug.cli` commands under `hug run` still print `null` for `None`.
+
 Status 0 means success, 1 application failure or denial, 2 usage error,
 75 an explicit busy refusal and 130 interruption. Check the outcome after
 a failure before retrying a write.
+
+For a trusted local command, put `--traceback` before root options, as in
+`files --traceback count missing.csv`. Unexpected errors then show a Python
+traceback on stderr. Paths, source lines and exception messages can contain
+private data. Leave this off in shared logs. Permission denials still have a
+short message, and providers and formatters can mask underlying exceptions.
+The switch works with `--no-input` in either order.
 
 ## Test the console entry point
 
@@ -155,7 +178,9 @@ Use `input="answer\n"` to simulate a prompt or supply stdin. Pass
 directory and `prog_name="inventory"` for stable help. Instantiate a
 runner with `overrides={original_provider: test_provider}` to substitute a
 private dependency. `result.output` aliases stdout. `result.exception` can
-contain private application details. The runner restores Python streams,
+contain private application details. The result repr identifies the exception
+type. Pass `["--traceback", "users", "list"]` to `invoke` to capture a
+traceback in `result.stderr` for local debugging. The runner restores Python streams,
 argv, environment and working directory. These changes are process-wide.
 Run such tests serially and use a subprocess for native file descriptor
 writes, concurrent applications or an actual terminal.

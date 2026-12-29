@@ -314,6 +314,11 @@ def _fields(
             annotation = str
         if annotation == list[str]:
             if param.default is not empty:
+                if cli:
+                    raise ValueError(
+                        f"{name}: omit the default for list[str] or use "
+                        f"{name}: list[str] | None = None for an optional flag."
+                    )
                 raise ValueError(f"{name}: omit the default for list[str]")
             kind = "strings"
             annotation = str

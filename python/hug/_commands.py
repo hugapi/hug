@@ -11,7 +11,7 @@ from contextlib import (
     redirect_stderr,
     redirect_stdout,
 )
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, get_args, get_origin
@@ -132,6 +132,13 @@ def _plan(function, bridge, entry=None):
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
     return plan, options, shorts
+
+
+def _command_plan(entry, bridge):
+    try:
+        return _plan(entry.function, bridge, entry)
+    except (TypeError, ValueError, _native.PlanError) as error:
+        raise _Usage(f"{entry.name}: {error}") from None
 
 
 def _labels(fields, options):
@@ -277,7 +284,7 @@ def _completion(paths, prog, shell):
         for path, entry in paths.items():
             if not all(map(inert, path)):
                 continue
-            plan, options, _ = _plan(entry.function, bridge, entry)
+            plan, options, _ = _command_plan(entry, bridge)
             flags = {}
             positional = []
             for key, kind, values, _, keyword, nullable, required in plan[3]:
@@ -314,6 +321,13 @@ def _completion(paths, prog, shell):
     return 0
 
 
+def _root_options(callback):
+    if inspect.isfunction(callback) or inspect.ismethod(callback):
+        for param in shape(callback).parameters.values():
+            if not param.name.startswith("_") and param.annotation is not param.empty:
+                yield param
+
+
 def _split_root(args, plan, shorts):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
@@ -325,7 +339,12 @@ def _split_root(args, plan, shorts):
             flags["--no-" + name] = True
         if nullable:
             flags["--null-" + name] = True
-    if reserved := flags.keys() & {"--version", "--no-input", "--completion"}:
+    if reserved := flags.keys() & {
+        "--version",
+        "--no-input",
+        "--completion",
+        "--traceback",
+    }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
     index = 0
     while index < len(args) and args[index].startswith("-"):
@@ -372,6 +391,7 @@ def _select(paths, args, prog, flags):
                     "\nOptions:",
                     *flags,
                     "  --no-input  Disable prompts.",
+                    "  --traceback  Show application errors (may reveal private data).",
                     "  --completion SHELL  Print a completion script.",
                     "  -h, --help  Show this help.",
                     sep="\n",
@@ -404,9 +424,6 @@ def _dispatch(group, args, overrides, simulated):
         if len(args) != 2:
             raise _Usage("Choose bash, zsh, fish or powershell.")
         return _completion(paths, prog, args[1])
-    if args[:1] == ["--no-input"]:
-        simulated = None
-        args = args[1:]
     root = isinstance(group, Group)
     if root and args == ["--version"]:
         print(prog, group.version)
@@ -417,10 +434,7 @@ def _dispatch(group, args, overrides, simulated):
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
         try:
-            if (inspect.isfunction(callback) or inspect.ismethod(callback)) and any(
-                not p.name.startswith("_") and p.annotation is not p.empty
-                for p in shape(callback).parameters.values()
-            ):
+            if any(_root_options(callback)):
                 root_plan, settings, aliases = _plan(callback, bridge)
                 root_args, args = _split_root(args, root_plan, aliases)
                 flags.extend(_labels(root_plan[3], settings)[1])
@@ -432,9 +446,9 @@ def _dispatch(group, args, overrides, simulated):
                 not entry.callbacks or entry.callbacks[0] is not callback
             ):
                 raise _Usage("Set the root callback before registering commands.")
-            plan, options, shorts = _plan(entry.function, bridge, entry)
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
+        plan, options, shorts = _command_plan(entry, bridge)
         if args in (["--help"], ["-h"]):
             _help(plan, options, prog)
             return 0
@@ -454,9 +468,24 @@ def _dispatch(group, args, overrides, simulated):
             )
             if code:
                 raise _Usage(text)
+        elif not root and entry.callbacks:
+            # A mount retains callbacks but has no single root option namespace.
+            for param in _root_options(entry.callbacks[0]):
+                if param.default is param.empty and param.kind not in (
+                    param.VAR_POSITIONAL,
+                    param.VAR_KEYWORD,
+                ):
+                    option = "--" + param.name.replace("_", "-")
+                    raise _Usage(
+                        f"{entry.name} requires root option {option}. "
+                        f"Use the installed command with {option} before {entry.name} "
+                        "or give the root callback a default."
+                    )
         tokens = _arguments(args, plan[3], options, shorts, simulated)
+        silent = False
 
         def call(authorization, /, **kwargs):
+            nonlocal silent
             with resources((), bridge):
                 callbacks = entry.callbacks
                 if root_plan:
@@ -464,19 +493,30 @@ def _dispatch(group, args, overrides, simulated):
                     callbacks = callbacks[1:]
                 for prepare in callbacks:
                     bridge(prepare())
-                return plan[0](authorization, **kwargs)
+                value = plan[0](authorization, **kwargs)
+                # Native text rendering cannot distinguish None from the string "null".
+                silent = value is None and entry.grouped and entry.output is None
+                return value
 
         with redirect_stdout(sys.stderr):
             code, text = _native.run_command(
                 (call, *plan[1:]), tokens, entry.output == "json"
             )
-    print(text, file=sys.stderr if code else sys.stdout)
+    if code or not silent:
+        print(text, file=sys.stderr if code else sys.stdout)
     return code
 
 
 def _run(group, args, overrides, simulated):
+    args = list(args)
+    diagnostic = False
+    while args and args[0] in ("--traceback", "--no-input"):
+        if args.pop(0) == "--traceback":
+            diagnostic = True
+        else:
+            simulated = None
     try:
-        return _dispatch(group, list(args), overrides, simulated), None
+        return _dispatch(group, args, overrides, simulated), None
     except (_Usage, _native.PlanError) as exc:
         print(f"{exc} Try --help.", file=sys.stderr)
         return 2, exc
@@ -490,7 +530,11 @@ def _run(group, args, overrides, simulated):
         return (
             0 if exc.code is None else exc.code if type(exc.code) is int else 1
         ), exc
-    except Exception as exc:  # noqa: BLE001 - never echo application exceptions
+    except Exception as exc:  # noqa: BLE001 - keep application errors private by default
+        if diagnostic:
+            import traceback
+
+            traceback.print_exc()
         print("Command failed. Check the outcome before trying again.", file=sys.stderr)
         return 1, exc
 
@@ -505,7 +549,14 @@ class CliResult:
     exit_code: int
     stdout: str
     stderr: str
-    exception: BaseException | None = field(repr=False)
+    exception: BaseException | None
+
+    def __repr__(self):
+        error = type(self.exception).__name__ if self.exception is not None else None
+        return (
+            f"CliResult(exit_code={self.exit_code}, stdout={self.stdout!r}, "
+            f"stderr={self.stderr!r}, exception={error})"
+        )
 
     @property
     def output(self):
