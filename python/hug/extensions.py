@@ -318,13 +318,23 @@ def load_application(path: Path):
 
 def invoke(function, /, *args, **kwargs):
     """Run a trusted local binding, refusing unsatisfied adapter policy."""
-    from ._local import local, raw
+    import inspect
+
+    from ._local import call, raw, strict_invocation
     from ._surfaces import check_policy
 
     fn = raw(function)
     check_policy(sys.modules[fn.__module__], fn, None)
-    wrapper = local()(fn) if fn is function else function
-    return wrapper.__hug_invoke__(args, kwargs, strict=True)
+    with strict_invocation():
+        result = call(function, *args, **kwargs)
+    if not inspect.isawaitable(result):
+        return result
+
+    async def complete():
+        with strict_invocation():
+            return await result
+
+    return complete()
 
 
 def aliases():

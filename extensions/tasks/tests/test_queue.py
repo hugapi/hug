@@ -270,3 +270,85 @@ class Jobs(unittest.TestCase):
             self.q.drain()
         self.assertTrue(failed)
         self.assertEqual(future.result(1), 1)
+
+    def test_uncertain_parent_holds_entire_schedule(self):
+        calls = []
+
+        @hug.effect(kind="write")
+        def send(n: int) -> int: ...
+        def lost(n):
+            calls.append(n)
+            raise TimeoutError()
+
+        @hug.task()
+        def parent():
+            send(1)
+
+        @hug.task()
+        @hug.depends(parent)
+        def middle():
+            pass
+
+        @hug.every(60)
+        @hug.workflow()
+        @hug.depends(middle)
+        def scheduled():
+            pass
+
+        self.q.register(scheduled)
+        with hug.handle({send: lost}):
+            for minute in range(5):
+                tick(self.q, datetime(2026, 1, 1, 0, minute, tzinfo=UTC))
+                self.q.drain()
+        self.assertEqual(calls, [1])
+        self.assertEqual(
+            [j["state"] for j in self.q.list()], ["uncertain", "blocked", "blocked"]
+        )
+
+    def test_wrapped_local_denial(self):
+        calls = []
+
+        @hug.effect(kind="read")
+        def read() -> int: ...
+        @hug.task()
+        @hug.effects(read)
+        @hug.local(requires=lambda: "denied")
+        def denied():
+            calls.append("body")
+
+        @hug.task()
+        def child(value: str):
+            calls.append(value)
+
+        parent = self.q.submit(denied)
+        result = self.q.submit(child, parent)
+        self.q.drain()
+        self.assertEqual((parent.status(), result.status()), ("failed", "blocked"))
+        self.assertEqual(calls, [])
+        self.assertEqual(denied(), "denied")
+
+    def test_child_lease_is_independent(self):
+        from contextlib import chdir
+        from threading import Event
+
+        finished = Event()
+        children = []
+
+        @hug.effect(kind="write")
+        def save(value: int) -> int: ...
+        @hug.task()
+        def inner():
+            if not finished.wait(5):
+                raise TimeoutError()
+            return save(7)
+
+        @hug.task()
+        def outer():
+            children.append(hug_tasks.submit(inner))
+
+        with chdir(self.root), hug.handle({save: lambda value: value}):
+            parent = hug_tasks.submit(outer)
+            parent.result(5)
+            finished.set()
+            self.assertEqual(children[0].result(5), 7)
+            self.assertFalse(parent.queue.get(parent.id)["dirty"])

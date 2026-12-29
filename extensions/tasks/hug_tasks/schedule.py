@@ -98,7 +98,15 @@ def tick(queue, now):
             if now.timestamp() < due:
                 continue
             busy = db.execute(
-                "select 1 from jobs where name=? and state in ('running','queued','uncertain')",
+                """with recursive previous(id) as (
+                    select id from jobs where name=?
+                    union
+                    select parent.value from previous
+                    join jobs on jobs.id=previous.id
+                    join json_each(jobs.request,'$[2]') as parent
+                )
+                select 1 from previous join jobs using(id)
+                where state in ('running','queued','uncertain') limit 1""",
                 (name,),
             ).fetchone()
             if busy:

@@ -68,7 +68,7 @@ def task(
             or hasattr(fn, "__hug_task__")
         ):
             raise ValueError("Choose a unique public task name")
-        fn.__hug_task__ = Policy(label, repeatable, retries, timeout, backoff)
+        vars(fn)["__hug_task__"] = Policy(label, repeatable, retries, timeout, backoff)
         return fn
 
     return mark
@@ -488,6 +488,10 @@ class Queue:
                     return
 
         def observe(item):
+            # effect_worker preserves the application's authority across threads.
+            # A nested submission owns a different lease and its own write guard.
+            if _active.get() != (self, row):
+                return
             if item["kind"] != "read":
                 check_cancelled()
                 self.update(row, dirty=1, event="write_intent")
@@ -540,7 +544,7 @@ class Queue:
             )
 
 
-_default = {}
+_default: dict[Path, Queue] = {}
 _pool = ThreadPoolExecutor(4)
 
 
