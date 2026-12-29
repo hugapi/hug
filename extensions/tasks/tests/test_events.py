@@ -1,5 +1,7 @@
 """SSE over the existing Hug HTTP adapter, with a synthetic owner."""
 
+import asyncio
+import importlib.util
 import json
 import os
 import signal
@@ -135,6 +137,79 @@ class Events(unittest.TestCase):
             [json.loads(line) for line in resumed.splitlines()],
             list(future.follow(offset=1)),
         )
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_authorized_mcp_progress(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def count():
+            hug.progress(0.5, "private details")
+            end = time.monotonic() + 8
+            while not (root / "received").exists():
+                if time.monotonic() > end:
+                    raise TimeoutError
+                time.sleep(0.02)
+            hug.progress(1, "private result")
+            return "private result"
+
+        visible = queue.submit(count)
+        hidden = queue.submit(count)
+        (root / "watch.py").write_text(
+            """
+from pathlib import Path
+from hug_tasks import Controls, Queue
+import hug
+
+@hug.mcp()
+def watch(job: str) -> str:
+    view=Controls(Queue(Path(__file__).with_name("jobs")),
+        authorize=lambda actor, action, key: actor=="observer" and key==VISIBLE and action in ("events","inspect"))
+    for event in view.follow("observer",job,interval=.03):
+        if event["fraction"] is not None:
+            hug.progress(event["fraction"])
+    return view.request("observer","inspect",job)["state"]
+""".replace("VISIBLE", repr(visible.id))
+        )
+
+        async def exercise():
+            events = []
+
+            async def record(progress, total, message):
+                events.append((progress, total, message))
+                (root / "received").touch()
+
+            server = StdioServerParameters(
+                command="hug", args=["mcp", "watch.py"], cwd=root
+            )
+            async with (
+                asyncio.timeout(20),
+                stdio_client(server) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                denied = await client.call_tool(
+                    "watch", {"job": hidden.id}, progress_callback=record
+                )
+                self.assertTrue(denied.isError)
+                self.assertFalse(events)
+                result, claimed = await asyncio.gather(
+                    client.call_tool(
+                        "watch", {"job": visible.id}, progress_callback=record
+                    ),
+                    asyncio.to_thread(queue.run_one, {visible.id}),
+                )
+                self.assertTrue(claimed)
+                self.assertEqual(result.structuredContent, {"result": "done"})
+                self.assertEqual(events, [(0.5, 1, None), (1, 1, None)])
+                self.assertNotIn("private", str(result))
+                self.assertEqual(hidden.status(), "queued")
+
+        asyncio.run(exercise())
 
     def test_http(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

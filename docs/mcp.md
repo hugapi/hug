@@ -127,3 +127,25 @@ try {
   await client.close();
 }
 ```
+
+## Follow a tool call
+
+Pass a progress callback to the MCP client to request progress on this call.
+Synchronous and asynchronous tools can call `hug.progress(fraction, message)`
+or iterate over `hug.progress(items)`. The stdio adapter reports increasing
+fractions with a total of 1. It drops message text and sends at most one
+update per percentage point. Without a progress token it sends nothing.
+Treat the fraction itself as observable. Check access before reporting it.
+
+```python
+async def show(progress, total, message):
+    print(f"{progress:.0%}")
+
+result = await client.call_tool("refresh", {}, progress_callback=show)
+```
+
+A tool can explicitly relay authorized progress from a durable run.
+Check the caller and job again on each event. Ignore heartbeats and omit
+all arguments, log text, checkpoint contents and raw results. Use the
+final tool result to determine success. Losing a listener does not grant
+permission to repeat the operation or cancel a durable run.

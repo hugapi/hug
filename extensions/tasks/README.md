@@ -292,3 +292,23 @@ After enabling the distribution in a trusted project, load
 Try `hug tasks re` followed by Tab to see retry, result, resume and
 reconcile. Completion includes public flags only. Refresh the snapshot
 after activation changes or removal.
+
+### MCP observers
+
+A local MCP tool can follow a run after the application has bound its
+trusted principal and queue. The [installed SDK test](tests/test_events.py)
+uses a synthetic observer and denies a second job. The observer receives
+the first fraction before the worker can complete. It sees only projected
+state at the end. In your own tool, use an application-owned `Controls`
+instance and obtain the actor from the trusted session.
+
+```python
+for event in controls.follow(actor, job):
+    if event["fraction"] is not None:
+        hug.progress(event["fraction"])
+return controls.request(actor, "inspect", job)["state"]
+```
+
+This is a blocking observer for a local session. Use a separate client
+for controls while following. Reconnect to durable history to review
+events across attempts. The MCP callback coalesces fractional updates.

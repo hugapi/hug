@@ -234,5 +234,7 @@ def main(action, *args):
 if __name__ == "__main__":
     try:
         sys.exit(main(*sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (ValueError, OSError, LookupError, SyntaxError) as error:
         sys.exit(f"hug: {error}")

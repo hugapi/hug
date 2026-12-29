@@ -69,6 +69,61 @@ class MCP(unittest.TestCase):
         self.script = self.root / "tools.py"
         self.script.write_text(APP)
 
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_live_progress(self):
+        self.script.write_text("""import atexit
+from pathlib import Path
+import hug
+import time
+atexit.register(Path("closed").touch)
+def count(n:int)->int:
+    hug.progress(0.25,"private observer message")
+    end = time.monotonic()+4
+    while not Path("continue").exists():
+        if time.monotonic() > end:
+            raise TimeoutError
+        time.sleep(.02)
+    for _ in hug.progress(range(n)):
+        pass
+    return n
+
+async def work()->int:
+    hug.progress(0.5,"secret")
+    return 1
+""")
+
+        async def exercise():
+            events = []
+
+            async def record(progress, total, message):
+                events.append((progress, total, message))
+                (self.root / "continue").touch()
+
+            async with self.session(".") as client:
+                denied = await client.call_tool(
+                    "count", {"n": "bad"}, progress_callback=record
+                )
+                self.assertTrue(denied.isError)
+                self.assertFalse(events)
+                result = await client.call_tool(
+                    "count", {"n": 4}, progress_callback=record
+                )
+                self.assertFalse(result.isError, result)
+                self.assertEqual(events, [(x, 1, None) for x in (0.25, 0.5, 0.75, 1)])
+                events.clear()
+                result = await client.call_tool("work", {}, progress_callback=record)
+                self.assertFalse(result.isError, result)
+                self.assertEqual(events, [(0.5, 1, None)])
+                await client.call_tool("count", {"n": 4})
+                self.assertEqual(events, [(0.5, 1, None)])
+                events.clear()
+                await client.call_tool("count", {"n": 10000}, progress_callback=record)
+                self.assertLessEqual(len(events), 76)
+                self.assertEqual(events, sorted(set(events)))
+                self.assertEqual(events[-1], (1, 1, None))
+
+        asyncio.run(exercise())
+
     def launch(self, *args):
         return subprocess.run(
             [*SERVER, *args],

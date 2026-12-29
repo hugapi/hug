@@ -223,9 +223,52 @@ def _serve(path, selected, *, library=None, project=None):
         async def call_tool(name, arguments):
             # Keep synchronous application code off the protocol event loop.
             async with lock:
-                return await anyio.to_thread.run_sync(
-                    _invoke, types, plans.get(name), arguments
-                )
+                from concurrent.futures import CancelledError
+
+                from .extensions import execution
+
+                context = server.request_context
+                token = getattr(context.meta, "progressToken", None)
+                args = (_invoke, types, plans.get(name), arguments)
+                if token is None:
+                    return await anyio.to_thread.run_sync(*args)
+
+                # Async handlers use a separate application loop. Route both
+                # kinds through the MCP session's own event loop. Only send
+                # increasing fractions, at most once per percent bucket.
+                last = -1
+                active = True
+
+                async def notify(fraction):
+                    nonlocal last, active
+                    bucket = int(fraction * 100)
+                    if not active or bucket <= last:
+                        return
+                    last = bucket
+                    try:
+                        with anyio.fail_after(1):
+                            await context.session.send_progress_notification(
+                                token, fraction, 1.0
+                            )
+                    except Exception:  # noqa: BLE001 - a lost observer cannot invalidate a write
+                        active = False
+
+                async with anyio.from_thread.BlockingPortal() as portal:
+
+                    def report(progress):
+                        if active and int(progress.fraction * 100) > last:
+                            # An inherited background context can outlive the
+                            # request. A closed portal has no observer.
+                            try:
+                                portal.call(notify, progress.fraction)
+                            except (RuntimeError, CancelledError):
+                                return
+
+                    try:
+                        with execution(report):
+                            return await anyio.to_thread.run_sync(*args)
+                    finally:
+                        active = False
 
         async def run():
             async with stdio_server(

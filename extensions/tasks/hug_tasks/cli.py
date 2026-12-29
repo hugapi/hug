@@ -289,11 +289,8 @@ def tasks(args):
     elif options.action == "logs":
         future = Future(queue, job)
         if options.follow:
-            try:
-                for event in future.follow(offset=options.after or 0):
-                    print(json.dumps(event), flush=True)
-            except KeyboardInterrupt:
-                raise SystemExit(130) from None
+            for event in future.follow(offset=options.after or 0):
+                print(json.dumps(event), flush=True)
         else:
             print(json.dumps(future.progress()))
     elif options.action == "dependencies":

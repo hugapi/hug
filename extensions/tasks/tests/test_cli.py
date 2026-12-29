@@ -53,6 +53,37 @@ def hidden(): pass
         self.cli("extensions", "inspect", "hug-tasks", ok=False)
         self.cli("tasks", "list", ok=False)
 
+    @unittest.skipUnless(os.name == "posix", "needs PTY")
+    def test_interrupt_dashboard(self):
+        import pty
+        import select
+        import signal
+
+        for extra in ([], ["--service", "missing"]):
+            master, slave = pty.openpty()
+            self.addCleanup(os.close, master)
+            self.addCleanup(os.close, slave)
+            with subprocess.Popen(
+                ["hug", "tasks", "--ui", *extra],
+                cwd=self.root,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+            ) as proc:
+                try:
+                    data = b""
+                    while b" > " not in data:
+                        self.assertTrue(select.select([master], [], [], 10)[0], data)
+                        data += os.read(master, 4096)
+                    proc.send_signal(signal.SIGINT)
+                    self.assertEqual(proc.wait(timeout=5), 130)
+                    while select.select([master], [], [], 0)[0]:
+                        data += os.read(master, 4096)
+                    self.assertNotIn(b"Traceback", data)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+
     def test_implicit(self):
         (self.root / "app.py").write_text("def double(n:int)->int: return n*2")
         self.assertEqual(self.cli("task", "double", "21"), "42")
