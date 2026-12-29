@@ -11334,7 +11334,8 @@
     "tests": [
       "tests/test_native_websockets.py::WebSockets.test_guards_before_connect_and_denial_before_accept",
       "tests/test_native_websockets.py::WebSockets.test_message_count_and_shared_capacity",
-      "tests/test_native_websockets.py::WebSockets.test_shutdown_cancels_before_lifespan_cleanup"
+      "tests/test_native_websockets.py::WebSockets.test_shutdown_cancels_before_lifespan_cleanup",
+      "tests/test_native_websockets.py::WebSockets.test_callback_diagnostics_and_permission_denial"
     ],
     "gap": ""
   },
@@ -11353,6 +11354,41 @@
     "tests": [
       "tests/test_http_responses.py::Contracts.test_alternate_wrappers_cannot_widen_selected_record",
       "tests/test_application_openapi.py::ApplicationOpenAPI.test_same_record_on_an_alternate_status_keeps_selection"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-command-providers",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "A command must explicitly bind matching HTTP provider parameters, including private defaults.",
+    "source": [
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_groups.py::Groups.test_command_cannot_default_a_group_provider",
+      "tests/test_groups.py::Groups.test_command_has_independent_provider"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "api-declarations",
+    "hope": "explicit-api-and-command-groups",
+    "section": "Proposed contract",
+    "area": "APIs and commands",
+    "category": "normative",
+    "description": "Report the local declaration for grouped diagnostics without disclosing external source paths.",
+    "source": [
+      "python/hug/_checks.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_group_diagnostics.py::GroupDiagnostics.test_checks_and_inspection_agree_on_the_declaration",
+      "tests/test_group_diagnostics.py::GroupDiagnostics.test_external_group_does_not_disclose_its_path"
     ],
     "gap": ""
   }
