@@ -3834,6 +3834,69 @@
     "gap": "Loopback requests only."
   },
   {
+    "id": "static-sites-plan",
+    "hope": "static-and-hybrid-websites",
+    "section": "Authority and inspection",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Inspect source without loading the target and deny private reads.",
+    "source": [
+      "python/hug/_site_plan.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_sites.py::Sites.test_inert_plan_and_denials",
+      "tests/test_static_sites.py::Sites.test_unresolved_values_stay_private",
+      "tests/test_static_sites.py::Sites.test_reviewed_helpers_do_not_override_effects"
+    ],
+    "gap": "Trusted Python and imported helpers require human review."
+  },
+  {
+    "id": "static-sites-build",
+    "hope": "static-and-hybrid-websites",
+    "section": "Publication contract",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Use typed routes and compare warm, clean, failed and hybrid builds.",
+    "source": [
+      "python/hug/_website.py",
+      "python/hug/_site_html.py",
+      "python/hug/_site_server.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_sites.py::Sites.test_generated_and_clean",
+      "tests/test_static_sites.py::Sites.test_invalidation_and_rollback",
+      "tests/test_static_sites.py::Sites.test_typed_and_conflicting_paths",
+      "tests/test_static_sites.py::Sites.test_hybrid_http",
+      "tests/test_static_sites.py::Sites.test_composed_navigation_and_image",
+      "tests/test_static_sites.py::Sites.test_local_modules_and_collections",
+      "tests/test_static_sites.py::Sites.test_dynamic_links_and_state"
+    ],
+    "gap": "Atomic replacement tested on Linux."
+  },
+  {
+    "id": "static-sites-studio",
+    "hope": "static-and-hybrid-websites",
+    "section": "Authoring and evidence",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Walk static hosting, reload and reviewed edits in a browser.",
+    "source": [
+      "designer/hug_studio/website.py",
+      "website/app.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_static_sites.py::Websites.test_static",
+      "browser_tests/test_static_sites.py::Websites.test_reload",
+      "browser_tests/test_static_sites.py::Websites.test_studio",
+      "browser_tests/test_static_sites.py::Websites.test_template_round_trip",
+      "browser_tests/test_static_sites.py::Websites.test_hybrid_submission"
+    ],
+    "gap": "Chromium with installed Studio. No native export parity claim."
+  },
+  {
     "id": "308-assets",
     "hope": "308",
     "section": "Local pictures and page links",
@@ -11498,68 +11561,5 @@
       "tests/test_managed_effects.py::Checkout.test_crash"
     ],
     "gap": "Process-local grants and fictional settlement only."
-  },
-  {
-    "id": "static-sites-plan",
-    "hope": "static-and-hybrid-websites",
-    "section": "Authority and inspection",
-    "area": "Browser",
-    "category": "normative",
-    "description": "Inspect source without loading the target and deny private reads.",
-    "source": [
-      "python/hug/_site_plan.py"
-    ],
-    "suite": "installed",
-    "tests": [
-      "tests/test_static_sites.py::Sites.test_inert_plan_and_denials",
-      "tests/test_static_sites.py::Sites.test_unresolved_values_stay_private",
-      "tests/test_static_sites.py::Sites.test_reviewed_helpers_do_not_override_effects"
-    ],
-    "gap": "Trusted Python and imported helpers require human review."
-  },
-  {
-    "id": "static-sites-build",
-    "hope": "static-and-hybrid-websites",
-    "section": "Publication contract",
-    "area": "Browser",
-    "category": "normative",
-    "description": "Use typed routes and compare warm, clean, failed and hybrid builds.",
-    "source": [
-      "python/hug/_website.py",
-      "python/hug/_site_html.py",
-      "python/hug/_site_server.py"
-    ],
-    "suite": "installed",
-    "tests": [
-      "tests/test_static_sites.py::Sites.test_generated_and_clean",
-      "tests/test_static_sites.py::Sites.test_invalidation_and_rollback",
-      "tests/test_static_sites.py::Sites.test_typed_and_conflicting_paths",
-      "tests/test_static_sites.py::Sites.test_hybrid_http",
-      "tests/test_static_sites.py::Sites.test_composed_navigation_and_image",
-      "tests/test_static_sites.py::Sites.test_local_modules_and_collections",
-      "tests/test_static_sites.py::Sites.test_dynamic_links_and_state"
-    ],
-    "gap": "Atomic replacement tested on Linux."
-  },
-  {
-    "id": "static-sites-studio",
-    "hope": "static-and-hybrid-websites",
-    "section": "Authoring and evidence",
-    "area": "Browser",
-    "category": "normative",
-    "description": "Walk static hosting, reload and reviewed edits in a browser.",
-    "source": [
-      "designer/hug_studio/website.py",
-      "website/app.py"
-    ],
-    "suite": "browser",
-    "tests": [
-      "browser_tests/test_static_sites.py::Websites.test_static",
-      "browser_tests/test_static_sites.py::Websites.test_reload",
-      "browser_tests/test_static_sites.py::Websites.test_studio",
-      "browser_tests/test_static_sites.py::Websites.test_template_round_trip",
-      "browser_tests/test_static_sites.py::Websites.test_hybrid_submission"
-    ],
-    "gap": "Chromium with installed Studio. No native export parity claim."
   }
 ]
