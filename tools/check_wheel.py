@@ -348,7 +348,6 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "python/hug/**/*.pyi",
             "python/hug/py.typed",
             "python/hug/SKILL.md",
-
             *(f"python/hug/surface/{name}" for name in SURFACE_ASSETS),
             "examples/unique/*/surface.json",
             "examples/unique/bloom/leaf.jpg",
@@ -391,7 +390,6 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.hug.toml",
             "examples/inventory/pyproject.toml",
             "tools/check_extension_boundaries.py",
-
             "examples/field_notes/site.toml",
             "examples/hybrid/site.toml",
             "website/app.py",

@@ -34,14 +34,6 @@ struct BindingNote {
     message: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BindingNote {
-    case: usize,
-    parameter: usize,
-    message: String,
-}
-
 fn evidence(adapter: &str) -> Option<&'static str> {
     Some(match adapter {
         "python" => "direct_call",
@@ -72,8 +64,6 @@ struct Plan {
     docs: bool,
     presentation: bool,
     cases: Vec<Case>,
-    #[serde(default)]
-    notes: Vec<BindingNote>,
     evidence: Option<BTreeMap<String, String>>,
 }
 impl Plan {
