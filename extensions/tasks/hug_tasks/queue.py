@@ -117,6 +117,10 @@ class Future:
     def progress(self):
         return self.queue.events(self.id)
 
+    def follow(self, *, offset: int = 0, interval: float = 0.2):
+        """Replay from a per-job event count, then follow a locally owned job."""
+        return self.queue._follow(self.id, offset, interval)
+
     def cancel(self):
         return self.queue.cancel(self.id)
 
@@ -172,6 +176,7 @@ class Queue:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events(job TEXT, stamp REAL, kind TEXT, fraction REAL)"
             )
+            db.execute("CREATE INDEX IF NOT EXISTS events_job ON events(job)")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS timers(name TEXT PRIMARY KEY,due REAL)"
             )
@@ -353,6 +358,57 @@ class Queue:
                     (job,),
                 )
             ]
+
+    def _follow(self, job, offset, interval, check=None):
+        if (
+            type(offset) is not int
+            or not 0 <= offset < 2**63
+            or type(interval) not in (float, int)
+            or not 0 < interval
+            or not math.isfinite(interval)
+        ):
+            raise ValueError(
+                "Use a nonnegative event offset and a positive finite poll interval"
+            )
+        cursor = None
+        while True:
+            if check is not None:
+                check()
+            with self.transaction(read=True) as db:
+                row = db.execute("select state from jobs where id=?", (job,)).fetchone()
+                if row is None:
+                    raise ValueError("Unknown job")
+                # Resolve the public per-job count once. Never expose a global
+                # row number or hold an SQLite transaction across a yield.
+                if cursor is None:
+                    cursor = 0
+                    if offset:
+                        anchor = db.execute(
+                            "select rowid from events where job=? order by rowid limit 1 offset ?",
+                            (job, offset - 1),
+                        ).fetchone()
+                        if not anchor:
+                            raise ValueError("Event offset is past the end of this job")
+                        cursor = anchor[0]
+                batch = db.execute(
+                    "select rowid,stamp,kind,fraction from events where job=? and rowid>? order by rowid limit 128",
+                    (job, cursor),
+                ).fetchall()
+            for cursor, stamp, kind, fraction in batch:
+                if check is not None:
+                    check()
+                offset += 1
+                yield {
+                    "stamp": stamp,
+                    "kind": kind,
+                    "fraction": fraction,
+                    "offset": offset,
+                }
+            if len(batch) == 128:
+                continue
+            if row["state"] not in ("queued", "running"):
+                return
+            time.sleep(interval)
 
     def cancel(self, job):
         with self.transaction() as db:

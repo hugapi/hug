@@ -263,3 +263,20 @@ failed. A timeout can follow a successful write. Check `inspect` and
 or switches to a local queue. Remote scheduling does not require sending
 jobs or code to a second database. Each host runs the foreground scheduler
 for its own queue. No distributed clock election is implied.
+
+## Replay and follow a job
+
+`hug tasks logs ID` reads a snapshot from a private queue.
+`hug tasks logs ID --follow` prints one JSON event per line. To reconnect,
+use `--follow --after 3` if the last complete event had offset 3.
+`future.follow(offset=3)` produces the same events in trusted Python.
+Offsets count events within one job. They convey no execution authority.
+The stream ends when the job stops running or waiting. After manual retry
+or resume, reconnect using the last offset to see the new attempt.
+
+For a network endpoint, bind a trusted identity and expose
+`controls.follow(actor, job, offset=3)` through an ordinary Hug stream as
+in [the SSE test](tests/test_events.py). Access is checked before reading
+each batch and before releasing each event. No database transaction stays
+open while a reader processes events. A disconnected observer does not
+cancel work. The named service dashboard returns snapshots on demand.

@@ -214,7 +214,23 @@ def tasks(args):
     parser.add_argument("--ui", action="store_true")
     parser.add_argument("--project")
     parser.add_argument("--receipt")
+    parser.add_argument(
+        "--follow",
+        action="store_true",
+        help="Stream local logs as JSON lines until the job stops",
+    )
+    parser.add_argument(
+        "--after", type=int, help="Skip this many events when following a job"
+    )
     options = _options(parser, args)
+    if (options.follow or options.after is not None) and (
+        not options.follow
+        or options.action != "logs"
+        or options.ui
+        or options.service is not None
+        or not options.id
+    ):
+        parser.error("Use logs ID --follow [--after COUNT] on a local queue")
     if options.service is not None:
         if (
             options.project is not None
@@ -262,7 +278,12 @@ def tasks(args):
     if options.action == "cancel":
         print(json.dumps(queue.cancel(job)))
     elif options.action == "logs":
-        print(json.dumps(Future(queue, job).progress()))
+        future = Future(queue, job)
+        if options.follow:
+            for event in future.follow(offset=options.after or 0):
+                print(json.dumps(event), flush=True)
+        else:
+            print(json.dumps(future.progress()))
     elif options.action == "dependencies":
         print(json.dumps(queue.dependencies(job)))
     elif options.action == "schedule":

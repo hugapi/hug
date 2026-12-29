@@ -1,5 +1,6 @@
 """SSE over the existing Hug HTTP adapter, with a synthetic owner."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -7,12 +8,91 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
-from hug_tasks import Queue
+from hug_tasks import Controls, Queue
 
 import hug
 
 
 class Events(unittest.TestCase):
+    def test_cursor_and_revocation(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        queue = Queue(root / "jobs")
+
+        @hug.task()
+        def count():
+            return 1
+
+        first = queue.submit(count)
+        other = queue.submit(count)
+        with queue.transaction() as db:
+            for index in range(256):
+                queue.event(db, first.id, "progress", index / 256)
+                queue.event(db, other.id, "progress", 0.0)
+        queue.drain()
+        events = list(first.follow())
+        self.assertEqual(len(events), 259)
+        self.assertEqual([e["offset"] for e in events], list(range(1, 260)))
+        self.assertEqual(set(events[0]), {"stamp", "kind", "fraction", "offset"})
+        self.assertEqual(list(first.follow(offset=127)), events[127:])
+        self.assertEqual(list(first.follow(offset=len(events))), [])
+        for offset in (-1, True, 260, 2**63):
+            with self.assertRaisesRegex(ValueError, "offset"):
+                next(first.follow(offset=offset))
+        allowed = {first.id}
+        view = Controls(
+            queue,
+            authorize=lambda actor, action, job: (
+                actor == "owner" and action == "events" and job in allowed
+            ),
+        )
+        stream = view.follow("owner", first.id, offset=2)
+        self.assertEqual(next(stream), events[2])
+        allowed.clear()
+        with self.assertRaises(PermissionError):
+            next(stream)
+        with self.assertRaises(PermissionError):
+            next(view.follow("owner", "missing"))
+
+    def test_live_cli(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "pyproject.toml").write_text(
+            '[tool.hug.extensions]\nenabled=["hug-tasks"]'
+        )
+        queue = Queue(root / ".hug-tasks/jobs.sqlite3")
+
+        @hug.task()
+        def count():
+            hug.progress(0.5, "private")
+            return "private result"
+
+        future = queue.submit(count)
+        cmd = ["hug", "tasks", "logs", future.id, "--follow"]
+        with (
+            ThreadPoolExecutor(1) as pool,
+            subprocess.Popen(cmd, cwd=root, stdout=subprocess.PIPE) as reader,
+        ):
+            try:
+                event = json.loads(
+                    pool.submit(reader.stdout.readline).result(timeout=8)
+                )
+                self.assertEqual(event["kind"], "queued")
+                self.assertEqual(future.status(), "queued")
+                queue.drain()
+                text = reader.communicate(timeout=8)[0]
+                self.assertNotIn(b"private", text)
+                self.assertEqual(reader.returncode, 0)
+            finally:
+                if reader.poll() is None:
+                    reader.kill()
+        resumed = subprocess.check_output([*cmd, "--after", "1"], cwd=root, timeout=8)
+        self.assertEqual(resumed, text)
+        self.assertEqual(
+            [json.loads(line) for line in resumed.splitlines()],
+            list(future.follow(offset=1)),
+        )
+
     def test_http(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         queue = Queue(root / "jobs")
@@ -40,13 +120,14 @@ def identify(request):
 class Event:
     kind:str
     offset:int
+    fraction:float | None
 
 @hug.stream("/feed",format="sse",provide={"_actor":identify})
-def feed(job:str,*,_actor)->Iterator[Event]:
+def feed(job:str,offset:int=0,*,_actor)->Iterator[Event]:
     queue=Queue(Path(__file__).with_name("jobs"))
     controls=Controls(queue,authorize=lambda actor,action,key:actor=="owner" and key==JOB)
-    for event in controls.follow(_actor,job):
-        yield Event(event["kind"],event["offset"])
+    for event in controls.follow(_actor,job,offset=offset):
+        yield Event(event["kind"],event["offset"],event["fraction"])
 """.replace("JOB", repr(future.id))
         )
         with subprocess.Popen(
@@ -67,13 +148,20 @@ def feed(job:str,*,_actor)->Iterator[Event]:
                 ):
                     conn = HTTPConnection(origin, timeout=5)
                     try:
-                        conn.request("GET", "/feed?job=" + future.id, headers=headers)
+                        conn.request(
+                            "GET",
+                            "/feed?job=" + future.id + "&offset=2",
+                            headers=headers,
+                        )
                         with conn.getresponse() as response:
                             data = response.read()
                             self.assertNotIn(b"private message", data)
                             self.assertNotIn(b"217", data)
                             if success:
                                 self.assertEqual(response.status, 200, data)
+                                self.assertNotIn(b"queued", data)
+                                self.assertNotIn(b"running", data)
+                                self.assertIn(b"0.5", data)
                                 self.assertIn(b"progress", data)
                                 self.assertIn(b"done", data)
                             else:
