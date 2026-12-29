@@ -4,7 +4,7 @@
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
 and [Managed Tasks and Workflows](../HOPE/drafts/HOPE-9999--Managed-Tasks-and-Workflows.md)
-at HOPE revision `d53a10c4c1a8e8a15cde878339a82eac21c6753b`. Both remain drafts.
+at HOPE revision `8ff2665100243f424cde6998664f8bfe30f7a228`. Both remain drafts.
 With matching wheels installed, run `python -I tools/check_community.py`
 in a disposable environment and `python -I -m unittest discover -s extensions/tasks/tests`.
 The [interruption](extensions/tasks/examples/kill_write.py) and
@@ -35,6 +35,13 @@ uses a read-only widget in Flutter and the terminal. Native Studio shows
 declared documentation in its F8 panel. The [SQS tests](extensions/tasks/tests/test_sqs.py)
 use a stub and a loopback emulator with an unsigned SDK. Four competing
 pollers share a private SQLite database in the [scheduler test](extensions/tasks/tests/test_queue.py).
+The [named service](extensions/tasks/tests/test_remote.py) checks two
+competing claims, cancellation, lost responses and a write that remains
+uncertain on a second claim. [Live events](extensions/tasks/tests/test_events.py)
+exercise resumption, revoked access and 40 abandoned HTTP readers.
+[Completion](extensions/tasks/tests/test_task_completion.py) runs Bash
+without Python on Tab. The other three shells have generation checks only.
+Install the matching development core before updating the task wheel.
 Cross-host scheduling, multi-tenant operation and browser Studio panels
 remain open. These changes have local evidence only.
 
