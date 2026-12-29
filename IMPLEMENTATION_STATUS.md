@@ -1,5 +1,37 @@
 # Implementation status
 
+**GraphQL · experimental local implementation.** The
+[interface draft](../HOPE/drafts/HOPE-9999--GraphQL-Interface.md) at
+`479f9c252d97087023dda9e2e9f2b86603c052c4` remains under review. See the
+[build and migration guide](extensions/graphql/README.md), [inventory SDL](extensions/graphql/examples/inventory.graphql)
+and [synthetic BenefitPredict SDL](extensions/graphql/examples/benefit.graphql).
+Use the matching development core wheel. Older builds with the same version
+lack the protocol and transport hooks.
+
+The [loopback tests](extensions/graphql/tests/test_protocol.py) check one
+authenticated batch over 100 parents per user, cancelled subscription
+cleanup and typed module and stub calls. The [schema tests](extensions/graphql/tests/test_schema.py)
+cover denial, masked partial errors, composition, managed effects, limits
+and sibling cancellation. The [command tests](extensions/graphql/tests/test_cli.py)
+run file, project and package discovery, REST coexistence and an opt-in
+headless Chromium keyboard trial. Build from a copy and run tests outside
+the checkout with `python -I -m unittest discover -s tests -v` from the
+extension source. Run `mypy --strict client/client.py` there for the stub.
+
+For parity run `python -I tools/check_protocol.py` and
+`python -I tools/check_community.py --base-only` in a disposable installed
+environment. The former builds, installs and removes an independent line
+protocol. The latter checks the existing community extension with core
+adapters. Run `python -I tools/check_extension_boundaries.py` and
+`cargo test --locked --workspace` in the checkout. The
+[public hook tests](tests/test_protocol_hooks.py) exercise isolated provider
+lifetimes, host checks, contract binding and projection without GraphQL.
+
+Limits include conservative inference, source-only check diagnostics,
+manual restart in protocol dev mode and cooperative timeouts. The editor
+does not consume subscription streams. Streaming uses one POST per
+subscription. No remote service, deployment or beta changes were tested.
+
 **Extensions and managed tasks · partial, local review.** The
 [extension boundary](ARCHITECTURE.md) and [queue guide](extensions/tasks/README.md)
 track [Hug Extensions](../HOPE/drafts/HOPE-9999--Hug-Extensions.md)
