@@ -518,7 +518,7 @@ class _AdaptationState extends State<_Adaptation> {
                         title: const Text('Parameters and defaults'),
                         children: [
                           const Text(
-                            'Leave defaults blank to keep the signature. Use JSON scalars such as 4, true or "blue". Defaults are public. Review the preview for inputs the generator cannot expose.',
+                            'Leave a default blank to keep the signature. Match the type of an existing number, boolean or string, even if the function accepts other types. Use JSON such as 4, true or "blue". Defaults are public.',
                           ),
                           const SizedBox(height: 12),
                           for (final field in fields) _parameter(field),
