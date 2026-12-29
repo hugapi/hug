@@ -125,7 +125,12 @@ def hidden(): pass
         import select
         import signal
 
-        for extra in ([], ["--service", "missing"]):
+        for extra, eof in (
+            ([], False),
+            (["--service", "missing"], False),
+            ([], True),
+            (["--service", "missing"], True),
+        ):
             master, slave = pty.openpty()
             self.addCleanup(os.close, master)
             self.addCleanup(os.close, slave)
@@ -141,8 +146,11 @@ def hidden(): pass
                     while b" > " not in data:
                         self.assertTrue(select.select([master], [], [], 10)[0], data)
                         data += os.read(master, 4096)
-                    proc.send_signal(signal.SIGINT)
-                    self.assertEqual(proc.wait(timeout=5), 130)
+                    if eof:
+                        os.write(master, b"\x04")
+                    else:
+                        proc.send_signal(signal.SIGINT)
+                    self.assertEqual(proc.wait(timeout=5), 0 if eof else 130)
                     while select.select([master], [], [], 0)[0]:
                         data += os.read(master, 4096)
                     self.assertNotIn(b"Traceback", data)

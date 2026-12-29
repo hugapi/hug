@@ -264,13 +264,9 @@ def tasks(args):
                 print(exc, file=sys.stderr)
             if not options.ui or not sys.stdin.isatty():
                 return
-            try:
-                command = (
-                    input("Dashboard command [Enter to refresh, q to quit] > ").strip()
-                    or "list"
-                )
-            except EOFError:
-                return
+            command = (
+                _prompt("Dashboard command [Enter to refresh, q to quit] > ") or "list"
+            )
             if command in ("q", "quit"):
                 return
     if options.action == "result":
@@ -321,6 +317,14 @@ def tasks(args):
         )
 
 
+def _prompt(message):
+    # Flush in Python before the blocking read so an interrupt at prompt
+    # display can unwind through the extension command's normal exit path.
+    print(message, end="", flush=True)
+    line = sys.stdin.readline()
+    return line.strip() if line else "q"
+
+
 def dashboard(queue):
     """Keyboard-operated local view. Never expose payloads on refresh."""
     while True:
@@ -334,7 +338,7 @@ def dashboard(queue):
         if not sys.stdin.isatty():
             return
         try:
-            command = input(
+            command = _prompt(
                 "Refresh [Enter] | logs N | dependencies N | schedule N | cancel N | retry N | resume N | quit [q] > "
             ).split()
             if command in (["q"], ["quit"]):
@@ -361,7 +365,5 @@ def dashboard(queue):
                 queue.cancel(job)
             else:
                 queue.retry(job)
-        except EOFError:
-            return
         except ValueError as error:
             print(error)
