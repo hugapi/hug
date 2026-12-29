@@ -172,6 +172,18 @@ def read(article: str) -> str:
         with self.assertRaises(PermissionError):
             denied(Article(42))
 
+    def test_group_callback_cannot_be_skipped(self):
+        group = hug.Group("protected", callback=lambda: False)
+
+        @group.cli()
+        @hug.inject(article=article_lookup)
+        def show(article: Article) -> int:
+            return article.number
+
+        self.assertEqual(show(Article(1)), 1)
+        with self.assertRaisesRegex(PermissionError, "registered adapter"):
+            hug.call(show, Article(1))
+
     def test_invalid_graph(self):
         def pair(a: Article, b: Article):
             pass

@@ -281,7 +281,9 @@ def local(
             if getattr(fn, "__hug_provider_inputs__", False) or getattr(
                 fn, "__hug_protected__", False
             ):
-                raise PermissionError("Use a registered adapter for private providers.")
+                raise PermissionError(
+                    "Use the registered adapter to enforce its policies."
+                )
             if not validate:
                 raise ValueError("Composed inputs require validation.")
             plan = Plan(fn)

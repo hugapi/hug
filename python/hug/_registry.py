@@ -431,7 +431,12 @@ def _register(
                 group.__hug_bindings__[-len(entries) :]
             )
         if (
-            providers or security or include is not None or inputs or callable(output)
+            providers
+            or security
+            or include is not None
+            or inputs
+            or callable(formatter)
+            or callback is not None
         ) and inspect.isfunction(function):
             function.__hug_protected__ = True
         if checks:
@@ -967,8 +972,10 @@ class Group:
             additions.append(entry)
         _extend(vars(self), additions)
         for registered in additions:
+            target = getattr(registered.function, "__func__", registered.function)
+            if registered.callbacks and inspect.isfunction(target):
+                target.__hug_protected__ = True
             if registered.provide:
-                target = getattr(registered.function, "__func__", registered.function)
                 target.__hug_provider_inputs__ = True
 
     def include(self, group, *, prefix="", name=None, http=True, cli=True):
