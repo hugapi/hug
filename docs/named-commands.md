@@ -93,6 +93,18 @@ after the file, before the command or group name. Tracebacks may contain
 private data. Commands without either marker keep their existing parsing,
 help and output behavior.
 
+## Short options and exits
+
+Group short boolean switches together. With switches `-x`, `-y` and a
+value option `-p`, write `-xy`, `-pVALUE` or `-xpVALUE`. The first option
+that needs a value takes the rest of the token. Put `--` before positional
+text that looks like a flag. Repeat a list option once per item. Supplying
+a scalar twice, including `-xx` or two `--quiet` flags, is a usage error
+(exit 2). This catches conflicting script inputs before the command runs.
+A bare group prints help to stdout and exits 0, just like `--help`.
+Use [result policies](first-class.md#set-a-default-result-policy-for-a-cli)
+for boolean exit codes and commands that write their own output.
+
 ## Paths and root options
 
 Here is a standalone example for a console script named `files`.

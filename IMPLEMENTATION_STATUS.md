@@ -1,5 +1,70 @@
 # Implementation status
 
+**CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
+and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
+Explicit API and Command Groups draft at inventory revision `30f647bc`.
+Known incompatible status returns and unmatched wrappers fail registration.
+Static checks report incomplete groups as unresolved. The installed
+tests cover signed defaults, command clusters, public errors, denial,
+subprocess streams and both console test orders. The workspace passed
+772 Rust tests. All 24 installed requirements selected from these two
+proposals passed across the optional dependency environments. The Linux
+wheel passed offline installation. Release receipts still cover only
+their original builds.
+
+**Command policy preservation.** [Registration and defaults](docs/first-class.md#set-a-default-result-policy-for-a-cli)
+now cover an existing command selected by name, in a batch or through
+a decorator factory. Group requirements apply to CLI commands. Conflicting
+providers and ambiguous declarations fail registration. CLI options can
+supply a default distinct from Python and HTTP. Disk checks and inspection
+share the same source contract for literal command settings and bounded
+local re-exports. The [installed parity test](tests/test_static_cli.py)
+compares that contract with live behavior, including overrides. Unknown
+runtime types still need a live check. The workspace passed 770 Rust tests,
+the CPython 3.12 wheel passed 167 focused tests including HTTP coverage,
+and the offline wheel check passed. Cruft passed 218 tests with one existing
+warning. All five help screens, direct signatures and 48 command parameters
+matched the previous pass apart from added default provenance.
+
+**Group result defaults.** The [CLI guide](docs/first-class.md#set-a-default-result-policy-for-a-cli)
+covers plain function batches, explicit command overrides and inheritance
+through included groups. A group copies the policy onto CLI registrations
+only. An explicit output formatter wins over an inherited result policy.
+The source reader reports the effective policy and its origin for literal
+registrations under one root. Dynamic registration and shared child graphs
+still need runtime review. The CPython 3.12 wheel passed 142 focused tests
+in 13 suites and the offline installation check. The workspace passed 768
+Rust tests. Cruft passed 217 tests with one existing warning. All five help
+screens matched the previous experiment.
+
+**Explicit command composition.** The [command guide](docs/first-class.md#declare-commands-beside-their-functions)
+shows how to select independent `@hug.cli` functions with `app.include`.
+The [composition tests](tests/test_command_composition.py) cover direct
+calls, result policies, atomic inclusion and provider denial. A command
+name alone works on slotted callable instances. For module-level CLI
+policies on instances without weak reference support, register a Python
+wrapper function. Group defaults can be set directly, but slotted
+instances without a writable dictionary need a function or method for
+`provide=` and `requires=`. The
+[source tests](crates/hug-source/tests/commands.rs) exercise import-free
+`hug inspect FILE.py --commands --json` and disk-based group checks.
+Discovery follows explicit local imports and literal annotations for one
+unnamed group. Dynamic bindings and mixed registration styles still need
+live review. The Cruft experiment compares all five commands and 48 inputs
+against Python signatures and live help. The CPython 3.12 wheel passed
+137 focused tests across 13 suites. The active beta is unchanged.
+
+**Existing Python functions as console commands.** The
+[installed command guide](docs/first-class.md#adapt-an-existing-python-function-to-the-terminal)
+covers registration-local options, exit statuses and inherited output.
+[Console tests](tests/test_console.py) exercise JSON and path validation
+before callbacks, option conflicts, terminal prompts and child output.
+The CPython 3.12 wheel passed 134 focused tests across command, group,
+composition, CLI documentation and static inspection suites. Cruft's five
+commands use the existing Python functions directly. Runtime option maps
+are for trusted command execution and live help. Static inspection does
+not evaluate them. No change to the active beta.
+
 **Local alpha integration.** The [qualification scope](docs/alpha.md) includes the shipping change. The source archive now supplies the Android runner, Dart sources, site fonts and shipping example. The human-first amendment remains a draft. Earlier receipts apply only to their recorded builds.
 
 **Offline Python apps.** [Android setup and device results](research/mobile-offline.md)

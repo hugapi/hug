@@ -127,12 +127,14 @@ Use hug run TARGET --help for the live options. This imports the module."
        hug inspect FUNCTION --effects [--json]
        hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
+       hug inspect FILE.py --commands [--json]
        hug inspect TARGET --data [--json]
        hug inspect --runtime FILE.py FUNCTION --data [--json]
        hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]
 Use --surface for a portable, inert JSON form without importing the application.
 Use --data on a file or function for inputs, field rules and record displays.
 Add --runtime only for a trusted file and a named local function. Imports can run code.
+Use --commands to read explicit app.include functions and their CLI options from local source.
 Use --layout to explain automatic forms, groups and exclusions without running code.
 Use --examples to inspect public example inputs and expectations.
 Read saved source without importing it. FILE.py shows selection and exclusions for six interfaces. Use . or FILE.py to list definitions.

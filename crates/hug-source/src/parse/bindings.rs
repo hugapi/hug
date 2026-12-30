@@ -90,6 +90,23 @@ impl<'a> Names<'a> {
         names
     }
 
+    // A command is selected by its module binding. Function locals,
+    // including a variable with the same name, cannot shadow that binding.
+    pub(super) fn module_bindings(body: &'a [Stmt]) -> Self {
+        let mut names = Self::default();
+        for stmt in body {
+            if let Stmt::FunctionDef(function) = stmt {
+                names.visit_identifier(&function.name);
+                for decorator in &function.decorator_list {
+                    names.visit_expr(&decorator.expression);
+                }
+            } else {
+                names.visit_stmt(stmt);
+            }
+        }
+        names
+    }
+
     pub(super) fn unbound(&self, name: &str) -> bool {
         !self.dynamic && !self.bindings.contains_key("*") && !self.bindings.contains_key(name)
     }

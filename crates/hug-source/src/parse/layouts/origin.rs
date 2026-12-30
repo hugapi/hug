@@ -55,6 +55,7 @@ fn reserved(stem: &str) -> bool {
         "types",
         "typing",
         "uuid",
+        "weakref",
     ];
     BOOTSTRAP
         .iter()

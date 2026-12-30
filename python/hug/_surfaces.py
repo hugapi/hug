@@ -230,6 +230,21 @@ def scan(path, *, tree=None, imported=None):
                         {k.arg: literal(k.value) for k in call.keywords},
                     )
                 )
+            elif (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "cli"
+                and isinstance(call.func.value, ast.Name)
+                and call.func.value.id in groups
+                and call.args
+                and not call.keywords
+                and all(isinstance(arg, ast.Name) for arg in call.args)
+            ):
+                # A literal batch is equivalent to a sequence of @group.cli()
+                # registrations. Reuse the same origin and mount checks.
+                factory = ast.copy_location(
+                    ast.Call(func=call.func, args=[], keywords=[]), call
+                )
+                factories.extend((arg.id, factory) for arg in call.args)
             elif isinstance(call.func, ast.Call):
                 pass
             else:
@@ -852,7 +867,13 @@ def check_policy(module, fn, entry):
             if (
                 entry.name == other.name
                 or same_origin
-                or not (other.callbacks or other.provide)
+                or (
+                    not other.callbacks
+                    and all(
+                        entry.provide.get(key) is provider
+                        for key, provider in other.provide.items()
+                    )
+                )
             ):
                 continue
         if (

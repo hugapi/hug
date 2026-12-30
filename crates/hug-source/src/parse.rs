@@ -12,6 +12,7 @@ mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
+pub(crate) mod commands;
 mod composition;
 mod dependencies;
 mod enums;
@@ -1171,6 +1172,11 @@ fn default_display(expr: &Expr, public_choice: bool) -> Option<String> {
         Expr::NumberLiteral(n) => match &n.value {
             ruff_python_ast::Number::Int(i) => i.to_string(),
             ruff_python_ast::Number::Float(f) if f.is_finite() => format!("{f:?}"),
+            _ => return None,
+        },
+        Expr::UnaryOp(_) => match crate::examples::literal(expr).ok()? {
+            crate::examples::ExampleValue::Int(i) => i.to_string(),
+            crate::examples::ExampleValue::Float(f) => format!("{f:?}"),
             _ => return None,
         },
         Expr::StringLiteral(lit) if public_choice => {

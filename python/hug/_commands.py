@@ -2,23 +2,29 @@
 
 import inspect
 import io
+import json
+import math
 import os
 import re
 import sys
+from collections.abc import Sequence
 from contextlib import (
     chdir,
     contextmanager,
+    nullcontext,
     redirect_stderr,
     redirect_stdout,
 )
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Annotated, get_args, get_origin
+from tempfile import TemporaryDirectory, TemporaryFile
+from types import UnionType
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from . import _native
+from . import _native, console
 from ._async import AsyncBridge
 from ._lifespan import registered, resources
+from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
 
@@ -32,9 +38,35 @@ class Option:
     prompt: str | None = None
     hide_input: bool = False
     confirmation: bool = False
-    path: bool = False
+    path: bool | Literal["file", "directory"] = False
+    exists: bool = False
+    aliases: Sequence[str] = ()
+    negative: str | None = None
+    format: Literal["json"] | None = None
+    default: str | int | float | bool | None = UNSET
 
     def __post_init__(self):
+        if (
+            self.default is not UNSET
+            and self.default is not None
+            and type(self.default) not in (str, int, float, bool)
+        ):
+            raise TypeError("Use a scalar or None for an option default.")
+        if isinstance(self.aliases, str):
+            raise TypeError("Supply a sequence of long aliases.")
+        object.__setattr__(self, "aliases", tuple(self.aliases))
+        names = self.aliases + (() if self.negative is None else (self.negative,))
+        if any(
+            not isinstance(name, str)
+            or not re.fullmatch("--[a-zA-Z][a-zA-Z0-9-]*", name)
+            for name in names
+        ):
+            raise ValueError("Use long option names such as --output-dir.")
+        if self.path not in (True, False, "file", "directory") or self.format not in (
+            None,
+            "json",
+        ):
+            raise ValueError("Use path='file', path='directory' or format='json'.")
         if self.short is not None and (
             not re.fullmatch("-[a-zA-Z]", self.short) or self.short == "-h"
         ):
@@ -106,7 +138,9 @@ def _plan(function, bridge, entry=None, sig=None):
     if sig is None:
         sig = signature(function, entry)
     validate_metadata(sig)
-    hints = {}
+    if entry:
+        _check_status(entry, sig.return_annotation, entry.result_origin)
+    hints = dict(entry.command_options) if entry else {}
     paths = set()
     params = []
     for param in sig.parameters.values():
@@ -140,9 +174,39 @@ def _plan(function, bridge, entry=None, sig=None):
             param = param.replace(
                 annotation=Annotated[base, *others] if others else base
             )
+        hint = hints.get(param.name)
+        if isinstance(hint, Option) and hint.format == "json":
+            if param.annotation != base:
+                raise _Usage(
+                    f"{param.name}: do not combine JSON with other converters."
+                )
+            obj = base
+            nullable = (
+                get_origin(base) in (Union, UnionType)
+                and type(None) in get_args(base)
+                and len(get_args(base)) == 2
+            )
+            if nullable:
+                obj = next(arg for arg in get_args(base) if arg is not type(None))
+            if obj is not dict and not (
+                get_origin(obj) is dict and get_args(obj) == (str, Any)
+            ):
+                raise _Usage(
+                    f"{param.name}: use format='json' with dict or dict[str, Any]."
+                )
+            param = param.replace(annotation=str | None if nullable else str)
         if base is Path or base == (Path | None):
             paths.add(param.name)
         params.append(param)
+    option_defaults = {
+        key: hint.default
+        for key, hint in hints.items()
+        if isinstance(hint, Option) and hint.default is not UNSET
+    }
+    if option_defaults:
+        if entry is None:
+            raise _Usage("Use Option(default=...) on a command parameter.")
+        entry = replace(entry, defaults={**option_defaults, **entry.defaults})
     handler, name, doc, fields = _handler(
         function, sig.replace(parameters=params), "command", entry, bridge
     )
@@ -152,7 +216,15 @@ def _plan(function, bridge, entry=None, sig=None):
         )
     # Only change the wire description. Preserve positional-only calls.
     options = {}
-    shorts = {}
+    aliases = {}
+    reserved = {"--help", "--version", "--completion", "--traceback"}
+    for key, kind, _, _, _, nullable, required in fields:
+        flag = "--" + key.replace("_", "-")
+        reserved.add(flag)
+        if nullable:
+            reserved.add("--null-" + flag[2:])
+        if kind == "bool" and not required:
+            reserved.add("--no-" + flag[2:])
     for index, description in enumerate(fields):
         key, kind, choices, default, keyword, nullable, required = description
         hint = hints.get(key)
@@ -161,19 +233,34 @@ def _plan(function, bridge, entry=None, sig=None):
             if _named(kind, keyword, nullable, required):
                 raise _Usage(f"{key}: use Argument on a required positional parameter.")
             hint = Option(help=hint.help)
-        if key in paths:
+        if key in paths and not (hint and hint.path):
             hint = replace(hint or Option(), path=True)
         if hint:
+            if (hint.exists or hint.path) and (kind != "str" or hint.format):
+                raise _Usage(f"{key}: path checks need Path or str.")
+            if hint.negative and (kind != "bool" or required):
+                raise _Usage(f"{key}: negative requires an optional boolean flag.")
             options[key] = hint
+            flag = "--" + key.replace("_", "-")
+            names = list(hint.aliases)
             if hint.short:
-                if hint.short in shorts:
-                    raise _Usage(f"Conflicting short option {hint.short}.")
-                shorts[hint.short] = "--" + key.replace("_", "-")
+                names.append(hint.short)
+            if hint.negative:
+                names.append(hint.negative)
+            for alias in names:
+                if (
+                    alias in reserved
+                    or alias in aliases
+                    or (entry is None and alias == "--no-input")
+                ):
+                    label = "short option" if len(alias) == 2 else "option"
+                    raise _Usage(f"Conflicting {label} {alias}.")
+                aliases[alias] = "--no-" + flag[2:] if alias == hint.negative else flag
         fields[index] = key, kind, choices, default, keyword, nullable, required
     plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
-    return plan, options, shorts
+    return plan, options, aliases
 
 
 def _command_plan(entry, bridge, sig=None):
@@ -193,8 +280,12 @@ def _labels(fields, options):
         label = f"--{flag}" if named else key
         if option.short:
             label = f"{option.short}, {label}"
+        if option.aliases:
+            label += ", " + ", ".join(option.aliases)
         if kind == "bool" and not required:
-            label += f" / --no-{flag}"
+            label += " / " + (option.negative or f"--no-{flag}")
+        elif option.format:
+            label += " JSON OBJECT"
         elif option.path and kind == "str" and not choices:
             label += " PATH"
         elif kind == "str" and choices:
@@ -272,27 +363,43 @@ def _prompt(option, simulated):
         raise _Usage("Input ended before the prompt was answered.") from None
 
 
-def _expand(arg, shorts):
-    if arg[:2] in shorts:
-        suffix = arg[2:]
-        if suffix and not suffix.startswith("="):
-            suffix = "=" + suffix
-        return shorts[arg[:2]] + suffix
-    if re.match(r"^-[a-zA-Z]", arg) and arg != "-h":
+def _switches(fields):
+    return {
+        "--" + key.replace("_", "-")
+        for key, kind, *_, required in fields
+        if kind == "bool" and not required
+    }
+
+
+def _expand(arg, aliases, switches):
+    if arg.startswith("--"):
+        name, equals, value = arg.partition("=")
+        return [aliases.get(name, name) + equals + value]
+    tokens = []
+    while arg[:2] in aliases:
+        flag, suffix = aliases[arg[:2]], arg[2:]
+        if not suffix or suffix.startswith("="):
+            return [*tokens, flag + suffix]
+        if flag not in switches:
+            return [*tokens, flag + "=" + suffix]
+        tokens.append(flag)
+        arg = "-" + suffix
+    if tokens or (re.match(r"^-[a-zA-Z]", arg) and arg != "-h"):
         raise _Usage(f"Unknown short option {arg[:2]}. Use -- before positional text.")
-    return arg
+    return [arg]
 
 
-def _arguments(args, fields, options, shorts, simulated):
+def _arguments(args, fields, options, aliases, simulated):
     # Apply fallbacks as attached values so environment or prompt text can
     # never become a second option. The native binder validates every value.
     stop = args.index("--") if "--" in args else len(args)
     tokens = []
     supplied = set()
+    switches = _switches(fields)
     for arg in args[:stop]:
-        token = _expand(arg, shorts)
-        supplied.add(token.partition("=")[0])
-        tokens.append(token)
+        for token in _expand(arg, aliases, switches):
+            supplied.add(token.partition("=")[0])
+            tokens.append(token)
     for key, kind, _, _, _, nullable, required in fields:
         if key not in options:
             continue
@@ -327,7 +434,6 @@ def _arguments(args, fields, options, shorts, simulated):
 
 def _completion(paths, prog, shell):
     """Export public choices once. No app discovery or execution on Tab."""
-    import json
 
     def inert(word):
         return bool(re.fullmatch(r"[A-Za-z0-9_.-]+", word))
@@ -356,10 +462,12 @@ def _completion(paths, prog, shell):
                     continue
                 if kind == "bool" and not required:
                     choices = None
-                    flags["--no-" + name] = None
+                    flags[option.negative or "--no-" + name] = None
                 if nullable:
                     flags["--null-" + name] = None
                 flags["--" + name] = choices
+                for alias in option.aliases:
+                    flags[alias] = choices
                 if option.short:
                     flags[option.short] = choices
             commands[" ".join(path)] = {"flags": flags, "positional": positional}
@@ -380,7 +488,7 @@ def _root_options(callback):
                 yield param
 
 
-def _split_root(args, plan, shorts):
+def _split_root(args, plan, aliases):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
     for key, kind, _, _, _, nullable, required in plan[3]:
@@ -398,11 +506,12 @@ def _split_root(args, plan, shorts):
         "--traceback",
     }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
+    switches = _switches(plan[3])
     index = 0
     while index < len(args) and args[index].startswith("-"):
         if args[index] in ("--help", "-h"):
             break
-        flag, equals, _ = _expand(args[index], shorts).partition("=")
+        flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
         if flag not in flags:
             raise _Usage(f"Unknown root option {flag}.")
         index += 1
@@ -417,7 +526,7 @@ def _split_root(args, plan, shorts):
     return args[:index], args[index:]
 
 
-def _select(paths, args, prog, flags):
+def _select(paths, args, prog, flags, introduction):
     prefix = ()
     while prefix not in paths:
         depth = len(prefix)
@@ -435,6 +544,8 @@ def _select(paths, args, prog, flags):
                 *prefix,
                 "COMMAND [ARGS]..." if depth else "[OPTIONS] COMMAND [ARGS]...",
             )
+            if not depth and introduction:
+                _output("\n" + introduction)
             _output("\nCommands:")
             for key, summary in children.items():
                 _output(f"  {key}  {summary}".rstrip())
@@ -453,6 +564,48 @@ def _select(paths, args, prog, flags):
             raise _Usage(f"Unknown command. Choose from {', '.join(children)}.")
         prefix += (args[depth],)
     return paths[prefix], args[len(prefix) :]
+
+
+def _finite_number(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Expected a finite number.")
+    return value
+
+
+def _validate(values, options, fields):
+    """Validate bound inputs before resources, callbacks or handlers run."""
+    for key, _, _, default, *_ in fields:
+        option = options.get(key)
+        if option is None:
+            continue
+        # Rust omits absent inputs so that Python defaults stay intact.
+        value = values.get(key, default)
+        if value is None:
+            continue
+        flag = "--" + key.replace("_", "-")
+        if option.format == "json":
+            try:
+                obj = json.loads(
+                    value, parse_constant=_finite_number, parse_float=_finite_number
+                )
+            except (ValueError, RecursionError):
+                raise _Usage(f"{flag}: expected a JSON object.") from None
+            if not isinstance(obj, dict):
+                raise _Usage(f"{flag}: expected a JSON object.")
+            values[key] = obj
+        if option.exists or option.path in ("file", "directory"):
+            path = Path(value)
+            try:
+                exists = path.exists()
+                if option.exists and not exists:
+                    raise _Usage(f"{flag}: path does not exist.")
+                if exists and option.path == "file" and not path.is_file():
+                    raise _Usage(f"{flag}: expected a file.")
+                if exists and option.path == "directory" and not path.is_dir():
+                    raise _Usage(f"{flag}: expected a directory.")
+            except OSError:
+                raise _Usage(f"{flag}: cannot inspect path.") from None
 
 
 def _dispatch(group, args, overrides, simulated, sig, inferred):
@@ -490,7 +643,7 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                 root_plan, settings, aliases = _plan(callback, bridge)
                 root_args, args = _split_root(args, root_plan, aliases)
                 flags.extend(_labels(root_plan[3], settings)[1])
-            selected = _select(paths, args, prog, flags)
+            selected = _select(paths, args, prog, flags, group.cli_help if root else "")
             if selected is None:
                 return 0
             entry, args = selected
@@ -505,7 +658,7 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
             raise _Usage(str(error)) from None
         if args == ["--version"] and entry.command_version is not None:
             return _output(entry.name, entry.command_version)
-        plan, options, shorts = _command_plan(entry, bridge, sig)
+        plan, options, command_aliases = _command_plan(entry, bridge, sig)
         if args in (["--help"], ["-h"]):
             _help(plan, options, prog)
             return 0
@@ -525,6 +678,7 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
             )
             if code:
                 raise _Usage(text)
+            _validate(bound, settings, root_plan[3])
         elif not root and entry.callbacks:
             # A mount retains callbacks but has no single root option namespace.
             for param in _root_options(entry.callbacks[0]):
@@ -538,11 +692,13 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                         f"Use the installed command with {option} before {entry.name} "
                         "or give the root callback a default."
                     )
-        tokens = _arguments(args, plan[3], options, shorts, simulated)
+        tokens = _arguments(args, plan[3], options, command_aliases, simulated)
         silent = False
+        failed = False
 
         def call(authorization, /, **kwargs):
-            nonlocal silent
+            nonlocal silent, failed
+            _validate(kwargs, options, plan[3])
             with resources(registered(group, http=False), bridge):
                 callbacks = entry.callbacks
                 if root_plan:
@@ -551,14 +707,24 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                 for prepare in callbacks:
                     bridge(prepare())
                 value = plan[0](authorization, **kwargs)
+                if entry.command_result == "status":
+                    if type(value) is not bool:
+                        raise TypeError("Use result='status' with a boolean result.")
+                    failed = not value
+                if entry.command_result in ("status", "silent"):
+                    silent = True
+                    return None
                 # Native text rendering cannot distinguish None from the string "null".
                 silent = value is None and entry.grouped and entry.output is None
                 return value
 
-        with redirect_stdout(sys.stderr):
+        inherit = root and group.cli_stdout == "inherit"
+        with nullcontext() if inherit else redirect_stdout(sys.stderr):
             code, text = _native.run_command(
                 (call, *plan[1:]), tokens, entry.output == "json"
             )
+    if failed and not code:
+        return 1
     return _print_command(bridge, code, text, silent)
 
 
@@ -570,8 +736,14 @@ def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
             diagnostic = True
         else:
             simulated = None
+    token = console._input_enabled.set(simulated is not None)
     try:
         return _dispatch(group, args, overrides, simulated, sig, inferred), None
+    except console.CommandError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1, exc
+    except console.Exit as exc:
+        return exc.code, None
     except (_Usage, _native.PlanError) as exc:
         print(f"{exc} Try --help.", file=sys.stderr)
         return 2, exc
@@ -592,6 +764,8 @@ def _run(group, args, overrides, simulated, sig=None, *, inferred=None):
             traceback.print_exc()
         print("Command failed. Check the outcome before trying again.", file=sys.stderr)
         return 1, exc
+    finally:
+        console._input_enabled.reset(token)
 
 
 def main(group, argv=None) -> int:
@@ -623,10 +797,35 @@ class CliResult:
         return self.stdout
 
 
+@contextmanager
+def _capture(fd, capture_fds):
+    """Include inherited child writes in the same stream as Python writes."""
+    if not capture_fds:
+        yield io.StringIO()
+        return
+    stream = sys.stdout if fd == 1 else sys.stderr
+    if stream is not None:
+        stream.flush()
+    inheritable = os.get_inheritable(fd)
+    saved = os.dup(fd)
+    try:
+        with TemporaryFile(
+            mode="w+", encoding="utf-8", errors="replace", buffering=1
+        ) as output:
+            os.dup2(output.fileno(), fd)
+            try:
+                yield output
+            finally:
+                os.dup2(saved, fd, inheritable=inheritable)
+    finally:
+        os.close(saved)
+
+
 class CliRunner:
     """Run trusted commands serially. Streams, environment and cwd are process-wide."""
 
-    def __init__(self, group, *, overrides=None):
+    def __init__(self, group, *, overrides=None, capture_fds=False):
+        self.capture_fds = capture_fds
         self.group = group
         self.overrides = dict(overrides or {})
 
@@ -639,8 +838,9 @@ class CliRunner:
         from unittest.mock import patch
 
         args = list(args)
-        stdout, stderr = io.StringIO(), io.StringIO()
         with (
+            _capture(1, self.capture_fds) as stdout,
+            _capture(2, self.capture_fds) as stderr,
             patch.dict(os.environ),
             chdir(cwd or Path.cwd()),
             patch.object(sys, "stdin", io.StringIO(input or "")),
@@ -654,4 +854,6 @@ class CliRunner:
                 else:
                     os.environ[key] = value
             code, error = _run(self.group, args, self.overrides, input is not None)
-        return CliResult(code, stdout.getvalue(), stderr.getvalue(), error)
+            stdout.seek(0)
+            stderr.seek(0)
+            return CliResult(code, stdout.read(), stderr.read(), error)

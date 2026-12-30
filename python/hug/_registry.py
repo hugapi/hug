@@ -7,7 +7,17 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from types import MappingProxyType, ModuleType
-from typing import Any, Literal, TypedDict, TypeVar, Unpack
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    TypedDict,
+    TypeVar,
+    Unpack,
+    get_args,
+    get_origin,
+)
+from weakref import WeakValueDictionary, ref
 
 
 class _Unset:
@@ -135,6 +145,9 @@ class Registration:
     unversioned_only: bool = False
 
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    command_options: Mapping = field(default_factory=dict, repr=False)
+    command_result: str | None = None
+    result_origin: str = "result='status'"
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -331,6 +344,127 @@ def with_automatic_heads(plans, *, other_heads=()):
             )
 
 
+# Detect declarations made outside the defining module without retaining
+# applications or adding attributes to ordinary library functions. Only
+# the declaring module owns the registration and its authority.
+_declared_cli = WeakValueDictionary()
+
+
+def _remember_providers(function, providers):
+    # Retain required names across module and group boundaries, never the
+    # provider itself. Each CLI still needs its own explicit authority.
+    target = getattr(function, "__func__", function)
+    previous = getattr(target, "__hug_provider_inputs__", frozenset())
+    target.__hug_provider_inputs__ = previous.union(providers)
+
+
+def _declared_command(function, registration=None, *, rename=False):
+    """Select the original CLI policy before applying any group defaults."""
+    from ._surfaces import check_policy
+
+    label = getattr(function, "__name__", type(function).__name__)
+    module = sys.modules.get(getattr(function, "__module__", None))
+    matches = (
+        [
+            item
+            for item in bindings(module)
+            if item.kind == "cli" and item.function is function
+        ]
+        if module
+        else []
+    )
+    if not matches:
+        # wraps normally copies the function dictionary, but updated=()
+        # keeps only the link. Never transfer authority through either form.
+        def declared(fn):
+            required = getattr(fn, "__hug_cli_providers__", ())
+            target = getattr(fn, "__func__", fn)
+            return _declared_cli.get(id(target)) is target or bool(
+                required
+                and (
+                    registration is None or not required.issubset(registration.provide)
+                )
+            )
+
+        if declared(inspect.unwrap(function, stop=declared)):
+            raise ValueError(
+                f"{label}: cannot recover the declared CLI policy. "
+                "Apply @hug.cli outside the wrapper in the defining module "
+                "or include the declaring group."
+            )
+    if len(matches) > 1:
+        raise ValueError(
+            f"Ambiguous CLI declarations for {label}. Use distinct functions."
+        )
+    if not matches:
+        if registration is None:
+            raise ValueError(f"Declare {label} with @hug.cli before including it.")
+        return registration
+    original = matches[0]
+    check_policy(module, function, original)
+    if registration is None:
+        return original
+    if any(
+        original.provide[key] is not registration.provide[key]
+        for key in original.provide.keys() & registration.provide.keys()
+    ):
+        raise ValueError(f"{label}: cannot replace a declared CLI provider.")
+    override = (
+        registration.output is not None or registration.command_result is not None
+    )
+    return replace(
+        original,
+        name=registration.name if rename else original.name,
+        defaults=MappingProxyType({**original.defaults, **registration.defaults}),
+        command_options=MappingProxyType(
+            {**original.command_options, **registration.command_options}
+        ),
+        provide=MappingProxyType({**original.provide, **registration.provide}),
+        output=registration.output if override else original.output,
+        command_result=registration.command_result
+        if override
+        else original.command_result,
+        aliases=registration.aliases or original.aliases,
+        callbacks=registration.callbacks + original.callbacks,
+    )
+
+
+def _check_status(entry, hint, owner):
+    if entry.command_result != "status":
+        return
+    # Registration must not evaluate postponed expressions. Resolve simple
+    # aliases from the defining namespace and defer dynamic hints to planning.
+    if isinstance(hint, str):
+        import ast
+
+        from ._signatures import _annotation
+
+        try:
+            expr = ast.parse(hint, mode="eval").body
+            if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                expr = ast.parse(expr.value, mode="eval").body
+            hint = _annotation(expr, {}, getattr(entry.function, "__globals__", {}))
+        except (SyntaxError, TypeError, ValueError, RecursionError):
+            return
+    if get_origin(hint) is Annotated:
+        hint = get_args(hint)[0]
+    if get_origin(hint) is Literal and all(type(v) is bool for v in get_args(hint)):
+        return
+    if (
+        hint is None
+        or get_origin(hint) is not None
+        or (
+            isinstance(hint, type)
+            and hint is not bool
+            and hint is not Any
+            and hint is not inspect.Signature.empty
+        )
+    ):
+        raise TypeError(
+            f"Command {entry.name!r} requires bool for {owner}. Use result='data' to print its value."
+        )
+
+
 def _register(
     kind,
     name,
@@ -370,6 +504,9 @@ def _register(
     stream_format="ndjson",
     requires=None,
     versions=None,
+    command_options=None,
+    command_result=None,
+    command_batch=None,
     command_version=None,
     args=None,
     examples=None,
@@ -500,6 +637,21 @@ def _register(
         ):
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
+    if command_result not in (None, "status", "silent", "data") or (
+        command_result is not None and output is not None
+    ):
+        raise ValueError(
+            "Choose one result policy ('status', 'silent', 'data') or an output formatter."
+        )
+    if command_options is not None:
+        from ._commands import Argument, Option
+
+        if not isinstance(command_options, Mapping) or any(
+            not isinstance(key, str) or not isinstance(option, (Argument, Option))
+            for key, option in command_options.items()
+        ):
+            raise TypeError("Map CLI parameter names to Option or Argument.")
+    command_options = MappingProxyType(dict(command_options or {}))
 
     from ._local import hooks, raw
 
@@ -537,10 +689,22 @@ def _register(
             raise TypeError("Register a business function, not a managed operation.")
         if not callable(function):
             raise TypeError("Register a callable.")
+        target = getattr(function, "__func__", function)
+        if (
+            kind == "cli"
+            and (providers or checks)
+            and not inspect.isfunction(target)
+            and (
+                not hasattr(target, "__dict__")
+                or type(target).__setattr__ is not object.__setattr__
+            )
+        ):
+            raise TypeError(
+                "Use a Python function or method for CLI provide= or requires=."
+            )
         if annotations:
             # Non-HTTP interfaces can be mounted without the route. Keep
             # at most one requirement per field, even across app factories.
-            target = getattr(function, "__func__", function)
             if not inspect.isfunction(target):
                 raise TypeError("Use args= on a Python function or method.")
             shared = dict(getattr(target, "__hug_http_args__", {}))
@@ -564,7 +728,7 @@ def _register(
             raise ValueError("Provide a nonempty command name or path without spaces.")
 
         # Imported functions belong to the app that binds them. Do not retain frames.
-        caller = sys._getframe(1)
+        caller = sys._getframe(1 if command_batch is None else 2)
         line = caller.f_lineno
         formatter = output
         if kind in _HTTP and formatter is None and media_type is None:
@@ -589,6 +753,8 @@ def _register(
             template,
             caller.f_globals.get("__file__"),
             MappingProxyType(providers),
+            command_options=command_options,
+            command_result=command_result,
             declaring_namespace=caller.f_globals,
             static=static,
             generate=generate,
@@ -629,6 +795,8 @@ def _register(
             examples=examples,
             deprecated=deprecated,
         )
+        if kind == "cli" and (group is not None or command_batch is not None):
+            entry = _declared_command(function, entry, rename=name is not None)
         namespace = caller.f_globals
         entries = (
             [entry]
@@ -645,8 +813,36 @@ def _register(
                 for v in versions
                 for item in entries
             ]
+        if command_batch is not None:
+            command_batch.extend(entries)
+            return original
         if group is None:
+            if entry.command_result == "status":
+                from ._signatures import shape
+
+                _check_status(
+                    entry, shape(function).return_annotation, entry.result_origin
+                )
+            remember = kind == "cli" and (
+                overrides
+                or providers
+                or checks
+                or command_result
+                or callback is not None
+                or formatter is not None
+                or command_version
+                or aliases
+            )
+            if remember:
+                try:
+                    ref(target)
+                except TypeError:
+                    raise TypeError(
+                        "Use a Python function for a CLI policy on a callable without weak reference support."
+                    ) from None
             _extend(namespace, entries)
+            if remember:
+                _declared_cli[id(target)] = target
         else:
             group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
@@ -668,8 +864,8 @@ def _register(
             from ._local import add_checks
 
             add_checks(function, checks)
-        if providers or group is not None and group.provide:
-            getattr(function, "__func__", function).__hug_provider_inputs__ = True
+        if group is None and providers:
+            _remember_providers(function, providers)
         return original
 
     return attach
@@ -683,11 +879,13 @@ def cli(
     provide: Mapping[str, Callable] | None = None,
     requires: Callable | tuple[Callable, ...] | None = None,
     version: str | None = None,
+    result: Literal["status", "silent", "data"] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     return _register(
         "cli",
         name,
+        command_result=result,
         command_version=_word(version) if version is not None else None,
         defaults=defaults,
         output=output,
@@ -1112,6 +1310,9 @@ class Group:
         callback=None,
         title="Hug",
         version="1.0",
+        cli_help="",
+        cli_stdout="stderr",
+        cli_result=None,
         docs=True,
         openapi_url="/openapi.json",
         validation_status=UNSET,
@@ -1126,6 +1327,15 @@ class Group:
         webhooks=None,
         openapi_extra=None,
     ):
+        if cli_stdout not in ("stderr", "inherit") or not isinstance(cli_help, str):
+            raise ValueError(
+                "Use text for cli_help and 'inherit' or 'stderr' for cli_stdout."
+            )
+        self.cli_help = cli_help
+        self.cli_stdout = cli_stdout
+        if cli_result not in (None, "data", "status", "silent"):
+            raise ValueError("Use cli_result='data', 'status' or 'silent'.")
+        self.cli_result = cli_result
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
         self.tags = _tags(tags)
@@ -1203,6 +1413,24 @@ class Group:
         command = " ".join(filter(None, (self.name, name)))
         for entry in entries:
             if entry.kind == "cli":
+                if (
+                    entry.command_result is None
+                    and entry.output is None
+                    and self.cli_result
+                ):
+                    entry = replace(
+                        entry,
+                        command_result=self.cli_result,
+                        result_origin=f"group {self.name or self.title!r} cli_result={self.cli_result!r}",
+                    )
+                if entry.command_result == "status":
+                    from ._signatures import shape
+
+                    _check_status(
+                        entry,
+                        shape(entry.function).return_annotation,
+                        entry.result_origin,
+                    )
                 # A request provider cannot establish a command's identity.
                 # A private default must never stand in for that decision.
                 unbound = self.provide.keys() - entry.provide.keys()
@@ -1224,6 +1452,7 @@ class Group:
                     # Loaders may be declared above this registration. Recheck
                     # group requirements on the final expanded command plan.
                     command_requires=entry.command_requires.union(unbound),
+                    group_checks=self.group_checks + entry.group_checks,
                     name=nested(entry.name),
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -1261,10 +1490,23 @@ class Group:
             ):
                 target.__hug_protected__ = True
             if registered.provide:
-                target.__hug_provider_inputs__ = True
+                _remember_providers(target, registered.provide)
+                if registered.kind == "cli":
+                    previous = getattr(target, "__hug_cli_providers__", frozenset())
+                    target.__hug_cli_providers__ = previous.union(registered.provide)
 
-    def include(self, group, *, prefix="", name=None, http=True, cli=True):
-        """Copy selected interfaces in declaration order. Child settings win."""
+    def include(self, group, *commands, prefix="", name=None, http=True, cli=True):
+        """Include one group or explicitly selected @hug.cli functions."""
+        if commands or inspect.isfunction(group):
+            if prefix or http is not True or cli is not True:
+                raise ValueError("Use name= only when including command functions.")
+            entries = []
+            for function in (group, *commands):
+                if not inspect.isfunction(function):
+                    raise TypeError("Include one group or @hug.cli functions.")
+                entries.append(_declared_command(function))
+            self._add(entries, name=_word(name) if name is not None else "")
+            return
         if group is self:
             raise ValueError("A group cannot include itself.")
         selected = _selected(group, http, cli)
@@ -1291,14 +1533,52 @@ class Group:
     def cli(
         self,
         name=None,
-        *,
+        *functions,
         defaults=None,
+        options=None,
+        result=None,
         output=None,
         aliases=(),
         callback=None,
         provide=None,
         requires=None,
     ):
+        """Decorate one command or register plain functions together atomically."""
+        if functions or callable(name):
+            if (
+                any(
+                    value is not None
+                    for value in (
+                        defaults,
+                        options,
+                        result,
+                        output,
+                        callback,
+                        provide,
+                        requires,
+                    )
+                )
+                or aliases
+            ):
+                raise TypeError(
+                    "Use app.cli(...)(function) for command-specific options."
+                )
+            batch = []
+            collect = _register("cli", None, command_batch=batch)
+            for function in (name, *functions):
+                if inspect.ismethod(function) or not inspect.isfunction(
+                    inspect.unwrap(function)
+                ):
+                    raise TypeError(
+                        "Pass Python functions to app.cli. Adapt bound methods with a function."
+                    )
+                collect(function)
+            self._add(batch)
+            namespace = sys._getframe(1).f_globals
+            namespace.setdefault("__hug_group_entries__", []).extend(
+                self.__hug_bindings__[-len(batch) :]
+            )
+            return name if not functions else None
         return _register(
             "cli",
             name,
@@ -1306,6 +1586,8 @@ class Group:
             group=self,
             provide=provide,
             defaults=defaults,
+            command_options=options,
+            command_result=result,
             output=output,
             aliases=aliases,
             callback=callback,

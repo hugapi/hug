@@ -120,7 +120,7 @@ impl<'a> Checks<'a> {
         }
     }
 
-    fn claim_command(&mut self, owner: &'a str, label: &str, range: TextRange) {
+    pub(super) fn claim_command(&mut self, owner: &'a str, label: &str, range: TextRange) {
         let group = self.groups.get_mut(owner).unwrap();
         let prefix = group.name.unwrap_or_default();
         if prefix.len() + label.len() > self.remaining_bytes {

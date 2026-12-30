@@ -283,9 +283,18 @@ def command_bindings(entries):
         routes = contracts.get(key)
         if entry.kind != "cli":
             return entry
-        if key in required:
+        inputs = set(required.get(key, ()))
+
+        def collect(fn):
+            inputs.update(getattr(fn, "__hug_provider_inputs__", ()))
+            return False
+
+        # A wrapper may predate the route or opt out of copying __dict__.
+        # Inspect every link, including the terminal function, without calling it.
+        collect(inspect.unwrap(entry.function, stop=collect))
+        if inputs:
             entry = replace(
-                entry, command_requires=entry.command_requires.union(required[key])
+                entry, command_requires=entry.command_requires.union(inputs)
             )
         if not routes:
             return entry

@@ -6,6 +6,36 @@ Start with one operation. Keep its Python function callable, choose which
 interfaces may expose it, then test the public result on each. A single
 function still works with `hug run file.py function` without importing Hug.
 
+## Start with a function
+
+Save this as `reports.py`. Run `hug run reports.py total 3 --price 4` to
+print `12`. Python callers can still use `total(3)` and get the integer 6.
+
+```python
+def total(count: int, price: int = 2) -> int:
+    """Calculate a line total."""
+    return count * price
+```
+
+When another team owns that module, select just the operation you want in
+`app.py`. Only the CLI gets the shorter spelling and a different price.
+
+```python
+import hug
+from reports import total
+
+app = hug.Group()
+app.cli(options={"price": hug.Option("-p", default=4)})(total)
+main = app.main
+```
+
+Point a console script at `app:main`. Both `reports total 3` and
+`reports total 3 -p4` now print `12` if you name the script `reports`.
+For a module entry point instead, put `hug.cli()(total)` in a separate
+file that imports Hug and the function, then run it with `hug run`.
+Explicitly selecting an imported command grants no HTTP or UI exposure.
+The inventory project below adds independent groups and an HTTP contract.
+
 ## Five minutes with inventory
 
 Use a fresh environment with the matching Hug 3 wheel installed. From the
@@ -74,7 +104,7 @@ child HTTP providers win by name. Group providers apply only to HTTP.
 If a command takes a private parameter that matches a group provider,
 declare its own `@group.cli(..., provide={"_actor": local_identity})`.
 Registration rejects an implicit fallback, even with a Python default.
-CLI defaults belong on `@group.cli`. Register a command with `@hug.cli()`
+CLI defaults belong on `@hug.cli` or `@group.cli`. Register a command with `@hug.cli()`
 or `@group.cli(...)` to use `hug.Option`. Direct selection of an unregistered
 function with `hug run app.py:func` uses its ordinary Python parameters.
 Use `@group.lifespan` on a zero-argument generator to acquire HTTP resources
@@ -214,3 +244,255 @@ Test streaming, disconnects and real network headers separately
 over loopback. Runner stream and directory changes are process-wide.
 Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
 also check a clean installation to catch entry-point packaging mistakes.
+
+## Set a default result policy for a CLI
+
+A group can give several ordinary Python functions the same exit behavior.
+For example, save these functions in `checks.py`.
+
+```python
+def ready() -> bool:
+    return True
+
+def changed() -> bool:
+    return False
+
+def count() -> int:
+    return 3
+```
+
+Register them from `app.py`. The root group sets the default for the CLI.
+
+```python
+import hug
+from checks import changed, count, ready
+
+app = hug.Group(cli_result="status")
+app.cli(ready, changed)
+app.cli(result="data")(count)
+app.cli("query", output="json")(changed)
+main = app.main
+```
+
+Here `changed` exits 1 without printing its return value. The same function
+registered as `query` prints `false` and exits 0. The `count` command prints
+`3` and exits 0. Direct calls and HTTP responses are unaffected.
+
+Use `app.cli(ready)` for one function or pass several in declaration order.
+A failure leaves the whole batch unregistered. Both `app.cli(function)` and
+`app.cli(...)(function)` now retain a function's existing `@hug.cli`
+declaration. Earlier experimental builds could discard its provider,
+name and defaults. Use `app.include(function)` to require a declaration.
+Multiple matching declarations are ambiguous. Use separate functions.
+For a decorated function, put `@hug.cli(...)` above the wrapper so the
+registration identifies the callable you actually pass. A wrapper around a plain
+function works normally. If Hug finds a CLI declaration marker without a
+matching declaration, registration fails. This also protects a function
+bound by another module. Include the declaring group or declare the CLI
+in the function's own module. To run a plain batch through `hug run`,
+call `hug.mount(app)` after `app.cli(first, second)`. A module-level
+`@hug.cli` already publishes its command there. Mounting a second copy
+under the same name is a conflict.
+Pass plain functions to the batch API. Adapt a bound method in a function
+that names its inputs and calls the method explicitly.
+
+**Migration note.** Group `requires=` now guards commands as well as HTTP.
+Put HTTP-only guards on the HTTP operations or a separate HTTP group.
+Requirements from the group and the command both apply. A CLI requirement
+receives no HTTP request. Use a CLI provider for command identity.
+Additional providers may supply other parameters. Replacing a declared
+provider is rejected. Group `provide=` remains HTTP-only.
+A fresh registration of a plain function does not inherit another group's
+checks, callbacks, output formatter or result policy. Include the group
+to retain those settings. In particular, if a formatter hides private
+fields, keep it on every independent registration or return a public
+value from the function. Required provider names follow the function
+through wrappers, but each registration must supply its own providers.
+
+The following rules apply to both registration styles.
+
+- An external registration's `result=` or `output=` takes precedence over
+  the function's `@hug.cli` setting. Setting both together is an error.
+- The nearest enclosing group with a `cli_result` setting supplies the default.
+  An included child keeps its own setting. An unset child inherits separately
+  for each parent. The fallback is `"data"`.
+- `"data"` renders the value. `"silent"` suppresses the returned value.
+  `"status"` requires a boolean and suppresses it, mapping true to 0 and
+  false to 1. Integer counts and other truthy values do not qualify.
+
+Run `hug inspect app.py --commands --json` to see each effective `result`.
+The `result_source` field identifies the group variable, an explicit
+`command` or `output` setting, or the framework `default`.
+
+## Reuse a CLI default
+
+```python
+from typing import Annotated
+import hug
+
+Quiet = Annotated[bool, hug.Option("-q", default=False)]
+
+@hug.cli()
+def check(quiet: Quiet = True) -> bool:
+    """Return the selected setting."""
+    return quiet
+```
+
+Here `check()` returns true. The command receives false unless the user
+passes `--quiet`. Defaults apply per parameter in this order, highest first.
+
+1. External registration `defaults=`
+2. Function decorator `defaults=`
+3. `Option(default=...)` with a scalar or explicit `None`
+4. Python parameter default
+
+Inspection reports `default_source` as `command`, `option` or `python`.
+The first two registration layers both appear as `command`. Text and path
+defaults stay hidden. For a resolved group, an incompatible
+literal return such as `-> int` produces `HUG-CLI-001` in disk checks.
+Standalone declarations, aliases and complex return annotations may need
+live verification. Trusted planning checks
+resolved return hints before callbacks, providers or the handler run.
+Registration rejects known non-boolean types, including lists and optional
+booleans, before adding any command in a batch. For unannotated commands,
+Hug checks the actual value after execution.
+
+## Declare commands beside their functions
+
+For code you own, put the CLI policy on the function and reuse ordinary
+`Annotated` aliases for shared inputs. Save this as `operations.py`.
+
+```python
+from pathlib import Path
+from typing import Annotated
+import hug
+
+Project = Annotated[Path, hug.Option("-p", path="directory", exists=True)]
+
+@hug.cli(result="status", defaults={"quiet": False})
+def check(project: Project = Path("."), quiet: bool = True) -> bool:
+    """Check for a project manifest."""
+    found = (project / "pyproject.toml").is_file()
+    if not quiet:
+        hug.console.echo("found" if found else "missing", err=True)
+    return found
+
+@hug.cli()
+def location(project: Project = Path(".")) -> str:
+    """Print the absolute project directory."""
+    return str(project.resolve())
+```
+
+Save the console entry point as `app.py`.
+
+```python
+import hug
+from operations import check, location
+
+app = hug.Group()
+app.include(check, location)
+main = app.main
+```
+
+Use `app:main` as a console script. A call to `check()` keeps its quiet
+Python default. The command prints its diagnostic to stderr and maps
+the returned boolean to an exit code. Only the selected functions' CLI
+registrations are copied. Including an undecorated function or a duplicate
+command fails the entire inclusion. Use separate calls for child groups.
+
+Run `hug inspect app.py --commands --json` from the project directory for
+a source-only report. It reads a single root, local child groups, explicit
+function names, explicit local imports, scalar inputs and literal `Annotated`
+metadata. It follows named re-exports through local `__init__.py` files
+for up to 16 modules per name. Cycles, wildcard bindings, rebinding
+and ambiguous module/package pairs are rejected. It reports CLI defaults
+and hides text and path values. Disk-based `hug check` can resolve these
+includes from the current project directory, including absolute imports
+such as `from shop.ops import total`. Competing sibling and project imports
+remain unresolved. A report reads at most 128 local
+files of 1 MiB each and selects at most 512 commands. An incomplete
+contract (for example multiple independent apps, a runtime option map or
+a third-party import) can yield an unresolved group advisory. It does
+not establish that a decorator was discarded. Inspect the trusted live
+help for those commands. Isolated editor checks stay conservative. The report describes visible declarations, not the effects of
+Python execution. Dynamic registration, reused child graphs, provider factories
+and custom decorators that change signatures require live checks.
+For third-party functions, keep registration-specific options on the group.
+
+## Adapt an existing Python function to the terminal
+
+An installed command can reuse a library function's signature. Keep CLI
+defaults and flag spellings on the registration. Direct Python callers
+still see the original defaults.
+
+```python
+from pathlib import Path
+import hug
+
+def check(project: Path = Path("."), strict: bool = True, quiet: bool = True) -> bool:
+    """Check for a project manifest."""
+    found = (project / "pyproject.toml").is_file()
+    if not quiet:
+        hug.console.echo("found" if found else "missing", err=True)
+    return found or not strict
+
+app = hug.Group(cli_help="Project maintenance")
+app.cli(
+    defaults={"quiet": False},
+    options={
+        "project": hug.Option("-p", aliases=["--project-dir"], path="directory", exists=True),
+        "strict": hug.Option(negative="--not-strict"),
+        "quiet": hug.Option("-q"),
+    },
+    result="status",
+)(check)
+main = app.main
+```
+
+`result="status"` turns a boolean into exit code 0 for true or 1 for
+false. Neither value is printed. Use `result="silent"` to discard a
+projected result such as a generated path. Choose one result policy or
+an output formatter. For an explicit exit, raise `hug.Exit(7)`.
+Raise `hug.CommandError("Choose a project")` for a public message on
+stderr and status 1. Other exceptions keep their normal privacy rules.
+
+Use either `options=` on a group command or `Annotated` on a parameter.
+Both accept the same `hug.Option` and `hug.Argument` objects. Aliases
+accept attached values, including `--project-dir=src`. A custom negative
+spelling appears in help and completions. The generated `--no-strict`
+also works. Conflicting aliases are usage errors.
+
+- `path="file"` and `path="directory"` check the kind of an existing
+  path. Add `exists=True` to require it. Missing output directories are
+  allowed by default. Applications still handle errors when opening files.
+- `format="json"` accepts one JSON object for a `dict` or
+  `dict[str, Any]` parameter, optionally nullable. Invalid input returns
+  status 2 before callbacks run. Validate application-specific keys in
+  your own code.
+
+### Streams and prompts
+
+For a command that already writes its own data, set
+`hug.Group(cli_stdout="inherit")`. This preserves Python stdout even when
+a command returns false. Pair it with a result policy to avoid appending a
+second representation. The default continues to redirect prints to stderr.
+The root group controls this choice for included commands.
+
+```python
+from hug import console
+
+action = console.prompt("Action", choices=("apply", "skip"), default="skip")
+if action == "apply" and console.confirm("Proceed?"):
+    console.echo("Applying", fg="green", err=True)
+```
+
+Prompts use stdin and default to stderr. Pass `err=False` to `prompt`
+to use the current stdout. EOF and global `--no-input` abort a requested
+prompt. Colors are omitted on pipes and when `NO_COLOR` is set.
+
+Use `hug.CliRunner(app, capture_fds=True)` to include output from Git
+and other subprocesses that inherit file descriptors 1 and 2. This
+temporarily redirects process-wide descriptors to files. Run these tests
+serially within a process and wait for children to finish. Input simulation
+still applies to Python stdin. Use a subprocess test for the installed
+entry point and a real terminal for interactive paging.
