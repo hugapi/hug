@@ -63,6 +63,30 @@ class RouteChecks(unittest.TestCase):
                 self.check(source.replace(f"({name})", f"({name}: str)")), []
             )
 
+    def test_composed_and_converted_directives(self):
+        self.assertEqual(
+            self.check("""import hug
+def load(id: int) -> str: pass
+@hug.get("/a/{id}")
+@hug.inject(hug_row=load)
+def show(hug_row): return hug_row
+"""),
+            [],
+        )
+        for option in ("args=None", "args={'other':int}", "provide={'_db':db}"):
+            source = f'@hug.get("/m", {option})\ndef m(hug_user,other): pass'
+            self.assertEqual(self.check(source, 1)[0]["code"], "HUG-ROUTE-004")
+        self.assertEqual(
+            self.check('@hug.get("/m",args={"hug_user":str})\ndef m(hug_user): pass'),
+            [],
+        )
+        self.assertEqual(
+            self.check(
+                '@hug.get("/m",args=config)\ndef m(hug_user): pass', strict=False
+            )[0]["severity"],
+            "unresolved",
+        )
+
     def test_page_reserves_both_methods_for_imported_and_decorated_functions(self):
         get, private, post, invalid = self.check(BOARD, 1)
         human = self.cli("check", "--stdin", "board.py", data=BOARD.encode(), status=1)

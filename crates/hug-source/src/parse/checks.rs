@@ -413,9 +413,33 @@ impl<'a> Checks<'a> {
             .find_keyword("args")
             .filter(|_| http)
             .map(|kw| &kw.value);
-        if let Some(function) = target.filter(|_| {
-            http && converters.is_none() && call.arguments.find_keyword("provide").is_none()
-        }) {
+        if let Some(function) = target.filter(|_| http) {
+            let composed = self.compositions.get(function.name.as_str()).map(|fields| {
+                fields
+                    .iter()
+                    .map(|f| f.name.clone())
+                    .collect::<BTreeSet<_>>()
+            });
+            let mut supplied = BTreeSet::new();
+            let mut computed = false;
+            for mapping in [
+                converters,
+                call.arguments.find_keyword("provide").map(|kw| &kw.value),
+            ] {
+                match mapping {
+                    None | Some(Expr::NoneLiteral(_)) => (),
+                    Some(Expr::Dict(dict)) if dict.items.len() <= 513 => {
+                        for item in &dict.items {
+                            if let Some(Expr::StringLiteral(key)) = &item.key {
+                                supplied.insert(key.value.to_str());
+                            } else {
+                                computed = true;
+                            }
+                        }
+                    }
+                    _ => computed = true,
+                }
+            }
             let params = &function.parameters;
             for arg in params
                 .posonlyargs
@@ -426,12 +450,14 @@ impl<'a> Checks<'a> {
                 let name = arg.parameter.name.as_str();
                 if arg.parameter.annotation().is_none()
                     && (name.starts_with("hug_") || name == "api_version")
+                    && !supplied.contains(name)
+                    && composed.as_ref().is_none_or(|fields| fields.contains(name))
                     && !(version.is_some() && matches!(name, "api_version" | "hug_api_version"))
                     && !matches!(name, "hug_timer" | "hug_api_version")
                 {
                     self.report(
                         "HUG-ROUTE-004",
-                        "error",
+                        if computed { "unresolved" } else { "error" },
                         range,
                         None,
                         format!("{name} is reserved for a directive."),

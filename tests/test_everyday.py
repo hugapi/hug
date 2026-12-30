@@ -85,7 +85,11 @@ class Everyday(unittest.TestCase):
             return body.get("nested", body)
 
         with hug.TestClient(app) as c:
-            value = {"nested": [1, None, {"ok": True}], "id": 2**63 + 1}
+            value = {
+                "nested": [1, None, {"ok": True}],
+                "id": 2**64 + 1,
+                "negative": -(2**63) - 1,
+            }
             self.assertEqual(c.post("/test", json=value).json(), value["nested"])
             self.assertEqual(c.post("/test", data={"x": "abc"}).json(), {"x": "abc"})
             self.assertEqual(c.post("/test", json={}).status_code, 400)

@@ -23,7 +23,7 @@ pub(crate) struct File {
 pub(crate) enum Payload {
     Standalone(Upload),
     Raw(Bytes),
-    Document(serde_json::Value),
+    Document(Bytes),
     Mapping(BTreeMap<String, Bytes>, Inputs),
     Files(BTreeMap<String, Vec<File>>),
 }
@@ -35,7 +35,14 @@ impl Payload {
         let py = kwargs.py();
         match self {
             Self::Standalone(file) => kwargs.set_item(file.name, PyBytes::new(py, &file.bytes)),
-            Self::Document(value) => kwargs.set_item("body", crate::desktop::output(py, value)?),
+            // Decode the original validated tokens. serde_json::Value would
+            // round integers outside its signed/unsigned 64-bit range.
+            Self::Document(bytes) => {
+                let value = py
+                    .import("json")?
+                    .call_method1("loads", (PyBytes::new(py, &bytes),))?;
+                kwargs.set_item("body", value)
+            }
             Self::Raw(bytes) => kwargs.set_item("body", PyBytes::new(py, &bytes)),
             Self::Mapping(files, text) => {
                 let body = App::kwargs(py, text)?;
@@ -162,8 +169,8 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         return Err(UNSUPPORTED.into_response());
     }
     if mode == Some("document") {
-        let document = hug_core::unique_json(&body).map_err(|_| BAD.into_response())?;
-        return Ok(whole(Payload::Document(document)));
+        hug_core::unique_json(&body).map_err(|_| BAD.into_response())?;
+        return Ok(whole(Payload::Document(body)));
     }
     locations.parse_body(&body)
         .map(|input| (input, Source::Json, None))

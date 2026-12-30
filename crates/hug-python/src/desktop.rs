@@ -62,7 +62,6 @@ pub(super) fn output(py: Python<'_>, value: Value) -> PyResult<Bound<'_, PyAny>>
         Value::Null => Ok(py.None().into_bound(py)),
         Value::Bool(v) => v.into_bound_py_any(py),
         Value::Number(v) if v.is_i64() => v.as_i64().into_bound_py_any(py),
-        Value::Number(v) if v.is_u64() => v.as_u64().into_bound_py_any(py),
         Value::Number(v) => v.as_f64().into_bound_py_any(py),
         Value::String(v) => v.into_bound_py_any(py),
         Value::Array(items) => {
