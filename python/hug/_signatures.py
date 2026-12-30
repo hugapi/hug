@@ -388,7 +388,8 @@ def _standard_module(module):
 
     if origin := vars(module).get("__file__"):
         return _stubs._stdlib(Path(origin))
-    return module.__name__ in sys.builtin_module_names
+    # A built-in can use a different import name (math.integer is _math_integer).
+    return getattr(module.__spec__, "name", module.__name__) in sys.builtin_module_names
 
 
 def _merge(fn, sig, info):

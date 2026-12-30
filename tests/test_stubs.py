@@ -170,7 +170,7 @@ class A:
         with (
             patch.object(math, "__file__", None, create=True),
             patch.object(math.integer, "__file__", None, create=True),
-            patch.object(sys, "builtin_module_names", ("math", math.integer.__name__)),
+            patch.object(sys, "builtin_module_names", ("math", "_math_integer")),
         ):
             self.assertIs(signature(fn).return_annotation, int)
             with patch.object(sys, "builtin_module_names", ("math",)):
