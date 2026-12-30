@@ -14,6 +14,8 @@ def moderate(root, item):
     model, task, arm, edit = key.split("-", 3)
     step = int(edit)
     last = turns[-1]
+    phase = "generation" if step < 0 else "recovery" if step == 0 else "maintenance"
+    assert all(r["arm"] == arm and r["phase"] == phase for r in turns)
     assert [r["attempt"] for r in turns] == list(range(len(turns)))
     assert len(turns) == (1 if turns[0]["test"] == "pass" else 2)
     src = root / f"{key}.{last['attempt']}.py"
@@ -48,6 +50,8 @@ def summarize(rows):
     for phase in ("generation", "recovery", "maintenance"):
         for arm in ARMS:
             group = [r for r in rows if r["phase"] == phase and r["arm"] == arm]
+            if not group:
+                continue
             wins = sum(r["success"] for r in group)
             by_cell = [
                 sum(
@@ -64,6 +68,9 @@ def summarize(rows):
                 "n": len(group),
                 "successes": wins,
                 "passes_per_model_task": by_cell,
+                "success_fraction": wins / len(group),
+                "attempts": len(group) + sum(r["retry_tokens"] > 0 for r in group),
+                "total_tokens": sum(r["input"] + r["output"] for r in group),
                 "per_success": {
                     k: round(sum(r[k] for r in group) / wins, 2) if wins else None
                     for k in (
@@ -84,6 +91,11 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--patch",
+        action="store_true",
+        help="Score the maintenance-only line tool experiment.",
+    )
     args = parser.parse_args()
     root = args.directory
     groups = defaultdict(list)
@@ -96,7 +108,7 @@ def main():
         for model in (0, 1)
         for task in TASKS
         for arm in ARMS
-        for step in range(-1, 11)
+        for step in range(1 if args.patch else -1, 11)
     }
     with ThreadPoolExecutor(3) as pool:
         rows = list(

@@ -48,3 +48,40 @@ against the previous file per attempt. Failed attempts remain in all costs.
 No success means undefined cost. The four cell counts are ordered by model
 size then crates and banners. Compare the range of cell results before
 drawing conclusions. Do not infer a savings rate from this experiment.
+
+## Secondary line tool experiment
+
+After seeing frequent failures to preserve adapters, we ran a separate,
+exploratory maintenance arm with the same two frozen models and two tasks.
+This change to the tools was made after the first runs began. Do not pool
+the studies or use this arm to claim a preregistered comparison.
+
+The [line agent](patch_agent.py) gets a numbered read of the passing file
+and can request another read, a test or a one-line replacement. The first
+line of each response is parsed as a tool call. The host accepts one
+printable JSON string, never evaluates tool syntax, returns the file again
+and runs a sandboxed public test. Two calls of at most 40 generated tokens
+each, including any unused output, are available. The random order spans
+all ten steps. Guide means the extra cue in the guided prompt, not the
+entire repository guide. The model does not have shell access.
+
+Use the same environment and a separate scratch directory P.
+
+```sh
+mkdir -p "$P/study"
+for i in 0 1; do
+  "$MODEL_PYTHON" ai/ribbon/patch_agent.py "$P/study" "$i" > "$P/$i.jsonl" &
+done
+wait
+"$JUDGE" ai/ribbon/score_maintenance.py --patch "$P" > "$P/score.json"
+python -IB -m unittest discover -s ai/ribbon
+```
+
+The line tool accepted 13 of 240 calls. The models requested 59 reads and
+32 tests. Another 68 calls failed JSON quoting, 46 selected a nonexistent
+line and 22 used an unrecognized command. No final file passed the hidden
+checks in any of the three arms. The conventional agent spent 25,718
+tokens, plain Hug 15,854 and guided Hug 18,274 on 40 attempts at a change
+each, including repairs. There is no cost per successful change for these
+runs. This exposes difficulty with the tool format and budget. It cannot
+rank frameworks or predict how people or larger agents would fare.
