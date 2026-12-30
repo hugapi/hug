@@ -31,16 +31,16 @@ Only the sites extra is needed to export. For offline installation supply a
 complete local wheelhouse and use --no-index. Install the Chromium revision
 matching Playwright if needed with `python -m playwright install chromium`.
 
-To compare the rainbow experiment with a previous export in target/public,
-keep that server running and build the experiment separately.
+To compare the full-width stripes with earlier exports in target/public and
+target/rainbow, keep their servers running and build separately.
 
 ```sh
-hug build website --static --output target/rainbow --clean
-python -m http.server --bind 127.0.0.1 --directory target/rainbow 8844
+hug build website --static --output target/canopy --clean
+python -m http.server --bind 127.0.0.1 --directory target/canopy 8845
 ```
 
-The rainbow follows the selected interface on wide screens. At 900 pixels
-and below, the bands pass behind the koala to leave room for the demo.
+Each stripe runs from the top edge to its interface label. At 850 pixels
+and below, the labels wrap to two rows for larger touch targets.
 Pause light stops the looping effects. Reduced motion disables them by default.
 
 ## Verify and refresh
@@ -56,7 +56,7 @@ git diff -- website
 The first command executes trusted examples extracted from target/public.
 The second builds twice into fresh directories, compares every file, checks
 links, the exported banner and stdlib examples, then runs Chromium on a
-temporary loopback origin. Screenshots go to target/rainbow-proof.
+temporary loopback origin. Screenshots go to target/canopy-proof.
 The last two commands regenerate tracked recordings and gallery assets.
 Review their diffs and rebuild after intentional changes. Screenshot pixels
 can vary across hosts. The recorded examples are inputs to the static build,

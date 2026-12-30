@@ -19,7 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 from hug.library import forms
 
 ROOT = Path(__file__).resolve().parent
-PROOF = ROOT.parent / "target" / "rainbow-proof"
+PROOF = ROOT.parent / "target" / "canopy-proof"
 MODES = ["cli", "http", "desktop", "web", "tui", "phone", "mcp"]
 
 
@@ -304,10 +304,21 @@ def verify():
                 expect(page.locator(".lane.lit")).to_have_attribute(
                     "data-stripe", "cli"
                 )
+                expect(page.locator(".spectrum")).to_be_visible()
+                assert page.evaluate("""() => {
+                    const keys = [...document.querySelectorAll('.keys > *')];
+                    return keys.every((key, i) => {
+                        const band = document.querySelectorAll('.lane')[i];
+                        const box = key.getBoundingClientRect();
+                        const stripe = band.getBoundingClientRect();
+                        return getComputedStyle(key).backgroundColor === getComputedStyle(band).backgroundColor
+                            && (innerWidth < 851 || (box.left === stripe.left && box.width === stripe.width))
+                            && key.scrollWidth <= key.clientWidth;
+                    });
+                }""")
                 if width == 1440:
-                    expect(page.locator(".spectrum")).to_be_visible()
                     assert page.evaluate(
-                        "document.getAnimations().filter(a=>a.animationName==='shine').length===7"
+                        "document.getAnimations().filter(a=>a.animationName==='shine').length===8"
                     )
                 page.screenshot(path=PROOF / f"light-{width}.png")
                 page.locator("#motion").click()

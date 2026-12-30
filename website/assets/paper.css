@@ -1426,113 +1426,155 @@ nav a {
   font-weight: 650;
   font-size: 0.95em;
 }
+
+body:has(.intro)::before {
+  display: none;
+}
+body:has(.intro) header {
+  border: 0;
+  position: relative;
+  z-index: 2;
+  padding-block: 12px;
+}
+
+body:has(.intro) .brand {
+  color: var(--ink);
+}
+body:has(.intro) nav a {
+  font-weight: 700;
+}
+body:has(.intro) header {
+  border-bottom: 1px solid #191b3538;
+}
+body:has(.intro) sup {
+  background: var(--ink);
+  color: white;
+  transform: none;
+  border-radius: 4px;
+}
 .intro {
-  margin: 28px 0 0;
   position: relative;
   z-index: 1;
+  margin: clamp(30px, 5vh, 64px) auto;
+  gap: 5%;
+  grid-template-columns: 39% 1fr;
 }
 .intro h1 {
-  transform: rotate(-1deg);
+  transform: none;
 }
 .intro img {
-  box-shadow:
-    0 4px var(--ink),
-    0 12px 25px #16375818;
+  box-shadow: none;
+  border: 0;
+  border-radius: 4px;
 }
 .intro h2 {
-  letter-spacing: -0.038em;
-  font-size: min(3.95vw, 52px);
+  font-size: min(3.95vw, 49px);
+  letter-spacing: -0.055em;
+}
+.intro em:before {
+  display: none;
 }
 .intro p {
-  color: #414056;
-  font-weight: 500;
-  margin-top: 14px;
-}
-.intro:has(+ #demo .spectrum[hidden]) {
-  margin-bottom: 24px;
+  margin-top: 16px;
+  line-height: 1.4;
+  font-weight: 540;
 }
 #demo {
   position: relative;
 }
+.spectrum,
+.keys {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+}
 .spectrum {
-  height: clamp(62px, 9vh, 94px);
-  margin-top: 12px;
+  position: absolute;
+  bottom: 100%;
+  height: max(620px, 65vh);
+  overflow: clip;
   pointer-events: none;
 }
-.spectrum svg {
-  display: block;
-  overflow: visible;
-  width: 100%;
-  height: 100%;
-  stroke-width: 10.35;
-  stroke-linecap: butt;
+[data-stripe="yours"] {
+  --color: #ffae61;
 }
 .lane {
-  stroke: var(--color);
+  background-color: var(--color);
+  position: relative;
 }
-.future {
-  stroke: #ff9e43;
-  stroke-width: 7;
-  stroke-dasharray: 12 9;
+.lane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    165deg,
+    transparent 20%,
+    #fff4 48%,
+    transparent 75%
+  );
 }
-.pulse {
-  stroke: white;
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 5 3 1 191;
-  stroke-dashoffset: 44;
-  opacity: 0.42;
-}
-.lit .pulse {
-  stroke-width: 5;
-  opacity: 0.9;
-  stroke-dasharray: 13 4 2 3 1 177;
+.lane.lit::after {
+  background-image: linear-gradient(
+    165deg,
+    transparent 33%,
+    #fff9 48%,
+    transparent 63%
+  );
 }
 .keys {
   gap: 0;
-  margin: 0 -5px 22px;
   position: relative;
+  align-items: stretch;
+  margin-bottom: clamp(24px, 4vh, 44px);
 }
 .keys button,
 .keys .yours {
-  margin: 0 5px;
-  min-width: 0;
-  border-radius: 13px;
-  font-size: 16px;
-  box-shadow: 0 3px var(--ink);
-  min-height: 58px;
   position: relative;
+  border: 0;
+  border-radius: 0;
+  padding: 18px 0;
+  gap: 9px;
+  justify-content: center;
+  font: 720 clamp(16px, 1.48vw, 24px)/1.15 system-ui;
+  letter-spacing: -0.035em;
+  box-shadow: none;
 }
-.keys button {
-  background-image: linear-gradient(165deg, #fff4, transparent 55%);
+.keys svg {
+  width: 1.25em;
+  height: 1.25em;
+  stroke-width: 2.1;
+}
+.keys > *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: #191b3538;
 }
 .keys [aria-pressed="true"] {
-  box-shadow:
-    inset 0 -5px var(--ink),
-    0 3px var(--ink);
+  box-shadow: inset 0 -6px var(--ink);
   transform: none;
   text-decoration: none;
 }
 .keys [aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  bottom: -10px;
-  left: calc(50% - 8px);
+  bottom: 0;
   width: 16px;
-  height: 16px;
+  height: 11px;
   background: var(--ink);
-  transform: rotate(45deg);
-  border-radius: 2px;
+  clip-path: polygon(0 100%, 100% 100%, 50% 0);
 }
 .keys :focus-visible {
-  outline: 3px solid #0b3dc0;
-  outline-offset: 3px;
+  outline: 3px solid var(--ink);
+  outline-offset: -4px;
+  z-index: 1;
 }
 .bench section {
-  box-shadow:
-    0 3px var(--ink),
-    0 12px 22px #2519380d;
-  border-radius: 18px;
+  box-shadow: 0 8px 22px #25193812;
+  border-radius: 10px;
+  border-width: 1px;
 }
 .source .bar {
   background: color-mix(in srgb, var(--accent) 14%, white);
@@ -1576,8 +1618,11 @@ footer {
   .glow::after {
     animation: refraction 11s ease-in-out alternate infinite;
   }
-  .intro h1::before {
-    animation: sheen 6s ease-in-out infinite;
+  .keys button,
+  .keys .yours {
+    transition:
+      filter 0.18s,
+      box-shadow 0.18s;
   }
   @keyframes refraction {
     from {
@@ -1587,27 +1632,30 @@ footer {
       transform: translateX(-13%);
     }
   }
-  .pulse {
-    animation: shine 4.8s linear infinite;
+  .lane::after {
+    animation: shine 7s ease-in-out infinite;
+    animation-delay: calc(var(--index) * 0.11s - 2.8s);
   }
-  .lit .pulse {
-    animation-duration: 2.8s;
+  .lane.lit::after {
+    animation-duration: 3.5s;
+  }
+  .keys button:hover,
+  .keys .yours:hover {
+    filter: brightness(1.08);
+    text-decoration: none;
+  }
+  @keyframes shine {
+    0%,
+    15% {
+      transform: translateY(-100%);
+    }
+    85%,
+    100% {
+      transform: translateY(100%);
+    }
   }
   .stage::before {
     animation: sheen 7s ease-in-out infinite;
-  }
-  .keys button:hover {
-    transform: translateY(-3px);
-    filter: saturate(1.14);
-    text-decoration: none;
-  }
-  .keys button:active {
-    transform: translateY(2px);
-  }
-  @keyframes shine {
-    to {
-      stroke-dashoffset: -156;
-    }
   }
   @keyframes sheen {
     0%,
@@ -1620,119 +1668,90 @@ footer {
     }
   }
   body.paused .glow::after,
-  .paused .intro h1::before,
-  .paused .pulse,
+  .paused .lane::after,
   .paused .stage::before {
     animation-play-state: paused;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #motion,
-  .pulse {
+  .lane::after {
     display: none;
   }
 }
-@media (max-width: 900px) {
-  .spectrum {
+
+@media (max-width: 1030px) {
+  .keys button,
+  .keys .yours {
+    gap: 5px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 850px) {
+  .keys {
+    grid-template-columns: repeat(4, 1fr);
+    margin-bottom: 20px;
+  }
+  .keys button,
+  .keys .yours {
+    padding: 10px 0;
+    gap: 4px;
+    font-size: clamp(13px, 3.55vw, 18px);
+  }
+  .keys [aria-pressed="true"]::after {
     display: none;
   }
   .intro {
-    margin-bottom: 24px;
+    margin: 24px auto;
   }
-  .keys {
-    row-gap: 14px;
+  .intro p {
+    font-size: 14px;
   }
-  .intro h1::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    right: 60%;
-    top: 28%;
-    width: 100vw;
-    height: 41%;
-    background:
-      linear-gradient(112deg, transparent 46%, #fff9 50%, transparent 54%) 100%
-        0 / 240% 100%,
-      linear-gradient(
-        180deg,
-        #ff806f 0 14.28%,
-        #ffdb4b 14.28% 28.56%,
-        #b2ec50 28.56% 42.84%,
-        #53e4cb 42.84% 57.12%,
-        #6fd0ff 57.12% 71.4%,
-        #bc9aff 71.4% 85.68%,
-        #ff75bd 85.68%
-      );
+  body:has(.intro) header {
+    padding-block: 6px;
   }
 }
 @media (max-width: 620px) {
   .intro {
-    margin: 14px 0;
+    margin: 16px auto;
   }
-  .intro h1::before {
-    right: 50%;
-    width: calc(100vw - 2px);
-    transform: translateX(50%);
-  }
-  .intro p {
-    margin-top: 6px;
+  .intro h1 {
+    margin-bottom: 12px;
   }
   .intro h2 {
     font-size: 7vw;
   }
-  .keys {
-    margin: 0 -3px 15px;
-    row-gap: 11px;
+  .intro p {
+    margin: 6px auto 0;
+    max-width: 95%;
+    font-weight: 600;
   }
   .keys button,
   .keys .yours {
-    margin: 0 3px;
-    font-size: clamp(12px, 3.5vw, 15px);
-    min-height: 52px;
-    border-radius: 11px;
-  }
-  .keys [aria-pressed="true"]::after {
-    width: 12px;
-    height: 12px;
-    bottom: -7px;
-    left: calc(50% - 6px);
-  }
-  header {
-    padding: 4px 0;
+    padding: 7px 0 10px;
   }
 }
 @media (max-width: 620px) and (max-height: 740px) {
-  .intro {
-    margin: 8px 0;
-  }
   .intro p {
     font-size: 13px;
   }
   .keys button,
   .keys .yours {
-    min-height: 46px;
+    padding-block: 5px;
   }
-}
-@media (min-width: 901px) and (max-width: 1030px) {
   .keys {
-    display: flex;
+    margin-bottom: 12px;
   }
-  .keys button,
-  .keys .yours {
-    gap: 4px;
-    font-size: 14px;
-    margin: 0 3px;
-  }
-  .keys svg {
-    width: 18px;
+  .intro {
+    margin: 8px auto;
   }
 }
 @media (min-width: 851px) and (max-height: 850px) {
   .intro {
-    margin-top: 16px;
+    margin-block: 26px;
   }
-  .spectrum {
-    height: 64px;
+  .keys {
+    margin-bottom: 28px;
   }
   #screen {
     min-height: 202px;

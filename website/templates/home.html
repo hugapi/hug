@@ -17,19 +17,9 @@
 ] %}
 <div id="demo">
 <div class="spectrum" hidden aria-hidden="true">
-<svg viewBox="0 0 1100 96" preserveAspectRatio="none">
-{% for name, _ in interfaces %}
-{% set x = 68.75 + loop.index0 * 137.5 %}
-{% set y = 68 - loop.index0 * 10 %}
-{% set bend = 20 + loop.index0 * 8 %}
-{% set track = "M -1700 " ~ (y-214) ~ " H -300 C -112 " ~ (y-214) ~ " -185 " ~ y ~ " 0 " ~ y ~ " H " ~ (x-bend) ~ " Q " ~ x ~ " " ~ y ~ " " ~ x ~ " " ~ (y+bend) ~ " V 104" %}
-<g class="lane" data-stripe="{{ name|lower }}">
-  <path d="{{ track }}" />
-  <path class="pulse" d="{{ track }}" pathLength="1000" />
-</g>
+{% for name, _ in interfaces + [('yours','')] %}
+<div class="lane" style="--index:{{ loop.index0 }}" data-stripe="{{ name|lower }}"></div>
 {% endfor %}
-<path class="future" d="M1031 104 V84 Q1031 24 1100 24 H2700"/>
-</svg>
 </div>
 <div class="keys" hidden>
 {% for name,path in interfaces %}
