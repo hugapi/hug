@@ -1,5 +1,14 @@
 # Hug 3 delivery plan
 
+## Current milestone · public release readiness
+
+Freeze expansion during qualification. Verify the same ordinary function
+through six interfaces, narrow access independently, reconcile the
+[proposal corpus](docs/hope-reconciliation.md) and rehearse installation
+and rollback on identified artifacts. Treat Linux CPython 3.12 as the
+reference trial. Other platforms require their own evidence. Earlier
+priorities below describe individual workstreams.
+
 ## Draft · human-first authoring
 
 Try [local guidance and static review](docs/authoring.md) under the

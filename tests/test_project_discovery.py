@@ -363,6 +363,101 @@ def start():
 
         asyncio.run(check())
 
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_mixed_inputs(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        self.write(
+            "nested/hello.py",
+            """from pathlib import Path
+Path("imported").touch()
+def greet(name):
+    if name == "fail":
+        raise ValueError("private application detail")
+    return name
+async def repeat(word, times: int):
+    return word * times
+""",
+        )
+        self.write("prices.py", "def double(n): return n * 2\n")
+        self.write("prices.pyi", "def double(n: int) -> int: ...\n")
+        self.write("typed.py", "def inc(n: int) -> int: return n + 1\n")
+        preview = self.cli("mcp", ".", "--preview")
+        self.assertIn("name: unannotated", preview)
+        self.assertIn("hello.py:greet", self.cli("mcp", "greet", "--preview"))
+        self.assertFalse((self.root / "imported").exists())
+        for args in ((".", "nested", "hello", "greet"), ("nested/hello.py:greet",)):
+            self.assertEqual(self.cli("run", *args, "007").strip(), "007")
+        with server(self.root, ".", api=True) as host:
+            status, data = api_request(host, "/nested/hello/greet", b'{"name":"007"}')
+            self.assertEqual((status, json.loads(data)), (200, "007"))
+
+        async def check():
+            params = StdioServerParameters(
+                command=str(HUG), args=["mcp", "."], cwd=self.root
+            )
+            async with (
+                asyncio.timeout(25),
+                stdio_client(params) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                tools = {
+                    t.name: t.inputSchema["properties"]
+                    for t in (await client.list_tools()).tools
+                }
+                self.assertEqual(
+                    set(tools),
+                    {
+                        "nested_hello_greet",
+                        "nested_hello_repeat",
+                        "prices_double",
+                        "typed_inc",
+                    },
+                )
+                self.assertTrue(all(name in preview for name in tools))
+                self.assertEqual(tools["nested_hello_greet"]["name"]["type"], "string")
+                self.assertEqual(tools["prices_double"]["n"]["type"], "integer")
+                for bad in (
+                    {},
+                    {"name": 7},
+                    {"name": "fail"},
+                    {"name": "a", "other": 0},
+                ):
+                    result = await client.call_tool("nested_hello_greet", bad)
+                    self.assertTrue(result.isError, result)
+                    self.assertNotIn("private application detail", str(result))
+                for name, args, expected in (
+                    ("nested_hello_greet", {"name": " 007 "}, " 007 "),
+                    ("nested_hello_greet", {"name": ""}, ""),
+                    ("nested_hello_repeat", {"word": "a", "times": 2}, "aa"),
+                    ("prices_double", {"n": 4}, 8),
+                    ("typed_inc", {"n": 3}, 4),
+                ):
+                    result = await client.call_tool(name, args)
+                    self.assertEqual(
+                        result.structuredContent, {"result": expected}, result
+                    )
+
+        asyncio.run(check())
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_bad_sibling(self):
+        self.write("safe.py", "def greet(name): return name\n")
+        self.write("bad.py", "def merge(*items): return items\n")
+        preview = self.cli("mcp", ".", "--preview")
+        self.assertIn("items: variadic", preview)
+        reason = self.cli("mcp", ".", success=False)
+        for part in ("bad.py", "merge", "items", "typed wrapper"):
+            self.assertIn(part, reason)
+        self.assertNotIn(
+            "merge <-", self.cli("mcp", ".", "--preview", "--tool", "safe_greet")
+        )
+        for name in ("_actor", "request", "hug_user", "api_version", "password"):
+            self.write("bad.py", f"def merge({name}): return 0\n")
+            self.assertIn(name, self.cli("mcp", ".", success=False))
+
     def test_reload(self):
         for dev in (True, False):
             with (

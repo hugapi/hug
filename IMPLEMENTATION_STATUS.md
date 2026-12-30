@@ -1,5 +1,7 @@
 # Implementation status
 
+**Release qualification.** The [mixed project regression](tests/test_project_discovery.py) checks raw text, stub precedence, async calls, invalid input and recovery through an installed MCP client. The [proposal inventory](tools/hope/inventory.json) pins the reunited corpus. Older results below describe their own revisions.
+
 **Native HTTP contracts.** [Regression tests](tests/test_native_http.py) cover
 inherited group settings, guarded source failures, mixed service requests,
 model projection, body limits, full integer tokens, middleware failures and

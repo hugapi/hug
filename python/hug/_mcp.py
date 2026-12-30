@@ -30,7 +30,7 @@ def _selection(target, tools, explicit=False):
         path, name = Path(target), None
     else:
         try:
-            path, name = source(target), target
+            path, name = source(target, nested=True), target
         except ValueError:
             raise ValueError(
                 "Select a unique public function or use FILE.py:NAME."
@@ -92,6 +92,28 @@ class ExtensionTools:
 
 
 def _plan(fn, bridge):
+    try:
+        return _describe(fn, bridge)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exceptions
+        # An annotation or default can run application code during planning.
+        # Only relay diagnostics raised at known framework sites.
+        tb = exc.__traceback__
+        while tb.tb_next:
+            tb = tb.tb_next
+        from ._signatures import require_shared_args
+
+        reason = "Check annotations, defaults and registration. Use a typed wrapper for unsupported inputs."
+        if type(exc) is ValueError and tb.tb_frame.f_code in (
+            _describe.__code__,
+            _worker._fields.__code__,
+            require_shared_args.__code__,
+        ):
+            reason = str(exc)
+        path = Path(fn.__code__.co_filename)
+        raise _RegistrationError(f"{path.name}:{fn.__name__}: {reason}") from None
+
+
+def _describe(fn, bridge):
     name = fn.__name__
     # A group in another module may own the protected binding. Its
     # providers and output restrictions are absent from the tool plan.
@@ -103,7 +125,7 @@ def _plan(fn, bridge):
         )
     sig = signature(fn)
     with _worker.planning():
-        plan = _worker._handler(fn, sig, "serve", None, bridge)
+        plan = _worker._handler(fn, sig, "mcp", None, bridge)
         _, _, result = _shape(sig.return_annotation, None, choices=True)
     if any(_hide_default(field[0]) for field in plan[3]):
         raise ValueError(f"{name}: use a custom interface for sensitive fields.")

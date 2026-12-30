@@ -1,6 +1,6 @@
 # Migrate a file to independent interfaces
 
-Start with the [calculator progression](../README.md#one-file-six-interfaces).
+Start with the [calculator progression](../README.md#customize-the-calculator).
 Launch only trusted files. Imports and resource hooks can have effects.
 
 | Launch | Without registrations | Register explicitly |

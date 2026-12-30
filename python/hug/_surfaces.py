@@ -46,6 +46,7 @@ class Plan:
     composed: bool
     reviews: dict
     narrowed: bool = False
+    notes: dict | None = None
 
     def require_entries(self):
         if not self.entries and not (
@@ -62,6 +63,8 @@ class Plan:
         )
         for e in self.entries:
             print(f"  {e.kind} {e.name} <- {self.path.name}:{e.source} (line {e.line})")
+            for note in (self.notes or {}).get(e.source, ()):
+                print("    " + note)
             if review := self.reviews.get(e.source):
                 print("    " + describe_composition(review))
         for name, reason in self.excluded.items():
@@ -607,6 +610,31 @@ def review(path, surface, explicit=False):
     return select(scan(path), surface, explicit)
 
 
+def _input_notes(node, surface):
+    """Report source facts only. Stubs and live registrations can refine them."""
+    from ._signatures import _hide_default
+
+    args = node.args
+    if surface == "mcp":
+        for arg in (args.vararg, args.kwarg):
+            if arg:
+                yield f"{arg.arg}: variadic inputs cannot launch as MCP tools. Use a typed wrapper."
+    positional = [*args.posonlyargs, *args.args]
+    required = positional[: len(positional) - len(args.defaults)]
+    required.extend(p for p, d in zip(args.kwonlyargs, args.kw_defaults) if d is None)
+    for p in required:
+        if p.annotation is not None:
+            continue
+        if (
+            p.arg.startswith(("_", "hug_"))
+            or _hide_default(p.arg)
+            or p.arg in ("api_version", "request", "response")
+        ):
+            yield f"{p.arg}: no public text fallback. Check the provider, annotation or private default before launch."
+        else:
+            yield f"{p.arg}: unannotated. Expect text unless a stub or registration supplies a type."
+
+
 def select(source, surface, explicit=False):
     entries = [e for e in source.entries if LOCAL.get(e.kind, "serve") == surface]
     if surface in ("ui", "web", "tui") and not entries:
@@ -656,6 +684,11 @@ def select(source, surface, explicit=False):
         source.exports,
         source.composed,
         source.reviews,
+        notes={
+            e.source: list(_input_notes(source.functions[e.source], surface))
+            for e in entries
+            if e.source in source.functions and not e.origin
+        },
     )
 
 

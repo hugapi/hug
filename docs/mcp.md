@@ -58,7 +58,9 @@ List tools and call `calculate_shipping` with `{"weight":10}`. Expect
 to get `{"result":45.0}`. There is also a JSON text result for older clients.
 Close the client connection to stop the server.
 
-From the project directory, these are equivalent selections for this example.
+From the project directory, these commands select the same function. The
+directory command names it `tools_calculate_shipping` and includes other
+eligible modules. The first four keep the name `calculate_shipping`.
 
 ```sh
 hug mcp calculate_shipping
@@ -73,6 +75,18 @@ public functions. New helpers can become callable on restart. Limit inference
 with a literal `__all__` or replace it with `@hug.mcp()` registrations.
 Use `--explicit` to require registrations and repeat `--tool NAME` to narrow
 that set. See the [migration guide](six-interfaces.md).
+
+## Check mixed inputs
+
+Add `labels.py` with `def label(code): return code`. Preview the directory,
+then list tools through the SDK. Call `labels_label` with `{"code":"007"}`.
+The result retains the leading zeros. A number is invalid here. Supported
+adjacent stubs and annotations take precedence over the text fallback.
+Private, sensitive and reserved inputs need a separate review. A variadic
+parameter needs a wrapper with named inputs. A bad tool stops the launch.
+To isolate the shipping calculation, use `hug mcp . --tool tools_calculate_shipping`.
+Preview reads source. It cannot prove imports, runtime registrations,
+annotation resolution or SDK availability.
 
 ## What a client can see and do
 

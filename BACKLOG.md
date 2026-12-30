@@ -1,14 +1,9 @@
 # Hug 3 engineering queue
 
-Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
-
-Start with the [integrated baseline and next three tasks](FOUNDATION.md).
-
-[Roadmap](ROADMAP.md) defines release gates. [Status](IMPLEMENTATION_STATUS.md)
-maps evidence to proposals. This file records independent work in flight
-and what to pick up next. Update assignments at handoff. Use one writer per
-area. The lead reviews diffs, runs integrated tests and pushes scoped commits.
-Keep isolated build directories and environments for parallel verification.
+Release qualification takes priority. Keep the following project queues
+for later review. Verify inferred exposure, mixed inputs, offline installs,
+rendered clients and rollback before considering promotion. Follow the
+[release gates](ROADMAP.md) and [evidence](IMPLEMENTATION_STATUS.md).
 
 ## Independent execution
 

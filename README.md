@@ -4,60 +4,83 @@
 
 **Write useful Python. Decide how to use it later.**
 
-Try [function signature composition](docs/signature-composition.md) to take an article in Python and its number on the command line.
-
-Try [managed effects](docs/managed-effects.md) with a fictional checkout, scoped handlers and replay.
-
-Try [recursive discovery](docs/project-discovery.md) with the zero-Hug shop. Start with `hug inspect . --discovery`.
-
-Try [your first HTTP API](docs/http-quickstart.md), [managed Python calls](docs/managed.md) or [switch an inventory service between destinations](docs/use.md).
-
 ## One file, six interfaces
 
-Save this calculator as `app.py` in an
-empty directory. Type hints tell Hug how to read the numbers.
-
-```python
-def add(a: int, b: int) -> int:
-    return a + b
-
-
-def subtract(a: int, b: int) -> int:
-    return a - b
-```
-
-The base wheel has no required Python dependencies. With the matching Hug 3
-packages available, `pip install "hug[everything]"` and `pip install "hug[all]"`
-install the same optional dependencies.
-
-After [installing Hug](docs/installation.md), try the commands below.
-Use the app wheel for desktop and browser, and the MCP extra for stdio.
+This is a Linux development build. Use matching local wheels in a fresh
+CPython 3.12 environment. The terminal needs only the core wheel and curses.
+Flutter windows and browser apps need the app wheel. The MCP client example
+also needs the optional SDK. The following offline install assumes the
+wheelhouse contains those wheels and the SDK dependencies.
 
 ```sh
-hug inspect app.py
-hug run app.py
-hug run app.py add 1 2
-hug serve app.py
-hug ui app.py
-hug web app.py
-hug tui app.py
-hug mcp app.py
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,mcp]==3.0.0a2"
+mkdir shipping
+cd shipping
 ```
 
-The command prints `3`. POST `{"a":1,"b":2}` to `/add` at the printed
-loopback address or read `/openapi.json`. Stop the server with Ctrl+C.
-In each interactive client enter 9 and 2, then choose **Add** for 11 or
-**Subtract** for 7. Use the last command in a [local MCP client](docs/mcp.md).
-It waits for protocol messages on stdin.
+Save this as `file.py`. You can [record a public test case](docs/save-example.md)
+with `hug example calculate_shipping --ui` after trying it. Use `--tui` for
+the keyboard editor or omit the flag for text prompts.
 
-**New public helpers can become callable on restart.** Review each file
-command with `--preview` before running trusted code. Add `--explicit` to
-a pinned launch to require registrations.
+```python
+def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package."""
+    return weight * (4.50 if international else 1.25)
+```
+
+Try these commands one at a time. Close each app or stop its server with
+Ctrl+C before moving on. The same file still works as a normal Python module.
+
+```sh
+python -c "from file import calculate_shipping; print(calculate_shipping(10))"
+hug inspect calculate_shipping
+hug run calculate_shipping 10
+hug run calculate_shipping 10 --international
+hug tui calculate_shipping
+hug ui calculate_shipping
+hug web calculate_shipping
+hug serve calculate_shipping
+hug mcp calculate_shipping --preview
+```
+
+Expect **12.5** for a domestic shipment and **45.0** for an international one.
+In the form, enter **10**, select **International** and submit.
+Try a nonnumeric weight, correct it and submit again. The [first steps](docs/1.-first-steps.md)
+add a delivery speed and show how one edit changes the command and form.
+
+Use `hug mcp calculate_shipping` as the command in a [local MCP client](docs/mcp.md).
+It waits for protocol messages on standard input. The preview above lists the
+selected tool without importing it. For ordinary HTML from the core wheel,
+run `hug web --html calculate_shipping`. For an inert sample use
+`hug web --preview calculate_shipping`.
+
+Ask the client to compare domestic and international shipping for a
+10 kg parcel. It should call `calculate_shipping` twice with `{"weight":10}`
+and `{"weight":10,"international":true}`. Check the structured results
+`{"result":12.5}` and `{"result":45.0}`. Omit the weight to see a correction,
+then try again in the same session. No model or hosted service is required
+for the [SDK walkthrough](docs/mcp.md).
+
+**Check scope before launch.** File and directory targets can expose new
+helpers on restart. Preview each interface, choose a single function or
+use explicit registrations with `--explicit`. Review trusted imports separately.
+
+See [installation](docs/installation.md) and the [first fifteen minutes](docs/first-minutes.md).
+Commands, local JSON HTTP and terminal forms use the base wheel. The matching
+Linux app wheel adds desktop and browser forms. MCP needs the SDK.
+The [development build](ROADMAP.md) is under qualification. Keep remote
+execution, device deployment and third-party extensions in separate trials.
+
+## Customize the calculator
+
+Save the next example as `app.py`. Start with ordinary `add`, then add the
+registrations to choose a different public name for each interface.
 
 ### Give one function several names
 
-Replace the file contents. Keep the same launch commands. Normal Python
-calls such as `add(1, 2)` still work.
+Normal Python calls such as `add(1, 2)` still work.
 
 ```python
 import hug
@@ -191,58 +214,9 @@ Add `--design` to open the new file in Studio after saving.
 and [review changes](docs/change-review.md). The [three application walkthroughs](docs/real-applications.md)
 cover a spreadsheet tool, a persistent workshop journal and a currency labeler.
 
-## Try one ordinary function
-
-This is a Linux development build. Use matching local wheels in a fresh
-CPython 3.12 environment. The terminal needs only the core wheel and curses.
-Flutter windows and browser apps need the app wheel. The MCP client example
-also needs the optional SDK. The following offline install assumes the
-wheelhouse contains those wheels and the SDK dependencies.
-
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,mcp]==3.0.0a2"
-mkdir shipping
-cd shipping
-```
-
-Save this as `file.py`. You can [record a public test case](docs/save-example.md)
-with `hug example calculate_shipping --ui` after trying it. Use `--tui` for
-the keyboard editor or omit the flag for text prompts.
-
-```python
-def calculate_shipping(weight: float, international: bool = False):
-    """Calculate the cost of shipping a package."""
-    return weight * (4.50 if international else 1.25)
-```
-
-Try these commands one at a time. Close each app or stop its server with
-Ctrl+C before moving on. The same file still works as a normal Python module.
-
-```sh
-hug inspect calculate_shipping
-hug run calculate_shipping 10
-hug run calculate_shipping 10 --international
-hug tui calculate_shipping
-hug ui calculate_shipping
-hug web calculate_shipping
-hug serve calculate_shipping
-hug mcp calculate_shipping --preview
-```
-
-Expect **12.5** for a domestic shipment and **45.0** for an international one.
-In the form, enter **10**, select **International** and submit.
-Try a nonnumeric weight, correct it and submit again. The [first steps](docs/1.-first-steps.md)
-add a delivery speed and show how one edit changes the command and form.
-
-Use `hug mcp calculate_shipping` as the command in a [local MCP client](docs/mcp.md).
-It waits for protocol messages on standard input. The preview above lists the
-selected tool without importing it. For ordinary HTML from the core wheel,
-run `hug web --html calculate_shipping`. For an inert sample use
-`hug web --preview calculate_shipping`.
-
 ## Grow the same application
+
+Try [project discovery](docs/project-discovery.md), [your first HTTP API](docs/http-quickstart.md), [managed Python calls](docs/managed.md), [signature composition](docs/signature-composition.md) and [managed effects](docs/managed-effects.md).
 
 - **Hug Core** reads source, binds inputs and runs commands, HTTP endpoints,
   HTML forms and MCP tools. Use `hug inspect calculate_shipping --types`

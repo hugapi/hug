@@ -1,4 +1,4 @@
-# One greeting, seven ways to use it
+# Your first fifteen minutes with Hug
 
 Start with the [offline Linux installation](installation.md). For the full
 walkthrough, use a wheelhouse containing matching Hug, Flutter, Studio and
@@ -12,16 +12,7 @@ python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hu
 python -m pip check
 mkdir hello
 cd hello
-hug ui stdlib
 ```
-
-Search for `math`, select it, then search for `sqrt`. Choose **sqrt**,
-enter `81` in **x** and select **Run**. Look for `9.0`. Browsing reads
-descriptions. Run imports the module and executes Python on your computer.
-Some entries are read-only. Close the window to return to your shell.
-
-For a second exercise with an installed library, try the
-[image and object walkthrough](objects.md).
 
 ## Write the function
 
@@ -101,6 +92,20 @@ curl --json '{"name":"Timothy","excited":true}' "${base}greet"
   changes**. The preview uses sample inputs. **Run app** executes Python.
   Close Studio and run `hug ui greet` again. The new label comes from
   `file.hug.toml`. The Python argument is still `name`.
+
+## Explore an installed library
+
+```sh
+hug ui stdlib
+```
+
+Search for `math`, select it, then search for `sqrt`. Choose **sqrt**,
+enter `81` in **x** and select **Run**. Look for `9.0`. Browsing reads
+descriptions. Run imports the module and executes Python on your computer.
+Some entries are read-only. Close the window to return to your shell.
+
+For a second exercise with an installed library, try the
+[image and object walkthrough](objects.md).
 
 ## Extend it
 

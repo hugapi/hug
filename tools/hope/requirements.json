@@ -598,9 +598,9 @@
       "tests/test_managed.py::Managed.test_legacy_context_and_challenges",
       "tests/test_managed.py::Managed.test_legacy_requirement_before_field_errors",
       "tests/test_asgi.py::Bridge.test_legacy_auth_field_rejections",
-      "tests/test_managed.py::Managed.test_reserved_route_challenges",
-      "tests/test_managed.py::Managed.test_reserved_and_live_challenges",
-      "tests/test_asgi.py::Bridge.test_reserved_route_challenges",
+      "tests/test_managed.py::Managed.test_legacy_refusal",
+      "tests/test_managed.py::Managed.test_live_challenges",
+      "tests/test_asgi.py::Bridge.test_secret_route_refused_at_startup",
       "tests/test_asgi.py::Bridge.test_cors_preflight",
       "tests/test_managed.py::Managed.test_cors_preflight_selection",
       "tests/test_managed.py::Managed.test_session_form_preflight_and_logs",
@@ -2381,14 +2381,20 @@
     "section": "Acceptance",
     "area": "Callables",
     "category": "normative",
-    "description": "Exercise an adjacent-stub tool through the MCP SDK.",
+    "description": "Check mixed projects, adjacent stubs, typed and raw text inputs, bad siblings and SDK recovery.",
     "source": [
       "python/hug/_mcp.py",
-      "python/hug/_type_evidence.py"
+      "python/hug/_type_evidence.py",
+      "python/hug/_project.py",
+      "python/hug/_surfaces.py",
+      "python/hug/_worker.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_mcp.py::MCP.test_adjacent_stub"
+      "tests/test_mcp.py::MCP.test_adjacent_stub",
+      "tests/test_project_discovery.py::Discovery.test_stdio",
+      "tests/test_project_discovery.py::Discovery.test_mixed_inputs",
+      "tests/test_project_discovery.py::Discovery.test_bad_sibling"
     ],
     "gap": ""
   },
@@ -8646,10 +8652,12 @@
     "source": [
       "crates/hug-cli/src/main.rs",
       "crates/hug-python/src/lib.rs",
+      "python/hug/_build_id.py",
       "python/hug/_worker.py"
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_packaging.py::InstalledPackageTests.test_build_identity",
       "tests/test_packaging.py::InstalledPackageTests.test_native_and_python_version_agree",
       "tests/test_packaging.py::InstalledPackageTests.test_worker_uses_project_interpreter_without_path"
     ],

@@ -59,10 +59,14 @@ def _inspect(target, cwd, *, examples=False):
     return json.loads(result.stdout)
 
 
-def source(operation):
+def source(operation, *, nested=False):
     item = _inspect(_name(operation), Path.cwd())
     path = Path(item["target"].rsplit(":", 1)[0])
-    if not item["public"] or path.is_symlink() or path.resolve().parent != Path.cwd():
+    root = Path.cwd()
+    allowed = (
+        path.resolve().is_relative_to(root) if nested else path.resolve().parent == root
+    )
+    if not item["public"] or path.is_symlink() or not allowed:
         raise ValueError("Choose one ordinary public function in this directory.")
     return path.resolve()
 

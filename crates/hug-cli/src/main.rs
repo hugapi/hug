@@ -33,6 +33,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name | directory>
 Review a directory with hug inspect . --discovery [--json].
 Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.
 
+  --build-id Identify the installed core and launcher by content
   extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
@@ -636,6 +637,12 @@ fn dispatch() -> Result<u8, String> {
         "--protocol" => {
             println!("{PROTOCOL_TAG}");
             return Ok(0);
+        }
+        "--build-id" => {
+            let mut cmd = Command::new(interpreter()?);
+            cmd.args(["-I", "-B", "-m", "hug._build_id"]);
+            cmd.arg(env::current_exe().map_err(|e| e.to_string())?);
+            return launch(cmd, args);
         }
         "--version" | "-V" => {
             println!("hug {VERSION}");

@@ -289,6 +289,7 @@ class Project:
                     "entries": [
                         dict(
                             asdict(e),
+                            notes=(plan.notes or {}).get(e.source, []),
                             **(
                                 {"composition": plan.reviews[e.source]}
                                 if e.source in plan.reviews
@@ -329,6 +330,8 @@ class Project:
                     print(
                         f"    {e['kind']} {e['public']} <- {e['origin']}:{e['line']} {e['source']}"
                     )
+                    for note in e["notes"]:
+                        print("      " + note)
                     if "composition" in e:
                         print("      " + describe_composition(e["composition"]))
                     for alias in e["public_aliases"]:
@@ -519,6 +522,8 @@ def main():
         return 0
     if options.preview or surface not in SURFACES:
         project.show()
+        if surface == "mcp" and not project.names:
+            raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
         return 0
     if project.unresolved:
         raise ValueError(
@@ -535,6 +540,8 @@ def main():
     if surface == "mcp":
         from ._mcp import _serve
 
+        if not project.names:
+            raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
         _serve(project.root, None, project=project)
         return 0
     from . import _app_session as runtime

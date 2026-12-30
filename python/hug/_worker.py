@@ -184,7 +184,7 @@ def _fields(
             param.KEYWORD_ONLY,
         ):
             raise ValueError(
-                f"Unsupported parameter kind {param.kind}. "
+                f"{name}: Unsupported parameter kind {param.kind}. "
                 "Use functools.wraps on a forwarding decorator or declare a typed wrapper."
             )
         if name.startswith("_"):
@@ -1731,14 +1731,19 @@ def _adapter(
                 raise ValueError(
                     f"{p.name}: use an explicit directive or provider, or annotate a public input."
                 )
+    # Apply the wire fallback after checking shared converters, providers and
+    # directives. Leave the callable and its reported Python types untouched.
+    http = binding and binding.kind in _HTTP
+    if http or action in ("run", "command", "mcp", "ui"):
         signature = signature.replace(
             parameters=[
                 p.replace(annotation=str)
                 if p.annotation is p.empty
                 and p.default is p.empty
-                and not p.name.startswith("_")
-                and p.name not in binding.provide
-                and p.name not in ("request", "response")
+                and not p.name.startswith(("_", "hug_"))
+                and p.name not in ("request", "response", "api_version")
+                and (not binding or p.name not in binding.provide)
+                and (http or not _hide_default(p.name))
                 else p
                 for p in signature.parameters.values()
             ]
@@ -2074,7 +2079,7 @@ def _adapter(
         )
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
-    if action == "serve" or (
+    if action in ("serve", "mcp") or (
         binding
         and binding.kind
         in ("get", "post", "put", "patch", "delete", "head", "options", "cli")
@@ -2182,7 +2187,7 @@ def _adapter(
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
     doc = inspect.getdoc(function) or ""
-    if action in ("ui", "serve"):
+    if action in ("ui", "serve", "mcp"):
         # Keep the example transcript out of forms and OpenAPI descriptions.
         doc = doc.partition(">>>")[0].rstrip()
     return invoke, name, doc, fields

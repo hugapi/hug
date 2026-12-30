@@ -46,6 +46,17 @@ class InstalledPackageTests(unittest.TestCase):
             self.native("--protocol").strip(), f"{version}+protocol.{_native.PROTOCOL}"
         )
 
+    def test_build_identity(self):
+        from hug._build_id import identity
+
+        actual = self.native("--build-id").strip()
+        self.assertRegex(actual, r"^hug \S+ sha256 [a-f0-9]{64}$")
+        self.assertEqual(actual, identity(self.hug))
+        with tempfile.TemporaryDirectory() as folder:
+            other = Path(folder) / "launcher"
+            other.write_bytes(b"different build")
+            self.assertNotEqual(actual, identity(other))
+
     def test_incompatible_worker_stops_before_import(self):
         version = _native.version()
         tag = f"{version}+protocol.{_native.PROTOCOL}"
