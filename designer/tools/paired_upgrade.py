@@ -208,9 +208,17 @@ def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
         studio_interfaces(venv, root, protocol, design, expected)
 
 
+def protocol_tag(venv, root, protocol):
+    # verify_install has already compared the installed commands with the wheels.
+    release = command(venv, root, "--version").strip().removeprefix("hug ")
+    if not re.fullmatch(r"3[.]0[.]0-alpha[.][0-9]+", release):
+        raise ValueError("Expected a Hug 3 alpha release.")
+    return f"{release}+protocol.{protocol}"
+
+
 def studio_interfaces(venv, root, protocol, design, expected):
     python, _, _ = venv
-    tag = f"3.0.0-alpha.3+protocol.{protocol}"
+    tag = protocol_tag(venv, root, protocol)
     for program in ("hug", "hug-studio"):
         if command(venv, root, "--protocol", program=program).strip() != tag:
             raise ValueError(f"Unexpected {program} protocol.")
@@ -316,7 +324,7 @@ def crossed_studio(root, older, newer, before, after, protocols):
                 older,
                 ("design", NAME, *mode),
                 2,
-                f"Expected hug studio for 3.0.0-alpha.3+protocol.{protocol}",
+                f"Expected hug studio for {protocol_tag(older, root, protocol)}",
             )
     print(f"Checked {refusals} crossed or untagged refusals.", flush=True)
 
@@ -356,7 +364,7 @@ def crossed(root, older, newer, before, after, protocols, guarded):
     for venv, other, protocol in ((older, newer, prior), (newer, older, next_protocol)):
         if guarded and protocol != 14:
             tag = command(venv, root, "--protocol").strip()
-            if tag != f"3.0.0-alpha.3+protocol.{protocol}":
+            if tag != protocol_tag(venv, root, protocol):
                 raise ValueError("Missing the launcher protocol tag.")
         message = command(venv, root, "run", NAME, "10", worker=other[0], status=1)
         if not all(s in message for s in mismatch):

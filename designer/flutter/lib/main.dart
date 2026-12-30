@@ -830,7 +830,14 @@ class _EditorState extends State<Editor> {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
-                        SelectableText(body),
+                        // A disabled web textarea can expose an empty value.
+                        // Give readers the same static text as the canvas.
+                        Semantics(
+                          container: true,
+                          label: body,
+                          excludeSemantics: true,
+                          child: SelectableText(body),
+                        ),
                       ] else
                         warning,
                   ],
