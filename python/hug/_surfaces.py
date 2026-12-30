@@ -867,7 +867,13 @@ def check_policy(module, fn, entry):
             if (
                 entry.name == other.name
                 or same_origin
-                or not (other.callbacks or other.provide)
+                or (
+                    not other.callbacks
+                    and all(
+                        entry.provide.get(key) is provider
+                        for key, provider in other.provide.items()
+                    )
+                )
             ):
                 continue
         if (

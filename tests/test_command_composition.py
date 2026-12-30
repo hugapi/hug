@@ -413,3 +413,73 @@ def ready() -> bool: return False
         self.assertEqual(result.exit_code, 2, result)
         self.assertIn("CLI provide=", result.stderr)
         self.assertEqual(calls, [])
+
+    def test_wrapped_http_providers_cannot_fall_back_to_defaults(self):
+        from functools import lru_cache, wraps
+
+        events = []
+
+        def deny(request):
+            raise PermissionError
+
+        for before in (True, False):
+
+            def read(_a=None):
+                events.append(_a)
+
+            routes = hug.Group()
+            if before:
+                routes.get("/read", provide={"_a": deny})(read)
+
+            @wraps(read, updated=())
+            def wrapped(*args, _fn=read, **kwargs):
+                return _fn(*args, **kwargs)
+
+            cached = lru_cache(read)
+            if not before:
+                routes.get("/read", provide={"_a": deny})(read)
+            for fn in (wrapped, cached):
+                for factory in (True, False):
+                    group = hug.Group()
+                    if factory:
+                        group.cli()(fn)
+                    else:
+                        group.cli(fn)
+                    result = hug.CliRunner(group).invoke(["read"])
+                    self.assertEqual(result.exit_code, 2, result)
+                    self.assertIn("CLI provide=", result.stderr)
+        self.assertEqual(events, [])
+
+    def test_two_names_can_restate_a_guarded_command(self):
+        events = []
+
+        def guard(request):
+            events.append("guard")
+            return True
+
+        def actor(request):
+            return True
+
+        def read(_actor=None) -> bool:
+            events.append(_actor)
+            return _actor
+
+        for group in (hug.Group(requires=guard), hug.Group(requires=guard)):
+            group.cli("changed", result="status", provide={"_actor": actor})(read)
+            group.cli("query", output="json", provide={"_actor": actor})(read)
+            runner = hug.CliRunner(group)
+            result = runner.invoke(["changed"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(runner.invoke(["query"]).stdout, "true\n")
+        self.assertEqual(events, ["guard", True] * 4)
+
+    def test_frozen_callables_do_not_need_declaration_attributes(self):
+        ops = self.module("""
+from dataclasses import dataclass
+@dataclass(frozen=True)
+class Job:
+    def __call__(self): return 1
+hug.cli("job")(Job())
+hug.cli("number")(int)
+""")
+        self.assertEqual([e.name for e in bindings(ops)], ["job", "number"])

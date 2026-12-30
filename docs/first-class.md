@@ -290,7 +290,9 @@ function works normally. If Hug finds a CLI declaration marker without a
 matching declaration, registration fails. This also protects a function
 bound by another module. Include the declaring group or declare the CLI
 in the function's own module. To run a plain batch through `hug run`,
-call `hug.mount(app)` after `app.cli(first, second)`.
+call `hug.mount(app)` after `app.cli(first, second)`. A module-level
+`@hug.cli` already publishes its command there. Mounting a second copy
+under the same name is a conflict.
 Pass plain functions to the batch API. Adapt a bound method in a function
 that names its inputs and calls the method explicitly.
 
@@ -300,6 +302,12 @@ Requirements from the group and the command both apply. A CLI requirement
 receives no HTTP request. Use a CLI provider for command identity.
 Additional providers may supply other parameters. Replacing a declared
 provider is rejected. Group `provide=` remains HTTP-only.
+A fresh registration of a plain function does not inherit another group's
+checks, callbacks, output formatter or result policy. Include the group
+to retain those settings. In particular, if a formatter hides private
+fields, keep it on every independent registration or return a public
+value from the function. Required provider names follow the function
+through wrappers, but each registration must supply its own providers.
 
 The following rules apply to both registration styles.
 

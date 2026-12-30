@@ -369,7 +369,13 @@ def _declared_command(function, registration=None, *, rename=False):
         # wraps normally copies the function dictionary, but updated=()
         # keeps only the link. Never transfer authority through either form.
         def declared(fn):
-            return getattr(fn, "__hug_cli_declared__", False)
+            required = getattr(fn, "__hug_cli_providers__", ())
+            return getattr(fn, "__hug_cli_declared__", False) or bool(
+                required
+                and (
+                    registration is None or not required.issubset(registration.provide)
+                )
+            )
 
         if declared(inspect.unwrap(function, stop=declared)):
             raise ValueError(
@@ -801,8 +807,13 @@ def _register(
                     entry, shape(function).return_annotation, entry.result_origin
                 )
             _extend(namespace, entries)
-            if kind == "cli" and hasattr(function, "__dict__"):
-                getattr(function, "__func__", function).__hug_cli_declared__ = True
+            target = getattr(function, "__func__", function)
+            if (
+                kind == "cli"
+                and inspect.isfunction(target)
+                and (providers or command_result or callback or callable(formatter))
+            ):
+                target.__hug_cli_declared__ = True
         else:
             group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
@@ -1451,10 +1462,9 @@ class Group:
                 target.__hug_protected__ = True
             if registered.provide:
                 _remember_providers(target, registered.provide)
-            if registered.kind == "cli" and (
-                registered.provide or registered.group_checks or registered.callbacks
-            ):
-                target.__hug_cli_declared__ = True
+                if registered.kind == "cli":
+                    previous = getattr(target, "__hug_cli_providers__", frozenset())
+                    target.__hug_cli_providers__ = previous.union(registered.provide)
 
     def include(self, group, *commands, prefix="", name=None, http=True, cli=True):
         """Include one group or explicitly selected @hug.cli functions."""
@@ -1527,7 +1537,9 @@ class Group:
             batch = []
             collect = _register("cli", None, command_batch=batch)
             for function in (name, *functions):
-                if not inspect.isfunction(inspect.unwrap(function)):
+                if inspect.ismethod(function) or not inspect.isfunction(
+                    inspect.unwrap(function)
+                ):
                     raise TypeError(
                         "Pass Python functions to app.cli. Adapt bound methods with a function."
                     )
