@@ -398,6 +398,20 @@ def _merge(fn, sig, info):
     if source and module in ("_hug_target", "__main__") and source.stem.isidentifier():
         module = source.stem
     path = _stubs.find_stub(module, source)
+    # CPython 3.15 moved integer operations into math.integer. Older
+    # typeshed snapshots declare them at their public math re-export.
+    if not path and module == "math.integer" and inspect.isbuiltin(fn):
+        parent = sys.modules.get("math")
+        if (
+            source
+            and _stubs._stdlib(source)
+            and fn.__self__ is live
+            and isinstance(parent, ModuleType)
+            and vars(parent).get(name) is fn
+            and (origin := vars(parent).get("__file__"))
+            and _stubs._stdlib(Path(origin))
+        ):
+            path = _stubs.find_stub("math", Path(origin))
     if not path:
         return sig
     info["source"] = _stubs.provenance(path)

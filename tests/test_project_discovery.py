@@ -569,6 +569,9 @@ def quote(weight: int): return weight * 2
         for host, reason in (("serve", "No serve entries"), ("mcp", "No MCP tools")):
             for options in (("--preview",), ()):
                 self.assertIn(reason, self.cli(host, ".", *options, success=False))
+        self.assertIn(
+            "No run entries", self.cli("run", ".", "--preview", success=False)
+        )
         for host in ("ui", "web", "tui"):
             for options in (("--preview",), ()):
                 self.assertIn(
@@ -604,6 +607,36 @@ def bad(_actor: Actor, name): return name
                 self.assertIn("private input", diagnostic)
                 self.assertIn("public parameter", diagnostic)
                 self.assertNotIn("_actor", diagnostic)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_imported_declaration_names_the_helper(self):
+        self.write("app.py", "import helper\ndef ok(x: int): return x")
+        for name, label in (("_actor", "private input"), ("actr", "bad.actr")):
+            self.write(
+                "helper.py",
+                f"""import hug
+def who(): return 1
+@hug.inject({name}=who)
+def bad(actor: int): return actor
+""",
+            )
+            for args in (
+                ("run", ".", "app", "ok", "1"),
+                ("serve", "."),
+                ("mcp", "."),
+                ("mcp", "app.py"),
+            ):
+                with self.subTest(name=name, args=args):
+                    diagnostic = self.cli(*args, success=False)
+                    self.assertIn("helper.py:3: bad", diagnostic)
+                    self.assertIn(label, diagnostic)
+                    self.assertNotIn("_actor", diagnostic)
+        self.write(
+            "helper.py",
+            'from hug._composition import _InjectionError\nraise _InjectionError("private canary")',
+        )
+        for target in (".", "app.py"):
+            self.assertNotIn("private canary", self.cli("mcp", target, success=False))
 
     def test_reload(self):
         for dev in (True, False):

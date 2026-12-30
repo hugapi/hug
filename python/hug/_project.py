@@ -11,7 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 from . import _native, _worker
-from ._composition import _PrivateInjection
+from ._composition import _InjectionError
 from ._native import project_name as public
 from ._registry import _METHODS, bindings
 from ._surfaces import SURFACES, describe_composition, resolve, scan, select
@@ -382,8 +382,6 @@ class Project:
             alias_module(short, key, len(namespace), path)
         try:
             module = importlib.import_module(key)
-        except _PrivateInjection as exc:
-            raise _PrivateInjection(f"{file}: {exc}") from None
         except ModuleNotFoundError as exc:
             if exc.name == key:
                 raise ValueError(
@@ -413,15 +411,11 @@ class Project:
                 module = self.load(file)
                 resolved = resolve(module, plan) if plan.entries else ()
             except (Exception, SystemExit) as exc:
-                if surface != "mcp":
+                if surface != "mcp" or type(exc) is _InjectionError:
                     raise
                 from ._mcp import _RegistrationError
 
                 names = ", ".join(e.source for e in plan.entries)
-                if type(exc) is _PrivateInjection:
-                    raise _RegistrationError(
-                        f"{file} ({names}): private input. Bind @hug.inject to a declared public parameter."
-                    ) from None
                 raise _RegistrationError(
                     f"{file} ({names}): cannot import or bind tools ({type(exc).__name__}). "
                     "Check the project dependencies and reviewed definitions."
@@ -547,6 +541,8 @@ def main():
         raise ValueError(
             f"{', '.join(project.unresolved)}: unresolved mount. Include its source or use a literal group import."
         )
+    if options.preview and surface == "run" and not project.names:
+        raise ValueError("No run entries. Check --explicit, exports and exclusions.")
     if surface == "mcp" and not project.names:
         raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
     if surface == "serve" and not project.names:

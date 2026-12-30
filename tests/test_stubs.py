@@ -164,6 +164,19 @@ class A:
             with self.assertRaises(TypeError):
                 sig.bind(x=4)
 
+    @unittest.skipUnless(hasattr(math, "integer"), "requires math.integer")
+    def test_integer_reexport_requires_the_same_builtin(self):
+        fn = math.factorial
+        with patch.object(math, "factorial", math.sqrt):
+            self.assertIs(resolve(fn)[0].return_annotation, inspect.Signature.empty)
+        self.write(
+            "overrides/math/integer.pyi", "def factorial(n: int, /) -> float: ..."
+        )
+        os.environ["HUG_STUB_PATH"] = str(self.root / "overrides")
+        sig, info = resolve(fn)
+        self.assertIs(sig.return_annotation, float)
+        self.assertEqual(info["source"], "override")
+
     def test_override_root_keeps_inline_and_runtime_defaults(self):
         fn = self.load(
             "def quote(x: int, y=3): ...", "def quote(x: int, y: str = ...): ..."

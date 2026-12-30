@@ -41,7 +41,7 @@ See [group composition](first-class.md) for prefixes and command aliases.
    A duplicate within one interface needs another name or HTTP method.
    Incomplete reviews may lack dynamic names or imported group contents.
    Use `hug inspect --runtime app.py` only after trusting the imports.
-   A mismatch can stop startup. For directories, `hug serve . --preview`
+   A mismatch can stop startup. For directories, `hug run . --preview`, `hug serve . --preview`
    and `hug mcp . --preview` report an error when there are no eligible
    operations. A missing mount also blocks HTTP launch. Desktop, web and
    terminal previews reject projects whose modules have no eligible entries.

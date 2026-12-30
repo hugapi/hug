@@ -35,8 +35,31 @@ def bind(
     return Binding(loader, prefix, MappingProxyType(dict(aliases or {})))
 
 
-class _PrivateInjection(ValueError):
-    """Invalid private binding in a declaration, without the private name."""
+class _InjectionError(ValueError):
+    """Keep the original correction separate from mutable exception arguments."""
+
+    def __init__(self, correction):
+        super().__init__(correction)
+        self.correction = correction
+
+
+def _reject_injection(target, name):
+    from pathlib import Path
+
+    location = "Function"
+    if inspect.isfunction(target):
+        code = target.__code__
+        path = Path(code.co_filename)
+        root = Path.cwd()
+        file = path.relative_to(root) if path.is_relative_to(root) else path.name
+        label = code.co_name if not code.co_name.startswith("_") else "private function"
+        location = f"{file}:{code.co_firstlineno}: {label}"
+    if name.startswith("_"):
+        raise _InjectionError(
+            f"{location}: private input. Bind a declared public parameter instead."
+        )
+    field = f".{name}" if name.isidentifier() and not _hide_default(name) else ""
+    raise _InjectionError(f"{location}{field}: bind a declared public parameter once.")
 
 
 def inject(**loaders: Callable | Binding) -> Callable[[_F], _F]:
@@ -51,14 +74,8 @@ def inject(**loaders: Callable | Binding) -> Callable[[_F], _F]:
         previous = getattr(target, "__hug_inject__", {})
         params = inspect.signature(target).parameters
         for name in links:
-            if name.startswith("_"):
-                raise _PrivateInjection(
-                    f"{target.__name__}: private input. Bind a declared public parameter instead."
-                )
-            if name not in params or name in previous:
-                raise ValueError(
-                    f"{target.__name__}.{name}: bind a declared public parameter once."
-                )
+            if name.startswith("_") or name not in params or name in previous:
+                _reject_injection(target, name)
         if not links:
             raise ValueError("Name at least one parameter to inject.")
         target.__hug_inject__ = MappingProxyType({**previous, **links})

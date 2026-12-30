@@ -2400,7 +2400,8 @@
       "tests/test_project_discovery.py::Discovery.test_planning_errors",
       "tests/test_project_discovery.py::Discovery.test_rejected_stub_is_not_raw_text",
       "tests/test_project_discovery.py::Discovery.test_binding_diagnostics",
-      "tests/test_project_discovery.py::Discovery.test_private_injection_startup_error"
+      "tests/test_project_discovery.py::Discovery.test_private_injection_startup_error",
+      "tests/test_project_discovery.py::Discovery.test_imported_declaration_names_the_helper"
     ],
     "gap": ""
   },
