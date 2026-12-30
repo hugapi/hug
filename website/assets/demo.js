@@ -156,6 +156,9 @@ function endEdit() {
 }
 function selectMode(key, initial = false) {
   mode = key.dataset.mode;
+  for (const stripe of document.querySelectorAll("[data-stripe]")) {
+    stripe.classList.toggle("lit", stripe.dataset.stripe === mode);
+  }
   ran = mode === "phone";
   for (const button of keys)
     button.setAttribute("aria-pressed", key === button);
@@ -222,6 +225,21 @@ function selectMode(key, initial = false) {
   update(weight, null, initial);
 }
 selectMode(
-  keys.find((key) => key.dataset.mode === params.get("view")) || keys[0],
+  keys.find((key) => key.dataset.mode === params.get("view")) ||
+    $('[data-mode="cli"]'),
   true,
 );
+
+$(".spectrum").hidden = false;
+const motion = $("#motion");
+motion.hidden = false;
+motion.onclick = () => {
+  const paused = document.body.classList.toggle("paused");
+  motion.setAttribute("aria-pressed", String(paused));
+  motion.querySelector("span").textContent = paused
+    ? t("Resume light", "Reanudar luz")
+    : t("Pause light", "Pausar luz");
+  motion
+    .querySelector("path")
+    .setAttribute("d", paused ? "M7 4l12 8-12 8Z" : "M8 5v14M16 5v14");
+};

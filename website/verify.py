@@ -19,7 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 from hug.library import forms
 
 ROOT = Path(__file__).resolve().parent
-PROOF = ROOT.parent / "target" / "website-proof"
+PROOF = ROOT.parent / "target" / "rainbow-proof"
 MODES = ["cli", "http", "desktop", "web", "tui", "phone", "mcp"]
 
 
@@ -94,6 +94,7 @@ def journey(browser, base, width, spanish=False):
     loc = page.locator
     fit(page)
     assert page.evaluate("document.getAnimations().length === 0")
+    expect(loc("#motion")).to_be_hidden()
     assert loc(".intro img").evaluate(
         "i=>i.naturalWidth===1344 && Math.abs(i.width/i.height-1344/624)<0.05"
     )
@@ -125,6 +126,7 @@ def journey(browser, base, width, spanish=False):
             key.focus()
             page.keyboard.press("Enter")
         expect(key).to_have_attribute("aria-pressed", "true")
+        expect(loc(".lane.lit")).to_have_attribute("data-stripe", mode)
         assert loc("#kg").input_value() == "9"
         expect(loc("[data-next]:visible")).to_have_attribute("data-next", mode)
         assert key.evaluate("""key => getComputedStyle(key).backgroundColor ===
@@ -288,6 +290,35 @@ def verify():
             threading.Thread(target=server.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{server.server_port}/"
             browser = pw.chromium.launch()
+            for width in (390, 1440):
+                page = browser.new_page(
+                    viewport={"width": width, "height": 900},
+                    reduced_motion="no-preference",
+                )
+                page.goto(base)
+                page.evaluate("document.fonts.ready")
+                fit(page)
+                page.wait_for_function(
+                    "document.getAnimations().some(a=>a.animationName==='refraction' && a.currentTime>50)"
+                )
+                expect(page.locator(".lane.lit")).to_have_attribute(
+                    "data-stripe", "cli"
+                )
+                if width == 1440:
+                    expect(page.locator(".spectrum")).to_be_visible()
+                    assert page.evaluate(
+                        "document.getAnimations().filter(a=>a.animationName==='shine').length===7"
+                    )
+                page.screenshot(path=PROOF / f"light-{width}.png")
+                page.locator("#motion").click()
+                page.wait_for_function(
+                    "document.getAnimations().every(a=>a.playState==='paused')"
+                )
+                page.locator("#motion").click()
+                page.wait_for_function(
+                    "document.getAnimations().some(a=>a.animationName==='refraction' && a.playState==='running')"
+                )
+                page.close()
             for width in (390, 1280, 320, 768):
                 journey(browser, base, width)
                 journey(browser, base, width, True)

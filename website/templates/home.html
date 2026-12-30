@@ -1,21 +1,39 @@
 {% extends "base.html" %}
 {% block content %}
+<div class="glow" aria-hidden="true"></div>
 <div class="intro">
 <h1><img src="/assets/everything.png" alt="hug everything." width="1344" height="624"></h1>
 <div><h2>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}<br>{{ 'Decide cómo usarlo ' if spanish else 'Decide how to use it ' }}<em>{{ 'después.' if spanish else 'later.' }}</em></h2>
 <p>{{ 'Seis interfaces, una app móvil y tu propia idea. Prueba otro peso.' if spanish else 'Change the weight. Try six interfaces, a native phone layout or your own idea.' }}</p></div>
 </div>
-<div id="demo">
-<div class="keys" hidden>
-{% for name,path in [
-('CLI','M3 5l7 7-7 7m10 0h8'),
+{% set interfaces = [
 ('HTTP','M2 8h19l-5-5M22 16H3l5 5'),
-('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
-('Web','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'),
+('CLI','M3 5l7 7-7 7m10 0h8'),
 ('TUI','M2 3h20v18H2zM2 8h20M9 8v13M13 12h5m-5 4h3'),
 ('Phone','M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2'),
+('Web','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'),
+('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
 ('MCP','M5 11l8-8a3 3 0 0 1 4 4L9 15m-7-1 8 8m-3-5L17 7a3 3 0 0 1 4 4l-7 7 3 3')
 ] %}
+<div id="demo">
+<div class="spectrum" hidden aria-hidden="true">
+<svg viewBox="0 0 1100 96" preserveAspectRatio="none">
+{% for name, _ in interfaces %}
+{% set x = 68.75 + loop.index0 * 137.5 %}
+{% set y = 68 - loop.index0 * 10 %}
+{% set bend = 20 + loop.index0 * 8 %}
+{% set track = "M -1700 " ~ (y-214) ~ " H -300 C -112 " ~ (y-214) ~ " -185 " ~ y ~ " 0 " ~ y ~ " H " ~ (x-bend) ~ " Q " ~ x ~ " " ~ y ~ " " ~ x ~ " " ~ (y+bend) ~ " V 104" %}
+<g class="lane" data-stripe="{{ name|lower }}">
+  <path d="{{ track }}" />
+  <path class="pulse" d="{{ track }}" pathLength="1000" />
+</g>
+{% endfor %}
+<path class="future" d="M1031 104 V84 Q1031 24 1100 24 H2700"/>
+</svg>
+</div>
+<div class="keys" hidden>
+{% for name,path in interfaces %}
+
 <button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</button>
 {% endfor %}
 <a class="yours" href="/extend"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>{{ 'La tuya' if spanish else 'Your own' }}</a>
@@ -41,7 +59,7 @@
 <p id="explain">{{ 'Guarda el código y ejecuta el comando.' if spanish else 'Save the file and run this command in your terminal.' }}</p>
 </section>
 </div>
-<div class="under"><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
+<div class="under"><button id="motion" hidden type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>{{ 'Pausar luz' if spanish else 'Pause light' }}</span></button><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
 {% for view, url, en, sp in [
 ('cli','/start#function','Run locally','Ejecutar en local'),
 ('http','/manual/docs/http-quickstart','Build an API','Crear una API'),

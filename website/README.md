@@ -31,6 +31,18 @@ Only the sites extra is needed to export. For offline installation supply a
 complete local wheelhouse and use --no-index. Install the Chromium revision
 matching Playwright if needed with `python -m playwright install chromium`.
 
+To compare the rainbow experiment with a previous export in target/public,
+keep that server running and build the experiment separately.
+
+```sh
+hug build website --static --output target/rainbow --clean
+python -m http.server --bind 127.0.0.1 --directory target/rainbow 8844
+```
+
+The rainbow follows the selected interface on wide screens. At 900 pixels
+and below, the bands pass behind the koala to leave room for the demo.
+Pause light stops the looping effects. Reduced motion disables them by default.
+
 ## Verify and refresh
 
 ```sh
@@ -44,7 +56,7 @@ git diff -- website
 The first command executes trusted examples extracted from target/public.
 The second builds twice into fresh directories, compares every file, checks
 links, the exported banner and stdlib examples, then runs Chromium on a
-temporary loopback origin. Screenshots go to target/website-proof.
+temporary loopback origin. Screenshots go to target/rainbow-proof.
 The last two commands regenerate tracked recordings and gallery assets.
 Review their diffs and rebuild after intentional changes. Screenshot pixels
 can vary across hosts. The recorded examples are inputs to the static build,
@@ -97,5 +109,5 @@ its own loopback session and keeps the private launch URL out of the site.
   Playwright 1.56.0, Jinja2 3.1.6, Markdown 3.11.5, Beautiful Soup 4.15.0,
   Pillow 13.0.0, Pygments 2.21.1 and PyYAML 6.0.5. Two fresh exports
   matched byte for byte across 175 files. The home page requested about
-  797 kB of local resources, mostly the supplied PNG. Local timings do
+  805 kB of local resources, mostly the supplied PNG. Local timings do
   not predict public-network performance.
