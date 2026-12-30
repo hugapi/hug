@@ -112,13 +112,13 @@ def _plan(fn, bridge, *, root=None):
                 _describe.__code__,
                 _worker._fields.__code__,
                 require_shared_args.__code__,
-                signature.__code__,
                 Choices.__init__.__code__,
             )
             or (
                 type(exc) in (ValueError, _worker.ProjectionError)
                 and re.fullmatch(
                     r"[a-zA-Z_]\w*(?:\.\w+|\[\])*: (?:secret values require a custom interface|"
+                    r"unresolved stub input\. Correct the stub or use a typed wrapper\.|"
                     r"choose a supported Python type such as \w+: str|"
                     r"use a plain dataclass, list, dict or scalar|cannot resolve annotation)",
                     str(exc),

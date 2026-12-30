@@ -610,14 +610,15 @@ def review(path, surface, explicit=False):
     return select(scan(path), surface, explicit)
 
 
-def _input_notes(node, surface):
+def _input_notes(node, surface, path):
     """Report source facts only. Stubs and live registrations can refine them."""
     from ._signatures import _hide_default
 
     args = node.args
     for arg in (args.vararg, args.kwarg):
         if arg:
-            yield f"{arg.arg}: variadic inputs need review for {surface}. Use a typed wrapper with named inputs."
+            label = "Private input" if arg.arg.startswith("_") else arg.arg
+            yield f"{label}: variadic inputs need review for {surface}. Use a typed wrapper with named inputs."
     positional = [*args.posonlyargs, *args.args]
     required = positional[: len(positional) - len(args.defaults)]
     required.extend(p for p, d in zip(args.kwonlyargs, args.kw_defaults) if d is None)
@@ -629,7 +630,10 @@ def _input_notes(node, surface):
             or _hide_default(p.arg)
             or p.arg in ("api_version", "request", "response")
         ):
-            yield f"{p.arg}: no public text fallback. Check the provider, annotation or private default before launch."
+            label = "Private input" if p.arg.startswith("_") else p.arg
+            yield f"{label}: no public text fallback. Check the provider, annotation or private default before launch."
+        elif path.with_suffix(".pyi").is_file():
+            yield f"{p.arg}: unannotated. Check the adjacent stub with hug review. An incompatible declaration can prevent launch."
         else:
             yield f"{p.arg}: unannotated. Expect text unless a stub or registration supplies a type."
 
@@ -684,7 +688,9 @@ def select(source, surface, explicit=False):
         source.composed,
         source.reviews,
         notes={
-            e.source: list(_input_notes(source.functions[e.source], surface))
+            e.source: list(
+                _input_notes(source.functions[e.source], surface, source.path)
+            )
             for e in entries
             if e.source in source.functions and not e.origin
         },

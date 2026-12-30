@@ -38,6 +38,18 @@ class StubTests(unittest.TestCase):
         spec.loader.exec_module(obj)
         return obj
 
+    def test_unresolved_wire_types_do_not_restrict_managed_python(self):
+        import statistics
+
+        import hug
+
+        self.assertEqual(hug.call(statistics.mean, [1, 2, 3]), 2)
+        obj = self.load(
+            "def identity(value): return value", "def identity(value: Unknown): ..."
+        )
+        value = object()
+        self.assertIs(hug.call(obj.identity, value), value)
+
     def test_shipping_from_adjacent_stub(self):
         obj = self.load(
             "def calculate_shipping(weight, international=False):\n"

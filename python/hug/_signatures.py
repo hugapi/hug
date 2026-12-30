@@ -584,6 +584,10 @@ def operation_signature(sig, entry):
     return sig.replace(parameters=params.values(), return_annotation=result)
 
 
+class UnresolvedInput(inspect.Parameter):
+    """Keep rejected stub evidence through binding without changing Python types."""
+
+
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
     sig, info = resolve(
@@ -596,19 +600,15 @@ def signature(fn, entry=None) -> inspect.Signature:
         from ._composition import Plan
 
         sig = Plan(target, sig).signature
-    sig = operation_signature(sig, entry)
-    # A rejected declaration is not an invitation to accept arbitrary text.
-    # Keep resolve() usable by inspectors, including unresolved overloads.
-    for name in info.get("unresolved_inputs", ()):
-        param = sig.parameters.get(name)
-        if (
-            param is not None
-            and param.annotation is _EMPTY
-            and param.default is _EMPTY
-            and not name.startswith("_")
-            and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
-        ):
-            raise ValueError(
-                f"{name}: unresolved stub input. Correct the stub or annotate the function explicitly."
-            )
-    return sig
+    if unresolved := info.get("unresolved_inputs"):
+        sig = sig.replace(
+            parameters=[
+                UnresolvedInput(p.name, p.kind)
+                if p.name in unresolved
+                and p.annotation is _EMPTY
+                and p.default is _EMPTY
+                else p
+                for p in sig.parameters.values()
+            ]
+        )
+    return operation_signature(sig, entry)

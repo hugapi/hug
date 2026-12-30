@@ -183,8 +183,9 @@ def _fields(
             param.POSITIONAL_OR_KEYWORD,
             param.KEYWORD_ONLY,
         ):
+            prefix = "" if name.startswith("_") else f"{name}: "
             raise ValueError(
-                f"{name}: Unsupported parameter kind {param.kind}. "
+                f"{prefix}Unsupported parameter kind {param.kind}. "
                 "Use functools.wraps on a forwarding decorator or declare a typed wrapper."
             )
         if name.startswith("_"):
@@ -1735,29 +1736,29 @@ def _adapter(
     # directives. Leave the callable and its reported Python types untouched.
     http = binding and binding.kind in _HTTP
     if http or action in ("run", "command", "mcp", "ui"):
-        if not http:
-            for p in signature.parameters.values():
-                if (
-                    p.annotation is p.empty
-                    and p.default is p.empty
-                    and _hide_default(p.name)
-                    and not p.name.startswith("_")
-                ):
-                    raise ValueError(
-                        f"{p.name}: secret values require a custom interface"
-                    )
-        signature = signature.replace(
-            parameters=[
-                p.replace(annotation=str)
-                if p.annotation is p.empty
+        from ._signatures import UnresolvedInput
+
+        params = []
+        for p in signature.parameters.values():
+            if (
+                p.annotation is p.empty
                 and p.default is p.empty
                 and not p.name.startswith(("_", "hug_"))
                 and p.name not in ("request", "response", "api_version")
                 and (not binding or p.name not in binding.provide)
-                else p
-                for p in signature.parameters.values()
-            ]
-        )
+                and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+            ):
+                if not http and _hide_default(p.name):
+                    raise ValueError(
+                        f"{p.name}: secret values require a custom interface"
+                    )
+                if isinstance(p, UnresolvedInput):
+                    raise ValueError(
+                        f"{p.name}: unresolved stub input. Correct the stub or use a typed wrapper."
+                    )
+                p = p.replace(annotation=str)
+            params.append(p)
+        signature = signature.replace(parameters=params)
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
     unknown = set(overrides) - {

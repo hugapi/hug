@@ -38,6 +38,21 @@ class Discovery(unittest.TestCase):
         path.write_text(body)
         return path
 
+    def test_injected_request_does_not_need_a_wire_type(self):
+        self.write(
+            "web.py",
+            """import hug
+@hug.get("/r")
+def req(request, code: str):
+    return [type(request).__name__, code]
+""",
+        )
+        self.write("web.pyi", "def req(request: Request, code: str) -> list[str]: ...")
+        with server(self.root, ".", api=True) as host:
+            status, data = api_request(host, "/r?code=007")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(data), ["Request", "007"])
+
     def test_static_boundaries(self):
         body = 'open("imported","w")\ndef show(): return 1\n'
         for file in (
@@ -495,6 +510,9 @@ async def repeat(word, times: int):
         ):
             with self.subTest(stub=stub):
                 self.write("ops.pyi", stub)
+                self.assertIn(
+                    "incompatible declaration", self.cli("mcp", ".", "--preview")
+                )
                 for args in (("run", ".", "ops", "label", "007"), ("mcp", ".")):
                     self.assertIn(
                         "code: unresolved stub", self.cli(*args, success=False)
