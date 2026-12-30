@@ -483,3 +483,52 @@ hug.cli("job")(Job())
 hug.cli("number")(int)
 """)
         self.assertEqual([e.name for e in bindings(ops)], ["job", "number"])
+
+    def test_default_only_declarations_cannot_be_lost(self):
+        ops = self.module("""
+from functools import wraps
+events = []
+@hug.cli("purge", defaults={"dry_run":True})
+def purge(dry_run: bool=False):
+    events.append(dry_run)
+@wraps(purge)
+def wrapped(*args, **kwargs): return purge(*args, **kwargs)
+def external(dry_run: bool=False):
+    events.append(dry_run)
+""")
+        declaring = ModuleType("_external_defaults")
+        declaring.external = ops.external
+        exec(  # noqa: S102
+            "import hug\nhug.cli(defaults={'dry_run':True})(external)", vars(declaring)
+        )
+        for fn in (ops.wrapped, ops.external):
+            group = hug.Group()
+            with self.assertRaisesRegex(ValueError, "CLI policy"):
+                group.cli(fn)
+            with self.assertRaisesRegex(ValueError, "CLI policy"):
+                group.cli()(fn)
+            self.assertEqual(bindings(group), ())
+        self.assertEqual(ops.events, [])
+        self.assertEqual(vars(ops.purge), {})
+        self.assertEqual(vars(ops.external), {})
+        group = hug.Group()
+        group.cli(ops.purge)
+        self.assertEqual(hug.CliRunner(group).invoke(["purge"]).exit_code, 0)
+        self.assertEqual(ops.events, [True])
+
+    def test_immutable_callable_cannot_leave_an_unguarded_entry(self):
+        from dataclasses import dataclass
+
+        @dataclass(frozen=True)
+        class Job:
+            def __call__(self, _a=None):
+                raise AssertionError
+
+        group = hug.Group()
+        for settings in (
+            {"requires": lambda request: False},
+            {"provide": {"_a": lambda request: None}},
+        ):
+            with self.assertRaisesRegex(TypeError, "Python function"):
+                group.cli("job", **settings)(Job())
+            self.assertEqual(bindings(group), ())

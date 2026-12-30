@@ -17,6 +17,7 @@ from typing import (
     get_args,
     get_origin,
 )
+from weakref import WeakValueDictionary
 
 
 class _Unset:
@@ -343,6 +344,12 @@ def with_automatic_heads(plans, *, other_heads=()):
             )
 
 
+# Detect declarations made outside the defining module without retaining
+# applications or adding attributes to ordinary library functions. Only
+# the declaring module owns the registration and its authority.
+_declared_cli = WeakValueDictionary()
+
+
 def _remember_providers(function, providers):
     # Retain required names across module and group boundaries, never the
     # provider itself. Each CLI still needs its own explicit authority.
@@ -370,7 +377,8 @@ def _declared_command(function, registration=None, *, rename=False):
         # keeps only the link. Never transfer authority through either form.
         def declared(fn):
             required = getattr(fn, "__hug_cli_providers__", ())
-            return getattr(fn, "__hug_cli_declared__", False) or bool(
+            target = getattr(fn, "__func__", fn)
+            return _declared_cli.get(id(target)) is target or bool(
                 required
                 and (
                     registration is None or not required.issubset(registration.provide)
@@ -684,10 +692,22 @@ def _register(
             raise TypeError("Register a business function, not a managed operation.")
         if not callable(function):
             raise TypeError("Register a callable.")
+        target = getattr(function, "__func__", function)
+        if (
+            kind == "cli"
+            and (providers or checks)
+            and not inspect.isfunction(target)
+            and (
+                not hasattr(target, "__dict__")
+                or type(target).__setattr__ is not object.__setattr__
+            )
+        ):
+            raise TypeError(
+                "Use a Python function or method for CLI provide= or requires=."
+            )
         if annotations:
             # Non-HTTP interfaces can be mounted without the route. Keep
             # at most one requirement per field, even across app factories.
-            target = getattr(function, "__func__", function)
             if not inspect.isfunction(target):
                 raise TypeError("Use args= on a Python function or method.")
             shared = dict(getattr(target, "__hug_http_args__", {}))
@@ -807,13 +827,14 @@ def _register(
                     entry, shape(function).return_annotation, entry.result_origin
                 )
             _extend(namespace, entries)
-            target = getattr(function, "__func__", function)
-            if (
-                kind == "cli"
-                and inspect.isfunction(target)
-                and (providers or command_result or callback or callable(formatter))
+            if kind == "cli" and (
+                inspect.isfunction(target) or hasattr(target, "__wrapped__")
             ):
-                target.__hug_cli_declared__ = True
+                try:
+                    _declared_cli[id(target)] = target
+                except TypeError:
+                    # Extension callables need not support weak references.
+                    pass
         else:
             group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
