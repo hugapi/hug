@@ -49,6 +49,7 @@ fn value(expr: &Expr) -> Result<Value> {
 
 struct Reader<'a> {
     root: &'a Path,
+    entry: &'a Path,
     files: BTreeMap<PathBuf, Vec<Stmt>>,
 }
 
@@ -103,6 +104,23 @@ impl Reader<'_> {
                 };
                 if let Some(module) = module {
                     base.extend(module.split('.'));
+                    if import.level == 0 {
+                        let mut sibling = self
+                            .entry
+                            .parent()
+                            .ok_or("Missing entry directory.")?
+                            .to_owned();
+                        sibling.extend(module.split('.'));
+                        let exists = |p: &Path| {
+                            p.with_extension("py").is_file() || p.join("__init__.py").is_file()
+                        };
+                        if sibling != base && exists(&sibling) {
+                            if exists(&base) {
+                                return Err(format!("Ambiguous command import {module}."));
+                            }
+                            base = sibling;
+                        }
+                    }
                 }
                 if !base.starts_with(self.root) {
                     return Err("Import escapes command root.".into());
@@ -131,6 +149,24 @@ impl Reader<'_> {
                 || !Names::module_bindings(&self.files[file]).unique(symbol)
             {
                 return Err(format!("Cyclic or ambiguous local binding {symbol}."));
+            }
+            // A re-export may also register the imported callable. Following
+            // only its import would silently discard that module's policy.
+            if file != self.entry
+                && self.files[file].iter().any(|stmt| {
+                    let Some(call) = surfaces::outer(stmt) else {
+                        return false;
+                    };
+                    let factory = call.func.as_call_expr().unwrap_or(call);
+                    member(factory, "cli").is_some()
+                        && call
+                            .arguments
+                            .args
+                            .iter()
+                            .any(|arg| name(arg) == Some(symbol.as_str()))
+                })
+            {
+                return Err(format!("Review the external CLI declaration for {symbol}."));
             }
             let Some(next) = self.imported(file, symbol)? else {
                 return Ok(current);
@@ -601,11 +637,12 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
 }
 
 fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
+    let path = root.join(file);
     let mut reader = Reader {
         root,
+        entry: &path,
         files: BTreeMap::new(),
     };
-    let path = root.join(file);
     reader.load(&path)?;
     let selected = selections(&reader.files[&path])?;
     let mut contract = Contract::default();

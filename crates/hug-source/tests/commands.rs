@@ -164,3 +164,30 @@ fn signed_defaults_and_wrapped_declarations() {
     fs::write(&file,"import hug\napp=hug.Group()\n@wrap\n@hug.cli(provide={'_a':deny},result='status')\ndef run(_a=None)->bool: pass\napp.cli(run)\n").unwrap();
     assert!(commands(dir.path(), &file).unwrap_err().contains("wrapper"));
 }
+
+#[test]
+fn competing_absolute_imports_and_external_policies_are_unresolved() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("sub")).unwrap();
+    let entry = Path::new("sub/app.py");
+    fs::write(
+        root.join(entry),
+        "import hug\nfrom ops import run\napp=hug.Group(cli_result='status')\napp.cli(run)\n",
+    )
+    .unwrap();
+    fs::write(root.join("sub/ops.py"), "def run() -> bool: return True").unwrap();
+    assert!(commands(root, entry).is_ok());
+    fs::write(root.join("ops.py"), "def run() -> int: return 1").unwrap();
+    assert!(commands(root, entry)
+        .unwrap_err()
+        .contains("Ambiguous command import"));
+    fs::remove_file(root.join("ops.py")).unwrap();
+    fs::write(root.join("sub/impl.py"), "def run() -> bool: return True").unwrap();
+    fs::write(
+        root.join("sub/ops.py"),
+        "import hug\nfrom impl import run\nhug.cli(result='silent')(run)\n",
+    )
+    .unwrap();
+    assert!(commands(root, entry).unwrap_err().contains("external CLI"));
+}

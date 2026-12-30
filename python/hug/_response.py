@@ -283,9 +283,13 @@ def command_bindings(entries):
         routes = contracts.get(key)
         if entry.kind != "cli":
             return entry
-        if key in required:
+        inputs = getattr(entry.function, "__hug_provider_inputs__", ())
+        if inputs or key in required:
             entry = replace(
-                entry, command_requires=entry.command_requires.union(required[key])
+                entry,
+                command_requires=entry.command_requires.union(
+                    inputs, required.get(key, ())
+                ),
             )
         if not routes:
             return entry

@@ -343,6 +343,14 @@ def with_automatic_heads(plans, *, other_heads=()):
             )
 
 
+def _remember_providers(function, providers):
+    # Retain required names across module and group boundaries, never the
+    # provider itself. Each CLI still needs its own explicit authority.
+    target = getattr(function, "__func__", function)
+    previous = getattr(target, "__hug_provider_inputs__", frozenset())
+    target.__hug_provider_inputs__ = previous.union(providers)
+
+
 def _declared_command(function, registration=None, *, rename=False):
     """Select the original CLI policy before applying any group defaults."""
     from ._surfaces import check_policy
@@ -357,11 +365,18 @@ def _declared_command(function, registration=None, *, rename=False):
         if module
         else []
     )
-    if not matches and hasattr(function, "__wrapped__"):
-        raise ValueError(
-            f"{function.__name__}: cannot infer CLI policy through a wrapper. "
-            "Apply @hug.cli outside the wrapper."
-        )
+    if not matches:
+        # wraps normally copies the function dictionary, but updated=()
+        # keeps only the link. Never transfer authority through either form.
+        def declared(fn):
+            return getattr(fn, "__hug_cli_declared__", False)
+
+        if declared(inspect.unwrap(function, stop=declared)):
+            raise ValueError(
+                f"{function.__name__}: cannot recover the declared CLI policy. "
+                "Apply @hug.cli outside the wrapper in the defining module "
+                "or include the declaring group."
+            )
     if len(matches) > 1:
         raise ValueError(
             f"Ambiguous CLI declarations for {function.__name__}. Use distinct functions."
@@ -786,6 +801,8 @@ def _register(
                     entry, shape(function).return_annotation, entry.result_origin
                 )
             _extend(namespace, entries)
+            if kind == "cli" and hasattr(function, "__dict__"):
+                getattr(function, "__func__", function).__hug_cli_declared__ = True
         else:
             group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
@@ -807,8 +824,8 @@ def _register(
             from ._local import add_checks
 
             add_checks(function, checks)
-        if providers or group is not None and group.provide:
-            getattr(function, "__func__", function).__hug_provider_inputs__ = True
+        if group is None and providers:
+            _remember_providers(function, providers)
         return original
 
     return attach
@@ -1433,7 +1450,11 @@ class Group:
             ):
                 target.__hug_protected__ = True
             if registered.provide:
-                target.__hug_provider_inputs__ = True
+                _remember_providers(target, registered.provide)
+            if registered.kind == "cli" and (
+                registered.provide or registered.group_checks or registered.callbacks
+            ):
+                target.__hug_cli_declared__ = True
 
     def include(self, group, *commands, prefix="", name=None, http=True, cli=True):
         """Include one group or explicitly selected @hug.cli functions."""
@@ -1506,7 +1527,7 @@ class Group:
             batch = []
             collect = _register("cli", None, command_batch=batch)
             for function in (name, *functions):
-                if not inspect.isfunction(function):
+                if not inspect.isfunction(inspect.unwrap(function)):
                     raise TypeError(
                         "Pass Python functions to app.cli. Adapt bound methods with a function."
                     )

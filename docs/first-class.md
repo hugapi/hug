@@ -285,11 +285,17 @@ declaration. Earlier experimental builds could discard its provider,
 name and defaults. Use `app.include(function)` to require a declaration.
 Multiple matching declarations are ambiguous. Use separate functions.
 For a decorated function, put `@hug.cli(...)` above the wrapper so the
-registration identifies the callable you actually pass. Hug rejects an
-unmatched `__wrapped__` chain instead of guessing which provider to use.
+registration identifies the callable you actually pass. A wrapper around a plain
+function works normally. If Hug finds a CLI declaration marker without a
+matching declaration, registration fails. This also protects a function
+bound by another module. Include the declaring group or declare the CLI
+in the function's own module. To run a plain batch through `hug run`,
+call `hug.mount(app)` after `app.cli(first, second)`.
 Pass plain functions to the batch API. Adapt a bound method in a function
 that names its inputs and calls the method explicitly.
 
+**Migration note.** Group `requires=` now guards commands as well as HTTP.
+Put HTTP-only guards on the HTTP operations or a separate HTTP group.
 Requirements from the group and the command both apply. A CLI requirement
 receives no HTTP request. Use a CLI provider for command identity.
 Additional providers may supply other parameters. Replacing a declared
@@ -334,8 +340,10 @@ passes `--quiet`. Defaults apply per parameter in this order, highest first.
 
 Inspection reports `default_source` as `command`, `option` or `python`.
 The first two registration layers both appear as `command`. Text and path
-defaults stay hidden. A statically known incompatible status return such
-as `-> int` produces `HUG-CLI-001` in disk checks. Trusted planning checks
+defaults stay hidden. For a resolved group, an incompatible
+literal return such as `-> int` produces `HUG-CLI-001` in disk checks.
+Standalone declarations, aliases and complex return annotations may need
+live verification. Trusted planning checks
 resolved return hints before callbacks, providers or the handler run.
 Registration rejects known non-boolean types, including lists and optional
 booleans, before adding any command in a batch. For unannotated commands,
@@ -392,7 +400,8 @@ for up to 16 modules per name. Cycles, wildcard bindings, rebinding
 and ambiguous module/package pairs are rejected. It reports CLI defaults
 and hides text and path values. Disk-based `hug check` can resolve these
 includes from the current project directory, including absolute imports
-such as `from shop.ops import total`. A report reads at most 128 local
+such as `from shop.ops import total`. Competing sibling and project imports
+remain unresolved. A report reads at most 128 local
 files of 1 MiB each and selects at most 512 commands. An incomplete
 contract (for example multiple independent apps, a runtime option map or
 a third-party import) can yield an unresolved group advisory. It does

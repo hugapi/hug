@@ -595,6 +595,34 @@ printf '%s\\n' "${COMPREPLY[@]}"
         )
         self.assertFalse((self.root / "imported").exists())
 
+    def test_mounted_batch_with_local_and_imported_functions(self):
+        (self.root / "ops.py").write_text("def imported(): return 'external'\n")
+        self.file.write_text("""import hug
+from ops import imported
+app=hug.Group()
+def local(): return 'local'
+def other(): return 'other'
+app.cli(local, imported)
+app.cli('more')(other)
+hug.mount(app)
+""")
+        for name, expected in (
+            ("local", "local"),
+            ("imported", "external"),
+            ("more", "other"),
+        ):
+            result = subprocess.run(
+                [self.binary, "run", "file.py", name],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                (result.returncode, result.stdout), (0, expected + "\n"), result
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

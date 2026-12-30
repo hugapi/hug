@@ -332,3 +332,84 @@ def bad(_a=None) -> {hint}:
     def test_bound_method_is_not_a_decorator(self):
         with self.assertRaisesRegex(TypeError, "bound methods"):
             hug.Group().cli(self.module)
+
+    def test_wrappers_without_policy_are_ordinary_commands(self):
+        from functools import lru_cache, wraps
+
+        def logged(fn):
+            @wraps(fn)
+            def record(*args, **kwargs):
+                return fn(*args, **kwargs)
+
+            return record
+
+        app = hug.Group()
+
+        @app.cli()
+        @logged
+        def total(count: int) -> int:
+            return count * 2
+
+        @lru_cache
+        def cached(count: int) -> int:
+            return total(count)
+
+        app.cli(cached)
+        for name in ("total", "cached"):
+            result = hug.CliRunner(app).invoke([name, "3"])
+            self.assertEqual((result.exit_code, result.stdout), (0, "6\n"), result)
+
+    def test_declarations_outside_defining_module_fail_closed(self):
+        ops = self.module("""
+events = []
+def deny(request):
+    events.append("deny")
+    raise PermissionError
+def read(_a=None) -> bool:
+    events.append("handler")
+    return True
+def ready() -> bool: return False
+""")
+        declaring = ModuleType("_declaring_app")
+        declaring.read = ops.read
+        declaring.ready = ops.ready
+        declaring.deny = ops.deny
+        exec(  # noqa: S102
+            "import hug\nhug.cli(provide={'_a':deny})(read)\nhug.cli(result='status')(ready)",
+            vars(declaring),
+        )
+        app = hug.Group()
+        for fn in (ops.read, ops.ready):
+            with self.assertRaisesRegex(ValueError, "CLI policy"):
+                app.cli(fn)
+            with self.assertRaisesRegex(ValueError, "CLI policy"):
+                app.cli()(fn)
+        self.assertEqual(bindings(app), ())
+        self.assertEqual(ops.events, [])
+
+    def test_other_group_and_bound_method_cannot_drop_provider(self):
+        calls = []
+
+        def deny(request):
+            raise PermissionError
+
+        class Library:
+            def read(self, _a=None):
+                calls.append(_a)
+
+        lib = Library()
+        first = hug.Group()
+        first.cli(provide={"_a": deny})(lib.read)
+        with self.assertRaisesRegex(ValueError, "CLI policy"):
+            hug.Group().cli()(lib.read)
+
+        def show(_a=None):
+            calls.append(_a)
+
+        first.get("/show", provide={"_a": deny})(show)
+        second = hug.Group()
+        second.cli(show)
+        result = hug.CliRunner(second).invoke(["show"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("CLI provide=", result.stderr)
+        self.assertEqual(calls, [])

@@ -7,7 +7,7 @@ Known incompatible status returns and unmatched wrappers fail registration.
 Static checks report incomplete groups as unresolved. The installed
 tests cover signed defaults, command clusters, public errors, denial,
 subprocess streams and both console test orders. The workspace passed
-771 Rust tests. All 24 installed requirements selected from these two
+772 Rust tests. All 24 installed requirements selected from these two
 proposals passed across the optional dependency environments. The Linux
 wheel passed offline installation. Release receipts still cover only
 their original builds.
