@@ -1,5 +1,16 @@
 # Implementation status
 
+**Existing Python functions as console commands.** The
+[installed command guide](docs/first-class.md#adapt-an-existing-python-function-to-the-terminal)
+covers registration-local options, exit statuses and inherited output.
+[Console tests](tests/test_console.py) exercise JSON and path validation
+before callbacks, option conflicts, terminal prompts and child output.
+The CPython 3.12 wheel passed 134 focused tests across command, group,
+composition, CLI documentation and static inspection suites. Cruft's five
+commands use the existing Python functions directly. Runtime option maps
+are for trusted command execution and live help. Static inspection does
+not evaluate them. No change to the active beta.
+
 **Offline Python apps.** [Android setup and device results](research/mobile-offline.md)
 cover ordinary files, selected tools, validation, exception recovery and
 cold launch on AOSP 35 x86-64. [Selection tests](tests/test_mobile_build.py)

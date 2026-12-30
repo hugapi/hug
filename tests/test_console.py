@@ -1,0 +1,179 @@
+"""Console contracts for existing Python functions and interactive programs."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from typing import Annotated, Any
+
+import hug
+
+
+class ConsoleTests(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        self.app = hug.Group(
+            cli_help="Manage templates",
+            cli_stdout="inherit",
+            callback=lambda: self.events.append("start"),
+        )
+        self.runner = hug.CliRunner(self.app)
+
+        def update(context: dict[str, Any] | None = None, strict: bool = True) -> bool:
+            self.events.append((context, strict))
+            print("patch", end="")
+            hug.console.echo("notice", err=True, fg="red")
+            return strict
+
+        self.app.cli(
+            options={
+                "context": hug.Option("-c", aliases=["--variables"], format="json"),
+                "strict": hug.Option(negative="--not-strict"),
+            },
+            result="status",
+        )(update)
+
+    def test_status_and_alias(self):
+        result = self.runner.invoke(
+            ["update", '--variables={"x":"a=b"}', "--not-strict"]
+        )
+        self.assertEqual(self.events, ["start", ({"x": "a=b"}, False)])
+        self.assertEqual(
+            (result.exit_code, result.stdout, result.stderr), (1, "patch", "notice\n")
+        )
+        self.assertIsNone(result.exception)
+        self.assertEqual(self.runner.invoke(["update"]).exit_code, 0)
+        self.assertEqual(self.events[-1], (None, True))
+
+    def test_metadata_and_help_are_local(self):
+        self.assertIn("Manage templates", self.runner.invoke([]).stdout)
+        for args in (["update", "--help"], ["--completion", "bash"]):
+            result = self.runner.invoke(args, prog_name="shop")
+            self.assertIn("--variables", result.stdout)
+            self.assertIn("--not-strict", result.stdout)
+            self.assertNotIn("--no-strict", result.stdout)
+        self.assertEqual(self.events, [])
+
+    def test_validation_precedes_callbacks(self):
+        for args in (
+            ["--context", "[]"],
+            ["-c", "{secret"],
+            ["--context", '{"bad":NaN}'],
+            ["--context={}", "--variables={}"],
+        ):
+            result = self.runner.invoke(["update", *args])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("secret", result.stderr)
+        self.assertEqual(self.events, [])
+
+    def test_path_types_and_missing_output_directory(self):
+        @self.app.cli()
+        def copy(
+            source: Annotated[Path, hug.Option(path="file", exists=True)],
+            target: Annotated[Path, hug.Option(path="directory")],
+        ):
+            self.events.append((source, target))
+
+        with self.runner.isolated_filesystem():
+            Path("in").touch()
+            for source, target in [("missing", "."), (".", "."), ("in", "in")]:
+                result = self.runner.invoke(
+                    ["copy", "--source", source, "--target", target]
+                )
+                self.assertEqual(result.exit_code, 2, result)
+            self.assertEqual(self.events, [])
+            result = self.runner.invoke(["copy", "--source", "in", "--target", "new"])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(self.events[-1], (Path("in"), Path("new")))
+
+    def test_omitted_path_checks_the_actual_default(self):
+        @self.app.cli(options={"source": hug.Option(path="file", exists=True)})
+        def load(source: Path = Path("example")):
+            self.events.append(source)
+
+        with self.runner.isolated_filesystem():
+            self.assertEqual(self.runner.invoke(["load"]).exit_code, 2)
+            self.assertEqual(self.events, [])
+            Path("example").touch()
+            self.assertEqual(self.runner.invoke(["load"]).exit_code, 0)
+            self.assertEqual(self.events, ["start", Path("example")])
+
+    def test_cli_default_does_not_change_python_or_second_registration(self):
+        def enabled(active: bool = True) -> bool:
+            return active
+
+        app = hug.Group()
+        runner = hug.CliRunner(app)
+        app.cli("off", defaults={"active": False}, result="status")(enabled)
+        app.cli("on", result="status")(enabled)
+        result = runner.invoke(["off"])
+        self.assertEqual(result.exit_code, 1, result)
+        self.assertEqual(runner.invoke(["on"]).exit_code, 0)
+        self.assertTrue(enabled())
+
+    def test_ambiguous_flags_fail_closed(self):
+        for alias in ["--help", "--no-ready", "--name", "--ready"]:
+            app = hug.Group()
+
+            @app.cli(options={"name": hug.Option(aliases=[alias])})
+            def show(name: str = "", ready: bool = False):
+                self.fail("Ambiguous options")
+
+            result = hug.CliRunner(app).invoke(["show", "--help"])
+            self.assertEqual(result.exit_code, 2, result)
+
+    def test_explicit_exit_and_public_error(self):
+        @self.app.cli()
+        def stop():
+            raise hug.Exit(7)
+
+        @self.app.cli()
+        def reject():
+            raise hug.CommandError("choose a template")
+
+        result = self.runner.invoke(["stop"])
+        self.assertEqual(
+            (result.exit_code, result.stderr, result.exception), (7, "", None)
+        )
+        result = self.runner.invoke(["reject"])
+        self.assertEqual(
+            (result.exit_code, result.stderr), (1, "Error: choose a template\n")
+        )
+
+    def test_prompts(self):
+        @self.app.cli(result="silent")
+        def ask():
+            answer = hug.console.prompt("Pick", choices=("x", "y"))
+            self.events.append((answer, hug.console.confirm("Apply?")))
+            return "internal"
+
+        for args in (["--no-input", "ask"], ["ask"]):
+            result = self.runner.invoke(args)
+            self.assertEqual(result.exit_code, 1)
+        result = self.runner.invoke(["ask"], input="z\nx\nmaybe\nyes\n")
+        self.assertEqual(self.events[-1], ("x", True))
+        self.assertEqual((result.exit_code, result.stdout), (0, ""))
+        self.assertIn("Choose a listed value", result.stderr)
+
+    def test_child_streams_and_restoration(self):
+        @self.app.cli()
+        def spawn():
+            print("first", flush=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; print('child'); print('err', file=sys.stderr)",
+                ],
+                check=True,
+            )
+            raise hug.Exit(3)
+
+        before = [os.fstat(fd) for fd in (1, 2)]
+        result = hug.CliRunner(self.app, capture_fds=True).invoke(["spawn"])
+        self.assertEqual([os.fstat(fd) for fd in (1, 2)], before)
+        self.assertEqual(
+            (result.exit_code, result.stdout, result.stderr),
+            (3, "first\nchild\n", "err\n"),
+        )

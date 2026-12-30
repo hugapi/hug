@@ -135,6 +135,8 @@ class Registration:
     unversioned_only: bool = False
 
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    command_options: Mapping = field(default_factory=dict, repr=False)
+    command_result: str | None = None
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -370,6 +372,8 @@ def _register(
     stream_format="ndjson",
     requires=None,
     versions=None,
+    command_options=None,
+    command_result=None,
     command_version=None,
     args=None,
     examples=None,
@@ -500,6 +504,21 @@ def _register(
         ):
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
+    if command_result not in (None, "status", "silent") or (
+        command_result is not None and output is not None
+    ):
+        raise ValueError(
+            "Choose result='status', result='silent' or an output formatter."
+        )
+    if command_options is not None:
+        from ._commands import Argument, Option
+
+        if not isinstance(command_options, Mapping) or any(
+            not isinstance(key, str) or not isinstance(option, (Argument, Option))
+            for key, option in command_options.items()
+        ):
+            raise TypeError("Map CLI parameter names to Option or Argument.")
+    command_options = MappingProxyType(dict(command_options or {}))
 
     from ._local import hooks, raw
 
@@ -589,6 +608,8 @@ def _register(
             template,
             caller.f_globals.get("__file__"),
             MappingProxyType(providers),
+            command_options=command_options,
+            command_result=command_result,
             declaring_namespace=caller.f_globals,
             static=static,
             generate=generate,
@@ -1112,6 +1133,8 @@ class Group:
         callback=None,
         title="Hug",
         version="1.0",
+        cli_help="",
+        cli_stdout="stderr",
         docs=True,
         openapi_url="/openapi.json",
         validation_status=UNSET,
@@ -1126,6 +1149,12 @@ class Group:
         webhooks=None,
         openapi_extra=None,
     ):
+        if cli_stdout not in ("stderr", "inherit") or not isinstance(cli_help, str):
+            raise ValueError(
+                "Use text for cli_help and 'inherit' or 'stderr' for cli_stdout."
+            )
+        self.cli_help = cli_help
+        self.cli_stdout = cli_stdout
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
         self.tags = _tags(tags)
@@ -1293,6 +1322,8 @@ class Group:
         name=None,
         *,
         defaults=None,
+        options=None,
+        result=None,
         output=None,
         aliases=(),
         callback=None,
@@ -1306,6 +1337,8 @@ class Group:
             group=self,
             provide=provide,
             defaults=defaults,
+            command_options=options,
+            command_result=result,
             output=output,
             aliases=aliases,
             callback=callback,

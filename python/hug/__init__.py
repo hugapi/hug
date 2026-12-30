@@ -105,9 +105,11 @@ __all__ = [
     "BackgroundTasks",
     "Busy",
     "CliRunner",
+    "CommandError",
     "Duration",
     "EffectError",
     "Email",
+    "Exit",
     "File",
     "FileResponse",
     "Group",
@@ -135,6 +137,7 @@ __all__ = [
     "collection",
     "column",
     "component",
+    "console",
     "context_factory",
     "default_input_format",
     "default_output_format",
@@ -205,6 +208,7 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
+    from . import console as console
     from . import docs as docs
     from . import library as library
     from . import schedule as schedule
@@ -218,9 +222,16 @@ if TYPE_CHECKING:
     from ._openapi import version_diff as version_diff
     from ._providers import provider as provider
     from ._registry import tui as tui
+    from .console import CommandError as CommandError
+    from .console import Exit as Exit
 else:
 
     def __getattr__(name: str):
+        if name in ("CommandError", "Exit", "console"):
+            from importlib import import_module
+
+            module = import_module(".console", __name__)
+            return module if name == "console" else getattr(module, name)
         if name == "provider":
             from ._providers import provider
 

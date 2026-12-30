@@ -214,3 +214,81 @@ Test streaming, disconnects and real network headers separately
 over loopback. Runner stream and directory changes are process-wide.
 Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
 also check a clean installation to catch entry-point packaging mistakes.
+
+## Adapt an existing Python function to the terminal
+
+An installed command can reuse a library function's signature. Keep CLI
+defaults and flag spellings on the registration. Direct Python callers
+still see the original defaults.
+
+```python
+from pathlib import Path
+import hug
+
+def check(project: Path = Path("."), strict: bool = True, quiet: bool = True) -> bool:
+    """Check for a project manifest."""
+    found = (project / "pyproject.toml").is_file()
+    if not quiet:
+        hug.console.echo("found" if found else "missing", err=True)
+    return found or not strict
+
+app = hug.Group(cli_help="Project maintenance")
+app.cli(
+    defaults={"quiet": False},
+    options={
+        "project": hug.Option("-p", aliases=["--project-dir"], path="directory", exists=True),
+        "strict": hug.Option(negative="--not-strict"),
+        "quiet": hug.Option("-q"),
+    },
+    result="status",
+)(check)
+main = app.main
+```
+
+`result="status"` turns a boolean into exit code 0 for true or 1 for
+false. Neither value is printed. Use `result="silent"` to discard a
+projected result such as a generated path. Choose one result policy or
+an output formatter. For an explicit exit, raise `hug.Exit(7)`.
+Raise `hug.CommandError("Choose a project")` for a public message on
+stderr and status 1. Other exceptions keep their normal privacy rules.
+
+Use either `options=` on a group command or `Annotated` on a parameter.
+Both accept the same `hug.Option` and `hug.Argument` objects. Aliases
+accept attached values, including `--project-dir=src`. A custom negative
+spelling appears in help and completions. The generated `--no-strict`
+also works. Conflicting aliases are usage errors.
+
+- `path="file"` and `path="directory"` check the kind of an existing
+  path. Add `exists=True` to require it. Missing output directories are
+  allowed by default. Applications still handle errors when opening files.
+- `format="json"` accepts one JSON object for a `dict` or
+  `dict[str, Any]` parameter, optionally nullable. Invalid input returns
+  status 2 before callbacks run. Validate application-specific keys in
+  your own code.
+
+### Streams and prompts
+
+For a command that already writes its own data, set
+`hug.Group(cli_stdout="inherit")`. This preserves Python stdout even when
+a command returns false. Pair it with a result policy to avoid appending a
+second representation. The default continues to redirect prints to stderr.
+The root group controls this choice for included commands.
+
+```python
+from hug import console
+
+action = console.prompt("Action", choices=("apply", "skip"), default="skip")
+if action == "apply" and console.confirm("Proceed?"):
+    console.echo("Applying", fg="green", err=True)
+```
+
+Prompts use stdin and default to stderr. Pass `err=False` to `prompt`
+to use the current stdout. EOF and global `--no-input` abort a requested
+prompt. Colors are omitted on pipes and when `NO_COLOR` is set.
+
+Use `hug.CliRunner(app, capture_fds=True)` to include output from Git
+and other subprocesses that inherit file descriptors 1 and 2. This
+temporarily redirects process-wide descriptors to files. Run these tests
+serially within a process and wait for children to finish. Input simulation
+still applies to Python stdin. Use a subprocess test for the installed
+entry point and a real terminal for interactive paging.
