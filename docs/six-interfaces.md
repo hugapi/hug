@@ -12,6 +12,19 @@ Launch only trusted files. Imports and resource hooks can have effects.
 | `hug tui app.py` | Terminal forms | `@hug.tui("edit")` |
 | `hug mcp app.py` | Local stdio tools | `@hug.mcp("edit")` |
 
+For offline Android use [the phone builder](../research/mobile-offline.md).
+For the shipping example the file command is `hug run app.py shipping 10`.
+The directory command is `hug run . app shipping 10`. HTTP uses POST
+`/shipping` or `/app/shipping` respectively. MCP exposes `shipping` or
+`app_shipping`. Use `--preview` to see the exact names before launch.
+The file and single-module directory trials returned 12.5 for 10, rejected
+bad input and returned 10.0 for 8 over HTTP, MCP stdio and Flutter web
+sessions. Native Linux and terminal keyboard trials returned 12.5.
+CLI, HTTP and TUI used core. Desktop and Flutter web used the matching
+app wheel. MCP execution used the optional SDK. The HTML server remains
+available through `hug web --html`. A platform build for an authored
+client still needs its design. Use `hug build app.py` for a source bundle.
+
 A path such as `@hug.ui("/edit")` keeps its HTTP GET and POST form,
 including its actor provider. A non-path name selects a desktop tool.
 `@hug.page("/")` remains the default component application in the three

@@ -490,7 +490,14 @@ class Project:
                     None,
                     project=(self.load(file), plan),
                 )
-        raise ValueError("Unknown command. List commands with hug run .")
+        matches = [
+            name
+            for surface, name in self.names
+            if surface == "run" and name.endswith(" " + words[0])
+        ]
+        root = self.options.root
+        hint = f" Try hug run {root} {matches[0]} ..." if len(matches) == 1 else ""
+        raise ValueError(f"Unknown command. List commands with hug run {root}.{hint}")
 
 
 def main():

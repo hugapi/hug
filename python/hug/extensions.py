@@ -356,11 +356,13 @@ def inventory(*, include_disabled=False):
 
 
 def _reserved_aliases():
+    from importlib.resources import files
+
     hug = sys.modules["hug"]
     return (
         set(vars(hug))
         | set(hug.__all__)
-        | {p.stem for p in Path(__file__).parent.iterdir()}
+        | {Path(p.name).stem for p in files(hug).iterdir()}
     )
 
 

@@ -1,7 +1,9 @@
-"""Build the self-contained workshop rehearsal APK from a trusted checkout."""
+"""Build offline Python APKs from a trusted checkout."""
 
 import argparse
+import hashlib
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -12,7 +14,6 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TARGET = "x86_64-linux-android"
-COMPILER = "x86_64-linux-android24-clang"
 
 
 EXAMPLES = {
@@ -24,13 +25,18 @@ EXAMPLES = {
 }
 
 
-def package(archive, prefix, example="journal"):
+def package(archive, prefix, example="journal", *, app=None):
     """Store uncompressed Python for bootstrap before the zlib extension loads."""
-    if example not in EXAMPLES:
-        raise ValueError("Choose a reviewed workshop example.")
-    source_path = ROOT / EXAMPLES[example][0]
-    if source_path.resolve(strict=True) != source_path:
-        raise ValueError("Refusing a linked workshop source.")
+    if app is None:
+        if example not in EXAMPLES:
+            raise ValueError("Choose a reviewed workshop example.")
+        source_path = ROOT / EXAMPLES[example][0]
+        if source_path.resolve(strict=True) != source_path:
+            raise ValueError("Refusing a linked workshop source.")
+        payload = source_path.read_bytes()
+        names = None if example == "journal" else ["record", "recent"]
+    else:
+        payload, names = app
     for parent, folder in (
         (prefix / "lib/python3.15", ""),
         (ROOT / "python/hug", "hug/"),
@@ -46,12 +52,16 @@ def package(archive, prefix, example="journal"):
             if source.is_symlink() or not source.resolve().is_relative_to(parent):
                 raise ValueError("Refusing a linked Python source.")
             archive.write(source, folder + relative.as_posix())
-    archive.write(source_path, "workshop.py")
+    archive.writestr("workshop.py", payload)
+    archive.writestr(
+        "mobile_selection.py", f"names = {names!r}\nreview = {app is not None}\n"
+    )
     archive.write(ROOT / "flutter/runtime.py", "renderer.py")
     archive.write(HERE / "mobile_entry.py", "mobile_entry.py")
 
 
-def compile_native(prefix, destination, target):
+def compile_native(prefix, destination, target, triple=TARGET):
+    compiler = triple + "24-clang"
     subprocess.run(
         [
             "cargo",
@@ -60,7 +70,7 @@ def compile_native(prefix, destination, target):
             "--offline",
             "--locked",
             "--target",
-            TARGET,
+            triple,
             "-p",
             "hug-python",
         ],
@@ -69,7 +79,7 @@ def compile_native(prefix, destination, target):
         env={
             **os.environ,
             "CARGO_TARGET_DIR": str(target),
-            "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER": COMPILER,
+            f"CARGO_TARGET_{triple.upper().replace('-', '_')}_LINKER": compiler,
             "PYO3_CROSS": "1",
             "PYO3_CROSS_PYTHON_VERSION": "3.15",
             "PYO3_CROSS_LIB_DIR": str(prefix / "lib"),
@@ -77,7 +87,7 @@ def compile_native(prefix, destination, target):
     )
     destination.mkdir(parents=True)
     shutil.copy(
-        target / TARGET / "release/lib_native.so", destination / "libpy_hug._native.so"
+        target / triple / "release/lib_native.so", destination / "libpy_hug._native.so"
     )
     lib = prefix / "lib"
     for dependency in (lib / "libpython3.15.so", *lib.glob("lib*_python.so")):
@@ -88,7 +98,7 @@ def compile_native(prefix, destination, target):
             shutil.copy(extension, destination / f"libpy_{name}.so")
     subprocess.run(
         [
-            COMPILER,
+            compiler,
             "-O2",
             "-shared",
             "-fPIC",
@@ -109,7 +119,20 @@ def compile_native(prefix, destination, target):
     )
 
 
-def build(output, prefix, target, example="journal"):
+def build(
+    output,
+    prefix,
+    target,
+    example="journal",
+    *,
+    app=None,
+    abi="x86_64",
+    package_id=None,
+    label=None,
+    number=1,
+):
+    arch, triple = ARCHES[abi]
+    package_id = package_id or EXAMPLES[example][1]
     flutter = ["flutter", "--no-version-check"]
     subprocess.run(
         [
@@ -124,6 +147,7 @@ def build(output, prefix, target, example="journal"):
             "--platforms=android",
             output,
         ],
+        cwd=output.parent,
         check=True,
     )
     for name in ("pubspec.yaml", "pubspec.lock"):
@@ -141,22 +165,20 @@ def build(output, prefix, target, example="journal"):
     source = manifest.read_text()
     if source.count("<application") != 1 or "android.permission.INTERNET" in source:
         raise ValueError("Check the generated Android permissions before building.")
-    if example == "workshop_records":
+    if label or example == "workshop_records":
         source = source.replace(
-            'android:label="workshop"', 'android:label="Workshop records"'
+            'android:label="workshop"', f'android:label="{label or "Workshop records"}"'
         )
     manifest.write_text(
         source.replace("<application", '<application android:allowBackup="false"')
     )
     with (output / "android/app/build.gradle.kts").open("a") as script:
-        script.write(
-            f'\nandroid.defaultConfig.applicationId = "{EXAMPLES[example][1]}"\n'
-        )
+        script.write(f'\nandroid.defaultConfig.applicationId = "{package_id}"\n')
         script.write("\nandroid.packaging.jniLibs.useLegacyPackaging = true\n")
     (main / "assets").mkdir(exist_ok=True)
     with ZipFile(main / "assets/runtime.zip", "x") as archive:
-        package(archive, prefix, example)
-    compile_native(prefix, main / "jniLibs/x86_64", target)
+        package(archive, prefix, example, app=app)
+    compile_native(prefix, main / "jniLibs" / abi, target, triple)
     subprocess.run(
         [*flutter, "pub", "get", "--offline", "--enforce-lockfile"],
         cwd=output,
@@ -169,13 +191,76 @@ def build(output, prefix, target, example="journal"):
             "apk",
             "--release",
             "--no-pub",
-            "--target-platform=android-x64",
+            f"--target-platform={arch}",
+            f"--build-number={number}",
             "--target=lib/mobile_offline.dart",
         ],
         cwd=output,
         check=True,
     )
     return output / "build/app/outputs/flutter-apk/app-release.apk"
+
+
+ARCHES = {
+    "x86_64": ("android-x64", TARGET),
+    "arm64-v8a": ("android-arm64", "aarch64-linux-android"),
+}
+
+
+def application(name, source, names, output, arch, number):
+    prefix = Path(os.environ.get("HUG_ANDROID_PYTHON", ""))
+    library = prefix / "lib/libpython3.15.so"
+    if not prefix.is_absolute() or not library.is_file():
+        raise ValueError(
+            "Set HUG_ANDROID_PYTHON to the unpacked Android CPython 3.15 prefix"
+        )
+    with library.open("rb") as stream:
+        header = stream.read(20)
+    abi = {62: "x86_64", 183: "arm64-v8a"}.get(int.from_bytes(header[18:20], "little"))
+    if header[:6] != b"\x7fELF\x02\x01" or not abi or arch and arch != ARCHES[abi][0]:
+        raise ValueError(
+            "Choose a matching 64-bit Android CPython prefix and --android-arch"
+        )
+    triple = ARCHES[abi][1]
+    tools = Path(os.environ.get("ANDROID_HOME", "")) / "build-tools/36.0.0"
+    if (
+        not tools.is_absolute()
+        or not (tools / "aapt").is_file()
+        or not (tools / "apksigner").is_file()
+    ):
+        raise ValueError(
+            "Set ANDROID_HOME and install build-tools;36.0.0 and platforms;android-36"
+        )
+    for program, advice in (
+        ("flutter", "Install Flutter and cache the Android artifacts"),
+        ("java", "Install JDK 21"),
+        ("cargo", f"Install Rust and run rustup target add {triple}"),
+        (triple + "24-clang", "Add the Android NDK LLVM bin directory to PATH"),
+    ):
+        if not shutil.which(program):
+            raise ValueError(f"Missing {program}. {advice}")
+    identity = hashlib.sha256(source + b"\0" + ",".join(names).encode()).hexdigest()[
+        :20
+    ]
+    package_id = "org.hugapi.local.app" + identity
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/mobile")).resolve()
+    print(f"Building {package_id} ({abi}): {', '.join(names)}", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        apk = build(
+            Path(tmp) / "runner",
+            prefix,
+            target,
+            app=(source, names),
+            abi=abi,
+            package_id=package_id,
+            label=name.replace("_", " ").title(),
+            number=number,
+        )
+        check = runpy.run_path(str(HERE / "check.py"))["check_android"]
+        check(apk, tools, abi=abi, package_id=package_id, app=(source, names))
+        output.mkdir()
+        shutil.copyfile(apk, output / f"{name}.apk")
+    print(output / f"{name}.apk")
 
 
 if __name__ == "__main__":

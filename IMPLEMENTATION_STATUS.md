@@ -1,5 +1,11 @@
 # Implementation status
 
+**Offline Python apps.** [Android setup and device results](research/mobile-offline.md)
+cover ordinary files, selected tools, validation, exception recovery and
+cold launch on AOSP 35 x86-64. [Selection tests](tests/test_mobile_build.py)
+use the installed UI reader. The Python resource and embedded bridge have
+Linux host coverage. No physical device, ARM or iOS binary was verified.
+
 **Release qualification.** The [mixed project regression](tests/test_project_discovery.py) checks raw text, stub precedence, async calls, invalid input and recovery through an installed MCP client. The [proposal inventory](tools/hope/inventory.json) pins the reunited corpus. Older results below describe their own revisions.
 
 **Native HTTP contracts.** [Regression tests](tests/test_native_http.py) cover

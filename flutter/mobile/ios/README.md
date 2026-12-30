@@ -22,6 +22,21 @@ library, database, native code, signing key or host site-packages in it.
 Staging refuses to overwrite an existing archive. Regenerate the resource
 when the source changes. Include it at build time only.
 
+## Ordinary functions
+
+With the matching core wheel installed, use the Android selector and
+the same Python-only archive format. Choose a fresh archive path.
+
+```sh
+python -IB flutter/mobile/ios/stage.py "$out/forms.zip" --target app.py:shipping
+python3.15 -IB flutter/mobile/ios/check_host.py "$wheel" --forms
+```
+
+The second command builds a separate synthetic resource. The Linux host
+checked the selected form, denial of an unselected call, invalid input
+and recovery. No Apple binary is produced. The existing authored iOS
+surface build remains separate.
+
 ## Verified locally
 
 On 26 December 2026, [check_host.py](check_host.py) passed with CPython

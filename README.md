@@ -45,6 +45,10 @@ hug serve calculate_shipping
 hug mcp calculate_shipping --preview
 ```
 
+To take this function offline on Android, follow the [phone setup](research/mobile-offline.md)
+once, then run `hug build file.py --platform android`. The development APK
+includes Python, the whole file and an inferred form.
+
 Expect **12.5** for a domestic shipment and **45.0** for an international one.
 In the form, enter **10**, select **International** and submit.
 Try a nonnumeric weight, correct it and submit again. The [first steps](docs/1.-first-steps.md)

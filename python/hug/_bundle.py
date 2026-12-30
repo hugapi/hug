@@ -148,6 +148,21 @@ def _build(args):
             or (args.service is None and (args.runtime or args.wheel))
         ):
             raise ValueError("Keep source bundle options separate from --platform")
+        if args.platform in ("android", "ios") and not (
+            Path(args.target).is_dir() and (Path(args.target) / "surface.json").exists()
+        ):
+            from . import _mobile
+
+            return _mobile.build(args)
+        if (
+            not Path(args.target).is_dir()
+            and Path(args.target.partition(":")[0]).suffix == ".py"
+        ):
+            command = "web" if args.platform == "web" else "ui"
+            raise ValueError(
+                f"Run Python with hug {command} {args.target}. For a source bundle use "
+                f"hug build {args.target}. This platform builder needs a surface.json directory"
+            )
         widgets = _bindings(
             args.trusted_widget, ".js" if args.platform == "web" else ".dart"
         )
@@ -161,7 +176,7 @@ def _build(args):
             args.platform,
             args.output,
             args.build_number,
-            args.android_arch,
+            args.android_arch or "android-arm64",
             trusted_widgets=widgets,
             trusted_actions=args.trusted_action,
             trusted_feeds=args.trusted_feed,
@@ -445,7 +460,7 @@ def _build_options(commands):
     build.add_argument(
         "--platform",
         choices=("web", "linux", "windows", "macos", "android", "ios"),
-        help="build a public surface.json project directory",
+        help="build a surface.json directory or an offline Android Python file",
     )
     build.add_argument(
         "--service",
@@ -494,7 +509,7 @@ def _build_options(commands):
     build.add_argument(
         "--android-arch",
         choices=("android-x64", "android-arm64"),
-        default="android-arm64",
+        help="offline Python defaults to the configured ABI, surface apps to arm64",
     )
     build.set_defaults(action=_build)
 

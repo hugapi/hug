@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = runpy.run_path(str(Path(__file__).with_name("build_offline.py")))["EXAMPLES"]
 
 
-def check_archive(apk, example="journal"):
+def check_archive(apk, example="journal", *, abi="x86_64", app=None):
     with ZipFile(apk) as package:
         for name in (
             "libapp.so",
@@ -28,14 +28,22 @@ def check_archive(apk, example="journal"):
             "libsqlite3_python.so",
             "libpy__sqlite3.so",
         ):
-            header = package.read(f"lib/x86_64/{name}")[:20]
-            if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b">\0":
-                raise ValueError(f"Expected Android x86-64 library {name}.")
+            header = package.read(f"lib/{abi}/{name}")[:20]
+            if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != (
+                b">\0" if abi == "x86_64" else b"\xb7\0"
+            ):
+                raise ValueError(f"Expected Android {abi} library {name}.")
         with ZipFile(BytesIO(package.read("assets/runtime.zip"))) as code:
             if len(set(code.namelist())) != len(code.namelist()):
                 raise ValueError("Duplicate embedded source name.")
+            source = app[0] if app else (ROOT / EXAMPLES[example][0]).read_bytes()
+            if code.read("workshop.py") != source:
+                raise ValueError("Packaged Python differs from the selected source.")
+            if app and code.read("mobile_selection.py") != (
+                f"names = {app[1]!r}\nreview = True\n".encode()
+            ):
+                raise ValueError("Packaged form selection changed.")
             for name, path in (
-                ("workshop.py", EXAMPLES[example][0]),
                 ("renderer.py", "flutter/runtime.py"),
                 ("mobile_entry.py", "flutter/mobile/mobile_entry.py"),
             ):
@@ -44,8 +52,8 @@ def check_archive(apk, example="journal"):
             for name in ("hug/__init__.py", "hug/_worker.py", "encodings/__init__.py"):
                 code.getinfo(name)
             expected = {
-                f"hug/{source.name}": source
-                for source in (ROOT / "python/hug").glob("*.py")
+                f"hug/{source.relative_to(ROOT / 'python/hug').as_posix()}": source
+                for source in (ROOT / "python/hug").rglob("*.py")
                 if "desktop" not in source.stem and "fixture" not in source.stem
             }
             actual = {name for name in code.namelist() if name.startswith("hug/")}
@@ -58,22 +66,24 @@ def check_archive(apk, example="journal"):
                 raise ValueError("Only Python source belongs in the app archive.")
 
 
-def check_android(apk, tools, example="journal"):
+def check_android(
+    apk, tools, example="journal", *, abi="x86_64", package_id=None, app=None
+):
     subprocess.run([tools / "apksigner", "verify", apk], check=True)
     metadata = subprocess.check_output(
         [tools / "aapt", "dump", "badging", apk], text=True
     )
-    if "native-code: 'x86_64'" not in metadata:
-        raise ValueError("Expected one Android x86_64 build.")
-    package_id = EXAMPLES[example][1]
+    if f"native-code: '{abi}'" not in metadata.splitlines():
+        raise ValueError("Expected one matching Android ABI.")
+    package_id = package_id or EXAMPLES[example][1]
     for line in metadata.splitlines():
         if line.startswith("uses-permission") and line != (
             f"uses-permission: name='{package_id}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
         ):
             raise ValueError(f"Unexpected permission in offline APK: {line}")
     if not metadata.startswith(f"package: name='{package_id}' "):
-        raise ValueError("Unexpected workshop application ID.")
-    check_archive(apk, example)
+        raise ValueError("Unexpected Android application ID.")
+    check_archive(apk, example, abi=abi, app=app)
 
 
 def check_ios(project):

@@ -1,4 +1,101 @@
-# Workshop on Android without a server
+# Build an offline phone app from Python
+
+Save a self-contained file as `app.py`.
+
+```python
+def shipping(weight: float):
+    return weight * 1.25
+```
+
+After the one-time Android setup below, run this in the project.
+
+```sh
+hug build app.py --platform android
+```
+
+Install the printed `app-android/app.apk` on a disposable development
+emulator matching your Python ABI. Open **App**, enter **10** in **Weight**
+and press **Shipping**. Expect **12.5**. The number field accepts fractional
+weights. The function supplies no range or step, so Hug does not invent a
+slider or a second implementation of the calculation.
+
+Use `hug build . --platform android` for a directory with one discovered
+Python module. Name the file when there are several. A file with multiple
+eligible tools gets multiple forms. Use `hug build app.py:shipping --platform
+android --output trial` to expose just one. Choose a fresh output directory
+on each build. Select a directory containing `surface.json` to keep the
+[custom Flutter client](../docs/unique-apps.md) and its explicit grants.
+Select the Python file directly to build its inferred forms instead.
+
+## One-time setup on Linux
+
+Use a clean trusted checkout of the same revision as the core wheel. Set
+`HUG_MOBILE_SDK` to its absolute path. The builder runs framework code from
+this directory. Never set it to an untrusted app. You need Flutter, JDK 21,
+the Android SDK, NDK and Rust as listed [below](#rebuild-in-a-disposable-linux-environment).
+Use a disposable Android user home for debug signing. Unpack the official
+Android CPython 3.15 distribution for your ABI. With `ANDROID_HOME`, `JAVA_HOME`
+and `prefix` set, run from the framework root in a fresh environment.
+
+```sh
+export HUG_MOBILE_SDK="$PWD"
+export HUG_ANDROID_PYTHON="$prefix"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+rustup target add x86_64-linux-android
+cargo fetch --locked
+flutter precache --android
+(cd flutter && flutter pub get --enforce-lockfile)
+python -m pip install .
+```
+
+The builder reads the architecture from `lib/libpython3.15.so`. For an
+experimental arm64 build, use an arm64 Python prefix and the
+`aarch64-linux-android` Rust target. An explicit `--android-arch android-x64`
+or `--android-arch android-arm64` must agree. Only x86-64 has device evidence.
+Gradle may download dependencies on the build host. Running the APK needs
+no network, desktop wheel, development server, ADB mapping or Dart edits.
+
+## What ships and what runs
+
+The builder inspects a snapshot with the installed UI reader. It never
+imports the app. It packages **the entire file**, even when only one
+function is selected. Review it for secrets, private data and import-time
+effects. The APK imports it on launch inside embedded CPython. The runtime
+rechecks the selected definitions against the original source and uses the
+same binding, validation and result projection as the Flutter desktop app.
+Selection grants no actor or permission. Never rely on hiding a field to
+authorize a write. A failed handler is not replayed.
+
+Start with ordinary typed functions, literal defaults and supported standard
+library imports. Sibling imports, third-party packages, stubs, saved layouts,
+pages and registered UI tools are outside this path. Host standard library
+membership cannot guarantee Android availability. Dynamic imports, file
+access and platform-specific operations can still fail at runtime. No host
+virtual environment, companion file, site-packages or project directory is
+copied. The APK contains readable source and uses a development signature.
+Its application ID changes with the source or selected names. Rebuilding
+changed code creates a separate app with separate data. Drafts and results
+are session state. No automatic save, upgrade or store signing is implied.
+
+For iOS, [stage the same Python resource](../flutter/mobile/ios/README.md).
+The embedded C bridge runs in a Linux test harness. Offline iOS packaging,
+signing and device testing require additional Apple runner work on macOS.
+
+## Installed trials on 30 December 2026
+
+At 938e8843 the Android command failed with “Choose a regular document”.
+The separate workshop builder accepted two examples. With the new path,
+AOSP 35 x86-64 in a loopback-only namespace, USB hidden, airplane mode on,
+and no reverse mappings showed a required-field error, then 12.5 for 10
+and 4.0 for 3.2. After force-stop and cold launch, 8 produced 10.0.
+A second directory built two forms with integer, text and boolean controls.
+Its Python function returned `f"{sys.platform} | {math.comb(items, chosen)} ways"`.
+A raised exception at 1 and 2 kept the draft without disclosing the exception.
+Correcting the first field to 7 produced `android | 21 ways`. The host CLI
+reported `linux | 21 ways`. The APK checker verified the signature, ABI,
+permissions and embedded Python bytes. No physical phone was used.
+
+## Workshop rehearsal
 
 The [workshop journal](../examples/workshop/journal/file.py) runs inside a
 private development APK. Flutter displays the same forms and history as the
@@ -6,7 +103,7 @@ desktop app. Python, the Rust extension and SQLite all run on the emulator.
 The APK requests no Internet permission. It has no session picker, ADB
 reverse mapping, cloud service, sync or browser fallback.
 
-The builder offers two reviewed examples for **Android x86-64**. It does not
+The separate rehearsal script offers two reviewed examples for **Android x86-64**. It does not
 package arbitrary projects. It does not require editing the Python example,
 installing studio or adding Dart or platform files to the example directory.
 No physical phone or ARM build has been tested.

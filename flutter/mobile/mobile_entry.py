@@ -31,17 +31,28 @@ def build():
 
     import renderer
     import workshop
+    from mobile_selection import names, review
 
     from hug import _worker
     from hug._async import AsyncBridge
-    from hug._registry import bindings
 
     _worker._handshake("3.0.0-alpha.2+protocol.28")
     session = renderer.Session()
-    # The builder selects one reviewed file. The journal has a root page.
-    # The records example has exactly two public operations, in this order.
-    names = None if bindings(workshop) else ("record", "recent")
-    renderer.prepare(session, workshop, Path("workshop.py"), names, AsyncBridge(), ())
+    path = Path(workshop.__file__)
+    presentation = {}
+    if review:
+        import ast
+
+        from hug.rendering import scan, select_surface
+
+        tree = ast.parse(workshop.__loader__.get_source(workshop.__name__))
+        plan = select_surface(scan(path, tree=tree), "ui")
+        if plan.mode != "inferred":
+            raise ValueError("Expected ordinary functions.")
+        presentation["surface_plan"] = plan.narrow(names)
+    renderer.prepare(
+        session, workshop, Path("workshop.py"), names, AsyncBridge(), (), presentation
+    )
 
     def respond(body):
         if len(body) > 65536:

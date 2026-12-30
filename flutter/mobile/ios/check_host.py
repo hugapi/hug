@@ -37,7 +37,12 @@ def compile_host(wheel, root):
         )
     native = root / "_native.so"
     with ZipFile(wheel) as archive:
-        native.write_bytes(archive.read("hug/_native.abi3.so"))
+        (extension,) = [
+            n
+            for n in archive.namelist()
+            if n.startswith("hug/_native.abi3") and n.endswith(".so")
+        ]
+        native.write_bytes(archive.read(extension))
     config = f"python{sys.version_info.major}.{sys.version_info.minor}-config"
     flags = subprocess.check_output(
         [config, "--includes", "--embed", "--ldflags"], text=True
@@ -77,7 +82,7 @@ def compile_host(wheel, root):
     return binary
 
 
-def exercise(binary, archive, data):
+def exercise(binary, archive, data, *, ordinary=False):
     def run(*messages):
         body = b"".join(
             (message if isinstance(message, bytes) else json.dumps(message).encode())
@@ -103,6 +108,18 @@ def exercise(binary, archive, data):
 
     def submit(action, **values):
         return {"action": "submit", "id": action, "values": values}
+
+    if ordinary:
+        opened, denied, bad, result = run(
+            {"action": "open"},
+            submit("other", weight="10"),
+            submit("shipping", weight="bad"),
+            submit("shipping", weight="10"),
+        )
+        assert opened["root"]["id"] == "shipping"
+        assert "error" in denied and "weight" in bad["errors"]
+        assert result == {"result": "12.5"}
+        return
 
     read = {"action": "read", "id": "recent"}
     invalid, too_big, page, initial = run(b"{", b"x" * 65537, {"action": "open"}, read)
@@ -140,7 +157,7 @@ def exercise(binary, archive, data):
     )
 
 
-def check(wheel):
+def check(wheel, *, ordinary=False):
     with tempfile.TemporaryDirectory(prefix="hug ios ") as tmp:
         root = Path(tmp)
         binary = compile_host(wheel, root)
@@ -152,12 +169,30 @@ def check(wheel):
         (data / "workshop.py").write_text("raise RuntimeError('local code loaded')")
         exercise(binary, archive, data)
         assert (data / "workshop.sqlite3").is_file()
+        if ordinary:
+            source = root / "app.py"
+            source.write_text(
+                "def shipping(weight: float): return weight * 1.25\n"
+                "def other(weight: float): return weight * 2\n"
+            )
+            archive = root / "forms.zip"
+            runpy.run_path(str(HERE / "stage.py"))["stage"](
+                archive, f"{source}:shipping"
+            )
+            exercise(binary, archive, data, ordinary=True)
+            print("Selected form, denial, invalid input and recovery passed.")
         print("Apple header syntax and Linux embedded Python workshop checks passed.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path, help="Trusted matching Linux core wheel")
+    parser.add_argument(
+        "--forms",
+        action="store_true",
+        help="Also test file selection with the matching installed wheel",
+    )
     if not __debug__:
         parser.error("Run with assertions enabled.")
-    check(parser.parse_args().wheel)
+    args = parser.parse_args()
+    check(args.wheel, ordinary=args.forms)

@@ -905,14 +905,21 @@ def _application(
                     from ._commands import main as run_group
 
                     return run_group(target, [*switches, *name.split(" "), *args])
+                choices = [e.name if e else fn.__name__ for fn, e in selected]
                 selected = [
                     (fn, e)
                     for fn, e in selected
                     if (e.name if e else fn.__name__) == name
                 ]
                 if not selected:
+                    command = f"hug run {Path(filename).name}"
+                    hint = (
+                        f" Put the command before its arguments, e.g. {command} {choices[0]} ..."
+                        if len(choices) == 1
+                        else ""
+                    )
                     raise ValueError(
-                        f"No matching registration for {name}. List commands with hug run {Path(filename).name}."
+                        f"No matching registration for {name}. List commands with {command}.{hint}"
                     )
             if action == "command":
                 from ._commands import _run, has_command_metadata

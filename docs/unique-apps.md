@@ -1,5 +1,8 @@
 # No Two Hug Apps Look Alike
 
+For a Python function without a custom design, see [offline Android builds](../research/mobile-offline.md).
+The historical matrix below concerns authored clients.
+
 Acceptance ledger for the managed-effects baseline e6624a64 and proposals
 9cf5db6. Reconciled through managed effects 7e31f7ce. Local Interaction and Renderer Extensions remain HOPE-9999 drafts.
 Use disposable profiles, fictional fixtures and isolated displays. Never
