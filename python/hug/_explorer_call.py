@@ -199,6 +199,61 @@ def _loaded_type(cls, module, name):
     return type(loaded) is types.ModuleType and vars(loaded).get(name) is cls
 
 
+def _pint_type(cls, name):
+    # A registry creates its own Quantity and Unit classes. Require the
+    # registry's actual declaration, never an arbitrary user subclass.
+    module = sys.modules.get("pint.registry")
+    if type(module) is not types.ModuleType:
+        return False
+    base = vars(module).get(name)
+    if cls is base:
+        return True
+    if base is None or type(cls) is not type(base):
+        return False
+    namespace = type.__dict__["__dict__"].__get__(cls)
+    registry = namespace.get("_REGISTRY")
+    return (
+        _loaded_type(type(registry), "pint.registry", "UnitRegistry")
+        and vars(registry).get(name) is cls
+        and any(c is base for c in type.__dict__["__mro__"].__get__(cls))
+    )
+
+
+def _scalar_quantity(value):
+    # Parsing a quantity string creates a registry-specific class. Project
+    # only a numeric magnitude and one literal unit, without invoking a
+    # registry formatter or stringifying arbitrary user objects.
+    try:
+        magnitude = _stored(value, "_magnitude")
+        units = _stored(value, "_units")
+        if not _loaded_type(type(units), "pint.util", "UnitsContainer"):
+            return None
+        powers = _stored(units, "_d")
+    except AttributeError:
+        return None
+    if (
+        not _loaded_type(type(powers), "pint.util", "udict")
+        or dict.__len__(powers) != 1
+    ):
+        return None
+    unit, power = next(iter(dict.items(powers)))
+    if (
+        type(unit) is str
+        and len(unit) <= 128
+        and unit.isidentifier()
+        and type(power) is int
+        and power == 1
+        and (
+            type(magnitude) is int
+            and magnitude.bit_length() <= 2048
+            or type(magnitude) is float
+            and math.isfinite(magnitude)
+        )
+    ):
+        return f"{magnitude} {unit}"
+    return None
+
+
 # Keep scalar text formats used by existing callers. Match exact identities
 # already in memory, never import providers or opt in arbitrary subclasses.
 _TEXT_TYPES = (
@@ -409,6 +464,10 @@ def _present(value):
             return clip(str(obj))
         if cls is complex or any(_loaded_type(cls, *pair) for pair in _TEXT_TYPES):
             return clip(str(obj))
+        if _pint_type(cls, "Quantity"):
+            text = _scalar_quantity(obj)
+            if text is not None:
+                return clip(text)
         if __name__ == "__main__":
             # The isolated stdlib worker permits only reviewed operations.
             return clip(re.sub(r" at 0x[0-9a-fA-F]+>", ">", str(obj)))

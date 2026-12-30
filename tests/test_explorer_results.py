@@ -3,6 +3,7 @@
 import array
 import datetime
 import decimal
+import importlib.util
 import json
 import unittest
 from collections import namedtuple
@@ -13,6 +14,37 @@ from hug._explorer_call import _present
 
 
 class ResultTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("pint"), "needs pint")
+    def test_registry_quantity_only_projects_a_simple_numeric_unit(self):
+        import pint
+
+        quantity = pint.UnitRegistry().Quantity
+
+        class Private(quantity):
+            def __str__(self):
+                raise AssertionError("must not format subclasses")
+
+        class Hidden:
+            def __format__(self, spec):
+                raise AssertionError("must not format arbitrary magnitudes")
+
+        hidden = quantity("2 meter")
+        hidden._magnitude = Hidden()
+        for value in (
+            Private(2, "meter"),
+            hidden,
+            quantity("2 meter/second"),
+            quantity([1, 2], "meter"),
+        ):
+            reply = _present(value)
+            self.assertTrue(reply["truncated"])
+            self.assertNotIn("meter", reply["display"])
+        for value in (quantity("2 meter"), pint.Quantity(2, "meter")):
+            self.assertEqual(
+                _present(value),
+                {"result": "2 meter", "display": "2 meter", "truncated": False},
+            )
+
     def test_scalar_text_and_reply_contract(self):
         for value, text in [
             (None, "None"),
