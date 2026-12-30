@@ -248,16 +248,22 @@ Here `changed` exits 1 without printing its return value. The same function
 registered as `query` prints `false` and exits 0. The `count` command prints
 `3` and exits 0. Direct calls and HTTP responses are unaffected.
 
-Use `app.cli(ready)` for one plain function or pass several in declaration
-order. A failure leaves the whole batch unregistered. Use `app.include`
-to copy existing `@hug.cli` declarations, including their options and
-providers. Declare any command-specific settings on the decorator or use
-the external form `app.cli(...)(function)`.
+Use `app.cli(ready)` for one function or pass several in declaration order.
+A failure leaves the whole batch unregistered. Both `app.cli(function)` and
+`app.cli(...)(function)` now retain a function's existing `@hug.cli`
+declaration. Earlier experimental builds could discard its provider,
+name and defaults. Use `app.include(function)` to require a declaration.
+Multiple matching declarations are ambiguous. Use separate functions.
+
+Requirements from the group and the command both apply. A CLI requirement
+receives no HTTP request. Use a CLI provider for command identity.
+Additional providers may supply other parameters. Replacing a declared
+provider is rejected. Group `provide=` remains HTTP-only.
 
 The following rules apply to both registration styles.
 
-- A command's explicit `result=` or `output=` wins. Setting both on the same
-  command is an error.
+- An external registration's `result=` or `output=` takes precedence over
+  the function's `@hug.cli` setting. Setting both together is an error.
 - The nearest enclosing group with a `cli_result` setting supplies the default.
   An included child keeps its own setting. An unset child inherits separately
   for each parent. The fallback is `"data"`.
@@ -268,6 +274,35 @@ The following rules apply to both registration styles.
 Run `hug inspect app.py --commands --json` to see each effective `result`.
 The `result_source` field identifies the group variable, an explicit
 `command` or `output` setting, or the framework `default`.
+
+## Reuse a CLI default
+
+```python
+from typing import Annotated
+import hug
+
+Quiet = Annotated[bool, hug.Option("-q", default=False)]
+
+@hug.cli()
+def check(quiet: Quiet = True) -> bool:
+    """Return the selected setting."""
+    return quiet
+```
+
+Here `check()` returns true. The command receives false unless the user
+passes `--quiet`. Defaults apply per parameter in this order, highest first.
+
+1. External registration `defaults=`
+2. Function decorator `defaults=`
+3. `Option(default=...)` with a scalar or explicit `None`
+4. Python parameter default
+
+Inspection reports `default_source` as `command`, `option` or `python`.
+The first two registration layers both appear as `command`. Text and path
+defaults stay hidden. A statically known incompatible status return such
+as `-> int` produces `HUG-CLI-001` in disk checks. Trusted planning checks
+resolved return hints before the handler runs. For unannotated commands,
+Hug checks the actual value after execution.
 
 ## Declare commands beside their functions
 
@@ -314,13 +349,15 @@ command fails the entire inclusion. Use separate calls for child groups.
 
 Run `hug inspect app.py --commands --json` from the project directory for
 a source-only report. It reads a single root, local child groups, explicit
-function names, direct local imports, scalar inputs, and literal `Annotated` metadata
-in the function module or a directly imported alias. It reports CLI defaults
+function names, explicit local imports, scalar inputs and literal `Annotated`
+metadata. It follows named re-exports through local `__init__.py` files
+for up to 16 modules per name. Cycles, wildcard bindings, rebinding
+and ambiguous module/package pairs are rejected. It reports CLI defaults
 and hides text and path values. Disk-based `hug check` can resolve these
 includes within the entry module's directory. Isolated editor checks stay
 conservative. The report describes visible declarations, not the effects of
-Python execution. Dynamic registration, reused child graphs, re-export
-chains and custom decorators that change signatures require live checks.
+Python execution. Dynamic registration, reused child graphs, provider factories
+and custom decorators that change signatures require live checks.
 For third-party functions, keep registration-specific options on the group.
 
 ## Adapt an existing Python function to the terminal

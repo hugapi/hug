@@ -1,5 +1,19 @@
 # Implementation status
 
+**Command policy preservation.** [Registration and defaults](docs/first-class.md#set-a-default-result-policy-for-a-cli)
+now cover an existing command selected by name, in a batch or through
+a decorator factory. Group requirements apply to CLI commands. Conflicting
+providers and ambiguous declarations fail registration. CLI options can
+supply a default distinct from Python and HTTP. Disk checks and inspection
+share the same source contract for literal command settings and bounded
+local re-exports. The [installed parity test](tests/test_static_cli.py)
+compares that contract with live behavior, including overrides. Unknown
+runtime types still need a live check. The workspace passed 770 Rust tests,
+the CPython 3.12 wheel passed 167 focused tests including HTTP coverage,
+and the offline wheel check passed. Cruft passed 218 tests with one existing
+warning. All five help screens, direct signatures and 48 command parameters
+matched the previous pass apart from added default provenance.
+
 **Group result defaults.** The [CLI guide](docs/first-class.md#set-a-default-result-policy-for-a-cli)
 covers plain function batches, explicit command overrides and inheritance
 through included groups. A group copies the policy onto CLI registrations

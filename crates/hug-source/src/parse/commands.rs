@@ -3,7 +3,7 @@
 use super::{bindings::Names, surfaces};
 use crate::source;
 use ruff_python_ast::{Expr, ExprCall, Stmt, StmtFunctionDef};
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -86,9 +86,7 @@ impl Reader<'_> {
                 if alias.asname.as_ref().unwrap_or(&alias.name) != key {
                     continue;
                 }
-                let Some(module) = &import.module else {
-                    continue;
-                };
+                let module = import.module.as_deref();
                 if found.is_some() {
                     return Err(format!("Ambiguous import {key}."));
                 }
@@ -100,11 +98,43 @@ impl Reader<'_> {
                         .ok_or("Invalid relative import.")?
                         .to_owned()
                 };
-                base.extend(module.split('.'));
-                found = Some((base.with_extension("py"), alias.name.to_string()));
+                if let Some(module) = module {
+                    base.extend(module.split('.'));
+                }
+                if !base.starts_with(self.root) {
+                    return Err("Import escapes command root.".into());
+                }
+                let file = base.with_extension("py");
+                let package = base.join("__init__.py");
+                let target = match (module.is_some() && file.is_file(), package.is_file()) {
+                    (true, false) => file,
+                    (false, true) => package,
+                    (true, true) => return Err(format!("Ambiguous package {key}.")),
+                    _ => return Err(format!("Cannot resolve local import {key}.")),
+                };
+                found = Some((target, alias.name.to_string()));
             }
         }
         Ok(found)
+    }
+
+    fn resolve(&mut self, path: &Path, key: &str) -> Result<(PathBuf, String)> {
+        let mut seen = BTreeSet::new();
+        let mut current = (path.to_owned(), key.to_owned());
+        for _ in 0..16 {
+            let (file, symbol) = &current;
+            self.load(file)?;
+            if !seen.insert(current.clone())
+                || !Names::module_bindings(&self.files[file]).unique(symbol)
+            {
+                return Err(format!("Cyclic or ambiguous local binding {symbol}."));
+            }
+            let Some(next) = self.imported(file, symbol)? else {
+                return Ok(current);
+            };
+            current = next;
+        }
+        Err("Limit command re-exports to 16 local modules.".into())
     }
 
     fn field(&mut self, path: &Path, annotation: &Expr) -> Result<Value> {
@@ -112,16 +142,7 @@ impl Reader<'_> {
             if matches!(key, "str" | "bool" | "float" | "int" | "Path") {
                 return Ok(json!({"type":key,"nullable":false}));
             }
-            if !Names::module_bindings(&self.files[path]).unique(key) {
-                return Err(format!("Ambiguous annotation {key}."));
-            }
-            let (file, original) = self
-                .imported(path, key)?
-                .unwrap_or_else(|| (path.to_owned(), key.to_string()));
-            self.load(&file)?;
-            if !Names::module_bindings(&self.files[&file]).unique(&original) {
-                return Err(format!("Ambiguous annotation {key}."));
-            }
+            let (file, original) = self.resolve(path, key)?;
             let mut definitions = self.files[&file].iter().filter_map(|s| match s {
                 Stmt::Assign(a)
                     if a.targets.len() == 1 && name(&a.targets[0]) == Some(original.as_str()) =>
@@ -147,23 +168,31 @@ impl Reader<'_> {
         function: &StmtFunctionDef,
         selection: Selection,
     ) -> Result<Value> {
-        let cli = match &selection.registration {
-            Registration::Include => {
-                let mut declarations = function
-                    .decorator_list
-                    .iter()
-                    .filter_map(|d| d.expression.as_call_expr())
-                    .filter(|c| member(c, "cli") == Some("hug"));
-                let first = declarations.next();
-                if first.is_none() || declarations.next().is_some() {
-                    return Err(format!("Expected one @hug.cli on {}.", function.name));
-                }
-                first
-            }
-            Registration::Plain => None,
+        let mut declarations = function
+            .decorator_list
+            .iter()
+            .filter_map(|d| d.expression.as_call_expr())
+            .filter(|c| member(c, "cli") == Some("hug"));
+        let original = declarations.next();
+        if declarations.next().is_some()
+            || (original.is_some()
+                && surfaces::hug_import(&self.files[path], &mut None, false).is_none())
+            || (original.is_none() && matches!(selection.registration, Registration::Include))
+        {
+            return Err(format!("Expected one @hug.cli on {}.", function.name));
+        }
+        let registration = match &selection.registration {
             Registration::Explicit(call) => Some(call.as_ref()),
+            _ => None,
         };
-        if let Some(cli) = cli {
+        let mut command = function.name.as_str();
+        let mut defaults = BTreeMap::new();
+        let (mut result, mut source) = selection
+            .policy
+            .as_ref()
+            .map(|(value, owner)| (value.as_str(), owner.as_str()))
+            .unwrap_or(("data", "default"));
+        for cli in [original, registration].into_iter().flatten() {
             if cli.arguments.args.len() > 1
                 || cli.arguments.keywords.iter().any(|k| {
                     !matches!(
@@ -176,30 +205,30 @@ impl Reader<'_> {
                     "Inspect literal name, defaults, output and result policies only.".into(),
                 );
             }
-        }
-        let command = cli
-            .and_then(|c| c.arguments.find_argument_value("name", 0))
-            .map(text)
-            .transpose()?
-            .unwrap_or(function.name.as_str());
-        let keyword = |key| cli.and_then(|c| c.arguments.find_keyword(key));
-        let explicit = keyword("result").map(|k| policy(&k.value)).transpose()?;
-        let output = keyword("output").map(|k| text(&k.value)).transpose()?;
-        let (result, source) = match (explicit, output, selection.policy.as_ref()) {
-            (Some(value), None, _) => (value, "command"),
-            (None, Some("json"), _) => ("data", "output"),
-            (None, None, Some((value, owner))) => (value.as_str(), owner.as_str()),
-            (None, None, None) => ("data", "default"),
-            _ => return Err("Choose one literal result policy or JSON output.".into()),
-        };
-        let mut defaults = BTreeMap::new();
-        if let Some(arg) = keyword("defaults") {
-            let Expr::Dict(dict) = &arg.value else {
-                return Err("Use literal CLI defaults.".into());
-            };
-            for pair in &dict.items {
-                let key = text(pair.key.as_ref().ok_or("Expected a literal default key.")?)?;
-                defaults.insert(key, default_value(&pair.value));
+            if let Some(n) = cli.arguments.find_argument_value("name", 0) {
+                command = text(n)?;
+            }
+            let keyword = |key| cli.arguments.find_keyword(key);
+            match (keyword("result"), keyword("output")) {
+                (Some(k), None) => {
+                    result = policy(&k.value)?;
+                    source = "command";
+                }
+                (None, Some(k)) if text(&k.value)? == "json" => {
+                    result = "data";
+                    source = "output";
+                }
+                (None, None) => {}
+                _ => return Err("Choose one literal result policy or JSON output.".into()),
+            }
+            if let Some(arg) = keyword("defaults") {
+                let Expr::Dict(dict) = &arg.value else {
+                    return Err("Use literal CLI defaults.".into());
+                };
+                for pair in &dict.items {
+                    let key = text(pair.key.as_ref().ok_or("Expected a literal default key.")?)?;
+                    defaults.insert(key, default_value(&pair.value));
+                }
             }
         }
         if function.parameters.vararg.is_some() || function.parameters.kwarg.is_some() {
@@ -219,11 +248,14 @@ impl Reader<'_> {
                     .ok_or("Annotate each command parameter.")?,
             )?;
             field["name"] = json!(key);
-            let default = defaults
-                .remove(key)
-                .or_else(|| param.default().map(default_value));
-            if let Some(v) = default {
+            if let Some(v) = defaults.remove(key) {
                 field["default"] = v;
+                field["default_source"] = json!("command");
+            } else if field.get("default").is_some() {
+                field["default_source"] = json!("option");
+            } else if let Some(expr) = param.default() {
+                field["default"] = default_value(expr);
+                field["default_source"] = json!("python");
             }
             if field.get("positional").is_none() {
                 field["positional"] = json!(
@@ -332,6 +364,19 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             .as_ref()
             .ok_or("Use explicit option metadata.")?
             .as_str();
+        if key == "default" && !positional {
+            if !matches!(
+                keyword.value,
+                Expr::StringLiteral(_)
+                    | Expr::NumberLiteral(_)
+                    | Expr::BooleanLiteral(_)
+                    | Expr::NoneLiteral(_)
+            ) {
+                return Err("Use a scalar literal for an option default.".into());
+            }
+            field[key] = default_value(&keyword.value);
+            continue;
+        }
         if !matches!(
             key,
             "short"
@@ -355,24 +400,23 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
 
 /// Inspect the direct function inclusions of a console entry file.
 pub fn commands(root: &Path, file: &Path) -> Result<Value> {
-    let entries = read_commands(root, file)?;
-    Ok(json!({"commands":entries.into_iter().map(|(_,value)|value).collect::<Vec<_>>()}))
+    let contract = read_commands(root, file)?;
+    if let Some((_, message)) = contract.errors.first() {
+        return Err(format!("{message} Use result='data' to print the value."));
+    }
+    Ok(json!({"commands":contract.commands}))
 }
 
-/// Disk checks can reuse resolved names, without weakening isolated editor checks.
-pub(crate) fn claims(file: &Path) -> Option<BTreeMap<TextSize, Vec<String>>> {
+#[derive(Default)]
+pub(super) struct Contract {
+    commands: Vec<Value>,
+    pub labels: BTreeMap<TextSize, Vec<String>>,
+    pub errors: Vec<(TextRange, String)>,
+}
+
+pub(super) fn contract(file: &Path) -> Option<Contract> {
     let path = file.canonicalize().ok()?;
-    let mut claims = BTreeMap::<_, Vec<_>>::new();
-    for (start, entry) in read_commands(path.parent()?, &path).ok()? {
-        claims.entry(start).or_default().push(
-            entry["name"]
-                .as_str()?
-                .split_whitespace()
-                .last()?
-                .to_owned(),
-        );
-    }
-    Some(claims)
+    read_commands(path.parent()?, &path).ok()
 }
 
 fn policy(expr: &Expr) -> Result<&str> {
@@ -533,7 +577,7 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
     Ok(selected)
 }
 
-fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
+fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
     let mut reader = Reader {
         root,
         files: BTreeMap::new(),
@@ -541,22 +585,12 @@ fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
     let path = root.join(file);
     reader.load(&path)?;
     let selected = selections(&reader.files[&path])?;
-    let mut commands = Vec::new();
+    let mut contract = Contract::default();
     let mut seen = BTreeSet::new();
     for selection in selected {
         let start = selection.start;
         let key = &selection.key;
-        let (file, original) = reader
-            .imported(&path, key)?
-            .unwrap_or_else(|| (path.clone(), key.clone()));
-        reader.load(&file)?;
-        let mut names = None;
-        if matches!(selection.registration, Registration::Include)
-            && surfaces::hug_import(&reader.files[&file], &mut names, false).is_none()
-            || !Names::module_bindings(&reader.files[&file]).unique(&original)
-        {
-            return Err(format!("Unresolved command declaration for {original}."));
-        }
+        let (file, original) = reader.resolve(&path, key)?;
         let mut functions = reader.files[&file].iter().filter_map(|stmt| match stmt {
             Stmt::FunctionDef(f) if f.name.as_str() == original.as_str() => Some(f),
             _ => None,
@@ -591,7 +625,33 @@ fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
         if !seen.insert(command["name"].to_string()) {
             return Err("Duplicate command.".into());
         }
-        commands.push((start, command));
+        let label = command["name"].as_str().unwrap();
+        contract.labels.entry(start).or_default().push(
+            label
+                .split_whitespace()
+                .last()
+                .ok_or("Empty command name.")?
+                .to_owned(),
+        );
+        if command["result"] == "status" {
+            let hint = function.returns.as_deref().and_then(|expr| match expr {
+                Expr::NoneLiteral(_) => Some("None"),
+                _ => name(expr).or_else(|| text(expr).ok()),
+            });
+            if let Some(
+                kind @ ("int" | "str" | "float" | "bytes" | "None" | "Path" | "list" | "dict"),
+            ) = hint
+            {
+                let owner = command["result_source"].as_str().unwrap();
+                contract.errors.push((
+                    TextRange::at(start, TextSize::from(1)),
+                    format!(
+                        "Command {label} returns {kind}, but status from {owner} requires bool."
+                    ),
+                ));
+            }
+        }
+        contract.commands.push(command);
     }
-    Ok(commands)
+    Ok(contract)
 }

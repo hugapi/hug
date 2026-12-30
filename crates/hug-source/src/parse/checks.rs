@@ -1375,9 +1375,9 @@ fn analyze(
                             .is_some_and(|n| checks.groups.contains_key(n.id.as_str()))
                     {
                         if let Some(labels) = command_claims
-                            .get_or_insert_with(|| super::commands::claims(path))
+                            .get_or_insert_with(|| super::commands::contract(path))
                             .as_ref()
-                            .and_then(|claims| claims.get(&outer.start()))
+                            .and_then(|claims| claims.labels.get(&outer.start()))
                         {
                             for label in labels {
                                 checks.claim_command(owner, label, outer.range());
@@ -1400,9 +1400,9 @@ fn analyze(
                         .all(|arg| arg.as_name_expr().is_some())
             }) {
                 if let Some(labels) = command_claims
-                    .get_or_insert_with(|| super::commands::claims(path))
+                    .get_or_insert_with(|| super::commands::contract(path))
                     .as_ref()
-                    .and_then(|claims| claims.get(&outer.start()))
+                    .and_then(|claims| claims.labels.get(&outer.start()))
                 {
                     for label in labels {
                         checks.claim_command(owner, label, outer.range());
@@ -1440,6 +1440,24 @@ fn analyze(
                         ),
                     );
                 }
+            }
+        }
+    }
+    if matches!(inputs, siblings::Inputs::Disk)
+        && (command_claims.is_some() || text.contains("cli") || text.contains("include"))
+    {
+        if let Some(contract) =
+            command_claims.get_or_insert_with(|| super::commands::contract(path))
+        {
+            for (range, message) in &contract.errors {
+                checks.report(
+                    "HUG-CLI-001",
+                    "error",
+                    *range,
+                    None,
+                    message,
+                    "Return a boolean or use result='data' to print the value.",
+                );
             }
         }
     }

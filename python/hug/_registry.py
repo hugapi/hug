@@ -137,6 +137,7 @@ class Registration:
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     command_options: Mapping = field(default_factory=dict, repr=False)
     command_result: str | None = None
+    result_origin: str = "result='status'"
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -331,6 +332,75 @@ def with_automatic_heads(plans, *, other_heads=()):
                 ),
                 plan,
             )
+
+
+def _declared_command(function, registration=None, *, rename=False):
+    """Select the original CLI policy before applying any group defaults."""
+    from ._surfaces import check_policy
+
+    module = sys.modules.get(function.__module__)
+    matches = (
+        [
+            item
+            for item in bindings(module)
+            if item.kind == "cli" and item.function is function
+        ]
+        if module
+        else []
+    )
+    if len(matches) > 1:
+        raise ValueError(
+            f"Ambiguous CLI declarations for {function.__name__}. Use distinct functions."
+        )
+    if not matches:
+        if registration is None:
+            raise ValueError(
+                f"Declare {function.__name__} with @hug.cli before including it."
+            )
+        return registration
+    original = matches[0]
+    check_policy(module, function, original)
+    if registration is None:
+        return original
+    if any(
+        original.provide[key] is not registration.provide[key]
+        for key in original.provide.keys() & registration.provide.keys()
+    ):
+        raise ValueError(
+            f"{function.__name__}: cannot replace a declared CLI provider."
+        )
+    override = (
+        registration.output is not None or registration.command_result is not None
+    )
+    return replace(
+        original,
+        name=registration.name if rename else original.name,
+        defaults=MappingProxyType({**original.defaults, **registration.defaults}),
+        command_options=MappingProxyType(
+            {**original.command_options, **registration.command_options}
+        ),
+        provide=MappingProxyType({**original.provide, **registration.provide}),
+        output=registration.output if override else original.output,
+        command_result=registration.command_result
+        if override
+        else original.command_result,
+        aliases=registration.aliases or original.aliases,
+        callbacks=registration.callbacks + original.callbacks,
+    )
+
+
+def _check_status(entry, hint, owner):
+    if entry.command_result != "status":
+        return
+    if hint is None or (
+        isinstance(hint, type)
+        and hint is not bool
+        and hint is not Any
+        and hint is not inspect.Signature.empty
+    ):
+        raise TypeError(
+            f"Command {entry.name!r} requires bool for {owner}. Use result='data' to print its value."
+        )
 
 
 def _register(
@@ -651,6 +721,8 @@ def _register(
             examples=examples,
             deprecated=deprecated,
         )
+        if kind == "cli" and (group is not None or command_batch is not None):
+            entry = _declared_command(function, entry, rename=name is not None)
         namespace = caller.f_globals
         entries = (
             [entry]
@@ -1247,18 +1319,19 @@ class Group:
                     and entry.output is None
                     and self.cli_result
                 ):
-                    entry = replace(entry, command_result=self.cli_result)
+                    entry = replace(
+                        entry,
+                        command_result=self.cli_result,
+                        result_origin=f"group {self.name or self.title!r} cli_result={self.cli_result!r}",
+                    )
                 if entry.command_result == "status":
-                    hint = inspect.signature(entry.function).return_annotation
-                    if hint is None or (
-                        isinstance(hint, type)
-                        and hint is not bool
-                        and hint is not Any
-                        and hint is not inspect.Signature.empty
-                    ):
-                        raise TypeError(
-                            f"Command {entry.name!r} needs a boolean result for result='status'."
-                        )
+                    from ._signatures import shape
+
+                    _check_status(
+                        entry,
+                        shape(entry.function).return_annotation,
+                        entry.result_origin,
+                    )
                 # A request provider cannot establish a command's identity.
                 # A private default must never stand in for that decision.
                 unbound = self.provide.keys() - entry.provide.keys()
@@ -1280,6 +1353,7 @@ class Group:
                     # Loaders may be declared above this registration. Recheck
                     # group requirements on the final expanded command plan.
                     command_requires=entry.command_requires.union(unbound),
+                    group_checks=self.group_checks + entry.group_checks,
                     name=nested(entry.name),
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
@@ -1328,25 +1402,7 @@ class Group:
             for function in (group, *commands):
                 if not inspect.isfunction(function):
                     raise TypeError("Include one group or @hug.cli functions.")
-                module = sys.modules.get(function.__module__)
-                matches = (
-                    [
-                        entry
-                        for entry in bindings(module)
-                        if entry.kind == "cli" and entry.function is function
-                    ]
-                    if module
-                    else []
-                )
-                if not matches:
-                    raise ValueError(
-                        f"Declare {function.__name__} with @hug.cli before including it."
-                    )
-                from ._surfaces import check_policy
-
-                for entry in matches:
-                    check_policy(module, function, entry)
-                entries.extend(matches)
+                entries.append(_declared_command(function))
             self._add(entries, name=_word(name) if name is not None else "")
             return
         if group is self:

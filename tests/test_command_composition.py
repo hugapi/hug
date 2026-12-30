@@ -157,3 +157,101 @@ def save() -> str:
             response = client.get("/enabled")
             self.assertEqual(response.status_code, 200)
             self.assertIs(response.json(), False)
+
+    def test_declared_denial_survives_every_registration(self):
+        ops = self.module("""
+events = []
+def deny(request):
+    events.append("deny")
+    raise PermissionError
+@hug.cli(provide={"_actor": deny})
+def read(_actor=None):
+    events.append("handler")
+""")
+        for style in ("include", "direct", "factory", "nested"):
+            app = hug.Group()
+            if style == "include":
+                app.include(ops.read)
+            elif style == "direct":
+                app.cli(ops.read)
+            elif style == "factory":
+                app.cli()(ops.read)
+            else:
+                child = hug.Group()
+                child.cli(ops.read)
+                app.include(child)
+            result = hug.CliRunner(app).invoke(["read"])
+            self.assertEqual(result.exit_code, 1, result)
+            self.assertEqual(ops.events, ["deny"])
+            ops.events.clear()
+        with self.assertRaisesRegex(ValueError, "provider"):
+            hug.Group().cli(provide={"_actor": lambda request: "admin"})(ops.read)
+
+    def test_nested_guards_before_handler(self):
+        events = []
+
+        def outer(request):
+            events.append("outer")
+            return True
+
+        def deny(request):
+            events.append("deny")
+            return False
+
+        app = hug.Group(requires=outer)
+        child = hug.Group(requires=deny)
+
+        @child.cli()
+        def run():
+            self.fail("handler ran")
+
+        app.include(child)
+        self.assertEqual(hug.CliRunner(app).invoke(["run"]).exit_code, 1)
+        self.assertEqual(events, ["outer", "deny"])
+
+    def test_declaration_override_and_option_default_precedence(self):
+        ops = self.module("""
+from typing import Annotated
+@hug.cli("save", result="silent", defaults={"quiet":True})
+def write(quiet:Annotated[bool,hug.Option(default=False)]=True):
+    return quiet
+@hug.cli()
+def query(quiet:Annotated[bool,hug.Option(default=False)]=True):
+    return quiet
+@hug.cli()
+def empty(value:Annotated[str|None,hug.Option(default=None)]="original"):
+    return value is None
+""")
+        app = hug.Group()
+        app.cli(ops.write, ops.query, ops.empty)
+        app.cli("loud", output="json")(ops.write)
+        app.cli("override", result="data", defaults={"quiet": False})(ops.write)
+        run = hug.CliRunner(app)
+        for name, expected in [
+            ("save", ""),
+            ("query", "false\n"),
+            ("loud", "true\n"),
+            ("override", "false\n"),
+            ("empty", "true\n"),
+        ]:
+            response = run.invoke([name])
+            self.assertEqual(
+                (response.exit_code, response.stdout), (0, expected), response
+            )
+        self.assertTrue(ops.query())
+        self.assertFalse(ops.empty())
+        with self.assertRaises(TypeError):
+            hug.Option(default=[])
+
+    def test_postponed_status_is_checked_before_effects(self):
+        events = []
+        app = hug.Group(cli_result="status")
+
+        @app.cli()
+        def count() -> "int":
+            events.append("called")
+            return 3
+
+        response = hug.CliRunner(app).invoke(["count"])
+        self.assertIn("result='data'", response.stderr)
+        self.assertEqual(events, [])

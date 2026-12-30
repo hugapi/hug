@@ -96,3 +96,56 @@ def count() -> int: return 2
         assert!(commands(root, file).is_err());
     }
 }
+
+#[test]
+fn inherited_status_diagnostic_precedes_execution() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    for annotation in ["int", "'int'"] {
+        fs::write(root.join(file),format!("import hug\napp=hug.Group(cli_result='status')\ndef count() -> {annotation}: raise AssertionError\napp.cli(count)\n")).unwrap();
+        let findings = check(&root.join(file)).unwrap();
+        assert!(findings.iter().any(|d| d.code == "HUG-CLI-001"
+            && d.reason.contains("count")
+            && d.reason.contains("app")
+            && d.correction.contains("data")));
+        assert!(commands(root, file).unwrap_err().contains("requires bool"));
+    }
+}
+
+#[test]
+fn package_exports_are_bounded_and_unambiguous() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let package = root.join("ops");
+    fs::create_dir(&package).unwrap();
+    fs::write(
+        root.join(file),
+        "import hug\nfrom ops import check\napp=hug.Group()\napp.cli(check)\n",
+    )
+    .unwrap();
+    let init = package.join("__init__.py");
+    let valid = "raise AssertionError\nfrom .impl import verify as check\n";
+    fs::write(&init, valid).unwrap();
+    fs::write(package.join("impl.py"),"from typing import Annotated\nimport hug\n@hug.cli(result='status')\ndef verify(quiet:Annotated[bool,hug.Option(default=False)]=True)->bool:raise AssertionError\n").unwrap();
+    let report = commands(root, file).unwrap();
+    let cmd = &report["commands"][0];
+    assert_eq!(cmd["name"], "verify");
+    assert_eq!(cmd["result"], "status");
+    assert_eq!(cmd["parameters"][0]["default"], false);
+    assert_eq!(cmd["parameters"][0]["default_source"], "option");
+    for bad in [
+        "from . import check",
+        "from .impl import *",
+        "from .impl import verify as check\ncheck=other",
+        "from .loop import check",
+    ] {
+        fs::write(package.join("loop.py"), "from . import check").unwrap();
+        fs::write(&init, bad).unwrap();
+        assert!(commands(root, file).is_err(), "{bad}");
+    }
+    fs::write(&init, valid).unwrap();
+    fs::write(root.join("ops.py"), "def check():pass").unwrap();
+    assert!(commands(root, file).is_err());
+}

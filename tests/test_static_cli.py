@@ -57,6 +57,45 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_same_contract_for_static_and_live_registrations(self):
+        import sys
+        from types import ModuleType
+        from unittest.mock import patch
+
+        import hug
+
+        code = """import hug
+from typing import Annotated
+Quiet = Annotated[bool, hug.Option(default=False)]
+@hug.cli("ready", result="status")
+def check(quiet: Quiet=True) -> bool:
+    return quiet
+app = hug.Group(cli_result="silent")
+app.cli(check)
+app.cli("query", output="json", defaults={"quiet": True})(check)
+"""
+        self.file.write_text(code, encoding="utf-8")
+        report = self.cli("inspect", "file.py", "--commands", "--json")
+        rows = json.loads(report.stdout)["commands"]
+        module = ModuleType("file")
+        with patch.dict(sys.modules, file=module):
+            exec(code, vars(module))  # noqa: S102
+            runner = hug.CliRunner(module.app)
+            self.assertTrue(module.check())
+            self.assertEqual([row["name"] for row in rows], ["ready", "query"])
+            for row in rows:
+                field = row["parameters"][0]
+                response = runner.invoke([row["name"]])
+                if row["result"] == "status":
+                    self.assertEqual(field["default_source"], "option")
+                    self.assertEqual(response.exit_code, int(not field["default"]))
+                    self.assertEqual(response.stdout, "")
+                else:
+                    self.assertEqual(row["result"], "data")
+                    self.assertEqual(field["default_source"], "command")
+                    self.assertEqual(response.exit_code, 0)
+                    self.assertIs(json.loads(response.stdout), field["default"])
+
     def test_run_points_missing_public_modules_to_import_free_discovery(self):
         for target in ("calendar.isleap", "missing.nested.function"):
             with self.subTest(target=target):

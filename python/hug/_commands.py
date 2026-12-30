@@ -24,6 +24,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from . import _native, console
 from ._async import AsyncBridge
 from ._lifespan import registered, resources
+from ._registry import UNSET, _check_status
 from ._signatures import _hide_default, shape, signature
 
 
@@ -42,8 +43,15 @@ class Option:
     aliases: Sequence[str] = ()
     negative: str | None = None
     format: Literal["json"] | None = None
+    default: str | int | float | bool | None = UNSET
 
     def __post_init__(self):
+        if (
+            self.default is not UNSET
+            and self.default is not None
+            and type(self.default) not in (str, int, float, bool)
+        ):
+            raise TypeError("Use a scalar or None for an option default.")
         if isinstance(self.aliases, str):
             raise TypeError("Supply a sequence of long aliases.")
         object.__setattr__(self, "aliases", tuple(self.aliases))
@@ -130,6 +138,8 @@ def _plan(function, bridge, entry=None, sig=None):
     if sig is None:
         sig = signature(function, entry)
     validate_metadata(sig)
+    if entry:
+        _check_status(entry, sig.return_annotation, entry.result_origin)
     hints = dict(entry.command_options) if entry else {}
     paths = set()
     params = []
@@ -188,6 +198,15 @@ def _plan(function, bridge, entry=None, sig=None):
         if base is Path or base == (Path | None):
             paths.add(param.name)
         params.append(param)
+    option_defaults = {
+        key: hint.default
+        for key, hint in hints.items()
+        if isinstance(hint, Option) and hint.default is not UNSET
+    }
+    if option_defaults:
+        if entry is None:
+            raise _Usage("Use Option(default=...) on a command parameter.")
+        entry = replace(entry, defaults={**option_defaults, **entry.defaults})
     handler, name, doc, fields = _handler(
         function, sig.replace(parameters=params), "command", entry, bridge
     )
