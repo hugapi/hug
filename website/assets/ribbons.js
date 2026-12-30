@@ -151,8 +151,10 @@ void main() {
   float c = cos(pose.x), s = sin(pose.x);
   vec2 k = vec2(c * q.x + s * q.y, c * q.y - s * q.x)
     / (unit * pose.yz * vec2(spin, 1.)) + vec2(.5, 1.);
-  float body = all(greaterThan(k, vec2(0))) && all(lessThan(k, vec2(1)))
-    ? texture(cutout, k).a : 0.;
+  // Sample before testing the bounds. Inside a branch the GPU cannot pick a
+  // mip level along the edge, which draws the picture's outline as a thin box.
+  float body = texture(cutout, k).a;
+  if (any(lessThan(k, vec2(0))) || any(greaterThan(k, vec2(1)))) body = 0.;
   if (shadow > 0.) {
     if (at.z < 0. || body < .02) discard;
     color = vec4(.06, .08, .2, 1.) * .34 * body;
