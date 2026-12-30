@@ -1262,12 +1262,14 @@ fn dispatch() -> Result<u8, String> {
     let mut presentation = false;
     let mut surface = false;
     let mut examples = false;
+    let mut commands = false;
     let mut form_drafts = false;
     if action == "inspect" {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--json" if !json => json = true,
                 "--examples" if !examples => examples = true,
+                "--commands" if !commands => commands = true,
                 "--form-examples" if !form_drafts => form_drafts = true,
                 "--data" if !data => data = true,
                 "--layout" if !layout => layout = true,
@@ -1279,6 +1281,31 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if commands {
+            if !target.ends_with(".py")
+                || data
+                || layout
+                || examples
+                || form_drafts
+                || strict
+                || against.is_some()
+                || presentation
+                || surface
+            {
+                return Err("Use hug inspect FILE.py --commands [--json].".into());
+            }
+            let root = env::current_dir().map_err(|e| e.to_string())?;
+            let report = source::commands(&root, Path::new(&target))?;
+            println!(
+                "{}",
+                if json {
+                    report.to_string()
+                } else {
+                    format!("{report:#}")
+                }
+            );
+            return Ok(0);
         }
         if surface {
             if data

@@ -932,7 +932,9 @@ def _application(
                 sig = signatures[id(function)] = resolved_signature(
                     function, selected[0][1]
                 )
-                if has_command_metadata(sig):
+                if has_command_metadata(sig) or getattr(
+                    selected[0][1], "command_result", None
+                ):
                     from ._registry import Registration
 
                     inferred = None

@@ -1,5 +1,17 @@
 # Implementation status
 
+**Explicit command composition.** The [command guide](docs/first-class.md#declare-commands-beside-their-functions)
+shows how to select independent `@hug.cli` functions with `app.include`.
+The [composition tests](tests/test_command_composition.py) cover direct
+calls, result policies, atomic inclusion and provider denial. The
+[source tests](crates/hug-source/tests/commands.rs) exercise import-free
+`hug inspect FILE.py --commands --json` and disk-based group checks.
+Discovery follows explicit local imports and literal annotations for one
+unnamed group. Dynamic bindings and mixed registration styles still need
+live review. The Cruft experiment compares all five commands and 48 inputs
+against Python signatures and live help. The CPython 3.12 wheel passed
+137 focused tests across 13 suites. The active beta is unchanged.
+
 **Existing Python functions as console commands.** The
 [installed command guide](docs/first-class.md#adapt-an-existing-python-function-to-the-terminal)
 covers registration-local options, exit statuses and inherited output.

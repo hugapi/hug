@@ -704,11 +704,13 @@ def cli(
     provide: Mapping[str, Callable] | None = None,
     requires: Callable | tuple[Callable, ...] | None = None,
     version: str | None = None,
+    result: Literal["status", "silent"] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     return _register(
         "cli",
         name,
+        command_result=result,
         command_version=_word(version) if version is not None else None,
         defaults=defaults,
         output=output,
@@ -1292,8 +1294,36 @@ class Group:
             if registered.provide:
                 target.__hug_provider_inputs__ = True
 
-    def include(self, group, *, prefix="", name=None, http=True, cli=True):
-        """Copy selected interfaces in declaration order. Child settings win."""
+    def include(self, group, *commands, prefix="", name=None, http=True, cli=True):
+        """Include one group or explicitly selected @hug.cli functions."""
+        if commands or inspect.isfunction(group):
+            if prefix or http is not True or cli is not True:
+                raise ValueError("Use name= only when including command functions.")
+            entries = []
+            for function in (group, *commands):
+                if not inspect.isfunction(function):
+                    raise TypeError("Include one group or @hug.cli functions.")
+                module = sys.modules.get(function.__module__)
+                matches = (
+                    [
+                        entry
+                        for entry in bindings(module)
+                        if entry.kind == "cli" and entry.function is function
+                    ]
+                    if module
+                    else []
+                )
+                if not matches:
+                    raise ValueError(
+                        f"Declare {function.__name__} with @hug.cli before including it."
+                    )
+                from ._surfaces import check_policy
+
+                for entry in matches:
+                    check_policy(module, function, entry)
+                entries.extend(matches)
+            self._add(entries, name=_word(name) if name is not None else "")
+            return
         if group is self:
             raise ValueError("A group cannot include itself.")
         selected = _selected(group, http, cli)

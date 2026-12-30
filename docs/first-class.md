@@ -74,7 +74,7 @@ child HTTP providers win by name. Group providers apply only to HTTP.
 If a command takes a private parameter that matches a group provider,
 declare its own `@group.cli(..., provide={"_actor": local_identity})`.
 Registration rejects an implicit fallback, even with a Python default.
-CLI defaults belong on `@group.cli`. Register a command with `@hug.cli()`
+CLI defaults belong on `@hug.cli` or `@group.cli`. Register a command with `@hug.cli()`
 or `@group.cli(...)` to use `hug.Option`. Direct selection of an unregistered
 function with `hug run app.py:func` uses its ordinary Python parameters.
 Use `@group.lifespan` on a zero-argument generator to acquire HTTP resources
@@ -214,6 +214,60 @@ Test streaming, disconnects and real network headers separately
 over loopback. Runner stream and directory changes are process-wide.
 Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
 also check a clean installation to catch entry-point packaging mistakes.
+
+## Declare commands beside their functions
+
+For code you own, put the CLI policy on the function and reuse ordinary
+`Annotated` aliases for shared inputs. Save this as `operations.py`.
+
+```python
+from pathlib import Path
+from typing import Annotated
+import hug
+
+Project = Annotated[Path, hug.Option("-p", path="directory", exists=True)]
+
+@hug.cli(result="status", defaults={"quiet": False})
+def check(project: Project = Path("."), quiet: bool = True) -> bool:
+    """Check for a project manifest."""
+    found = (project / "pyproject.toml").is_file()
+    if not quiet:
+        hug.console.echo("found" if found else "missing", err=True)
+    return found
+
+@hug.cli()
+def location(project: Project = Path(".")) -> str:
+    """Print the absolute project directory."""
+    return str(project.resolve())
+```
+
+Save the console entry point as `app.py`.
+
+```python
+import hug
+from operations import check, location
+
+app = hug.Group()
+app.include(check, location)
+main = app.main
+```
+
+Use `app:main` as a console script. A call to `check()` keeps its quiet
+Python default. The command prints its diagnostic to stderr and maps
+the returned boolean to an exit code. Only the selected functions' CLI
+registrations are copied. Including an undecorated function or a duplicate
+command fails the entire inclusion. Use separate calls for child groups.
+
+Run `hug inspect app.py --commands --json` from the project directory for
+a source-only report. It reads an unnamed root group, explicit function
+names, direct local imports, scalar inputs, and literal `Annotated` metadata
+in the function module or a directly imported alias. It reports CLI defaults
+and hides text and path values. Disk-based `hug check` can resolve these
+includes within the entry module's directory. Isolated editor checks stay
+conservative. The report describes visible declarations, not the effects of
+Python execution. Dynamic registration, mixed group styles, re-export
+chains and custom decorators that change signatures require live checks.
+For third-party functions, keep registration-specific options on the group.
 
 ## Adapt an existing Python function to the terminal
 

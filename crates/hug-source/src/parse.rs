@@ -12,6 +12,7 @@ mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
+pub(crate) mod commands;
 mod composition;
 mod dependencies;
 mod enums;
