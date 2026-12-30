@@ -115,7 +115,7 @@ Recursive models use local OpenAPI references. Structured JSON also
 supports root models, typed dictionaries such as `dict[str, int]`, sets,
 unions, integer literals, durations and lists of constrained items.
 Use Pydantic 2.12 or later in the 2.x series for these inputs.
-For union responses, Hug prefers the exact runtime type. A dictionary
+For union responses, Hug chooses the nearest declared class in Python's method resolution order. A dictionary
 returned under a union response model must have a unique most specific
 projection. If two matching field sets are incomparable, Hug withholds the
 ambiguous response. A discriminator such as a literal tag avoids ambiguity.

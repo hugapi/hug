@@ -1,7 +1,8 @@
 # Explore an application API
 
 Run `hug dev app.py` from `examples/inventory`. Open the printed loopback
-address with `/docs` appended. Filter for Stock and expand PUT. Use item
+address to try Swagger UI. The JavaScript and styles ship with Hug.
+To follow this example in Hug's own explorer, append `/docs` to the address. Filter for Stock and expand PUT. Use item
 7, enter `Bearer demo` in the authorization field and set the JSON body to
 `{"stock": 5}`. Choose **Send request**. Expect 201 for the first write
 and 200 for a replacement. Expand GET and use the same item and demo
@@ -17,6 +18,51 @@ and redact entered headers and declared query API keys. Query keys still
 travel in the request URL. Review query and body values before
 sharing. Use the read-only reference at `/redoc` for a walkthrough without
 send controls. Both pages use Hug's own local assets and need JavaScript.
+
+## Configure the home page and unknown URLs
+
+An API group defaults to `root="swagger"` and `not_found="swagger"`.
+Browser GET requests that prefer HTML see Swagger UI at an unclaimed
+`/`. Unknown paths show the same controls with a visible 404 message and
+HTTP status 404. Visiting the page never calls your operations. Use
+**Try it out** and **Execute** to send a request.
+
+Registered routes take precedence, including their method restrictions.
+A handler returning 404 keeps its response. Existing ASGI fallback handlers
+also take precedence. Ordinary API requests without an HTML preference
+keep their original unmatched response by default.
+
+Choose the two defaults independently on the root group.
+
+```python
+app = hug.Group(root="swagger", not_found="openapi")
+```
+
+| Value | Unclaimed root | Unknown GET path |
+| --- | --- | --- |
+| `"swagger"` | Interactive Swagger UI | Swagger UI with a 404 banner |
+| `"openapi"` | OpenAPI JSON | OpenAPI JSON with status 404 |
+| `"docs"` or `"redoc"` | Redirect to the configured page | Link to the configured page |
+| A fixed path like `"/help"` | Redirect inside the application | Link to the local page |
+| `None` | No default | No default |
+
+The redirects, links and Swagger UI only apply to browser GET requests.
+JSON and explicit static responses also apply to programmatic GET requests.
+For a custom home page and error body, supply trusted static content.
+
+```python
+app = hug.Group(
+    root=hug.output_format.html("<h1>Warehouse</h1>"),
+    not_found=hug.output_format.json({"error": "Unknown warehouse operation"}),
+)
+```
+
+A static response supplies only the body and media type. Hug sets the
+status to 200 or 404. For dynamic behavior register `@app.get("/")` or
+use the existing `@hug.not_found()` hook on the ASGI module.
+Setting `docs_url=None` disables the default Swagger fallback too.
+The `"openapi"` option requires an enabled JSON route. `docs=False`
+disables all documentation defaults on that group.
 
 ## Choose what to publish
 
@@ -40,7 +86,10 @@ an individual URL to `None` to remove that route. The HTML pages embed the
 schema even when the JSON route is disabled. Set `docs=False` on the
 mounted root group to disable all three. Paths must be fixed and must
 avoid other registered routes. Direct module decorators alone do not add
-documentation routes. When mounting multiple groups, groups mounted with
+documentation routes. Local `hug dev` also offers Swagger UI for direct
+module API declarations at otherwise unmatched browser URLs. A single
+function served with `hug serve` uses its own one-operation schema.
+When mounting multiple groups, groups mounted with
 `docs=False` stay out of the served document. They remain callable. A
 single parent group's settings apply to all operations copied by `include`.
 
@@ -145,6 +194,24 @@ generator directly in a new output directory.
 openapi-python-client generate --path inventory.json
 "$prefix/node_modules/.bin/openapi-typescript" inventory.json -o inventory.d.ts
 ```
+
+For repeated headers, `openapi-python-client` 0.30 skips operations with
+array-valued header parameters. Generate from a separate copy instead.
+
+```python
+import json
+from pathlib import Path
+import hug
+
+document = json.loads(Path("inventory.json").read_text())
+client_spec = hug.openapi_for_python_client(document)
+Path("client.json").write_text(json.dumps(client_spec))
+```
+
+Run `openapi-python-client generate --path client.json` and pass a header
+such as `x_color="red,green,blue"`. Hug splits the string on commas.
+The original schema keeps its array types. The copy stores each original
+header schema under `x-hug-array-schema`.
 
 Use the generated Python package's client or pass the generated TypeScript
 `paths` type to `createClient<paths>` from `openapi-fetch`. The inventory

@@ -21,6 +21,79 @@ class Problem:
 
 
 class ApplicationOpenAPI(unittest.TestCase):
+    def test_browser_defaults_and_custom_navigation(self):
+        html = {"Accept": "text/html,application/xhtml+xml"}
+
+        def app(**options):
+            api = hug.Group(**options)
+
+            @api.get("/ping")
+            def ping() -> int:
+                raise AssertionError("Discovery invoked a handler")
+
+            return api
+
+        with hug.TestClient(app()) as client:
+            for path, status in [("/", 200), ("/unknown", 404)]:
+                result = client.get(path, headers=html)
+                self.assertEqual(result.status_code, status)
+                self.assertIn("SwaggerUIBundle", result.text)
+                self.assertIn(
+                    "connect-src 'self'", result.headers["content-security-policy"]
+                )
+                self.assertEqual(client.get(path).status_code, 404)
+                self.assertEqual(client.post(path, headers=html).status_code, 404)
+                self.assertEqual(
+                    client.get(
+                        path, headers={**html, "Origin": "https://wrong.example"}
+                    ).status_code,
+                    403,
+                )
+        for options in (
+            {"docs": False},
+            {"root": None, "not_found": None},
+            {"docs_url": None},
+        ):
+            with hug.TestClient(app(**options)) as client:
+                for path in ("/", "/oops"):
+                    response = client.get(path, headers=html)
+                    self.assertEqual(
+                        (response.status_code, response.content), (404, b"")
+                    )
+        with hug.TestClient(
+            app(root="docs", docs_url="/guide", not_found="openapi"),
+            _docs_prefix="/tools",
+        ) as client:
+            self.assertEqual(
+                client.get("/", headers=html).headers["location"], "/tools/guide"
+            )
+            error = client.get("/unknown")
+            self.assertEqual(error.status_code, 404)
+            self.assertEqual(error.json(), client.get("/openapi.json").json())
+        with hug.TestClient(app(root="openapi", not_found="/help")) as client:
+            self.assertIn("/ping", client.get("/").json()["paths"])
+            self.assertIn('href="/help"', client.get("/missing", headers=html).text)
+        custom = app(
+            root=hug.output_format.html("<h1>Home</h1>"),
+            not_found=hug.output_format.json({"error": "missing"}),
+        )
+        with hug.TestClient(custom) as client:
+            self.assertEqual(client.get("/").text, "<h1>Home</h1>")
+            error = client.get("/unknown")
+            self.assertEqual(error.status_code, 404)
+            self.assertEqual(error.json(), {"error": "missing"})
+        owned = app()
+
+        @owned.get("/")
+        def index() -> int:
+            return 7
+
+        with hug.TestClient(owned) as client:
+            self.assertEqual(client.get("/", headers=html).json(), 7)
+        for path in ("//external", "https://external", "/{capture}", "/"):
+            with self.assertRaises(ValueError), hug.TestClient(app(root=path)):
+                pass
+
     def test_names_locations_auth_and_response_projection(self):
         calls = []
 

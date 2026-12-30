@@ -4,6 +4,7 @@ import json
 import re
 from copy import deepcopy
 from http import HTTPStatus
+from itertools import count
 
 from ._effects import describe
 from ._examples import examples
@@ -370,21 +371,25 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         if local:
             # A component name only identifies a model within this schema.
             # Move the whole graph together so mutual references stay local.
-            suffix = ""
-            number = 2
-            while any(
-                name + suffix in components and components[name + suffix] != value
-                for name, value in local.items()
-            ):
-                suffix = f"_{number}"
-                number += 1
-            refs = {
-                f"#/components/schemas/{name}": f"#/components/schemas/{name}{suffix}"
-                for name in local
-            }
-            for name, value in local.items():
-                definitions(value, refs)
-                components.setdefault(name + suffix, value)
+            for number in count(1):
+                suffix = "" if number == 1 else f"_{number}"
+                refs = {
+                    f"#/components/schemas/{name}": f"#/components/schemas/{name}{suffix}"
+                    for name in local
+                }
+                # Compare the published references, including a renamed
+                # component's references to itself, before allocating a name.
+                candidate = {
+                    name + suffix: deepcopy(value) for name, value in local.items()
+                }
+                for value in candidate.values():
+                    definitions(value, refs)
+                if all(
+                    components.get(name, value) == value
+                    for name, value in candidate.items()
+                ):
+                    components.update(candidate)
+                    break
         if refs and schema.get("$ref") in refs:
             schema["$ref"] = refs[schema["$ref"]]
         for child in schema.get("properties", {}).values():
@@ -395,8 +400,10 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
             for child in schema.get(key, ()):
                 definitions(child, refs)
 
-    for methods in paths.values():
-        for operation in methods.values():
+    # Assign suffixes independently of route registration order.
+    for path in sorted(paths):
+        for method in sorted(paths[path]):
+            operation = paths[path][method]
             for message in (
                 operation.get("requestBody", {}),
                 *operation["responses"].values(),
@@ -416,6 +423,36 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
     if prefix:
         document["servers"] = [{"url": prefix}]
     return document
+
+
+def openapi_for_python_client(document: dict) -> dict:
+    """Copy a Hug OpenAPI document for generators requiring scalar headers.
+
+    Pass repeated headers as one comma-separated string. Preserve the
+    public list contract in x-hug-array-schema for tooling that needs it.
+    """
+    result = deepcopy(document)
+    for methods in result["paths"].values():
+        for method, operation in methods.items():
+            if method not in _HTTP:
+                continue
+            for param in operation.get("parameters", ()):
+                schema = param.get("schema", {})
+                if param.get("in") != "header" or schema.get("type") != "array":
+                    continue
+                param["x-hug-array-schema"] = schema
+                param["schema"] = {"type": "string"}
+                param["description"] = (
+                    param.get("description", "") + " Supply comma-separated values."
+                ).strip()
+                for sample in [param, *param.get("examples", {}).values()]:
+                    key = "example" if sample is param else "value"
+                    if isinstance(sample.get(key), list):
+                        sample[key] = ",".join(
+                            str(v).lower() if type(v) is bool else str(v)
+                            for v in sample[key]
+                        )
+    return result
 
 
 def _plans(entries, handler):
@@ -444,14 +481,67 @@ def openapi(group, *, title=None, version=None):
     )
 
 
-def documentation_routes(group, plans, *, prefix=""):
+def _navigation(settings, prefix, key):
+    from . import _native
+    from ._response import Response
+
+    value = settings.get(key, "swagger")
+    if value is None:
+        return None
+    if isinstance(value, Response):
+        if (
+            value.headers
+            or value._extra_headers
+            or value.background is not None
+            or value.status is not None
+        ):
+            raise ValueError(
+                f"Use a static {key} body without headers, status or background work."
+            )
+        if value.media_type == "application/json":
+            return ("json", json.dumps(value.body, allow_nan=False))
+        if (
+            value.media_type in ("text/html", "text/html; charset=utf-8", "text/plain")
+            and type(value.body) is str
+        ):
+            return ("text" if value.media_type == "text/plain" else "html", value.body)
+        raise ValueError(f"Use a static HTML, text or JSON response for {key}.")
+    if value == "swagger":
+        # A disabled interactive page must not reappear on a fallback.
+        return (value, "") if settings.get("docs_url", True) is not None else None
+    if value == "openapi":
+        if not settings.get("openapi_url"):
+            raise ValueError("Enable openapi_url before choosing openapi.")
+        return (value, "")
+    if value in ("docs", "redoc"):
+        value = settings.get(value + "_url")
+    if (
+        not isinstance(value, str)
+        or not value.startswith("/")
+        or "{" in value
+        or (key == "root" and value == "/")
+    ):
+        raise ValueError(
+            f"Choose swagger, openapi, an enabled docs or redoc page, a fixed local path or None for {key}."
+        )
+    _native.check_route(value, "get", None)
+    return ("path", prefix + value)
+
+
+def documentation_routes(group, plans, *, prefix="", local_docs=False):
     """Attach static documents to the same protected router as the operations."""
     from . import _native
 
     settings = vars(group).get("__hug_docs__")
-    if not settings:
-        return []
+    if settings is None:
+        if not local_docs or "__hug_docs__" in vars(group):
+            return []
+        settings = {}
     paths = [(entry.name, entry.kind) for entry, _ in plans if entry.http]
+    # Local module and file discovery can infer a browser view for direct
+    # declarations. A mounted group's documentation remains opt-in.
+    if "bindings" not in settings and "docs_url" not in settings:
+        plans = [(entry, plan) for entry, plan in plans if not entry.grouped]
     routes = []
     selected = settings.get("bindings")
     if selected is not None:
@@ -469,6 +559,15 @@ def documentation_routes(group, plans, *, prefix=""):
         # automatic HEAD. Do not document them under the GET policy.
         other_heads=(name for name, kind in paths if kind == "head"),
     )
+    root = _navigation(settings, prefix, "root")
+    missing = _navigation(settings, prefix, "not_found")
+    if root or missing:
+        handler = next(plan[0] for entry, plan in plans if entry.kind in _HTTP)
+        handler.__hug_navigation__ = (
+            root,
+            missing,
+            json.dumps(document, allow_nan=False),
+        )
     for key in ("openapi_url", "docs_url", "redoc_url"):
         path = settings.get(key)
         if path is None:

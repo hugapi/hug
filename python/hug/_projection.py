@@ -352,9 +352,13 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
             variants = [build(a, path, records) for a in args]
 
             def union(value, location, active):
-                for hint, variant in zip(args, variants, strict=True):
-                    if type(value) is hint:
-                        return variant(value, location, active)
+                # Use the nearest declared class in Python's resolution order.
+                # A failed constraint on that class must not fall back to a
+                # less specific projection.
+                for cls in type(value).__mro__:
+                    for hint, variant in zip(args, variants, strict=True):
+                        if cls is hint:
+                            return variant(value, location, active)
                 matches = []
                 for variant in variants:
                     try:

@@ -1036,7 +1036,12 @@ def _application(
                 )
             with resources(registered(target), await_result):
                 _native.dev(
-                    _http_routes(target, plans, await_result),
+                    _http_routes(
+                        target,
+                        plans,
+                        await_result,
+                        local_docs=proxy is None and not pages_only,
+                    ),
                     vars(target).get("__hug_assets__", []),
                     profile,
                     proxy,
@@ -2272,7 +2277,7 @@ def _check_transport(target, entries, *, in_process=False):
             )
 
 
-def _http_routes(target, plans, bridge):
+def _http_routes(target, plans, bridge, *, local_docs=False):
     """Compile the identical route table for the listener and in-process client."""
     from functools import partial
 
@@ -2322,7 +2327,7 @@ def _http_routes(target, plans, bridge):
             )
         )
     return routes + documentation_routes(
-        target, plans, prefix=getattr(bridge, "docs_prefix", "")
+        target, plans, prefix=getattr(bridge, "docs_prefix", ""), local_docs=local_docs
     )
 
 

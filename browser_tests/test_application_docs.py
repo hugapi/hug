@@ -20,6 +20,26 @@ hug.mount(app)
 
 
 class ApplicationDocs(DevServerTests):
+    def test_swagger_navigation(self):
+        self.start_dev(APP)
+        page = self.browser.new_page()
+        requests, errors = [], []
+        page.on("request", lambda req: requests.append(req.url))
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        base = self.url.rstrip("/")
+        for path, status in (("/", 200), ("/nothing-here", 404)):
+            response = page.goto(base + path)
+            self.assertEqual(response.status, status)
+            expect(page.locator(".swagger-ui .info")).to_contain_text("Warehouse")
+            expect(page.locator(".opblock-summary-path")).to_contain_text(
+                "/items/{item}"
+            )
+            page.locator(".opblock-summary-control").press("Enter")
+            expect(page.get_by_role("button", name="Try it out")).to_be_visible()
+            self.assertIn("Swagger UI", page.title())
+        self.assertEqual(requests, [base + "/", base + "/nothing-here"])
+        self.assertEqual(errors, [])
+
     def test_examples_are_inert_until_keyboard_submission(self):
         self.start_dev(APP)
         page = self.browser.new_page(viewport={"width": 360, "height": 740})

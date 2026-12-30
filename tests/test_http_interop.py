@@ -13,6 +13,28 @@ from test_asgi import HOST, http
 
 
 class HTTP(unittest.TestCase):
+    def test_python_client_export_preserves_wire_schema(self):
+        app = hug.Group()
+
+        @app.get("/items", inputs={"colors": ("header", "X-Color")})
+        def items(colors: list[str], counts: list[int]) -> int:
+            return len(colors) + len(counts)
+
+        original = hug.openapi(app)
+        converted = hug.openapi_for_python_client(original)
+
+        def params(spec):
+            return {p["name"]: p for p in spec["paths"]["/items"]["get"]["parameters"]}
+
+        self.assertEqual(params(original)["X-Color"]["schema"]["type"], "array")
+        self.assertEqual(params(converted)["X-Color"]["schema"]["type"], "string")
+        self.assertEqual(
+            params(converted)["X-Color"]["x-hug-array-schema"],
+            params(original)["X-Color"]["schema"],
+        )
+        self.assertEqual(params(original)["counts"], params(converted)["counts"])
+        self.assertEqual(hug.openapi_for_python_client(converted), converted)
+
     def test_bodyless_query_and_negotiated_head(self):
         app = hug.Group(auto_head=True)
 
@@ -232,11 +254,33 @@ class Models(unittest.TestCase):
         def two() -> second:
             return second(value=2)
 
+        def same_names(order):
+            group = hug.Group()
+            for path, kind in order:
+
+                @group.post(path)
+                def echo(value: kind) -> kind:
+                    return value
+
+            return hug.openapi(group)["components"]["schemas"]
+
+        routes = [("/a", first), ("/b", second), ("/c", second), ("/d", first)]
+        schemas = same_names(routes)
+        self.assertEqual(len(schemas), 4)
+        self.assertEqual(schemas, same_names(reversed(routes)))
+
         class Basic(BaseModel):
             sku: int
 
         class Extended(Basic):
             quantity: int
+
+        class Internal(Extended):
+            private_note: str
+
+        @app.get("/child")
+        def child() -> Basic | Extended:
+            return Internal(sku=1, quantity=2, private_note="private")
 
         @app.get("/record")
         def record() -> Basic | Extended:
@@ -256,7 +300,7 @@ class Models(unittest.TestCase):
                 spec["components"]["schemas"][ref]["properties"]["value"]["type"], kind
             )
         with hug.TestClient(app) as client:
-            for path in ("/record", "/mapping"):
+            for path in ("/record", "/mapping", "/child"):
                 self.assertEqual(client.get(path).json(), {"sku": 1, "quantity": 2})
 
     def test_model_sources_and_limits(self):

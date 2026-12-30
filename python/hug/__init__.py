@@ -176,6 +176,7 @@ __all__ = [
     "not_found",
     "object",
     "openapi",
+    "openapi_for_python_client",
     "options",
     "page",
     "patch",
@@ -221,6 +222,7 @@ if TYPE_CHECKING:
     from ._commands import CliRunner as CliRunner
     from ._commands import Option as Option
     from ._openapi import openapi as openapi
+    from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff
     from ._providers import provider as provider
     from ._registry import tui as tui
@@ -253,6 +255,10 @@ else:
             from ._openapi import version_diff
 
             return version_diff
+        if name == "openapi_for_python_client":
+            from ._openapi import openapi_for_python_client
+
+            return openapi_for_python_client
         if name == "openapi":
             from ._openapi import openapi
 

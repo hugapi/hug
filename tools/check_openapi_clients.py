@@ -17,6 +17,8 @@ from urllib.request import urlopen
 
 from openapi_spec_validator import validate
 
+import hug
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_http_uploads import APP as UPLOAD_APP
@@ -49,12 +51,15 @@ UPLOAD = """
 import sys
 from io import BytesIO
 from upload_sdk.api.files import post_upload, post_imports
+from upload_sdk.api.default import get_colors
 from upload_sdk.models.post_imports_body import PostImportsBody
 from upload_sdk.client import Client
 from upload_sdk.models.post_upload_body import PostUploadBody
 from upload_sdk.types import File
 
 with Client(base_url=sys.argv[1]) as client:
+    colors = get_colors.sync_detailed(client=client, x_color="red,green,blue")
+    assert colors.status_code == 200 and colors.parsed == ["red","green","blue"], colors
     for size, expected in [(3, 200), (52000, 200), (65536, 413)]:
         part = File(payload=BytesIO(bytes([255]) * size), file_name="a.dat",
                     mime_type="application/octet-stream")
@@ -71,7 +76,7 @@ with Client(base_url=sys.argv[1]) as client:
             assert response.parsed is flag
         else:
             assert response.parsed.to_dict().keys() & {"errors","error"}
-print("Python multipart client passed small, spooled and over-limit uploads")
+print("Python client passed repeated headers and small, spooled and over-limit uploads")
 """
 
 TYPESCRIPT = """
@@ -123,6 +128,8 @@ hug.mount(app)
         with urlopen(base + "/openapi.json", timeout=10) as response:
             document = json.load(response)
         validate(document)
+        document = hug.openapi_for_python_client(document)
+        validate(document)
         schema = root / "uploads.json"
         schema.write_text(json.dumps(document), encoding="utf-8")
         run(
@@ -136,11 +143,6 @@ hug.mount(app)
             "--output-path",
             "upload_sdk",
         )
-        if not list((root / "upload_sdk/api").rglob("get_colors.py")):
-            print(
-                "SDK limitation: repeated header operation GET /colors was skipped.",
-                file=sys.stderr,
-            )
         run(root, sys.executable, "-c", UPLOAD, base)
 
 

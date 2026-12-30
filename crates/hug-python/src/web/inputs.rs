@@ -13,6 +13,7 @@ pub(crate) struct Locations {
     pub(super) body_fields: BTreeMap<String, String>,
     pub(super) form_model: Option<String>,
     pub(super) bodyless: bool,
+    pub(super) navigation: Option<super::docs::Navigation>,
     pub(super) api_key: bool,
     pub(super) request: bool,
     pub(super) check_invalid: Option<std::sync::Arc<Py<PyAny>>>,
@@ -53,6 +54,14 @@ impl App {
             .map(|v| v.extract())
             .transpose()?;
         self.http_inputs.bodyless = function.hasattr("__hug_bodyless__")?;
+        if let Some(config) = function.getattr_opt("__hug_navigation__")? {
+            let (root, missing, schema) = config.extract()?;
+            self.http_inputs.navigation = Some(super::docs::Navigation {
+                root,
+                missing,
+                schema,
+            });
+        }
         self.http_inputs.request = function.hasattr("__hug_request__")?;
         self.http_inputs.api_key = function.hasattr("__hug_api_key__")?;
         self.http_inputs.check_invalid = function

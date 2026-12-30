@@ -231,9 +231,16 @@ async fn drain_rejected(request: axum::extract::Request) {
 #[derive(Clone)]
 struct Unmatched;
 
-async fn unknown_route(request: axum::extract::Request) -> Response {
+async fn unknown_route(
+    request: axum::extract::Request,
+    origin: Origin,
+    navigation: Option<Arc<docs::Navigation>>,
+) -> Response {
+    let page = navigation
+        .as_ref()
+        .and_then(|nav| nav.response(&request, &origin));
     drain_rejected(request).await;
-    let mut response = StatusCode::NOT_FOUND.into_response();
+    let mut response = page.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
     response.extensions_mut().insert(Unmatched);
     response
 }
@@ -1181,9 +1188,13 @@ fn build_router(
         endpoints.push((methods, endpoint));
     }
     let patterns: Arc<[String]> = allowed.keys().cloned().collect();
-    for (index, ((_, path, app), (methods, mut endpoint))) in
+    let mut navigation = None;
+    for (index, ((_, path, mut app), (methods, mut endpoint))) in
         routes.into_iter().zip(endpoints).enumerate()
     {
+        if let Some(config) = app.http_inputs.navigation.take() {
+            navigation = Some(Arc::new(config));
+        }
         let site = Arc::new(Site {
             patterns: patterns.clone(),
             page_paths: page_paths.clone(),
@@ -1236,6 +1247,11 @@ fn build_router(
                 site.app.response_schema.clone(),
                 site.app.request_example.as_ref(),
             ));
+            navigation = Some(Arc::new(docs::Navigation {
+                root: Some(("swagger".into(), String::new())),
+                missing: Some(("swagger".into(), String::new())),
+                schema: schema.0.to_string(),
+            }));
             eprintln!("GET /openapi.json");
             router = router.route(
                 "/openapi.json",
@@ -1245,7 +1261,7 @@ fn build_router(
         }
     }
     Ok(router
-        .fallback(unknown_route)
+        .fallback(move |request| unknown_route(request, origin, navigation))
         .layer(DefaultBodyLimit::max(BODY_LIMIT)))
 }
 

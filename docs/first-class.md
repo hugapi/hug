@@ -27,8 +27,8 @@ a new process, so `inventory items show 7` in a new shell invocation reports
 an unknown item on stderr and exits 1. HTTP requests share their worker's
 stockroom while it runs.
 
-In a browser, append `/docs` to the printed
-loopback address. Select GET, enter SKU 7 and send without credentials.
+Open the printed loopback address for Swagger UI. For this walkthrough,
+append `/docs` to use the Hug explorer. Select GET, enter SKU 7 and send without credentials.
 Expect 403. For PUT, enter SKU 7, authorization `Bearer demo` and JSON
 `{"stock":5}`. Send once. Look for 201, Location `/items/7` and only
 `sku` and `stock` in the response. Repeating the write returns 200.

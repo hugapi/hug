@@ -1101,6 +1101,8 @@ class Group:
         openapi_url="/openapi.json",
         docs_url="/docs",
         redoc_url="/redoc",
+        root="swagger",
+        not_found="swagger",
         requires=None,
         auto_head=False,
         schemas=None,
@@ -1139,6 +1141,8 @@ class Group:
                 "openapi_url": openapi_url,
                 "docs_url": docs_url,
                 "redoc_url": redoc_url,
+                "root": root,
+                "not_found": not_found,
                 **self.__hug_openapi__,
             }
             if docs
