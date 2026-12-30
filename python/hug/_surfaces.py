@@ -615,10 +615,9 @@ def _input_notes(node, surface):
     from ._signatures import _hide_default
 
     args = node.args
-    if surface == "mcp":
-        for arg in (args.vararg, args.kwarg):
-            if arg:
-                yield f"{arg.arg}: variadic inputs cannot launch as MCP tools. Use a typed wrapper."
+    for arg in (args.vararg, args.kwarg):
+        if arg:
+            yield f"{arg.arg}: variadic inputs need review for {surface}. Use a typed wrapper with named inputs."
     positional = [*args.posonlyargs, *args.args]
     required = positional[: len(positional) - len(args.defaults)]
     required.extend(p for p, d in zip(args.kwonlyargs, args.kw_defaults) if d is None)

@@ -639,6 +639,9 @@ fn dispatch() -> Result<u8, String> {
             return Ok(0);
         }
         "--build-id" => {
+            if args.next().is_some() {
+                return Err("Usage: hug --build-id".into());
+            }
             let mut cmd = Command::new(interpreter()?);
             cmd.args(["-I", "-B", "-m", "hug._build_id"]);
             cmd.arg(env::current_exe().map_err(|e| e.to_string())?);

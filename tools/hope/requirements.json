@@ -2394,7 +2394,8 @@
       "tests/test_mcp.py::MCP.test_adjacent_stub",
       "tests/test_project_discovery.py::Discovery.test_stdio",
       "tests/test_project_discovery.py::Discovery.test_mixed_inputs",
-      "tests/test_project_discovery.py::Discovery.test_bad_sibling"
+      "tests/test_project_discovery.py::Discovery.test_bad_sibling",
+      "tests/test_project_discovery.py::Discovery.test_planning_errors"
     ],
     "gap": ""
   },
@@ -11809,5 +11810,311 @@
       "tests/test_tui_pty.py::Terminal.test_task_resume"
     ],
     "gap": "Exercise uncertain outcomes and durable recovery separately with hug-tasks."
+  },
+  {
+    "id": "mcp-interfaces-authorization",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Recheck access on HTTP requests, including denial after listing, before entering the handler.",
+    "source": [
+      "python/hug/mcp_http.py",
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp_http.py::MCPHTTP.test_revocation_after_listing",
+      "tests/test_mcp_http.py::MCPHTTP.test_sdk",
+      "tests/test_mcp_http.py::MCPHTTP.test_http_boundary",
+      "tests/test_mcp_http.py::MCPHTTP.test_selection_is_required_and_cannot_drop_policy"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-file-views",
+    "hope": "306",
+    "section": "Working with plain Python",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Compare file selection, explicit aliases and ordinary Python calls without promoting hidden callbacks.",
+    "source": [
+      "python/hug/_surfaces.py",
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_surfaces.py::Surfaces.test_matrix",
+      "tests/test_surfaces.py::Surfaces.test_explicit_aliases_ignore_exports_and_keep_python_calls",
+      "tests/test_surfaces.py::Surfaces.test_dynamic_changes_never_promote_helpers"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-placement",
+    "hope": "304",
+    "section": "Describe a placement",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Bind only the chosen form placement and preserve independent focus and item identity.",
+    "source": [
+      "python/hug/_components.py",
+      "python/hug/_pages.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_form_sections.py::FormSections.test_distinct_keys_keep_the_item_and_focus_only_the_cleared_note",
+      "tests/test_form_sections.py::FormSections.test_only_the_selected_placement_accepts_this_form"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "307-form-identity",
+    "hope": "307",
+    "section": "One identity for a registered form",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Recheck the actor before validation and prevent access guidance from replaying a write.",
+    "source": [
+      "python/hug/_providers.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_form_identity.py::FormIdentity.test_session_rechecks_actor_before_validation_and_handler",
+      "tests/test_form_identity.py::FormIdentity.test_access_guidance_never_discloses_the_form_or_replays_a_submission"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "308-style-review",
+    "hope": "308",
+    "section": "Review website styling",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Apply site rules only to declared sites and refuse unsafe styles privately.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_website_styles.py::WebsiteStyles.test_only_declared_composed_sites_read_website_rules",
+      "tests/test_website_styles.py::WebsiteStyles.test_unsafe_site_rule_never_starts_or_prints_its_source"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "309-resource",
+    "hope": "309",
+    "section": "Binding a resource on the server",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Bind an immutable resource with fresh identity and prevent ambiguous partials.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/_components.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_bound_reader.py::BoundReader.test_immutable_resource_per_request_with_fresh_actor_and_cursor",
+      "tests/test_bound_reader.py::BoundReader.test_unsafe_or_ambiguous_partials_fail_at_construction"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "310-read-denial",
+    "hope": "310",
+    "section": "Refusal before a change",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Check access before reads and again on refresh after a successful write.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/_components.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_generated_readers.py::GeneratedReadersTests.test_denial_precedes_reads_and_failed_write_never_refreshes",
+      "tests/test_generated_readers.py::GeneratedReadersTests.test_revocation_between_write_and_redirect_blocks_both_readers"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "312-sqlite-roundtrip",
+    "hope": "312",
+    "section": "Two operations to prove first",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Append, reopen and page snapshots without repeating failed commits.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store.py::CollectionTests.test_identical_timestamps_interleaved_insert_and_reopen",
+      "tests/test_store.py::CollectionTests.test_failed_sqlite_commit_is_not_retried"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "312-store-adapters",
+    "hope": "312",
+    "section": "Adapter tests",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Check concurrent writes, corruption privacy and ignored inserts in the SQLite adapter.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store.py::CollectionTests.test_concurrent_appends",
+      "tests/test_store.py::CollectionTests.test_corrupt_storage_diagnostics_do_not_echo_private_data",
+      "tests/test_store.py::CollectionTests.test_ignored_insert_never_returns_a_false_success"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "314-nested-search",
+    "hope": "314",
+    "section": "Finding the guide and the function together",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Resolve duplicate names and search the generated nested site.",
+    "source": [
+      "crates/hug-cli/src/docs/project.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_docs.py::DocumentationTests.test_reproducible_nested_site_with_namesakes_and_local_search"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "314-export-safety",
+    "hope": "314",
+    "section": "Preview and export",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Reject bad links, occupied targets and symlinks before publishing files.",
+    "source": [
+      "crates/hug-cli/src/docs/project.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_docs.py::DocumentationTests.test_invalid_links_fail_before_export_with_source_line",
+      "tests/test_docs.py::DocumentationTests.test_existing_destinations_and_collisions_are_never_overwritten",
+      "tests/test_docs.py::DocumentationTests.test_never_follow_asset_or_guide_symlinks"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "314-allowlist",
+    "hope": "314",
+    "section": "Configuration should explain itself",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Respect the documentation module list and escape embedded markup.",
+    "source": [
+      "crates/hug-cli/src/docs/project.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_docs.py::DocumentationTests.test_config_selects_one_module_excludes_other_files_and_escapes_html"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "332-unique-commit",
+    "hope": "332",
+    "section": "Unique text at commit",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Check concurrent uniqueness and migration preserving existing data.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_unique.py::Direct.test_concurrent",
+      "tests/test_unique.py::Direct.test_migration_rescans_and_preserves"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "function-signature-composition-ordering",
+    "hope": "function-signature-composition",
+    "section": "Composition and ordering",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Reject cyclic or invalid loader graphs and provider spoofing. Preserve cleanup after async validation.",
+    "source": [
+      "python/hug/_composition.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_composition.py::Composition.test_invalid_graph",
+      "tests/test_composition.py::Composition.test_provider_and_spoofing",
+      "tests/test_composition.py::Composition.test_async_validation_cleanup_and_aliases"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "function-signature-composition-discovery",
+    "hope": "function-signature-composition",
+    "section": "Discovery and tooling",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Review loaders without import and reject drift before calling.",
+    "source": [
+      "python/hug/_composition.py",
+      "python/hug/_surfaces.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_composition_interfaces.py::Interfaces.test_review_before_import",
+      "tests/test_composition_interfaces.py::Interfaces.test_changed_loader_annotation_is_refused",
+      "tests/test_composition_interfaces.py::Interfaces.test_nested_and_drift"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "hug-extensions-metadata",
+    "hope": "hug-extensions",
+    "section": "Acceptance",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Refuse transport conflicts and describe incompatible distributions without importing hooks.",
+    "source": [
+      "python/hug/extensions.py",
+      "python/hug/_extension_cli.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_extensions.py::Contract.test_transport_conflicts_before_import",
+      "tests/test_extensions.py::Contract.test_extension_api_overlap_is_static",
+      "tests/test_extensions.py::Contract.test_invalid_source_identifies_distribution_without_source_text"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "hug-extensions-completion",
+    "hope": "hug-extensions",
+    "section": "Shell snapshots",
+    "area": "Interfaces",
+    "category": "normative",
+    "description": "Use metadata for completion and omit runtime values from static type aliases.",
+    "source": [
+      "python/hug/extensions.py",
+      "python/hug/_extension_cli.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_extensions.py::Contract.test_completion_metadata",
+      "tests/test_extensions.py::Contract.test_static_type_aliases_omit_values"
+    ],
+    "gap": ""
   }
 ]

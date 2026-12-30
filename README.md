@@ -70,17 +70,21 @@ use explicit registrations with `--explicit`. Review trusted imports separately.
 See [installation](docs/installation.md) and the [first fifteen minutes](docs/first-minutes.md).
 Commands, local JSON HTTP and terminal forms use the base wheel. The matching
 Linux app wheel adds desktop and browser forms. MCP needs the SDK.
-The [development build](ROADMAP.md) is under qualification. Keep remote
+The development build is under qualification. Keep remote
 execution, device deployment and third-party extensions in separate trials.
 
 ## Customize the calculator
 
-Save the next example as `app.py`. Start with ordinary `add`, then add the
-registrations to choose a different public name for each interface.
+Save this as `app.py`. Try `hug run app.py add 1 2` and expect `3`.
+
+```python
+def add(a: int, b: int) -> int:
+    return a + b
+```
 
 ### Give one function several names
 
-Normal Python calls such as `add(1, 2)` still work.
+Replace the file with this version. Normal Python calls such as `add(1, 2)` still work.
 
 ```python
 import hug

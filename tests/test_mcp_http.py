@@ -182,6 +182,24 @@ class MCPHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(checks), 8)
         self.assertEqual(set(checks), {"Bearer demo"})
 
+    async def test_revocation_after_listing(self):
+        allowed = True
+        http = await self.client(self.app(authorize=lambda _: allowed))
+        http.headers["Accept"] = "application/json, text/event-stream"
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        reply = await http.post("/mcp", json=request)
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn("quote", reply.text)
+        allowed = False
+        request.update(
+            id=2,
+            method="tools/call",
+            params={"name": "quote", "arguments": {"weight": 10}},
+        )
+        denied = await http.post("/mcp", json=request)
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.module.events, ["start"])
+
     async def test_http_boundary(self):
         def authorize(header):
             if header == "denied":

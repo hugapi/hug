@@ -1,4 +1,8 @@
-# HOPE decisions for interactive objects
+# Hug 3 proposal reconciliation
+
+The current inventory pins `c090a50f366d779f683107d43a85e873ba927883`. It brings 51 accepted proposals and 18 drafts together, including explicit API and command groups. The HOPE repository’s `RELEASE_REVIEW.md` records proposed clarifications for public selection and text inputs. No draft gained approval. The historical review below explains the earlier sources.
+
+The provider mapping follows the removal of legacy HTTP emulation in `907e9bde`. The three retired tests are replaced by startup refusals in both HTTP hosts and live credential challenges. The mixed directory checks exercise SDK listing, failures and recovery alongside adjacent stubs.
 
 Use the [verification workflow](hope-verification.md) to inspect evidence
 by requirement. This review concerns the architecture of the local workspace.
@@ -7,7 +11,7 @@ not certify complete implementation of any proposal.
 
 ## Which text governs
 
-* Start at HOPE 0 and 1. The integrated corpus at
+* Start at HOPE 0 and 1. The earlier corpus at
   `0e62d12b62575c3f23a3468f9e1c27cf48316d3f` preserves the numbered
   inventory of parent `3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1`,
   the direct child of

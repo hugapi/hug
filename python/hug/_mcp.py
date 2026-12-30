@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from contextlib import redirect_stdout
 from importlib import import_module
@@ -91,7 +92,7 @@ class ExtensionTools:
         return project, selected
 
 
-def _plan(fn, bridge):
+def _plan(fn, bridge, *, root=None):
     try:
         return _describe(fn, bridge)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - withhold application exceptions
@@ -103,14 +104,32 @@ def _plan(fn, bridge):
         from ._signatures import require_shared_args
 
         reason = "Check annotations, defaults and registration. Use a typed wrapper for unsupported inputs."
-        if type(exc) is ValueError and tb.tb_frame.f_code in (
-            _describe.__code__,
-            _worker._fields.__code__,
-            require_shared_args.__code__,
+        if (
+            type(exc) is ValueError
+            and tb.tb_frame.f_code
+            in (
+                _describe.__code__,
+                _worker._fields.__code__,
+                require_shared_args.__code__,
+            )
+            or (
+                type(exc) in (ValueError, _worker.ProjectionError)
+                and re.fullmatch(
+                    r"[a-zA-Z_]\w*(?:\.\w+|\[\])*: (?:secret values require a custom interface|"
+                    r"choose a supported Python type such as \w+: str|"
+                    r"use a plain dataclass, list, dict or scalar|cannot resolve annotation)",
+                    str(exc),
+                )
+                and tb.tb_frame.f_globals.get("__name__")
+                in ("hug._records", "hug._worker", "hug._projection")
+            )
         ):
             reason = str(exc)
         path = Path(fn.__code__.co_filename)
-        raise _RegistrationError(f"{path.name}:{fn.__name__}: {reason}") from None
+        location = (
+            path.relative_to(root) if root and path.is_relative_to(root) else path.name
+        )
+        raise _RegistrationError(f"{location}:{fn.__name__}: {reason}") from None
 
 
 def _describe(fn, bridge):
@@ -321,7 +340,9 @@ def _serve(path, selected, *, library=None, project=None):
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
             ) from None
         if project is not None:
-            entries = [(name, _plan(fn, bridge)) for name, fn in tools_selected]
+            entries = [
+                (name, _plan(fn, bridge, root=path)) for name, fn in tools_selected
+            ]
         elif library is not None:
             from ._library_service import plan as library_plan
 

@@ -49,7 +49,15 @@ class InstalledPackageTests(unittest.TestCase):
     def test_build_identity(self):
         from hug._build_id import identity
 
-        actual = self.native("--build-id").strip()
+        actual = subprocess.check_output(
+            [self.hug, "--build-id"],
+            text=True,
+            env=dict(os.environ, HUG_PYTHON=sys.executable),
+        ).strip()
+        with self.assertRaises(subprocess.CalledProcessError):
+            subprocess.run(
+                [self.hug, "--build-id", "extra"], check=True, capture_output=True
+            )
         self.assertRegex(actual, r"^hug \S+ sha256 [a-f0-9]{64}$")
         self.assertEqual(actual, identity(self.hug))
         with tempfile.TemporaryDirectory() as folder:

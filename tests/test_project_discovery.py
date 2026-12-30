@@ -448,6 +448,8 @@ async def repeat(word, times: int):
         self.write("bad.py", "def merge(*items): return items\n")
         preview = self.cli("mcp", ".", "--preview")
         self.assertIn("items: variadic", preview)
+        for surface in ("run", "serve", "tui", "ui", "web"):
+            self.assertIn("items: variadic", self.cli(surface, ".", "--preview"))
         reason = self.cli("mcp", ".", success=False)
         for part in ("bad.py", "merge", "items", "typed wrapper"):
             self.assertIn(part, reason)
@@ -457,6 +459,27 @@ async def repeat(word, times: int):
         for name in ("_actor", "request", "hug_user", "api_version", "password"):
             self.write("bad.py", f"def merge({name}): return 0\n")
             self.assertIn(name, self.cli("mcp", ".", success=False))
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_planning_errors(self):
+        for definition, expected in (
+            ("def f(password='private'): pass", "password: secret values"),
+            (
+                "from dataclasses import dataclass\n@dataclass\nclass P:\n    z: complex\ndef f(p: P): pass",
+                "p.z: choose a supported",
+            ),
+            ("def f(x: int) -> complex: pass", "result: use a plain dataclass"),
+            (
+                "def _boom(): raise ValueError('private')\ndef f(x: '_boom()'): pass",
+                "Check annotations",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                self.write("sub/bad.py", definition + "\n")
+                error = self.cli("mcp", ".", success=False)
+                self.assertIn("sub/bad.py:f", error)
+                self.assertIn(expected, error)
+                self.assertNotIn("private", error)
 
     def test_reload(self):
         for dev in (True, False):
