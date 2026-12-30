@@ -1580,3 +1580,65 @@ body:has(.home) footer {
     margin-top: 8px;
   }
 }
+/* The first frame is all stripes. The words wait for the ribbons to clear,
+   but appear by themselves if the script never gets that far. */
+.home {
+  overflow-x: clip;
+}
+.again {
+  grid-area: 1 / 3;
+  align-self: end;
+  justify-self: center;
+  width: 60%;
+  height: 78%;
+  z-index: 2;
+}
+.again:hover {
+  filter: none;
+}
+.again:focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 4px var(--ink);
+}
+@media (max-width: 850px) {
+  .again {
+    grid-area: 1 / 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .again {
+    display: none;
+  }
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .home:not(.ready) .sky {
+    background: var(--stripes);
+  }
+  .home:not(.ready) :is(h1, .promise) {
+    opacity: 0;
+    animation: appear 0.4s 6s forwards;
+  }
+  .home :is(h1, .promise) {
+    transition: opacity 0.6s;
+  }
+  .home:not(.ready) .koala {
+    visibility: hidden;
+  }
+  .home:has(.ribbons.on) .koala {
+    visibility: visible;
+  }
+  .home:has(.ribbons.on) .sky {
+    background:
+      var(--stripes) top / 100% 72px no-repeat,
+      radial-gradient(ellipse at 50% 70%, #3b83bf, #2a6aa3 45%, #235484);
+  }
+  .ribbons {
+    transition: none;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
+  }
+}

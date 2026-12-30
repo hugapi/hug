@@ -298,6 +298,13 @@ def ribbons(browser, base, width):
     page.evaluate("document.fonts.ready")
     fit(page)
     expect(page.locator(".ribbons")).to_have_css("opacity", "1")
+    # The visit opens on straight stripes, then the koala wrestles into them.
+    # Timing varies with rendering speed, so wait for the words, then the end.
+    home = page.locator(".home")
+    home.locator(".again").click()
+    expect(home).not_to_have_class("home ready")
+    expect(home).to_have_class("home ready", timeout=20000)
+    page.wait_for_timeout(1500)
     page.screenshot(path=PROOF / f"ribbons-{width}.png")
     first = hero(page)
     # Each ribbon lands on the label it belongs to.
@@ -345,6 +352,11 @@ def ribbons(browser, base, width):
     still = hero(page)
     page.wait_for_timeout(200)
     assert not ImageChops.difference(still, hero(page)).getbbox()
+    # Pausing halfway through the match shows the finished picture.
+    page.locator("#motion").click()
+    home.locator(".again").click()
+    page.locator("#motion").click()
+    expect(home).to_have_class("home ready")
     page.locator("#motion").click()
     page.wait_for_timeout(300)
     assert ImageChops.difference(still, hero(page)).getbbox()

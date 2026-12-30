@@ -1,15 +1,20 @@
-// Eight ribbons pour from the top edge, wrap once around the koala and open
-// into the interface labels. Everything is drawn by one small WebGL program.
-// The path is a spline in CSS pixels, so the last row always meets the labels.
+// Eight ribbons hang straight down with a koala behind them. The koala wrestles
+// them until every one is wound around its body, then they open into the
+// interface labels. Everything is drawn by one small WebGL program.
+//
+// A ribbon has two shapes: a flat stripe, and a path that runs behind the head,
+// around the body and out to its label. "bind" moves each ribbon between them.
 const RIBBON_VERTEX = `#version 300 es
 precision highp float;
 const int KEYS = 11;
 in vec2 grid;
 uniform vec4 place[KEYS];
-uniform vec2 turn[KEYS];
-uniform vec2 size, pointer;
-uniform float time, squeeze, unit, shadow;
-uniform float lit[8];
+uniform float sag[KEYS];
+uniform vec2 size, pointer, pivot;
+uniform vec3 pose; // lean, stretch across, stretch up
+uniform vec3 bump[3];
+uniform float time, unit, shadow, press;
+uniform float lit[8], bind[8];
 out vec3 at, normal;
 out vec2 uv;
 out float loose;
@@ -19,32 +24,86 @@ vec4 spline(vec4 a, vec4 b, vec4 c, vec4 d, float f) {
   return .5 * (2. * b + (c - a) * f + (2. * a - 5. * b + 4. * c - d) * f * f
     + (3. * b - a - 3. * c + d) * f * f * f);
 }
+float hump(float t, float a, float b, float c, float d) {
+  return smoothstep(a, b, t) * (1. - smoothstep(c, d, t));
+}
+// The koala's own frame: the origin sits between its feet, one unit is its height.
+vec2 carry(vec2 q) {
+  q *= pose.yz * unit;
+  float c = cos(pose.x), s = sin(pose.x);
+  return pivot + vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+}
+float settled(float t, int id) {
+  return smoothstep(0., 1., bind[id] * 1.35 - .35 * smoothstep(.02, .2, abs(t - .61)));
+}
 vec3 surface(float t, float v, int id) {
-  float s = clamp(t, 0., 1.) * float(KEYS - 1);
+  t = clamp(t, 0., 1.);
+  float s = t * float(KEYS - 1);
   int k = min(int(s), KEYS - 2);
   float f = s - float(k);
   int a = max(k - 1, 0), d = min(k + 2, KEYS - 1);
   vec4 c = spline(place[a], place[k], place[k + 1], place[d], f);
-  vec2 r = mix(turn[k], turn[k + 1], f * f * (3. - 2. * f));
-  // Both ends are fixed: the navigation and the labels sit on flat color.
-  float free = smoothstep(.2, .36, t) * (1. - smoothstep(.84, .97, t));
   float n = float(id), u = n - 3.5, on = lit[id];
-  float wrap = smoothstep(.36, .48, t) * (1. - smoothstep(.72, .82, t));
+  // Both ends are fixed: the navigation and the labels sit on flat color.
+  float free = hump(t, .2, .36, .86, .97);
   float sway = sin(t * 11. - time * .9 + n * .55) + .5 * sin(t * 19. - time * 1.4 - n);
-  float tilt = free * (.62 * sin(t * 15. - time * .8 + n * 1.7) * (1. - .55 * wrap) + .12 * sway);
-  float width = c.w * (1. + free * (.2 + .55 * on)) * (1. - .1 * squeeze * wrap);
-  float across = u * c.w * (1. - .1 * squeeze * wrap) + v * width * cos(tilt);
-  vec2 dir = vec2(cos(r.x), -sin(r.x));
+  float tilt = free * (1. - .75 * smoothstep(.76, .84, t)) * (.6 * sin(t * 15. - time * .8 + n * 1.7) + .12 * sway);
+  float width = c.w * (1. + free * (.2 + .4 * on));
   vec3 p = c.xyz;
-  p.xy += dir * across;
-  p.y += r.y * u * u / 16.;
-  p.xy += free * unit * (1. - .6 * wrap) * vec2(.018 * sway, .022 * sin(t * 13. - time + n * .4));
+  p.x += u * c.w + v * width * cos(tilt);
+  p.y += mix(sag[k], sag[k + 1], f * f * (3. - 2. * f)) * u * u / 16.;
+  p.xy += free * unit * vec2(.018 * sway, .02 * sin(t * 13. - time + n * .4));
   p.z += v * width * sin(tilt) + free * (on * 18. + 5. * sin(n * 2.4 + t * 8. - time * .5));
   p.z += (.25 - v * v) * width * .55 * free;
+  // Near the koala the free ribbon follows its body.
+  float held = hump(t, .3, .42, .8, .9);
+  p.xy = mix(p.xy, carry((p.xy - vec2(place[5].x, size.y)) / unit), held);
+
+  // Wound part: a strip lying on the body itself, never beside it. Half of the
+  // ribbons turn left and half turn right, so they cross and lock together.
+  float m = settled(t, id);
+  float q = clamp((t - .42) / .38, 0., 1.);
+  float turn = mod(n, 2.) < .5 ? 1. : -1.;
+  float row = mod(n * 3. + 1., 8.) / 7.;
+  float angle = 3.14159 + turn * (q * 12.56637 - (1. - m) * 5.);
+  float high = -.265 + .19 * row + (q - .5) * .17 + v * (.047 + .008 * on);
+  high = clamp(high, -.335, -.004);
+  float girth = .241 - 1.15 * (high + .185) * (high + .185);
+  float layer = 2. + 3. * mod(n * 5., 8.) + 1.5 * smoothstep(.4, .6, q) + on * 4.;
+  vec3 wound = vec3(carry(vec2(-.001 + girth * sin(angle), high)),
+    cos(angle) * unit * .13 + sign(cos(angle)) * layer + (.25 - v * v) * 4.);
+  // Loose turns gather over a longer stretch, then pull tight.
+  float slack = .1 * (1. - m);
+  float body = hump(t, .42 - slack, .455 + slack, .765 - slack, .8 + slack);
+  p = mix(p, wound, body);
+
   vec2 away = p.xy - pointer;
-  float near = exp(-dot(away, away) / (unit * unit * .06)) * free;
+  float near = exp(-dot(away, away) / (unit * unit * .06)) * free * (1. - held);
   p.xy += near * away * .28;
   p.z += near * 24.;
+  if (m >= 1.) return p;
+
+  // Flat stripe, pushed out from behind by the head and both paws.
+  vec3 flatly = vec3(size.x * (n + .5 + v) / 8., mix(-40., size.y + 1., t),
+    170. - 6. * abs(size.x * (n + .5) / 8. - pivot.x) / size.x);
+  float shove = 0., still = hump(t, .2, .4, .75, .95);
+  for (int i = 0; i < 3; i++) {
+    vec2 gap = flatly.xy - bump[i].xy;
+    float push = exp(-dot(gap, gap) / (unit * unit * .024)) * bump[i].z;
+    flatly.x += gap.x * push * .55;
+    shove += push;
+  }
+  flatly.z += min(shove, 1.4) * unit * .24;
+  // The tugging fades with distance from whoever is doing the tugging.
+  float reach = exp(-abs(flatly.x - pivot.x) / (unit * 1.1));
+  flatly.x += still * reach * press * unit * .035 * sin(t * 9. + time * 7. + n * .8);
+  // Each ribbon parts around the head on its way behind it.
+  float part = 4. * m * (1. - m) * hump(t, .21, .34, .42, .6);
+  float side = size.x * (n + .5) / 8. < pivot.x ? -1. : 1.;
+  vec3 path = mix(flatly, p, m);
+  path.x += side * part * unit * .55;
+  path.z = mix(flatly.z, p.z, smoothstep(.3, .7, m));
+  p = path;
   return p;
 }
 void main() {
@@ -52,11 +111,14 @@ void main() {
   uv = grid;
   float t = grid.x, v = grid.y;
   at = surface(t, v, index);
-  vec3 along = surface(t + .003, v, index) - surface(t - .003, v, index);
+  if (shadow == 0.) {
+  vec3 along = surface(t + .002, v, index) - surface(t - .002, v, index);
   vec3 side = surface(t, v + .05, index) - surface(t, v - .05, index);
   normal = cross(side, along);
-  loose = smoothstep(.2, .36, t) * (1. - smoothstep(.84, .97, t));
-  vec2 p = at.xy + shadow * vec2(-5., 11.);
+  }
+  float ends = hump(t, .2, .36, .86, .97);
+  loose = mix(press * hump(t, .2, .36, .75, .95) * .8 * exp(-abs(at.x - pivot.x) / (unit * 1.6)), ends, settled(t, index));
+  vec2 p = at.xy + shadow * vec2(-1., 5.);
   gl_Position = vec4(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2.,
     shadow > 0. ? .5 : -at.z / 2000., 1.);
   at.xy = p;
@@ -69,7 +131,9 @@ in float loose;
 flat in int index;
 uniform vec3 colors[8];
 uniform float lit[8], pulse[8];
-uniform vec4 koala;
+uniform vec2 pivot;
+uniform vec3 pose;
+uniform float unit, spin;
 uniform float time, shadow;
 uniform sampler2D cutout;
 out vec4 color;
@@ -83,15 +147,18 @@ float noise(vec2 p) {
 }
 float band(float t, float at, float w) { t = (t - at) / w; return exp(-t * t); }
 void main() {
-  vec2 k = (at.xy - koala.xy) / koala.zw;
+  vec2 q = at.xy - pivot;
+  float c = cos(pose.x), s = sin(pose.x);
+  vec2 k = vec2(c * q.x + s * q.y, c * q.y - s * q.x)
+    / (unit * pose.yz * vec2(spin, 1.)) + vec2(.5, 1.);
   float body = all(greaterThan(k, vec2(0))) && all(lessThan(k, vec2(1)))
     ? texture(cutout, k).a : 0.;
   if (shadow > 0.) {
     if (at.z < 0. || body < .02) discard;
-    color = vec4(.06, .08, .2, 1.) * .3 * body;
+    color = vec4(.06, .08, .2, 1.) * .34 * body;
     return;
   }
-  float seen = at.z < 0. ? 1. - body : 1.;
+  float seen = 1. - body * smoothstep(3., -3., at.z);
   if (seen < .01) discard;
   vec3 n = normalize(normal);
   if (n.z < 0.) n = -n;
@@ -115,11 +182,11 @@ void main() {
   float glow = gloss * .5 * loose * (.75 + thread)
     + band(t, travel * 1.3 - .15, .05) * .34 * loose
     + band(t, pulse[index], .035) * .95 * smoothstep(.2, .32, t) + lit[index] * .07 * loose;
-  vec3 c = base * light;
+  vec3 paint = base * light;
   // Shade toward a richer hue so folds never turn gray.
-  c = mix(c, c * c * 1.12, loose * .35);
-  c += (1. - c) * clamp(glow, 0., .92);
-  color = vec4(c * seen, seen);
+  paint = mix(paint, paint * paint * 1.12, loose * .35);
+  paint += (1. - paint) * clamp(glow, 0., .92);
+  color = vec4(paint * seen, seen);
 }`;
 
 function ribbonField(canvas, koala, tabs) {
@@ -143,27 +210,27 @@ function ribbonField(canvas, koala, tabs) {
   gl.useProgram(program);
   const at = (name) => gl.getUniformLocation(program, name);
   const names =
-    "place turn size pointer time squeeze unit shadow lit colors pulse koala";
+    "place sag size pointer pivot pose bump time unit shadow press lit bind colors pulse spin";
   const uniform = Object.fromEntries(names.split(" ").map((n) => [n, at(n)]));
 
-  const ROWS = 260;
-  const COLUMNS = 8;
+  const ROWS = 320;
+  const COLUMNS = 6;
   const points = [];
-  const order = [];
+  const faces = [];
   for (let row = 0; row <= ROWS; row++)
     for (let col = 0; col <= COLUMNS; col++) {
       points.push(row / ROWS, col / COLUMNS - 0.5);
       if (row === ROWS || col === COLUMNS) continue;
       const a = row * (COLUMNS + 1) + col;
       const b = a + COLUMNS + 1;
-      order.push(a, b, a + 1, a + 1, b, b + 1);
+      faces.push(a, b, a + 1, a + 1, b, b + 1);
     }
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(
     gl.ELEMENT_ARRAY_BUFFER,
-    new Uint16Array(order),
+    new Uint16Array(faces),
     gl.STATIC_DRAW,
   );
   const grid = gl.getAttribLocation(program, "grid");
@@ -197,13 +264,26 @@ function ribbonField(canvas, koala, tabs) {
   let request = 0;
   let visible = true;
   let squeeze = 0;
+  let slow = 0;
+  let detail = 1;
   let box;
+  // Seconds into the wrestling match. It ends at DONE and can be replayed.
+  const DONE = 4.3;
+  let act = 0;
+  let order = [];
 
+  const ramp = (n, from, to) => {
+    const f = Math.min(1, Math.max(0, (n - from) / (to - from)));
+    return f * f * (3 - 2 * f);
+  };
+  // The words appear once the ribbons have cleared them.
+  const reveal = () =>
+    canvas.parentElement.classList.toggle("ready", act > 3.45);
   function measure() {
     const outer = canvas.getBoundingClientRect();
     const w = outer.width;
     const h = outer.height;
-    const scale = Math.min(devicePixelRatio || 1, 2);
+    const scale = Math.min(devicePixelRatio || 1, 2) * detail;
     canvas.width = Math.round(w * scale);
     canvas.height = Math.round(h * scale);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -214,45 +294,79 @@ function ribbonField(canvas, koala, tabs) {
     const nav = document.querySelector("header").offsetHeight;
     const cx = x + k / 2;
     const full = w / 8;
-    const turn = Math.PI / 2;
-    // x, y, depth, ribbon width, rotation of the row, sag at the outer edges
+    // x, y, depth, ribbon width, sag at the outer edges. The middle rows hide
+    // behind the body, where the wound part takes over.
     const path = [
-      [w / 2, -40, -90, full, 0, 0],
-      [w / 2, nav * 0.5, -90, full, 0, 0],
-      [w / 2, nav + 4, -90, full, 0, 0],
-      [cx, y + 0.13 * k, -120, Math.min(full * 0.62, 0.17 * k), 0.05, 0.2 * k],
-      [cx + 0.04 * k, y + 0.56 * k, -130, 0.042 * k, 1, 0],
-      [cx + 0.24 * k, y + 0.7 * k, 0, 0.033 * k, turn, 0],
-      [cx, y + 0.775 * k, 110, 0.034 * k, turn + 0.08, 0],
-      [cx - 0.232 * k, y + 0.82 * k, 0, 0.032 * k, turn, 0],
-      [cx, y + 0.9 * k, -130, 0.028 * k, turn * 0.8, 0],
-      [cx, h - 0.1 * k, -120, Math.min(full * 0.5, 0.2 * k), 0, -0.09 * k],
-      [w / 2, h + 1, -90, full, 0, 0],
+      [w / 2, -40, -90, full, 0],
+      [w / 2, nav * 0.5, -90, full, 0],
+      [w / 2, nav + 4, -90, full, 0],
+      [cx, y + 0.11 * k, -120, Math.min(full * 0.62, 0.15 * k), 0.1 * k],
+      [cx, y + 0.56 * k, -130, 0.036 * k, 0],
+      [cx, y + 0.68 * k, -130, 0.028 * k, 0],
+      [cx, y + 0.76 * k, -130, 0.028 * k, 0],
+      [cx, y + 0.82 * k, -130, 0.028 * k, 0],
+      [cx, y + 0.87 * k, -130, 0.034 * k, 0],
+      [cx, h - 0.1 * k, -120, Math.min(full * 0.5, 0.2 * k), -0.09 * k],
+      [w / 2, h + 1, -90, full, 0],
     ];
+    // The ribbons that hide the koala are the last to go.
+    order = [...tabs.keys()]
+      .sort((a, b) => far(b) - far(a))
+      .reduce((all, ribbon, i) => ((all[ribbon] = i), all), []);
+    function far(i) {
+      return Math.abs((i + 0.5) * full - cx);
+    }
     gl.uniform4fv(
       uniform.place,
       path.flatMap((p) => p.slice(0, 4)),
     );
-    gl.uniform2fv(
-      uniform.turn,
-      path.flatMap((p) => p.slice(4)),
+    gl.uniform1fv(
+      uniform.sag,
+      path.map((p) => p[4]),
     );
     gl.uniform2f(uniform.size, w, h);
     gl.uniform1f(uniform.unit, k);
   }
   function paint() {
-    const sx = 1 + 0.03 * squeeze;
-    const sy = 1 - 0.035 * squeeze;
-    koala.style.transform = squeeze > 0.002 ? `scale(${sx}, ${sy})` : "";
-    gl.uniform4f(
-      uniform.koala,
-      box.x - (box.k * (sx - 1)) / 2,
-      box.y + box.k * (1 - sy),
-      box.k * sx,
-      box.k * sy,
+    const { x, y, k } = box;
+    const fight = ramp(act, 0.25, 0.7) * (1 - ramp(act, 3.3, 4.1));
+    const lean =
+      fight * (0.15 * Math.sin(act * 8.3) + 0.09 * Math.sin(act * 13.7)) +
+      0.013 * Math.sin(time * 1.1);
+    const sx = 1 + 0.035 * squeeze + 0.05 * fight * Math.sin(act * 17);
+    const sy = 1 - 0.045 * squeeze - 0.05 * fight * Math.sin(act * 17);
+    const dx = fight * 0.07 * k * Math.sin(act * 5.9);
+    // Sink as it leans so the cut below the feet never shows.
+    const dy = Math.abs(Math.sin(lean)) * 0.24 * k + fight * 0.03 * k;
+    // The drawing is symmetrical, so narrowing it reads as turning around.
+    const around = ramp(act, 1.1, 3) * Math.PI * 6;
+    const spin = 0.72 + 0.28 * Math.abs(Math.cos(around));
+    koala.style.transform = `translate(${dx}px, ${dy}px) rotate(${lean}rad) scale(${sx * spin}, ${sy})`;
+    const px = x + k / 2 + dx;
+    const py = y + k + dy;
+    const body = (u, v, amount) => {
+      const a = u * k * sx * spin;
+      const b = v * k * sy;
+      return [
+        px + Math.cos(lean) * a - Math.sin(lean) * b,
+        py + Math.sin(lean) * a + Math.cos(lean) * b,
+        amount * fight,
+      ];
+    };
+    gl.uniform2f(uniform.pivot, px, py);
+    gl.uniform3f(uniform.pose, lean, sx, sy);
+    gl.uniform1f(uniform.spin, spin);
+    gl.uniform1f(uniform.press, fight);
+    gl.uniform3fv(uniform.bump, [
+      ...body(0, -0.66, 1.15),
+      ...body(-0.42, -0.52, 0.85 + 0.45 * Math.sin(act * 11)),
+      ...body(0.42, -0.52, 0.85 - 0.45 * Math.sin(act * 11)),
+    ]);
+    gl.uniform1fv(
+      uniform.bind,
+      order.map((i) => Math.min(1, Math.max(0, (act - 1.2 - i * 0.2) / 1.35))),
     );
     gl.uniform1f(uniform.time, time);
-    gl.uniform1f(uniform.squeeze, squeeze);
     gl.uniform2f(uniform.pointer, pointer.x, pointer.y);
     gl.uniform1fv(uniform.lit, lit);
     gl.uniform1fv(uniform.pulse, pulse);
@@ -261,7 +375,7 @@ function ribbonField(canvas, koala, tabs) {
       gl.uniform1f(uniform.shadow, shadow);
       gl.drawElementsInstanced(
         gl.TRIANGLES,
-        order.length,
+        faces.length,
         gl.UNSIGNED_SHORT,
         0,
         8,
@@ -274,15 +388,28 @@ function ribbonField(canvas, koala, tabs) {
     for (let i = 0; i < 8; i++) lit[i] = i === selected ? 1 : 0;
     pulse.fill(9);
     squeeze = 0;
+    act = DONE;
+    reveal();
     pointer.x = pointer.toX = -9999;
     paint();
   }
   function tick(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const passed = Math.max(0, (now - last) / 1000);
+    const dt = Math.min(0.05, passed);
+    // Trade sharpness for smooth motion on slower devices.
+    slow = passed > 0.034 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow > 6 && detail > 0.45) {
+      detail *= 0.7;
+      slow = 0;
+      measure();
+    }
     last = now;
     time += dt;
     const ease = 1 - Math.exp(-dt * 6);
-    let hold = 0;
+    act = Math.min(DONE, act + Math.min(0.15, passed));
+    reveal();
+    // One last tug pulls everything tight.
+    let hold = 1 - Math.abs(act - 3.75) / 0.3;
     for (let i = 0; i < 8; i++) {
       lit[i] += ((i === selected ? 1 : 0) - lit[i]) * ease;
       if (pulse[i] < 1.2) {
@@ -301,7 +428,7 @@ function ribbonField(canvas, koala, tabs) {
     if (visible && !document.hidden && moving()) {
       last = performance.now();
       request = requestAnimationFrame(tick);
-    } else if (reduce.matches) settle();
+    } else if (!moving()) reduce.matches || act < DONE ? settle() : paint();
   }
   new ResizeObserver(() => {
     measure();
@@ -325,15 +452,22 @@ function ribbonField(canvas, koala, tabs) {
   reduce.addEventListener("change", sync);
   document.addEventListener("visibilitychange", sync);
   measure();
+  if (!moving()) act = DONE;
   return {
+    replay() {
+      if (!moving()) return;
+      act = 0;
+      reveal();
+    },
     sync,
     select(i, now) {
       selected = i;
-      if (now || !moving()) settle();
+      if (now) lit.fill(0)[i] = 1;
+      if (!moving()) settle();
     },
     // One press sends light down the ribbon and through the hug.
     send(i) {
-      if (moving() && visible) pulse[i] = 0.12;
+      if (moving() && visible && act === DONE) pulse[i] = 0.12;
     },
   };
 }

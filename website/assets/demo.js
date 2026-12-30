@@ -279,7 +279,9 @@ koala
   .decode()
   .then(() => {
     ribbons = ribbonField($(".ribbons"), koala, stripes);
-    if (!ribbons) return;
+    if (!ribbons) return $(".home").classList.add("ready");
+    $(".again").hidden = false;
+    $(".again").onclick = ribbons.replay;
     ribbons.select(
       stripes.findIndex((key) => key.dataset.mode === mode),
       true,
@@ -287,4 +289,4 @@ koala
     $(".ribbons").classList.add("on");
     ribbons.sync();
   })
-  .catch(() => {});
+  .catch(() => $(".home").classList.add("ready"));

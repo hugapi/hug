@@ -31,8 +31,10 @@ Only the sites extra is needed to export. For offline installation supply a
 complete local wheelhouse and use --no-index. Install the Chromium revision
 matching Playwright if needed with `python -m playwright install chromium`.
 
-Eight ribbons pour from the top edge, wrap around the koala and open into
-the interface labels. assets/ribbons.js draws them with one WebGL2 program
+The page opens on eight straight ribbons with the koala hidden behind them.
+It wrestles them for about four seconds until they are wound around its
+body, then they open into the interface labels. Clicking the koala replays
+the match. Reduced motion shows the finished picture at once. assets/ribbons.js draws them with one WebGL2 program
 and no library. Their path is a spline measured from the page, so each
 ribbon meets its label at every width. Running the function sends light down
 its ribbon. Choosing an interface floods the demo with its color. Drawing
