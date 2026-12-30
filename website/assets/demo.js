@@ -51,6 +51,11 @@ const modes = {
   ],
 };
 const keys = [...document.querySelectorAll("[data-mode]")];
+const stripes = [...document.querySelectorAll(".keys > *")];
+const still = () =>
+  document.body.classList.contains("paused") ||
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+let ribbons;
 const kg = $("#kg");
 const out = $("#answer");
 const params = new URLSearchParams(location.search);
@@ -75,10 +80,35 @@ const views = {
 for (const el of [$(".keys"), $(".weight"), $("#share")]) el.hidden = false;
 copyButton($("#share"), () => location.href);
 for (const key of keys) key.onclick = () => selectMode(key);
+// The chosen stripe widens from its own label until it fills the page.
+function flood(key, color) {
+  const pool = $(".flood");
+  const wave = pool.firstElementChild;
+  for (const running of wave.getAnimations()) running.cancel();
+  if (still()) return;
+  const { left, right } = key.getBoundingClientRect();
+  pool.style.background = getComputedStyle(pool).backgroundColor;
+  wave.style.background = color;
+  wave.animate(
+    [
+      { clipPath: `inset(0 ${innerWidth - right}px 100% ${left}px)` },
+      {
+        clipPath: `inset(0 ${innerWidth - right}px 40% ${left}px)`,
+        offset: 0.35,
+      },
+      { clipPath: "inset(0)" },
+    ],
+    { duration: 620, easing: "cubic-bezier(.6,0,.2,1)" },
+  ).onfinish = () => (pool.style.background = "");
+}
+function send() {
+  ribbons?.send(stripes.findIndex((key) => key.dataset.mode === mode));
+}
 function step(delta) {
   if (!samples.rows[weight + delta]) return;
   ran = true;
   update(weight + delta);
+  send();
   out.scrollIntoView({ block: "nearest" });
 }
 $("#minus").onclick = () => step(-1);
@@ -101,6 +131,7 @@ function update(value, source, initial = false) {
     return false;
   }
   weight = value;
+  $(".parcel").style.setProperty("--kg", weight);
   const url = new URL(location.href);
   url.searchParams.set("view", mode);
   url.searchParams.set("kg", weight);
@@ -146,6 +177,7 @@ function submit(event) {
     field.focus();
     return;
   }
+  send();
   if (mode === "tui") endEdit();
   out.scrollIntoView({ block: "nearest" });
 }
@@ -156,16 +188,13 @@ function endEdit() {
 }
 function selectMode(key, initial = false) {
   mode = key.dataset.mode;
-  for (const stripe of document.querySelectorAll("[data-stripe]")) {
-    stripe.classList.toggle("lit", stripe.dataset.stripe === mode);
-  }
   ran = mode === "phone";
   for (const button of keys)
     button.setAttribute("aria-pressed", key === button);
-  document.documentElement.style.setProperty(
-    "--accent",
-    getComputedStyle(key).getPropertyValue("--color"),
-  );
+  const color = getComputedStyle(key).getPropertyValue("--color");
+  if (!initial) flood(key, color);
+  document.documentElement.style.setProperty("--accent", color);
+  ribbons?.select(stripes.indexOf(key), initial);
   $("#name").replaceChildren(...key.cloneNode(true).childNodes);
   const [action, description] = modes[mode];
   $("#explain").textContent = description;
@@ -230,104 +259,32 @@ selectMode(
   true,
 );
 
-$(".spectrum").hidden = false;
 const motion = $("#motion");
 motion.hidden = false;
 motion.onclick = () => {
   const paused = document.body.classList.toggle("paused");
   motion.setAttribute("aria-pressed", String(paused));
   motion.querySelector("span").textContent = paused
-    ? t("Resume light", "Reanudar luz")
-    : t("Pause light", "Pausar luz");
+    ? t("Resume ribbons", "Reanudar cintas")
+    : t("Pause ribbons", "Pausar cintas");
   motion
     .querySelector("path")
     .setAttribute("d", paused ? "M7 4l12 8-12 8Z" : "M8 5v14M16 5v14");
+  ribbons?.sync();
 };
 
-// A small color field is enough for soft gradients at any display density.
-// The bottom edge stays registered with the controls as the upper bands bend.
-function lightField(canvas) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const { width, height } = canvas;
-  const frame = ctx.createImageData(width, height);
-  const lanes = [...document.querySelectorAll(".lane")];
-  const selected = () =>
-    lanes.findIndex((el) => el.classList.contains("lit")) + 0.5;
-  const colors = lanes.map((el) =>
-    getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number),
-  );
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  let phase = 0,
-    last = 0,
-    request,
-    visible = true,
-    focus = selected();
-  const clamp = (n) => Math.max(0, Math.min(1, n));
-  function paint() {
-    const target = selected();
-    focus += (target - focus) * 0.08;
-    let i = 0;
-    for (let row = 0; row < height; row++) {
-      const y = 1 - row / (height - 1);
-      const flow = Math.sin(y * 1.55);
-      const drift =
-        1.45 * Math.sin(y * 3.7 + phase) + 0.5 * Math.sin(phase * 1.3 - y * 6);
-      for (let col = 0; col < width; col++) {
-        const x = (colors.length * (col + 0.5)) / width;
-        const fold = Math.sin(x * 1.08 + y * 5.3 - phase * 1.2);
-        const u =
-          x +
-          flow *
-            (drift + 0.78 * fold + 0.34 * Math.cos(x * 1.9 - y * 4 + phase));
-        // Blend only the neighbors of the nearest stripe boundary.
-        const band = Math.floor(u + 0.5);
-        const soft = 0.04 + Math.sqrt(flow) * (0.4 + 0.06 * fold);
-        const f = clamp((u - band + soft) / (2 * soft));
-        const mix = f * f * (3 - 2 * f);
-        const left = colors[Math.max(0, Math.min(colors.length - 1, band - 1))];
-        const right = colors[Math.max(0, Math.min(colors.length - 1, band))];
-        const crest = Math.sin(x * 0.76 + 4.8 * y + phase * 0.87);
-        const ridge = crest * crest * crest * crest;
-        const shine =
-          flow *
-          (0.04 + 0.34 * ridge * ridge + 0.18 / (1 + 5 * (u - focus) ** 2));
-        for (let c = 0; c < 3; c++) {
-          const value = left[c] + (right[c] - left[c]) * mix;
-          frame.data[i++] = value + (255 - value) * shine;
-        }
-        frame.data[i++] = 255;
-      }
-    }
-    ctx.putImageData(frame, 0, 0);
-  }
-  function tick(now) {
-    if (now - last >= 1000 / 30) {
-      phase += Math.min(80, now - last) * 0.00062;
-      last = now;
-      paint();
-    }
-    request = requestAnimationFrame(tick);
-  }
-  function sync() {
-    cancelAnimationFrame(request);
-    if (
-      visible &&
-      !document.hidden &&
-      !reduce.matches &&
-      !document.body.classList.contains("paused")
-    ) {
-      last = performance.now();
-      request = requestAnimationFrame(tick);
-    }
-  }
-  paint();
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    sync();
-  }).observe(canvas);
-  reduce.addEventListener("change", sync);
-  document.addEventListener("visibilitychange", sync);
-  motion.addEventListener("click", sync);
-}
-lightField($(".spectrum canvas"));
+// Everything above works without WebGL. The ribbons join once the cutout loads.
+const koala = $(".koala");
+koala
+  .decode()
+  .then(() => {
+    ribbons = ribbonField($(".ribbons"), koala, stripes);
+    if (!ribbons) return;
+    ribbons.select(
+      stripes.findIndex((key) => key.dataset.mode === mode),
+      true,
+    );
+    $(".ribbons").classList.add("on");
+    ribbons.sync();
+  })
+  .catch(() => {});

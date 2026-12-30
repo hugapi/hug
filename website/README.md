@@ -31,20 +31,14 @@ Only the sites extra is needed to export. For offline installation supply a
 complete local wheelhouse and use --no-index. Install the Chromium revision
 matching Playwright if needed with `python -m playwright install chromium`.
 
-To compare the full-width stripes with earlier exports in target/public and
-target/rainbow, keep their servers running and build separately.
-
-```sh
-hug build website --static --output target/canopy --clean
-python -m http.server --bind 127.0.0.1 --directory target/canopy 8845
-```
-
-The header blends the interface colors on a small local canvas. The colors
-settle into the same order as the labels along the lower edge. At 850
-pixels and below, labels wrap to two rows for larger touch targets.
-The canvas stops drawing offscreen. CSS supplies solid stripes if the
-browser cannot create a drawing context.
-Pause light stops the looping effects. Reduced motion disables them by default.
+Eight ribbons pour from the top edge, wrap around the koala and open into
+the interface labels. assets/ribbons.js draws them with one WebGL2 program
+and no library. Their path is a spline measured from the page, so each
+ribbon meets its label at every width. Running the function sends light down
+its ribbon. Choosing an interface floods the demo with its color. Drawing
+stops offscreen. Without WebGL2 or JavaScript, CSS supplies flat stripes
+and the artwork and demo remain.
+Pause ribbons stops the motion. Reduced motion disables them by default.
 
 ## Verify and refresh
 
@@ -59,7 +53,7 @@ git diff -- website
 The first command executes trusted examples extracted from target/public.
 The second builds twice into fresh directories, compares every file, checks
 links, the exported banner and stdlib examples, then runs Chromium on a
-temporary loopback origin. Screenshots go to target/canopy-proof.
+temporary loopback origin. Screenshots go to target/embrace-proof.
 The last two commands regenerate tracked recordings and gallery assets.
 Review their diffs and rebuild after intentional changes. Screenshot pixels
 can vary across hosts. The recorded examples are inputs to the static build,
@@ -74,8 +68,9 @@ its own loopback session and keeps the private launch URL out of the site.
 
 ## Design and evidence
 
-- Keep the supplied blue banner intact and support it with the Python
-  promise. The parcel uses the original transparent Hug koala. Interface
+- The home page opens up the supplied blue banner. lettering.png is cut from
+  everything.png and the koala is the original transparent logo. The full
+  banner stays in the assets. Interface
   controls pair names, icons and colors. A dashed orange link opens the
   extension workshop. The local Red Hat Display font carries its OFL notice
   in the stylesheet and FONT-LICENSE.
@@ -111,6 +106,6 @@ its own loopback session and keeps the private launch URL out of the site.
 - The verification host used CPython 3.15.3, Hug 3.0.0a2, MCP 1.30.0,
   Playwright 1.56.0, Jinja2 3.1.6, Markdown 3.11.5, Beautiful Soup 4.15.0,
   Pillow 13.0.0, Pygments 2.21.1 and PyYAML 6.0.5. Two fresh exports
-  matched byte for byte across 175 files. The home page requested about
-  807 kB of local resources, mostly the supplied PNG. Local timings do
+  matched byte for byte across 177 files. The home page requested about
+  175 kB of local resources. Local timings do
   not predict public-network performance.

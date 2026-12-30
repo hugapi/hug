@@ -1,11 +1,5 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="glow" aria-hidden="true"></div>
-<div class="intro">
-<h1><img src="/assets/everything.png" alt="hug everything." width="1344" height="624"></h1>
-<div><h2>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}<br>{{ 'Decide cómo usarlo ' if spanish else 'Decide how to use it ' }}<em>{{ 'después.' if spanish else 'later.' }}</em></h2>
-<p>{{ 'Seis interfaces, una app móvil y tu propia idea. Prueba otro peso.' if spanish else 'Change the weight. Try six interfaces, a native phone layout or your own idea.' }}</p></div>
-</div>
 {% set interfaces = [
 ('HTTP','M2 8h19l-5-5M22 16H3l5 5'),
 ('CLI','M3 5l7 7-7 7m10 0h8'),
@@ -15,19 +9,20 @@
 ('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
 ('MCP','M5 11l8-8a3 3 0 0 1 4 4L9 15m-7-1 8 8m-3-5L17 7a3 3 0 0 1 4 4l-7 7 3 3')
 ] %}
-<div id="demo">
-<div class="spectrum" hidden aria-hidden="true">
-{% for name, _ in interfaces + [('yours','')] %}
-<div class="lane" data-stripe="{{ name|lower }}"></div>
-{% endfor %}
-<canvas width="320" height="112"></canvas>
-</div>
+<div class="home">
+<div class="sky" aria-hidden="true"></div>
+<h1><img src="/assets/lettering.png" alt="hug everything." width="984" height="804"></h1>
+<img class="koala" src="/assets/logo.png" alt="" width="512" height="512">
+<canvas class="ribbons" aria-hidden="true"></canvas>
+<div class="promise"><h2><span>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}</span> <span>{{ 'Decide cómo usarlo después.' if spanish else 'Decide how to use it later.' }}</span></h2>
+<p>{{ 'Una función, siete interfaces y espacio para la tuya. Elige una cinta.' if spanish else 'One function, seven interfaces and room for your own. Pick a ribbon.' }}</p></div>
+<div class="flood" aria-hidden="true"><i></i></div>
 <div class="keys" hidden>
 {% for name,path in interfaces %}
 
-<button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</button>
+<button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg><span>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</span></button>
 {% endfor %}
-<a class="yours" href="/extend"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>{{ 'La tuya' if spanish else 'Your own' }}</a>
+<a class="yours" href="/extend"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>{{ 'La tuya' if spanish else 'Your own' }}</span></a>
 </div>
 <div class="bench">
 <section class="source">
@@ -35,7 +30,6 @@
 <pre><code><b>def</b> <i>shipping</i>(weight: <b>float</b>):
     <b>return</b> weight * <i>1.25</i></code></pre>
 <div class="parcel" aria-hidden="true">
-<img src="/assets/logo.png" alt="" width="156" height="156">
 <svg viewBox="0 0 220 100"><path fill="#d38d47" d="M49 18h120v60l-36 17H49Z"/><path fill="#ffcb82" d="M49 18h84v77H49z"/><path fill="#ffe4b3" d="M49 18h84l-14 19H31zM133 18l36-1 22 12-40 10z"/><path d="M65 51v16m-5-11 5-6 5 6m8-5v16m-5-11 5-6 5 6M60 72h24M143 69l16-8m-16 14 10-5"/><path fill="var(--accent)" d="M112 65c9-13 24 0 0 14-24-14-9-27 0-14Z"/></svg>
 </div>
 <noscript><p>{{ "Ejemplo de 4 kg" if spanish else "Example with 4 kg" }}</p></noscript><div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" required type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
@@ -50,7 +44,7 @@
 <p id="explain">{{ 'Guarda el código y ejecuta el comando.' if spanish else 'Save the file and run this command in your terminal.' }}</p>
 </section>
 </div>
-<div class="under"><button id="motion" hidden type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>{{ 'Pausar luz' if spanish else 'Pause light' }}</span></button><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
+<div class="under"><button id="motion" hidden type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>{{ 'Pausar cintas' if spanish else 'Pause ribbons' }}</span></button><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
 {% for view, url, en, sp in [
 ('cli','/start#function','Run locally','Ejecutar en local'),
 ('http','/manual/docs/http-quickstart','Build an API','Crear una API'),
@@ -72,6 +66,7 @@ hug web app.py
 hug tui app.py
 hug mcp app.py</code></pre></article></noscript>
 <script src="/assets/samples.js" defer></script>
+<script src="/assets/ribbons.js" defer></script>
 <script src="/assets/demo.js" defer></script>
 <section class="paths">
 <h2>{{ 'Sigue explorando (en inglés)' if spanish else 'Where will your function go?' }}</h2>
@@ -84,7 +79,7 @@ hug mcp app.py</code></pre></article></noscript>
 ('/extend','Design your own interface','Diseña tu propia interfaz'),
 ('/migration','Bring a function from Hug 2','Migra una función de Hug 2'),
 ('/handbook','Search the offline manual','Busca en el manual sin conexión')] %}
-<a href="{{ url }}"><small>0{{ loop.index }}</small>{{ sp if spanish else en }} <span>↗</span></a>
+<a href="{{ url }}"><strong>{{ sp if spanish else en }}</strong> <span>↗</span></a>
 {% endfor %}
 </section>
 {% endblock %}

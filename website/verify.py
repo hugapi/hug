@@ -2,8 +2,11 @@
 
 import ast
 import calendar
+import concurrent.futures
 import functools
+import io
 import math
+import multiprocessing
 import statistics
 import subprocess
 import tempfile
@@ -19,7 +22,8 @@ from playwright.sync_api import expect, sync_playwright
 from hug.library import forms
 
 ROOT = Path(__file__).resolve().parent
-PROOF = ROOT.parent / "target" / "canopy-proof"
+PROOF = ROOT.parent / "target" / "embrace-proof"
+GPU = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 MODES = ["cli", "http", "desktop", "web", "tui", "phone", "mcp"]
 
 
@@ -95,8 +99,8 @@ def journey(browser, base, width, spanish=False):
     fit(page)
     assert page.evaluate("document.getAnimations().length === 0")
     expect(loc("#motion")).to_be_hidden()
-    assert loc(".intro img").evaluate(
-        "i=>i.naturalWidth===1344 && Math.abs(i.width/i.height-1344/624)<0.05"
+    assert loc(".home h1 img").evaluate(
+        "i=>i.naturalWidth===984 && Math.abs(i.width/i.height-984/804)<0.05"
     )
     page.screenshot(path=PROOF / f"{lang}-{width}.png")
     print(
@@ -126,11 +130,10 @@ def journey(browser, base, width, spanish=False):
             key.focus()
             page.keyboard.press("Enter")
         expect(key).to_have_attribute("aria-pressed", "true")
-        expect(loc(".lane.lit")).to_have_attribute("data-stripe", mode)
         assert loc("#kg").input_value() == "9"
         expect(loc("[data-next]:visible")).to_have_attribute("data-next", mode)
         assert key.evaluate("""key => getComputedStyle(key).backgroundColor ===
-            getComputedStyle(document.querySelector('.stage')).backgroundColor""")
+            getComputedStyle(document.querySelector('.flood')).backgroundColor""")
         if mode == "desktop":
             assert loc("#answer").evaluate(
                 "el => getComputedStyle(el).color === 'rgb(34, 55, 79)'"
@@ -276,6 +279,92 @@ def journey(browser, base, width, spanish=False):
     context.close()
 
 
+def isolated(check, *args):
+    with sync_playwright() as pw:
+        check(pw.chromium.launch(args=GPU), *args)
+
+
+def hero(page):
+    page.evaluate("scrollTo(0, 0)")
+    box = page.locator(".ribbons").bounding_box()
+    return Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+
+
+def ribbons(browser, base, width):
+    page = browser.new_page(
+        viewport={"width": width, "height": 900}, reduced_motion="no-preference"
+    )
+    page.goto(base)
+    page.evaluate("document.fonts.ready")
+    fit(page)
+    expect(page.locator(".ribbons")).to_have_css("opacity", "1")
+    page.screenshot(path=PROOF / f"ribbons-{width}.png")
+    first = hero(page)
+    # Each ribbon lands on the label it belongs to.
+    keys = page.locator(".keys > *")
+    body = page.locator(".koala").bounding_box()
+    assert keys.count() == 8
+    for i in range(8):
+        key = keys.nth(i)
+        assert key.evaluate("e => e.scrollWidth <= e.clientWidth")
+        color = key.evaluate("e => getComputedStyle(e).backgroundColor")
+        wanted = [int(n) for n in color[4:-1].split(",")]
+        # The koala stands in front of the ribbons nearest its feet.
+        if (
+            body["x"] + body["width"] * 0.25
+            < (i + 0.5) * width / 8
+            < body["x"] + (body["width"] * 0.75)
+        ):
+            continue
+        spots = [
+            first.getpixel((int((i + f) * width / 8), first.height - 2))
+            for f in (0.2, 0.5, 0.8)
+        ]
+        assert any(
+            all(abs(a - b) < 14 for a, b in zip(spot, wanted, strict=True))
+            for spot in spots
+        ), (i, spots, wanted)
+    page.wait_for_timeout(300)
+    assert ImageChops.difference(first, hero(page)).getbbox()
+    # The white promise needs quiet sky behind it on wide screens.
+    if width > 850:
+        page.add_style_tag(content=".promise { opacity: 0 }")
+        box = page.locator(".promise").bounding_box()
+        for _ in range(5):
+            page.wait_for_timeout(400)
+            area = hero(page).crop(
+                (box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"])
+            )
+            assert area.getextrema()[0][1] < 90, "A ribbon crosses the promise"
+    page.locator('[data-mode="mcp"]').click()
+    page.wait_for_function(
+        "document.querySelector('.flood i').getAnimations().length === 0"
+    )
+    expect(page.locator(".flood")).to_have_css("background-color", "rgb(255, 117, 189)")
+    page.locator("#motion").click()
+    still = hero(page)
+    page.wait_for_timeout(200)
+    assert not ImageChops.difference(still, hero(page)).getbbox()
+    page.locator("#motion").click()
+    page.wait_for_timeout(300)
+    assert ImageChops.difference(still, hero(page)).getbbox()
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_timeout(200)
+    still = hero(page)
+    page.wait_for_timeout(200)
+    assert not ImageChops.difference(still, hero(page)).getbbox()
+    page.close()
+    # Without WebGL the stripes, labels and demo still work.
+    page = browser.new_page(viewport={"width": width, "height": 900})
+    page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
+    page.goto(base)
+    page.locator("#go").click()
+    expect(page.locator("#answer")).to_contain_text("5.0")
+    expect(page.locator(".ribbons")).to_have_css("opacity", "0")
+    page.screenshot(path=PROOF / f"no-webgl-{width}.png")
+    page.close()
+
+
 def verify():
     PROOF.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
@@ -289,73 +378,21 @@ def verify():
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{server.server_port}/"
-            browser = pw.chromium.launch()
-            for width in (390, 1440):
-                page = browser.new_page(
-                    viewport={"width": width, "height": 900},
-                    reduced_motion="no-preference",
-                )
-                page.goto(base)
-                page.evaluate("document.fonts.ready")
-                fit(page)
-                page.wait_for_function(
-                    "document.getAnimations().some(a=>a.animationName==='refraction' && a.currentTime>50)"
-                )
-                expect(page.locator(".lane.lit")).to_have_attribute(
-                    "data-stripe", "cli"
-                )
-                expect(page.locator(".spectrum")).to_be_visible()
-                assert page.evaluate("""() => {
-                    const keys = [...document.querySelectorAll('.keys > *')];
-                    return keys.every((key, i) => {
-                        const band = document.querySelectorAll('.lane')[i];
-                        const box = key.getBoundingClientRect();
-                        const stripe = band.getBoundingClientRect();
-                        return getComputedStyle(key).backgroundColor === getComputedStyle(band).backgroundColor
-                            && (innerWidth < 851 || (box.left === stripe.left && box.width === stripe.width))
-                            && key.scrollWidth <= key.clientWidth;
-                    });
-                }""")
-                frame = "document.querySelector('.spectrum canvas').toDataURL()"
-                page.wait_for_function(
-                    f"prev => {frame} !== prev", arg=page.evaluate(frame)
-                )
-                assert page.evaluate("""() => {
-                    const canvas = document.querySelector('.spectrum canvas');
-                    const ctx = canvas.getContext('2d');
-                    return [...document.querySelectorAll('.keys > *')].every((key, i) => {
-                        const x = (i + 0.5) * canvas.width / 8;
-                        const pixel = ctx.getImageData(x, canvas.height - 1, 1, 1).data;
-                        return getComputedStyle(key).backgroundColor ===
-                            'rgb(' + pixel.slice(0, 3).join(', ') + ')';
-                    });
-                }""")
-                page.screenshot(path=PROOF / f"light-{width}.png")
-                page.locator("#motion").click()
-                page.wait_for_function(
-                    "document.getAnimations().every(a=>a.playState==='paused')"
-                )
-                page.evaluate("scrollTo(0,0)")
-                still = page.evaluate(frame)
-                page.wait_for_timeout(160)
-                assert page.evaluate(frame) == still
-                page.locator("#motion").click()
-                page.wait_for_function(
-                    "document.getAnimations().some(a=>a.animationName==='refraction' && a.playState==='running')"
-                )
-                page.evaluate("scrollTo(0,0)")
-                page.wait_for_function(
-                    f"prev => {frame} !== prev", arg=page.evaluate(frame)
-                )
-                page.emulate_media(reduced_motion="reduce")
-                page.wait_for_timeout(100)
-                still = page.evaluate(frame)
-                page.wait_for_timeout(160)
-                assert page.evaluate(frame) == still
-                page.close()
-            for width in (390, 1280, 320, 768):
-                journey(browser, base, width)
-                journey(browser, base, width, True)
+            browser = pw.chromium.launch(args=GPU)
+            with concurrent.futures.ProcessPoolExecutor(
+                4, multiprocessing.get_context("spawn")
+            ) as pool:
+                jobs = [
+                    pool.submit(isolated, journey, base, width, spanish)
+                    for width in (390, 1280, 320, 768)
+                    for spanish in (False, True)
+                ]
+                jobs += [
+                    pool.submit(isolated, ribbons, base, width)
+                    for width in (390, 860, 1100, 1440)
+                ]
+                for job in jobs:
+                    job.result()
             for width, height in ((320, 568), (390, 664)):
                 page = browser.new_page(
                     viewport={"width": width, "height": height}, has_touch=True
@@ -363,8 +400,8 @@ def verify():
                 page.goto(base)
                 page.evaluate("document.fonts.ready")
                 fit(page)
-                assert page.locator(".intro img").bounding_box()["width"] >= 220
-                expect(page.locator(".intro p")).to_be_visible()
+                assert page.locator(".home h1 img").bounding_box()["width"] >= 120
+                expect(page.locator(".promise p")).to_be_visible()
                 expect(page.locator("#plus")).to_be_in_viewport()
                 page.screenshot(path=PROOF / f"compact-{width}.png")
                 page.locator("#plus").tap()
