@@ -122,7 +122,7 @@ corrections and a general error for early decoding failures.
 For a flat model parameter named `page`, declare
 `inputs={"page": ("header", "page")}` or `inputs={"page": ("cookie", "page")}`.
 Each field supplies its own wire name. Header underscores become hyphens.
-A single Pydantic body model also accepts URL-encoded form fields.
+A single flat Pydantic body model also accepts URL-encoded form fields.
 Repeat list fields up to the documented limit. A query list can have at
 most 128 values. A POST with only path, query, header or cookie arguments
 can omit the request body.

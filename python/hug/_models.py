@@ -45,21 +45,56 @@ def public_fields(cls):
 
 def _field_hint(cls, field):
     hint = field.rebuild_annotation()
-    if field.annotation is str and any(
-        cls.model_config.get(key) is not None
-        for key in ("str_min_length", "str_max_length")
-    ):
-        from typing import Annotated
+    limits = (
+        cls.model_config.get("str_min_length"),
+        cls.model_config.get("str_max_length"),
+    )
+    if limits == (None, None):
+        return hint
+    from types import UnionType
+    from typing import Annotated, Union
 
-        from annotated_types import MaxLen, MinLen
+    from annotated_types import MaxLen, MinLen
 
-        for key, rule in (("str_min_length", MinLen), ("str_max_length", MaxLen)):
-            limit = cls.model_config.get(key)
-            if limit is not None and not any(
-                isinstance(m, rule) for m in field.metadata
-            ):
-                hint = Annotated[hint, rule(limit)]
-    return hint
+    def configured(value):
+        base, *metadata = (
+            get_args(value) if get_origin(value) is Annotated else (value,)
+        )
+        origin = get_origin(base)
+        args = get_args(base)
+        if base is str:
+            for limit, rule in zip(limits, (MinLen, MaxLen), strict=True):
+                if limit is not None and not any(isinstance(m, rule) for m in metadata):
+                    metadata.append(rule(limit))
+        elif origin in (Union, UnionType):
+            from functools import reduce
+            from operator import or_
+
+            base = reduce(or_, map(configured, args))
+        elif origin in (list, set, tuple, dict) and args:
+            base = origin[tuple(configured(item) for item in args)]
+        return Annotated[base, *metadata] if metadata else base
+
+    return configured(hint)
+
+
+def flat_form(schema):
+    """Only scalar fields and repeated scalars have a form encoding."""
+
+    def scalar(node):
+        return node.get("type") in (
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "null",
+        ) or (bool(node.get("anyOf")) and all(scalar(case) for case in node["anyOf"]))
+
+    fields = json.loads(schema).get("properties", {})
+    return bool(fields) and all(
+        scalar(node) or (node.get("type") == "array" and scalar(node.get("items", {})))
+        for node in fields.values()
+    )
 
 
 def array_limits(metadata):

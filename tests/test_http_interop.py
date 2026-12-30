@@ -24,6 +24,10 @@ class HTTP(unittest.TestCase):
         def note() -> str:
             return "Ready"
 
+        @app.head("/explicit", status=204)
+        def explicit() -> None:
+            pass
+
         fmt = hug.output_format
         negotiation = fmt.Negotiation(
             {"application/json": fmt.json, "text/plain": fmt.text},
@@ -32,6 +36,12 @@ class HTTP(unittest.TestCase):
         self.assertNotIn("requestBody", hug.openapi(app)["paths"]["/search"]["post"])
         with hug.TestClient(app, negotiation=negotiation) as client:
             self.assertEqual(client.post("/search?q=yes").json(), "yes")
+            self.assertEqual(
+                client.request(
+                    "HEAD", "/explicit", headers={"Accept": "image/png"}
+                ).status_code,
+                204,
+            )
             for path in ("/note", "/note.txt"):
                 reply = client.request("HEAD", path, headers={"Accept": "text/plain"})
                 self.assertEqual(reply.headers["Content-Type"], "text/plain")
@@ -94,6 +104,33 @@ class Models(unittest.TestCase):
                 ["a.quantity", "b.quantity"],
             )
             self.assertEqual(submit(1).status_code, 500)
+
+    def test_nested_string_limits_and_form_eligibility(self):
+        from pydantic import BaseModel, ConfigDict
+
+        class Names(BaseModel):
+            model_config = ConfigDict(str_min_length=3)
+            title: str | None
+            labels: list[str]
+
+        class Nested(BaseModel):
+            names: Names
+
+        app = hug.Group()
+
+        @app.post("/nested", response_model=Names)
+        def names(payload: Nested):
+            return {"title": "x", "labels": []}
+
+        op = hug.openapi(app)["paths"]["/nested"]["post"]
+        self.assertNotIn(
+            "application/x-www-form-urlencoded", op["requestBody"]["content"]
+        )
+        schema = op["responses"]["200"]["content"]["application/json"]["schema"]
+        self.assertEqual(schema["properties"]["labels"]["items"]["minLength"], 3)
+        with hug.TestClient(app) as client:
+            data = {"payload": {"names": {"title": None, "labels": ["abc"]}}}
+            self.assertEqual(client.post("/nested", json=data).status_code, 500)
 
     def test_model_sources_and_limits(self):
         from pydantic import BaseModel, Field

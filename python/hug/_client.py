@@ -421,6 +421,9 @@ class TestClient:
                 e
                 for e, _ in with_automatic_heads((e, None) for e in bindings(self.app))
             ]
+            self._heads = tuple(
+                (e.name, bool(e.auto_head)) for e in entries if e.kind == "head"
+            )
             self._versioned = tuple(e for e in entries if e.version is not None)
             self._select_versions = bool(self._versioned) or any(
                 e.unversioned_only for e in entries
@@ -595,11 +598,27 @@ class TestClient:
         from ._local import Request
         from .input_format import decode
 
+        def automatic_head(path):
+            from ._compat import _route_rank
+
+            return max(
+                (
+                    (rank, automatic)
+                    for template, automatic in self._heads
+                    if (rank := _route_rank(template, path))
+                ),
+                default=((), False),
+            )[1]
+
         suffix = None
         if self.negotiation and method.upper() in ("GET", "HEAD"):
             route, sep, query = path.partition("?")
             base, dot, extension = route.rpartition(".")
-            if dot and extension in self.negotiation.suffixes:
+            if (
+                dot
+                and extension in self.negotiation.suffixes
+                and (method.upper() == "GET" or automatic_head(base))
+            ):
                 suffix = extension
                 path = base + sep + query
         unavailable = None
@@ -687,7 +706,11 @@ class TestClient:
         ):
             return TestResponse(400, Message(), b"")
         formatter = None
-        if self.negotiation and method.upper() in ("GET", "HEAD"):
+        if self.negotiation and (
+            method.upper() == "GET"
+            or method.upper() == "HEAD"
+            and automatic_head(route[1])
+        ):
             try:
                 formatter = self.negotiation.select(
                     request.get_header("accept", "*/*"), suffix

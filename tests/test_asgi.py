@@ -317,6 +317,23 @@ def update(sku:int)->int:
         with self.assertWarns(RuntimeWarning):
             await self.start(server)
         origin = (b"origin", b"https://app.example")
+        options = {"path": "/v2/items/1", "method": "POST", "headers": (HOST, origin)}
+        stalled = {"type": "http.request", "more_body": True}
+        for result, expected in (
+            (await http(server, *([stalled] * 1024), **options), 408),
+            (await http(Application(mod, host="testserver"), **options), 503),
+            (
+                await http(
+                    server, {"type": "http.request", "body": bytes(65537)}, **options
+                ),
+                413,
+            ),
+        ):
+            self.assertEqual(result[0]["status"], expected)
+            self.assertEqual(
+                dict(result[0]["headers"])[b"access-control-allow-origin"], origin[1]
+            )
+        self.assertEqual(mod.events, [])
         preflight = (b"access-control-request-method", b"POST")
         for host, site, status in [
             (HOST, origin, 200),

@@ -28,6 +28,37 @@ class Stock:
 
 
 class HTTPContracts(unittest.TestCase):
+    @unittest.skipUnless(STARLETTE, "requires Starlette and its test client")
+    def test_starlette_lifespan_errors_reach_context_manager(self):
+        import subprocess
+
+        code = """
+from starlette.testclient import TestClient
+import hug
+from hug.asgi import Application
+for phase in ("startup","shutdown"):
+    app=hug.Group()
+    @app.get("/ready")
+    def ready()->bool:
+        return True
+    @app.lifespan
+    def resource():
+        if phase=="startup":
+            raise RuntimeError("private")
+        yield
+        raise RuntimeError("private")
+    entered=False
+    try:
+        with TestClient(Application(app,host="testserver")):
+            entered=True
+    except RuntimeError as exc:
+        assert "private" not in str(exc)
+        assert entered == (phase=="shutdown")
+    else:
+        raise AssertionError(phase)
+"""
+        subprocess.run([sys.executable, "-I", "-c", code], check=True, timeout=10)
+
     def test_automatic_heads_respect_versions_opt_out_and_explicit_routes(self):
         app = hug.Group(auto_head=True)
         calls = []

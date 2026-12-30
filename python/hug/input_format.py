@@ -199,7 +199,12 @@ def describe_body(op, entry, handler):
                 if kind == "files"
                 else binary
             )
+        schema["description"] = (
+            "At most 32 parts in total. Each file or repeated value consumes one part."
+        )
         schema["x-hug-max-parts"] = 32
+        if len(schema["required"]) > 32:
+            raise ValueError("Too many required multipart fields.")
         for key, node in schema["properties"].items():
             if node.get("type") == "array":
                 node["maxItems"] = min(

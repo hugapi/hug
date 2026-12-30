@@ -24,7 +24,7 @@ from ._invariants import (
     result_bounds,
 )
 from ._lifespan import registered, resources
-from ._models import model_kind, request_model, root_model
+from ._models import flat_form, model_kind, request_model, root_model
 from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
 from ._references import InputFields, Reference
@@ -1712,6 +1712,7 @@ def _handler(
         elif (
             len(body_args) == 1
             and body_args[0][1] == "model"
+            and flat_form(body_args[0][2])
             and getattr(
                 signature.parameters[body_args[0][0]].annotation, "model_fields", None
             )
