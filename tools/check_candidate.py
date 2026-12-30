@@ -182,7 +182,7 @@ def main(argv=None):
         "--previous",
         type=Path,
         required=True,
-        help="Older protocol wheel of the same release",
+        help="Previous wheel of this release or an older release with --release-upgrade",
     )
     parser.add_argument(
         "--release-upgrade",

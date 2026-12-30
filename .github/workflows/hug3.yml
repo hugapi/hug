@@ -152,6 +152,7 @@ jobs:
           python -I -m unittest discover -s tests -p test_mcp.py -v
           python -I -m unittest discover -s tests -p test_authoring.py -v
           python -I -m unittest discover -s ai/tests -p test_trials.py -v
+          python -IB -m unittest discover -s ai/ribbon -v
           python -I -m unittest discover -s ai/tests -p test_local_trial.py -v
           cp -R extensions/review "$RUNNER_TEMP/review"
           python -m build --wheel "$RUNNER_TEMP/review" -o "$RUNNER_TEMP/review-dist"

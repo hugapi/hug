@@ -2180,7 +2180,15 @@ The remaining human walkthrough, real financial settlement, multi-process
 authorization and durable recovery are outside this evidence. No remote
 service, real message delivery or beta activation is required.
 
-## Ribbon World · local campaign, 30 December 2026
+## Fresh-start agent trials
+
+[Maintenance results](ai/ribbon/MAINTENANCE.md) separate generation,
+recovery and edits from passing snapshots on the merged development wheel.
+One of 120 whole-file edits and none of 120 line-tool edits passed the
+hidden arithmetic checks. Both numerically passing files across all phases
+added a needless file read. No time or token saving is established.
+
+## Ribbon World · historical campaign, 30 December 2026
 
 [Site and verification](website/README.md) use site base 20e7dac9 and a
 separately installed 938e8843 wheel. [Film sources](website/film/README.md)

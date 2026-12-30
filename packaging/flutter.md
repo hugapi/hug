@@ -25,7 +25,7 @@ trial/bin/hug --protocol
 trial/bin/python -I -c 'import hug_flutter; print(hug_flutter.PROTOCOL_TAG)'
 ```
 
-Both tags should read `3.0.0-alpha.2+protocol.28`. Matching tags alone do
+Both tags should read `3.0.0-alpha.3+protocol.28`. Matching tags alone do
 not identify a particular revision. Run `hug ui calculate_shipping` and
 `hug web --no-open calculate_shipping` from a trusted copy of
 `examples/shipping` using the new environment's Flutter-enabled CLI.

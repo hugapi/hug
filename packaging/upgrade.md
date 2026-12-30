@@ -95,9 +95,10 @@ The jobs neither upload artifacts nor publish packages.
   container with networking disabled exercises the candidate and the
   upgrade on each standard CPython from 3.11 through 3.15.
   A second Linux job substitutes the [protocol 22 checkout](https://github.com/hugapi/hug/commit/50bbe65e5f4890df7b7853c3ade0d2fb9547ee54)
-  at the same alpha version. It checks both crossed worker selections
-  and rollback. To repeat locally, append `--protocol-upgrade` after
-  that previous wheel path. Never pass this flag for a version change.
+  from 3.0.0a2. It checks both crossed worker selections and rollback
+  with 3.0.0a3. To repeat locally, append `--release-rollback` after the
+  previous wheel path. Reserve `--protocol-upgrade` for a newer protocol
+  within one release.
 - **Apple silicon, Intel macOS and Windows** build and check native wheels on CPython 3.12.
   The historical macOS checkout receives the candidate's `setup.py`
   and `tools/check_wheel.py` before building. This applies the same

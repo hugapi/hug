@@ -110,7 +110,7 @@ python3.12 -IB tools/build_flutter_wheel.py --out "$scratch/renderer"
 python3.12 -m venv "$scratch/check"
 python="$scratch/check/bin/python"
 "$python" -m pip install --no-index "$core" "$scratch"/renderer/*.whl "$studio"
-"$python" -IB tools/beta/smoke.py 3.0.0-alpha.2+protocol.28
+"$python" -IB tools/beta/smoke.py 3.0.0-alpha.3+protocol.28
 "$python" -IB flutter/test_runtime.py
 "$python" -IB flutter/test_project_picker.py
 ```

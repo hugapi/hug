@@ -106,7 +106,7 @@ means no success, so there is no finite unit cost.
 | maintenance | plain | 1/40 | 1, 0, 0, 0 | 79 | 29381 | 29381 |
 | maintenance | guided | 0/40 | 0, 0, 0, 0 | 79 | 31338 | — |
 
-| Per pass | Input | Output | Cache | Tool | Guide | Retry | Inference seconds | Changed file writes | Changed lines |
+| Per pass | Input | Output | Cache | Tool | Guide | Retry | Changed file writes | Changed lines | Inference seconds |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | generation guided | 1622.0 | 1222.0 | 0.0 | 294.0 | 264.0 | 1747.0 | 8.0 | 72.0 | 126.32 |
 | maintenance plain | 15337.0 | 14044.0 | 0.0 | 4715.0 | 0.0 | 16752.0 | 67.0 | 898.0 | 1456.09 |
