@@ -69,6 +69,14 @@ def _external_bounds(metadata, name):
                 raise ValueError(f"{name}: duplicate {kind} constraint")
             limits[key] = value
         elif module == "pydantic.fields" and kind == "FieldInfo":
+            if (
+                hint.validation_alias is not None
+                or hint.serialization_alias is not None
+            ):
+                raise ValueError(
+                    f"{name}: Field aliases require a Pydantic model. "
+                    "Use inputs= to rename a plain HTTP parameter."
+                )
             for child in hint.metadata:
                 visit(child)
         elif module == "pydantic.types" and kind == "StringConstraints":

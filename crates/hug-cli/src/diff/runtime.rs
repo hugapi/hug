@@ -54,6 +54,8 @@ struct Binding {
     #[serde(default, deserialize_with = "declaration")]
     heartbeat: Option<f64>,
     timeout_ms: Option<i32>,
+    #[serde(default, deserialize_with = "declaration")]
+    max_body_size: Option<u32>,
     #[serde(default)]
     aliases: Vec<String>,
     #[serde(default)]
@@ -323,6 +325,10 @@ impl Binding {
                     || !safe_label(wire)
             })
             || self.statuses.iter().any(|code| !(200..=599).contains(code))
+            || self.max_body_size.is_some_and(|bytes| {
+                !matches!(self.kind.as_str(), "post" | "put" | "patch")
+                    || !(1..=64 * 1024 * 1024).contains(&bytes)
+            })
             || self.security_schemes.iter().any(|label| !safe_label(label))
             || self.security_scopes.iter().any(|(scheme, scopes)| {
                 !self.security_schemes.contains(scheme)
@@ -510,6 +516,16 @@ impl Binding {
                     label(self.timeout_ms)
                 );
                 report.add("timeout_ms", None, &message, true);
+            }
+            if self.max_body_size != old.max_body_size {
+                let message = match (old.max_body_size, self.max_body_size) {
+                    (Some(before), Some(after)) => {
+                        format!("request body limit changed from {before} bytes to {after} bytes")
+                    }
+                    _ => "request body limit unknown in one snapshot. Re-export both revisions."
+                        .into(),
+                };
+                report.add("max_body_size", None, &message, true);
             }
             self.compare_providers(old, report);
             let current = |name: &str| self.inputs.iter().any(|f| f.name == name);

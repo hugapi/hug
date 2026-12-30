@@ -81,6 +81,16 @@ it. Re-exporting identical opaque evidence cannot establish equivalence.
 A changed known default, reordered arguments, removals or narrower choices
 can still affect clients even if strict review passes.
 
+GET routes with `auto_head=True` also produce a HEAD binding in the
+snapshot. Turning it off reports the HEAD removal. An explicit HEAD at
+that path wins, even if you select only the GET function for inspection.
+In that case the selected snapshot contains only GET.
+
+For POST, PUT and PATCH, the snapshot includes `max_body_size` in bytes,
+including the 65,536-byte default. Increasing or decreasing the limit
+requires review. If only one snapshot records a limit, re-export both
+revisions to compare their effective limits.
+
 The `actor` flag records whether a registration requests an actor.
 Replacing an account check with a resource provider can leave the count
 at one. With the same provider count, look for `actor_removed` or

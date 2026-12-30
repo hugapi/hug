@@ -41,10 +41,17 @@ class RuntimeDiffTests(unittest.TestCase):
         self.script = self.root / "app.py"
         self.binary = Path(os.environ.get("HUG_BIN", HUG)).resolve()
 
-    def export(self, source):
+    def export(self, source, *selection, openapi=False):
         self.script.write_text(source)
         result = subprocess.run(
-            [HUG, "inspect", "--runtime", "app.py", "--json"],
+            [
+                HUG,
+                "inspect",
+                "--runtime",
+                "app.py",
+                *selection,
+                "--openapi" if openapi else "--json",
+            ],
             cwd=self.root,
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             check=True,
@@ -88,6 +95,105 @@ class RuntimeDiffTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report["evidence"], "runtime")
         return report
+
+    def test_effective_heads_and_explicit_sibling_precedence(self):
+        source = """
+from pathlib import Path
+import hug
+
+api = hug.Group(auto_head=True)
+
+@api.get("/items/{item}", timeout_ms=500)
+def read(item: int) -> int:
+    Path("called").touch()
+    return item
+
+@api.get("/slow", auto_head=False)
+def slow() -> int:
+    Path("called").touch()
+    return 0
+
+hug.mount(api)
+"""
+        automatic = self.export(source)
+        get, slow, head = automatic["bindings"]
+        self.assertEqual(slow["name"], "/slow")
+        self.assertEqual(head, get | {"kind": "head"})
+        self.assertEqual(self.export(source, "read")["bindings"], [get, head])
+        disabled = self.export(source.replace("auto_head=True", "auto_head=False"))
+        (removed,) = self.compare(automatic, disabled)["changes"]
+        self.assertEqual(removed["kind"], "binding_removed")
+        self.assertEqual(removed["binding"], {"kind": "head", "name": "/items/{item}"})
+        (added,) = self.compare(disabled, automatic, status=1)["changes"]
+        self.assertEqual(added["kind"], "binding_added")
+        self.assertEqual(added["binding"], removed["binding"])
+
+        explicit = (
+            source
+            + """
+@hug.head("/items/{item}", status=204)
+def inspect_item(item: int) -> None:
+    Path("called").touch()
+"""
+        )
+        read, _, selected = self.export(explicit)["bindings"]
+        self.assertEqual(selected["kind"], "head")
+        self.assertEqual(selected["function"], "inspect_item")
+        self.assertEqual(selected["statuses"], [204])
+        self.assertNotIn("timeout_ms", selected)
+        self.assertEqual(self.export(explicit, "read")["bindings"], [read])
+        doc = self.export(explicit, "read", openapi=True)
+        self.assertEqual(list(doc["paths"]["/items/{item}"]), ["get"])
+
+    def test_request_body_limits_compare_in_bytes_and_reject_forged_values(self):
+        source = """
+from pathlib import Path
+import hug
+
+@hug.post("/items", max_body_size=2 * 1024**2)
+@hug.put("/items", max_body_size=2 * 1024**2)
+@hug.patch("/items", max_body_size=2 * 1024**2)
+def save(quantity: int) -> int:
+    Path("called").touch()
+    return quantity
+"""
+        large = self.export(source)
+        default = self.export(source.replace(", max_body_size=2 * 1024**2", ""))
+        for binding in default["bindings"]:
+            self.assertEqual(binding["max_body_size"], 65536)
+        changes = self.compare(large, default, status=1)["changes"]
+        self.assertEqual(
+            [change["binding"]["kind"] for change in changes], ["patch", "post", "put"]
+        )
+        for change in changes:
+            self.assertEqual(change["kind"], "max_body_size")
+            self.assertIn("from 2097152 bytes to 65536 bytes", change["message"])
+            self.assertTrue(change["review"])
+        self.assertEqual(self.compare(default, default)["changes"], [])
+        self.assertTrue(self.compare(default, large, status=1)["review"])
+        previous = json.loads(json.dumps(default))
+        del previous["bindings"][0]["max_body_size"]
+        (unknown,) = self.compare(previous, default, status=1)["changes"]
+        self.assertIn("unknown", unknown["message"])
+        first, *rest = default["bindings"]
+        for altered in [
+            {"kind": "get"},
+            *(
+                {"max_body_size": value}
+                for value in (
+                    None,
+                    True,
+                    0,
+                    -1,
+                    64 * 1024**2 + 1,
+                    1.5,
+                    "private-marker",
+                )
+            ),
+        ]:
+            self.compare(
+                default, default | {"bindings": [first | altered, *rest]}, status=2
+            )
 
     def test_oauth_scopes_in_runtime_snapshot_and_diff(self):
         source = """

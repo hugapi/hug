@@ -1621,6 +1621,10 @@ def _handler(
     from ._compat import error_boundary
 
     propagate, respond = error_boundary(function, binding)
+    if body_route:
+        handler, upload_scope = input_format._bind(
+            handler, body_fields, fields, scoped=bool(asynchronous)
+        )
     bound = bind(
         handler,
         roots,
@@ -1648,7 +1652,10 @@ def _handler(
         # Include requirements, request providers, cleanup and stream consumption.
         bound = reading()(bound)
     if body_route:
-        bound = input_format._bind(bound, body_fields, binding, fields)
+        if upload_scope:
+            bound = upload_scope(bound)
+        bound.__hug_body__ = body_fields
+        bound.__hug_max_body_size__ = binding.max_body_size
     if telemetry is not None:
         bound.__hug_telemetry__ = telemetry
     if binding and binding.version is not None:
@@ -2196,6 +2203,17 @@ def _http_routes(target, plans, bridge):
                 getattr(bridge, "provider_overrides", {}).get(provider, provider),
             )
         kind = "template" if entry.template else entry.kind
+        if kind == "head" and entry.auto_head and hasattr(plan[0], "__hug_request__"):
+            # Request-aware checks and directives bind the HTTP method. Keep
+            # the GET callback but let its checks observe the real HEAD.
+            plan = _handler(
+                entry.function,
+                resolved_signature(entry.function, entry),
+                "dev",
+                entry,
+                bridge,
+                telemetry=vars(target).get("__hug_telemetry__"),
+            )
         if kind == "stream":
             plan[0].__hug_stream__ = (entry.stream_format, entry.heartbeat)
         routes.append(

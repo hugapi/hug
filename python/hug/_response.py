@@ -50,13 +50,15 @@ class BackgroundTasks:
 
     async def run(self) -> None:
         """Run in order, stopping at the first failure or cancellation."""
-        import asyncio
+        from ._async import run_blocking
 
         for task in tuple(self._tasks):
             if inspect.iscoroutinefunction(task):
                 await task()
             else:
-                result = await asyncio.to_thread(task)
+                # Cancellation cannot stop a thread. Keep its scheduler slot
+                # and any application resources until the call has finished.
+                result = await run_blocking(task)
                 if inspect.isawaitable(result):
                     await result
 

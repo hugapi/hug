@@ -7,6 +7,7 @@ import unittest
 from dataclasses import dataclass
 from http.client import HTTPConnection
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
 import hug
@@ -60,6 +61,81 @@ class HTTPContracts(unittest.TestCase):
             self.assertEqual(client.head("/expensive").status_code, 405)
             self.assertEqual(client.head("/custom").status_code, 204)
         self.assertEqual(calls, [7, "explicit"])
+
+    def test_unpublished_explicit_head_shadows_automatic_head(self):
+        module = ModuleType("head_app")
+        exec(  # noqa: S102 - isolated registration fixture
+            """import hug
+app = hug.Group(auto_head=True)
+@app.get("/item")
+def read() -> int:
+    return 1
+hug.mount(app)
+@hug.head("/item", status=204)
+def inspect_item() -> None:
+    pass
+""",
+            vars(module),
+        )
+        with hug.TestClient(module) as client:
+            self.assertEqual(client.head("/item").status_code, 204)
+            doc = client.get("/openapi.json").json()
+            self.assertEqual(list(doc["paths"]["/item"]), ["get"])
+
+    def test_request_checks_see_head_and_declared_header_lists(self):
+        seen = []
+
+        def permit(request):
+            seen.append((request.method, request.get_header("X-Color")))
+            return request.method == "GET"
+
+        app = hug.Group(requires=permit, auto_head=True)
+
+        @app.get("/items", inputs={"colors": ("header", "X-Color")})
+        def items(colors: list[str]) -> list[str]:
+            return colors
+
+        headers = [("X-Color", "red"), ("x-color", "blue")]
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/items", headers=headers).json(), ["red", "blue"]
+            )
+            self.assertEqual(client.head("/items", headers=headers).status_code, 403)
+            self.assertEqual(
+                client.get(
+                    "/items", headers=headers + [("X-One", "a"), ("X-One", "b")]
+                ).status_code,
+                400,
+            )
+        self.assertEqual(seen, [("GET", "red, blue"), ("HEAD", "red, blue")])
+
+    def test_middleware_combines_only_declared_header_lists(self):
+        module = ModuleType("header_list_app")
+        with patch.dict(sys.modules, {module.__name__: module}):
+            exec(  # noqa: S102 - isolated registration fixture
+                """import hug
+values = []
+@hug.request_middleware()
+def record(request):
+    values.append(request.get_header("X-Color"))
+@hug.get("/items/{sku}", inputs={"colors": ("header", "X-Color")})
+def read(sku:int, colors:list[str]) -> list[str]:
+    return colors
+""",
+                vars(module),
+            )
+            with hug.TestClient(module) as client:
+                headers = [("X-Color", "red"), ("X-Color", "blue")]
+                self.assertEqual(
+                    client.get("/items/7", headers=headers).json(), ["red", "blue"]
+                )
+                self.assertEqual(client.get("/other", headers=headers).status_code, 400)
+                duplicates = [("Authorization", "a"), ("Authorization", "b")]
+                self.assertEqual(
+                    client.get("/items/7", headers=headers + duplicates).status_code,
+                    400,
+                )
+                self.assertEqual(module.values, ["red, blue"])
 
     def test_metadata_is_explicit_and_narrowed_models_remain_narrow(self):
         event = {
@@ -160,9 +236,12 @@ class HTTPContracts(unittest.TestCase):
             root = Path(tmp)
             (root / "app.py").write_text(
                 """import hug
-app = hug.Group(auto_head=True)
-@app.get("/cookies")
-def read() -> hug.Response[str]:
+def permit(request):
+    return request.method == request.get_header("X-Method") and request.get_header("X-Color") == "red, blue"
+app = hug.Group(auto_head=True, requires=permit)
+@app.get("/cookies", inputs={"colors": ("header", "X-Color")})
+def read(colors: list[str]) -> hug.Response[str]:
+    assert colors == ["red", "blue"]
     response = hug.Response("ready")
     response.set_cookie("color", "red")
     response.set_cookie("quantity", "3")
@@ -175,7 +254,11 @@ hug.mount(app)
                 connection = HTTPConnection(host, timeout=5)
                 self.addCleanup(connection.close)
                 for method in ("HEAD", "GET"):
-                    connection.request(method, "/cookies")
+                    connection.putrequest(method, "/cookies")
+                    connection.putheader("X-Method", method)
+                    connection.putheader("X-Color", "red")
+                    connection.putheader("X-Color", "blue")
+                    connection.endheaders()
                     response = connection.getresponse()
                     self.assertEqual(response.status, 200)
                     self.assertEqual(len(response.headers.get_all("Set-Cookie")), 2)

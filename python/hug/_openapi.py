@@ -75,6 +75,8 @@ def _inputs(entry, plan, result):
             param["example"] = query_examples[name][0]
         if name in locations:
             param["in"], param["name"] = locations[name]
+            if param["in"] == "query" and "description" in param["schema"]:
+                param["description"] = param["schema"]["description"]
             if param["in"] == "header" and param["schema"].get("type") == "array":
                 param.update(style="simple", explode=False)
         samples = {
@@ -235,7 +237,7 @@ def _named_examples(message, values, option):
         samples[name] = {"value": deepcopy(value)}
 
 
-def _document(entries, title, version, settings, prefix=""):
+def _document(entries, title, version, settings, prefix="", *, other_heads=()):
     from ._registry import with_automatic_heads
     from .authentication import _security
 
@@ -251,7 +253,7 @@ def _document(entries, title, version, settings, prefix=""):
             models[schema] = name
             schema = _shape(schema, None, for_openapi=True)[2]
         components[name] = deepcopy(schema)
-    for entry, plan in with_automatic_heads(entries):
+    for entry, plan in with_automatic_heads(entries, other_heads=other_heads):
         if entry.kind not in _HTTP:
             continue
         method = "get" if entry.kind == "stream" else entry.kind
@@ -376,6 +378,9 @@ def documentation_routes(group, plans, *, prefix=""):
         settings.get("version") or "unversioned",
         settings,
         prefix,
+        # Explicit routes outside the published group can also suppress
+        # automatic HEAD. Do not document them under the GET policy.
+        other_heads=(name for name, kind in paths if kind == "head"),
     )
     for key in ("openapi_url", "docs_url", "redoc_url"):
         path = settings.get(key)

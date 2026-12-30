@@ -66,7 +66,13 @@ class Application:
         negotiation=None,
         legacy_http=False,
         concurrency=1,
+        body_timeout=10,
     ):
+        if type(body_timeout) not in (int, float) or not 0 < body_timeout < float(
+            "inf"
+        ):
+            raise ValueError("Choose a positive, finite ASGI body_timeout in seconds.")
+        self._body_timeout = body_timeout
         if type(concurrency) is not int or not 1 <= concurrency <= 8:
             raise ValueError("Choose ASGI concurrency from 1 to 8.")
         self._concurrency = concurrency
@@ -334,25 +340,36 @@ class Application:
         except ValueError:
             return await _reply(send, 400)
         body = bytearray()
-        deadline = asyncio.get_running_loop().time() + 10
-        for _ in range(1024):
-            try:
-                async with asyncio.timeout_at(deadline):
+        # Event boundaries belong to the server. Bound bytes and elapsed
+        # time, and give cancellation a turn even with a prefilled queue.
+        empty = events = 0
+        try:
+            async with asyncio.timeout(self._body_timeout):
+                while True:
                     event = await receive()
-            except TimeoutError:
-                return await _reply(send, 408)
-            if event["type"] == "http.disconnect":
-                return
-            if event["type"] != "http.request":
-                return await _reply(send, 400)
-            chunk = event.get("body", b"")
-            if len(body) + len(chunk) > limit:
-                return await _reply(send, 413)
-            body.extend(chunk)
-            if not event.get("more_body"):
-                break
-        else:
-            return await _reply(send, 413)
+                    if event["type"] == "http.disconnect":
+                        return
+                    if event["type"] != "http.request":
+                        status = 400
+                        break
+                    chunk = event.get("body", b"")
+                    if len(body) + len(chunk) > limit:
+                        status = 413
+                        break
+                    body.extend(chunk)
+                    if not event.get("more_body"):
+                        status = None
+                        break
+                    empty = 0 if chunk else empty + 1
+                    if empty >= 1024:
+                        raise TimeoutError
+                    events += 1
+                    if events % 1024 == 0:
+                        await asyncio.sleep(0)
+        except TimeoutError:
+            return await _reply(send, 408)
+        if status is not None:
+            return await _reply(send, status)
         if not self._ready or len(self._pending) >= 8:
             return await self._unavailable(scope, send)
         method = scope["method"]

@@ -158,17 +158,22 @@ fn credential(
     let mut caller = Caller::from(authorization(headers)?);
     if site.app.http_inputs.request {
         let mut fields = Vec::new();
-        for (name, value) in headers {
-            if headers.get_all(name).iter().count() > 1 {
-                return Err(StatusCode::BAD_REQUEST);
+        for name in headers.keys() {
+            let mut values = headers.get_all(name).iter();
+            let mut combined = values
+                .next()
+                .ok_or(StatusCode::BAD_REQUEST)?
+                .to_str()
+                .map_err(|_| StatusCode::BAD_REQUEST)?
+                .to_owned();
+            for value in values {
+                if !site.app.http_inputs.repeated_header(name) {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                combined.push_str(", ");
+                combined.push_str(value.to_str().map_err(|_| StatusCode::BAD_REQUEST)?);
             }
-            fields.push((
-                name.to_string(),
-                value
-                    .to_str()
-                    .map_err(|_| StatusCode::BAD_REQUEST)?
-                    .to_owned(),
-            ));
+            fields.push((name.to_string(), combined));
         }
         caller.request = Some((path.to_owned(), fields, context.map(|ext| ext.0)));
     }

@@ -48,7 +48,10 @@ POST, PUT and PATCH routes default to 65,536 bytes. Set `max_body_size` to
 a positive byte count up to 64 MiB. The limit covers the complete body,
 including multipart headers and separators. An oversized body returns 413.
 The host buffers the bounded request before parsing and spooling, so plan
-for concurrent uploads when increasing the limit.
+for concurrent uploads when increasing the limit. The ASGI bridge also
+allows ten seconds to receive the whole body by default. For larger uploads
+set `Application(..., body_timeout=60)` or choose a deadline appropriate
+to the slowest expected transfer. Timeouts return 408.
 
 A multipart request can contain up to 32 parts. Repeated values preserve
 arrival order for list parameters. Duplicate scalar fields, invalid UTF-8

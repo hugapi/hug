@@ -64,7 +64,7 @@ query fields. Repeat a key to supply a list. For example,
 from pydantic import PositiveInt
 
 class Filters(BaseModel):
-    limit: PositiveInt = Field(alias="take", default=10)
+    limit: PositiveInt = Field(alias="take", default=10, description="Maximum rows")
     tags: list[str] = Field(default_factory=list)
 
 @app.get("/orders")
@@ -76,11 +76,23 @@ Use `inputs={"filters": ("query", "")}` to accept the same filters on
 a POST, PUT or PATCH with a separate JSON body. Choose field names distinct
 from other arguments. Use JSON bodies for nested models. Hug checks the
 query text types first, then Pydantic applies model defaults and validators.
+Corrections for malformed, duplicate or out-of-range values use the alias
+`take`. Query aliases such as `filter-limit` work too. On a plain function
+parameter, use `inputs={"limit": ("query", "take")}` to declare its public
+name. A Pydantic `Field(alias=...)` on a plain parameter fails during planning.
+
+OpenAPI shows short public filter descriptions, numeric and boolean defaults,
+and text defaults already present in a declared set of choices. Free-form
+text, key-like and excluded field defaults stay private. Planning and
+documentation never call a default factory.
+
 Ordinary list parameters also support explicit aliases. For example,
 `inputs={"colors": ("header", "X-Color")}` binds repeated `X-Color`
 headers or a comma-separated line to `colors: list[str]`, in order.
-Choose values without embedded commas. Repeated scalar
-headers and duplicate cookie values remain invalid.
+Choose values without embedded commas. Middleware and request checks see
+the combined field through `request.get_header("X-Color")`. Use single
+values for authorization, cookies, request routing and framing headers.
+Repeated scalar headers and duplicate cookie values remain invalid.
 
 ## Validation and public output
 
@@ -101,7 +113,7 @@ use a request model. Unsupported scalar constraints fail during planning.
 
 Use named fields and nonrecursive request models. OpenAPI includes the
 request shape and common constraints. Custom validators and coercion can
-differ from the schema. Model defaults and arbitrary schema metadata
+differ from the schema. JSON body model defaults and arbitrary schema metadata
 stay out of the document.
 
 Declare a response type. Hug projects its stored public fields recursively

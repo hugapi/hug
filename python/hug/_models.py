@@ -1,12 +1,13 @@
 """Public model fields and trusted JSON input plans."""
 
 import json
+import math
 import sys
 from typing import get_args, get_origin
 
 from . import _schema
-from ._errors import _ModelCorrections
-from ._signatures import _sensitive
+from ._errors import _ModelCorrections, _safe_message
+from ._signatures import _hide_default, _sensitive
 
 
 def is_model(cls):
@@ -144,6 +145,9 @@ def _public_path(name, schema, loc, query=None):
     root = name if query is None else next(iter(query.values()))
     path = name
     for part in loc:
+        if query is not None and type(part) is str:
+            # A model may set loc_by_alias=False.
+            part = query.get(part, part)
         if "anyOf" in schema:
             options = [item for item in schema["anyOf"] if item.get("type") != "null"]
             if len(options) != 1:
@@ -154,7 +158,7 @@ def _public_path(name, schema, loc, query=None):
             schema = schema["items"]
         elif type(part) is str and part in schema.get("properties", {}):
             if query is not None:
-                root, path = query[part], part
+                root = path = part
                 query = None
             else:
                 path += f".{part}"
@@ -236,6 +240,37 @@ def request_model(annotation, name, kind, *, codec_context=None):
     return json.dumps(schema, allow_nan=False), validate
 
 
+def _query_metadata(node, field, wire, info):
+    """Expose only public query hints. Model factories stay request-local."""
+    if (
+        _hide_default(field)
+        or _hide_default(wire.replace("-", "_"))
+        or info.exclude
+        or getattr(info, "exclude_if", None) is not None
+    ):
+        return
+    if _safe_message(info.description):
+        node["description"] = info.description
+    if info.default_factory is not None or info.is_required():
+        return
+    value = info.default
+    # Free-form text and object defaults can carry private data. Only expose
+    # text choices that are already present in the public validation schema.
+    if (
+        type(value) is bool
+        and node["type"] == "boolean"
+        or type(value) is int
+        and node["type"] in ("integer", "number")
+        and -(2**63) <= value < 2**63
+        or type(value) is float
+        and node["type"] == "number"
+        and math.isfinite(value)
+        or type(value) is str
+        and (value in node.get("enum", ()) or value == node.get("const"))
+    ):
+        node["default"] = value
+
+
 def query_model(cls, name, schema, validate, locations, formats, reserved):
     """Use the native text parser, then run one model validation per request."""
     if not is_model(cls) or _schema.is_schema(cls) or not cls.model_fields:
@@ -255,12 +290,16 @@ def query_model(cls, name, schema, validate, locations, formats, reserved):
             type(wire) is not str
             or not wire
             or wire not in properties
+            or wire in locations
+            or wire in reserved
             or wire in mapping
+            or _sensitive(wire.replace("-", "_"))
             or not wire.isprintable()
             or any(c.isspace() for c in wire)
             or field in reserved
             or field in locations
             or field.startswith("_")
+            or _sensitive(field)
         ):
             raise ValueError(f"{name}.{field}: choose a distinct public query field")
         node = properties[wire]
@@ -274,17 +313,16 @@ def query_model(cls, name, schema, validate, locations, formats, reserved):
             raise ValueError(
                 f"{name}.{field}: use a scalar, a scalar list or a JSON body"
             )
-        mapping[wire] = field
-        locations[field] = ("query", wire)
-        formats[field] = node
-        fields.append((field, kind, [], None, True, False, info.is_required()))
+        # Native parsing and duplicate checks run before model construction.
+        # Use the public name throughout so their diagnostics use it too.
+        mapping[field] = wire
+        locations[wire] = ("query", wire)
+        _query_metadata(node, field, wire, info)
+        formats[wire] = node
+        fields.append((wire, kind, [], None, True, False, info.is_required()))
 
     def construct(kwargs):
-        data = {
-            wire: kwargs.pop(field)
-            for wire, field in mapping.items()
-            if field in kwargs
-        }
+        data = {wire: kwargs.pop(wire) for wire in mapping.values() if wire in kwargs}
         kwargs[name] = validate(json.dumps(data, allow_nan=False), query=mapping)
 
     return fields, construct

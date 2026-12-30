@@ -294,10 +294,11 @@ def _schemas(values):
     return result
 
 
-def with_automatic_heads(plans):
+def with_automatic_heads(plans, *, other_heads=()):
     """Reuse the checked GET plan. Explicit HEAD always takes precedence."""
     plans = tuple(plans)
     explicit = {e.name for e, _ in plans if e.kind == "head"}
+    explicit.update(other_heads)
     for entry, plan in plans:
         yield entry, plan
         if entry.kind == "get" and entry.auto_head and entry.name not in explicit:

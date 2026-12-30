@@ -5,7 +5,9 @@ import json
 import tempfile
 import threading
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 import hug
 from hug.asgi import Application
@@ -40,6 +42,10 @@ def raw(body: bytes) -> str:
 @app.post("/form")
 def form(count: int) -> int:
     return count + 1
+
+@app.post("/flag")
+def flag(b: bool) -> bool:
+    return b
 """
 
 MULTIPART = "multipart/form-data; boundary=sample"
@@ -70,6 +76,14 @@ def cases():
     yield "/raw", "application/octet-stream", b"12345", 413, None
     yield "/form", "application/x-www-form-urlencoded", b"count=2", 200, 3
     yield "/form", "application/x-www-form-urlencoded", b"count=2&count=3", 400, None
+    encoded = "application/x-www-form-urlencoded"
+    for value in (b"1", b"t", b"T", b"True", b"TRUE", b"true"):
+        yield "/flag", encoded, b"b=" + value, 200, True
+    for value in (b"0", b"f", b"F", b"False", b"FALSE", b"false", b""):
+        yield "/flag", encoded, b"b=" + value, 200, False
+    for invalid in (b"b=yes", b"b=on", b"b=1&b=0", b"b=+t"):
+        yield "/flag", encoded, invalid, 400, None
+    yield "/flag", "application/json", b'{"b": "1"}', 400, None
 
 
 def application():
@@ -162,6 +176,69 @@ class BodyHosts(unittest.IsolatedAsyncioTestCase):
 
 
 class BodyFields(unittest.TestCase):
+    def test_unauthorized_requests_never_spool(self):
+        app = hug.Group()
+        events = []
+        opened = []
+
+        def permit(request):
+            events.append("check")
+            return request.get_header("X-Office") == "north"
+
+        @asynccontextmanager
+        async def access(request):
+            events.append("provider")
+            if request.authorization != "Bearer reader":
+                raise PermissionError
+            yield "reader"
+            self.assertFalse(opened[-1].closed)
+            events.append("cleanup")
+
+        @app.post("/protected", requires=permit, provide={"_actor": access})
+        async def store(data: hug.UploadFile, *, _actor) -> int:
+            events.append(_actor)
+            opened.append(data.file)
+            return data.size
+
+        headers = {"content-type": MULTIPART}
+        body = part(b"a" * 52000) + END
+        with (
+            hug.TestClient(app) as client,
+            patch(
+                "tempfile.SpooledTemporaryFile", wraps=tempfile.SpooledTemporaryFile
+            ) as spool,
+        ):
+
+            def send():
+                return client.post("/protected", headers=headers, content=body)
+
+            self.assertEqual(send().status_code, 403)
+            headers["X-Office"] = "north"
+            self.assertEqual(send().status_code, 403)
+            spool.assert_not_called()
+            self.assertEqual(events, ["check", "check", "provider"])
+            headers["authorization"] = "Bearer reader"
+            self.assertEqual(send().json(), 52000)
+            spool.assert_called_once()
+            self.assertEqual(events[-4:], ["check", "provider", "reader", "cleanup"])
+            self.assertTrue(opened[0].closed)
+
+    def test_form_boolean_spellings_do_not_change_query_or_multipart(self):
+        app = hug.Group()
+
+        @app.post("/mixed", inputs={"query": ("query", "query")})
+        def mixed(query: bool, flag: bool, data: hug.UploadFile) -> bool:
+            return query and flag
+
+        with hug.TestClient(app) as client:
+            for query, field in (("1", b"true"), ("true", b"1")):
+                result = client.post(
+                    f"/mixed?query={query}",
+                    headers={"content-type": MULTIPART},
+                    content=part(b"a") + part(field, "flag", None) + END,
+                )
+                self.assertEqual(result.status_code, 400)
+
     def test_metadata_repetitions_and_cleanup(self):
         app = hug.Group()
         seen = []

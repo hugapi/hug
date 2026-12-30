@@ -105,7 +105,10 @@ rewrite requests, so use only trusted middleware.
   work gets 503. A cancelled queued call is cancelled where possible. A
   running native call can still finish and commit. Never retry writes blindly.
 * ASCII headers up to 100 fields and 16 KiB combined, target up to 8 KiB.
-  The bridge buffers the request in at most 1,024 events within ten seconds.
+  The bridge buffers the request within ten seconds by default. Configure
+  `body_timeout=` in seconds on `Application` for slower transfers. The byte
+  limit applies across arbitrarily many chunks. A deadline or 1,024
+  consecutive empty continuation events returns 408.
   The body limit defaults to 64 KiB. [Upload routes](http-uploads.md) can
   specify a different limit in bytes with `max_body_size=`.
   An early disconnect stops dispatch. Ordinary responses buffer up to

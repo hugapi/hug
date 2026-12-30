@@ -62,6 +62,43 @@ def check_served_validation(entry):
         )
 
 
+def _header_lists(routes):
+    """Only declared list-valued headers can be combined for middleware."""
+    for kind, path, plan, *_ in routes:
+        locations = getattr(plan[0], "__hug_http_inputs__", {})
+        names = {
+            locations[field][1].lower()
+            for field, field_kind, *_ in plan[3]
+            if field_kind in ("strings", "integers", "floats", "booleans")
+            and field in locations
+            and locations[field][0] == "header"
+        }
+        yield kind.upper(), path, names
+
+
+def _combine_headers(request, pairs, routes):
+    from ._compat import _route_rank
+
+    _, allowed = max(
+        (
+            (rank, names)
+            for method, path, names in routes
+            if request.method == method and (rank := _route_rank(path, request.path))
+        ),
+        default=((), set()),
+    )
+    combined = {}
+    for key, value in pairs:
+        name = key.lower()
+        if name in combined:
+            if name not in allowed:
+                return False
+            value = combined[name] + ", " + value
+        combined[name] = value
+    request.headers = combined
+    return True
+
+
 def _preflight(app, request, operation, content):
     """Match the most specific registered path without invoking a handler."""
     from ._compat import _route_rank
@@ -425,6 +462,11 @@ class TestClient:
                     for kind, name, *_ in routes
                     if kind in ("schema", "docs")
                 )
+            self._header_lists = (
+                tuple(_header_lists(routes))
+                if vars(self.app).get("__hug_middleware__")
+                else ()
+            )
             self._body_limits = (
                 tuple(
                     (entry.kind, entry.name, entry.max_body_size)
@@ -638,7 +680,11 @@ class TestClient:
             ):
                 return TestResponse(403, Message(), b"")
             pairs = [(k, v) for k, v in pairs if k.lower() != "origin"]
-        if middleware and len(request.headers) != len(pairs):
+        if (
+            middleware
+            and len(request.headers) != len(pairs)
+            and not _combine_headers(request, pairs, self._header_lists)
+        ):
             return TestResponse(400, Message(), b"")
         formatter = None
         if self.negotiation and method.upper() == "GET":

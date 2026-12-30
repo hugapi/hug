@@ -178,6 +178,39 @@ assert threading.current_thread() is threading.main_thread()
             self.assertEqual(events, [*range(16), 17, "close"])
         self.assertEqual(events[-17:], ["cancelled"] * 16 + ["close"])
 
+    def test_blocking_collection_drains_before_lifespan_exit(self):
+        app = hug.Group()
+        events = []
+        started = threading.Event()
+        release = threading.Event()
+
+        @app.lifespan
+        def resource():
+            events.append("open")
+            yield
+            events.append("close")
+
+        def write():
+            started.set()
+            release.wait(5)
+            events.append("finished")
+
+        @app.get("/item")
+        def read() -> hug.Response[int]:
+            tasks = hug.BackgroundTasks()
+            tasks.add_task(write)
+            tasks.add_task(events.append, "cancelled step ran")
+            return hug.Response(1, background=tasks)
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/item").json(), 1)
+            self.assertTrue(started.wait(2))
+            # Hold the thread past the 250 ms shutdown grace period.
+            timer = threading.Timer(0.5, release.set)
+            timer.start()
+            self.addCleanup(timer.join)
+        self.assertEqual(events, ["open", "finished", "close"])
+
     def test_callback_timeout_is_private_and_worker_continues(self):
         app = hug.Group()
         cleaning = threading.Event()

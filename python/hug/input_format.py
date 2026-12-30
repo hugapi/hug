@@ -113,34 +113,53 @@ def _plan(signature, entry, bridge):
     return signature.replace(parameters=params), fields
 
 
-def _bind(handler, fields, entry, plan):
-    from contextlib import ExitStack
-    from functools import wraps
-
+def _bind(handler, fields, plan, *, scoped):
+    """Open files after authorization and provider acquisition."""
     if fields and any(
         "." in name or kind in ("records", "model", "models") for name, kind, *_ in plan
     ):
         raise ValueError("Use scalar or repeated text fields alongside uploaded files.")
 
     files = {name: mode for name, mode in fields.items() if mode in ("file", "files")}
-    if files:
+    if not files:
+        return handler, None
 
-        @wraps(handler)
-        def dispatch(*args, **kwargs):
-            with ExitStack() as cleanup:
-                for name, mode in files.items():
-                    parts = kwargs.get(name)
-                    if parts is None:
-                        continue
-                    uploads = [cleanup.enter_context(_spool(*part)) for part in parts]
-                    # Release the temporary byte buffers before application code.
-                    parts.clear()
-                    kwargs[name] = uploads if mode == "files" else uploads[0]
-                return handler(*args, **kwargs)
+    def prepare(cleanup, kwargs):
+        for name, mode in files.items():
+            parts = kwargs.get(name)
+            if parts is None:
+                continue
+            uploads = [cleanup.enter_context(_spool(*part)) for part in parts]
+            # Release the temporary byte buffers before application code.
+            parts.clear()
+            kwargs[name] = uploads if mode == "files" else uploads[0]
+
+    if scoped:
+        from ._async import run_blocking
+
+        async def invoke(cleanup, /, **kwargs):
+            await run_blocking(prepare, cleanup, kwargs)
+            return await handler(**kwargs)
     else:
-        dispatch = handler
-    dispatch.__hug_body__ = fields
-    dispatch.__hug_max_body_size__ = entry.max_body_size
+
+        def invoke(cleanup, /, **kwargs):
+            prepare(cleanup, kwargs)
+            return handler(**kwargs)
+
+    return invoke, _upload_scope
+
+
+def _upload_scope(handler):
+    from contextlib import ExitStack
+    from functools import wraps
+
+    @wraps(handler)
+    def dispatch(*args, **kwargs):
+        # Pass ownership through the private callback context. Keep all files
+        # open until the providers and request guards have finished unwinding.
+        with ExitStack() as cleanup:
+            return handler(*args, cleanup, **kwargs)
+
     return dispatch
 
 

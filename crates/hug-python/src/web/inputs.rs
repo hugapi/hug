@@ -102,6 +102,27 @@ impl App {
                 "header" => {
                     let key = header::HeaderName::from_bytes(wire.as_bytes())
                         .map_err(|_| PlanError::new_err(format!("{name}: invalid header name.")))?;
+                    if repeated
+                        && matches!(
+                            key.as_str(),
+                            "authorization"
+                                | "proxy-authorization"
+                                | "cookie"
+                                | "host"
+                                | "origin"
+                                | "x-api-key"
+                                | "x-api-version"
+                                | "content-length"
+                                | "content-type"
+                                | "transfer-encoding"
+                                | "access-control-request-method"
+                                | "access-control-request-headers"
+                        )
+                    {
+                        return Err(PlanError::new_err(format!(
+                            "{name}: use a single value for this HTTP header."
+                        )));
+                    }
                     Location::Header(key)
                 }
                 "cookie" if header::HeaderName::from_bytes(wire.as_bytes()).is_ok() => {
@@ -160,6 +181,12 @@ impl App {
 }
 
 impl Locations {
+    pub(super) fn repeated_header(&self, key: &header::HeaderName) -> bool {
+        self.repeated.iter().any(
+            |field| matches!(self.fields.get(field), Some(Location::Header(name)) if name == key),
+        )
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.fields.is_empty() && self.body.is_none()
     }

@@ -81,7 +81,8 @@ async def run_blocking(function, /, *args, **kwargs):
             except Exception:  # noqa: BLE001 - preserve cancellation
                 break
         if not work.cancelled():
-            work.exception()
+            if work.exception() is None and iscoroutine(work.result()):
+                work.result().close()
         elif not task.cancelling():
             # asyncio translates concurrent.futures.CancelledError from an
             # executor into task cancellation. Restore a stopped invocation

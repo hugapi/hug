@@ -175,7 +175,8 @@ deleting, match the original path, domain and any cookie prefix requirements.
 GET keeps its explicit method contract by default. Use
 `hug.Group(auto_head=True)` or `@app.get("/stock", auto_head=True)` to
 serve HEAD with the same checks and handler, omitting response bytes.
-GET side effects and costs still apply. Use `auto_head=False` on individual
+Access checks see `request.method == "HEAD"`. GET side effects and costs
+still apply. Use `auto_head=False` on individual
 GETs to opt out. A separate HEAD declaration wins. Streams stay GET-only.
 
 ## Schedule best-effort work for one response
@@ -186,7 +187,10 @@ call `tasks.add_task(function, *args, **kwargs)` and return it to the handler.
 The handler can append work and return `hug.Response(data, background=tasks)`.
 The ordered collection occupies one scheduler slot and shares one deadline.
 The first failure or cancellation stops the sequence. Synchronous calls run
-on a thread and may continue after cancellation. Pass independent data
+on a thread. Cancellation stops later steps but cannot interrupt an active
+thread. The scheduler keeps the slot and application resources until the
+thread returns, which can delay shutdown beyond the deadline. Give blocking
+I/O its own timeout. Pass independent data
 to tasks because request resources close before scheduling.
 
 For example, this

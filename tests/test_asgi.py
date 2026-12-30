@@ -546,6 +546,50 @@ def sealed():
         self.assertEqual(await http(app, chunk, {"type": "http.disconnect"}), [])
         self.assertEqual(events, [])
 
+    async def test_body_limit_counts_bytes_independently_of_asgi_chunking(self):
+        group = hug.Group()
+
+        @group.post("/payload", max_body_size=131072)
+        def payload(body: bytes) -> int:
+            return len(body)
+
+        app = Application(group, host="testserver")
+        await self.start(app)
+        part = {"type": "http.request", "more_body": True, "body": b"x" * 64}
+        options = {"path": "/payload", "method": "POST"}
+        parts = [part] * 2048
+        result = await http(app, *parts, {"type": "http.request"}, **options)
+        self.assertEqual((result[0]["status"], result[1]["body"]), (200, b"131072"))
+        too_large = await http(
+            app, *parts, {"type": "http.request", "body": b"x"}, **options
+        )
+        self.assertEqual(too_large[0]["status"], 413)
+        empty = {"type": "http.request", "more_body": True}
+        stalled = await http(app, *([empty] * 1024), **options)
+        self.assertEqual(stalled[0]["status"], 408)
+
+    async def test_configured_body_timeout(self):
+        group = hug.Group()
+
+        @group.post("/payload")
+        def payload(body: bytes) -> int:
+            raise AssertionError
+
+        for invalid in (0, -1, float("nan"), float("inf"), True):
+            with self.assertRaises(ValueError):
+                Application(group, host="testserver", body_timeout=invalid)
+        app = Application(group, host="testserver", body_timeout=0.01)
+        await self.start(app)
+        scope = {
+            "type": "http",
+            "path": "/payload",
+            "method": "POST",
+            "headers": [HOST],
+        }
+        incoming, outgoing = asyncio.Queue(), asyncio.Queue()
+        await asyncio.wait_for(app(scope, incoming.get, outgoing.put), 2)
+        self.assertEqual(outgoing.get_nowait()["status"], 408)
+
     async def test_sse_heartbeat_binary_chunks_and_download_ranges(self):
         import tempfile
         from collections.abc import AsyncIterator

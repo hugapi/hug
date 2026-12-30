@@ -20,7 +20,7 @@ from ._lifespan import registered
 from ._models import is_model, wire_name
 from ._postconditions import guarantees
 from ._projection import _public_hints, _selection, planning
-from ._registry import prepare_site
+from ._registry import prepare_site, with_automatic_heads
 from ._signatures import signature as resolved_signature
 
 _SCALARS = {
@@ -164,6 +164,18 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
     return kind, types if kind else None, schema
 
 
+def _other_heads(module, selection):
+    # An explicit HEAD outside a function selection can still suppress an
+    # automatic one. Consult only its path, without planning sibling handlers.
+    if not selection:
+        return ()
+    return (
+        entry.name
+        for entry in vars(module).get("__hug_bindings__", ())
+        if entry.kind == "head"
+    )
+
+
 @planning()
 def openapi(path, name, load, select, handler):
     """Export only explicitly registered JSON operations to local stdout."""
@@ -181,6 +193,7 @@ def openapi(path, name, load, select, handler):
                 settings.get("title") or path.stem,
                 settings.get("version") or "unversioned",
                 settings,
+                other_heads=_other_heads(target, name),
             )
             encoded = json.dumps(document, sort_keys=True)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - trusted imports can raise with private data
@@ -262,7 +275,6 @@ def _describe(fn, entry, handler, sensitive):
                 field["default"] = "UNSET"
     kind, types, _ = output_shape(signature, entry)
     binding = {
-        "kind": entry.kind,
         "name": entry.name,
         "function": fn.__name__,
         "line": entry.line,
@@ -314,6 +326,8 @@ def _describe(fn, entry, handler, sensitive):
         binding["output_types"] = types
     if entry.timeout_ms is not None:
         binding["timeout_ms"] = entry.timeout_ms
+    if entry.kind in ("post", "put", "patch"):
+        binding["max_body_size"] = entry.max_body_size
     return binding
 
 
@@ -355,8 +369,15 @@ def export(path, name, load, select, handler, sensitive):
             navigation = module.__hug_site__[0] if site is not None and not name else ()
             scope = {"selection": name} if name else {"assets": _assets(module, path)}
             lifespans = len(registered(module))
+            plans = (
+                (entry, _describe(fn, entry, handler, sensitive))
+                for fn, entry in entries
+            )
             bindings = [
-                _describe(fn, entry, handler, sensitive) for fn, entry in entries
+                {"kind": entry.kind, **description}
+                for entry, description in with_automatic_heads(
+                    plans, other_heads=_other_heads(module, name)
+                )
             ]
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - application exceptions may contain values
         print(

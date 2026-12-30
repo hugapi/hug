@@ -51,6 +51,8 @@ database connection from a pool here. Avoid blocking the event loop.
   cleanup stay on the request's callback thread, alongside a synchronous
   handler. Async providers, async handlers and async cleanup share one
   task. Pass values through declared arguments across this boundary.
+  A ContextVar set in an async provider does not propagate back to a
+  synchronous handler on the callback thread.
   Component pages still need a synchronous `_actor` identity function.
 - Hug acquires in mapping order and releases in reverse order, including
   after a later provider fails. Use `finally` for cleanup. A disconnect

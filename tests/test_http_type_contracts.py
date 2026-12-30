@@ -2,7 +2,7 @@
 
 import unittest
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 import hug
 
@@ -113,6 +113,16 @@ class ModelContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "amount: unsupported .*MultipleOf"):
             hug.openapi(app)
 
+    def test_field_aliases_on_plain_arguments_require_explicit_sources(self):
+        app = hug.Group()
+
+        @app.get("/amount")
+        def amount(value: Annotated[int, pydantic.Field(alias="x", gt=0)]):
+            self.fail("planning executed the endpoint")
+
+        with self.assertRaisesRegex(ValueError, "value: Field aliases.*inputs="):
+            hug.openapi(app)
+
     def test_alias_round_trip_and_explicit_response_projection(self):
         app = hug.Group()
 
@@ -192,7 +202,9 @@ class ModelContracts(unittest.TestCase):
         seen = []
 
         class Filters(pydantic.BaseModel):
-            limit: pydantic.PositiveInt = pydantic.Field(alias="take", default=4)
+            limit: pydantic.PositiveInt = pydantic.Field(
+                alias="take", default=4, description="Maximum number of items"
+            )
             tags: list[str] = pydantic.Field(default_factory=list)
 
         @app.get("/items")
@@ -207,6 +219,9 @@ class ModelContracts(unittest.TestCase):
         params = hug.openapi(app)["paths"]["/items"]["get"]["parameters"]
         self.assertEqual([p["name"] for p in params], ["take", "tags"])
         self.assertEqual(params[0]["schema"]["exclusiveMinimum"], 0)
+        self.assertEqual(params[0]["schema"]["default"], 4)
+        self.assertEqual(params[0]["description"], "Maximum number of items")
+        self.assertNotIn("default", params[1]["schema"])
         self.assertFalse(params[0]["required"])
         with hug.TestClient(app) as client:
             self.assertEqual(client.get("/items").json(), 4)
@@ -214,12 +229,76 @@ class ModelContracts(unittest.TestCase):
             self.assertEqual(
                 client.post("/items?take=2", json={"amount": 9}).json(), 11
             )
-            denied = client.get("/items?take=0")
-            self.assertEqual(denied.status_code, 400)
-            self.assertEqual(denied.json()["errors"][0]["field"], "take")
-            for query in ["limit=4", "unknown=true", "take=4&take=3"]:
+            for query in ("take=0", "take=private-value", "take=4&take=3"):
+                for denied in (
+                    client.get("/items?" + query),
+                    client.post("/items?" + query, json={"amount": 9}),
+                ):
+                    self.assertEqual(denied.status_code, 400)
+                    self.assertEqual(denied.json()["errors"][0]["field"], "take")
+                    self.assertNotIn("limit", denied.text)
+                    self.assertNotIn("private-value", denied.text)
+            for query in ["limit=4", "unknown=true"]:
                 self.assertEqual(client.get("/items?" + query).status_code, 400)
         self.assertEqual(len(seen), 2)
         self.assertIsInstance(seen[0], Filters)
         self.assertEqual(seen[0].model_fields_set, set())
         self.assertEqual(seen[1].tags, ["a", "b"])
+
+    def test_query_aliases_keep_factory_and_private_defaults_out_of_public_docs(self):
+        calls = []
+
+        def make_name():
+            calls.append("factory")
+            return "internal-marker"
+
+        class Filters(pydantic.BaseModel):
+            model_config = pydantic.ConfigDict(loc_by_alias=False)
+            maximum: pydantic.PositiveInt = pydantic.Field(alias="filter-limit")
+            sort: Literal["new", "old"] = "new"
+            cached: bool = False
+            note: str = "internal-marker"
+            key: int = pydantic.Field(
+                default=987654, alias="page", description="internal-marker"
+            )
+            cursor: str = pydantic.Field(default_factory=make_name)
+
+        app = hug.Group()
+
+        @app.get("/items")
+        def items(filters: Filters) -> int:
+            return filters.maximum
+
+        document = hug.openapi(app)
+        params = document["paths"]["/items"]["get"]["parameters"]
+        defaults = {
+            p["name"]: p["schema"]["default"]
+            for p in params
+            if "default" in p["schema"]
+        }
+        self.assertEqual(defaults, {"sort": "new", "cached": False})
+        self.assertNotIn("internal-marker", str(document))
+        self.assertNotIn("987654", str(document))
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/openapi.json").json(), document)
+            self.assertEqual(calls, [])
+            self.assertEqual(client.get("/items?filter-limit=4").json(), 4)
+            self.assertEqual(calls, ["factory"])
+            for suffix in ("", "?filter-limit=0", "?filter-limit=bad"):
+                response = client.get("/items" + suffix)
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertEqual(response.json()["errors"][0]["field"], "filter-limit")
+                self.assertNotIn("maximum", response.text)
+
+    def test_query_alias_cannot_capture_another_argument(self):
+        class Filters(pydantic.BaseModel):
+            maximum: int = pydantic.Field(alias="take")
+
+        app = hug.Group()
+
+        @app.get("/items")
+        def items(filters: Filters, take: int) -> int:
+            self.fail("ambiguous operation executed")
+
+        with self.assertRaisesRegex(ValueError, "distinct public query field"):
+            hug.openapi(app)

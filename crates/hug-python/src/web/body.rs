@@ -102,6 +102,27 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         }
         let mut values = fields::decode(text).map_err(IntoResponse::into_response)?;
         fields::normalize(&app.plan, &mut values, false).map_err(IntoResponse::into_response)?;
+        // Match hug.types.smart_boolean only for scalar URL-encoded form
+        // fields. Path, query, header, JSON and multipart values stay strict.
+        for field in &app.plan.fields {
+            if field.kind != hug_core::Kind::Boolean {
+                continue;
+            }
+            if let Some(value) = values.get_mut(&field.name) {
+                let Some(text) = value.as_str() else { continue };
+                if text == "1"
+                    || text.eq_ignore_ascii_case("t")
+                    || text.eq_ignore_ascii_case("true")
+                {
+                    *value = true.into();
+                } else if matches!(text, "" | "0")
+                    || text.eq_ignore_ascii_case("f")
+                    || text.eq_ignore_ascii_case("false")
+                {
+                    *value = false.into();
+                }
+            }
+        }
         return Ok((values, Source::Query, None));
     }
     if !media.eq_ignore_ascii_case("application/json") {
