@@ -81,7 +81,45 @@ The line tool accepted 13 of 240 calls. The models requested 59 reads and
 32 tests. Another 68 calls failed JSON quoting, 46 selected a nonexistent
 line and 22 used an unrecognized command. No final file passed the hidden
 checks in any of the three arms. The conventional agent spent 25,718
-tokens, plain Hug 15,854 and guided Hug 18,274 on 40 attempts at a change
+tokens, plain Hug 15,854 and guided Hug 18,274 on 40 independent snapshots
 each, including repairs. There is no cost per successful change for these
 runs. This exposes difficulty with the tool format and budget. It cannot
 rank frameworks or predict how people or larger agents would fare.
+
+## Observations on the merged baseline
+
+Hug 3.0.0a2 from b1e863f6, FastAPI 0.170.4 and uvicorn 0.58.0 were
+installed in the moderator environment. The models were Qwen2.5-Coder
+Instruct 0.5B and 1.5B. We retained the same moderator environment for
+both tool experiments. Costs include all attempts within each row. A dash
+means no success, so there is no finite unit cost.
+
+| Whole file | Stack | Pass | Four cell counts | Attempts | All tokens | Tokens per pass |
+| --- | --- | --- | --- | --- | --- | --- |
+| generation | python | 0/4 | 0, 0, 0, 0 | 8 | 4042 | — |
+| generation | plain | 0/4 | 0, 0, 0, 0 | 8 | 3597 | — |
+| generation | guided | 1/4 | 0, 1, 0, 0 | 8 | 2844 | 2844 |
+| recovery | python | 0/4 | 0, 0, 0, 0 | 8 | 3792 | — |
+| recovery | plain | 0/4 | 0, 0, 0, 0 | 8 | 2773 | — |
+| recovery | guided | 0/4 | 0, 0, 0, 0 | 8 | 3082 | — |
+| maintenance | python | 0/40 | 0, 0, 0, 0 | 80 | 38093 | — |
+| maintenance | plain | 1/40 | 1, 0, 0, 0 | 79 | 29381 | 29381 |
+| maintenance | guided | 0/40 | 0, 0, 0, 0 | 79 | 31338 | — |
+
+| Per pass | Input | Output | Cache | Tool | Guide | Retry | Inference seconds | Changed file writes | Changed lines |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| generation guided | 1622.0 | 1222.0 | 0.0 | 294.0 | 264.0 | 1747.0 | 8.0 | 72.0 | 126.32 |
+| maintenance plain | 15337.0 | 14044.0 | 0.0 | 4715.0 | 0.0 | 16752.0 | 67.0 | 898.0 | 1456.09 |
+
+Only the smaller model passed any hidden checks. Guided generation
+passed on banners after a repair. Plain maintenance passed on crates at
+step four. Both answers added a public helper and an unnecessary file read.
+We would reject both in review. Numeric correctness alone does not establish
+safe exposure, preservation of scope or maintainability.
+
+For each nonzero row, omitting its one successful cell leaves no successes.
+The observed maintenance range was zero to one success per ten changes per
+cell. The repeated edits share templates and models, so treating them as
+independent would understate uncertainty. There is no useful ranking or
+evidence of dramatic savings. The line experiment above also left every
+unit cost undefined. Raw prompts and files remain private.
