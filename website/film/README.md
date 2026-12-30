@@ -1,5 +1,7 @@
 # One parcel. Two prices.
 
+For the shorter, faster film see [Now hug it](hug-it/README.md).
+
 All timings live in [story.py](story.py). The 100-second master holds the
 actual diff from 00:40 to 00:50, then lets the viewer predict the result.
 The opening is an illustration. The review is a scripted demonstration
