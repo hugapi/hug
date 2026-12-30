@@ -148,7 +148,7 @@ def startup():
     namespace = sys._getframe(1).f_globals
 
     def declare(fn):
-        from ._compat import API, _starting
+        from ._compat import _starting
         from ._local import _supply
 
         if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
@@ -164,7 +164,7 @@ def startup():
 
         def initialize():
             return (
-                {"api": API(namespace["__name__"])}
+                {"api": sys.modules[namespace["__name__"]]}
                 if "api" in params
                 or any(p.kind == p.VAR_KEYWORD for p in params.values())
                 else {}

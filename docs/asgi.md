@@ -79,7 +79,7 @@ outstanding calls still includes queued work. Startup and shutdown stay on
 one thread and shutdown drains outstanding requests. If the host cancels
 shutdown during that drain, Hug finishes closing resources before propagating
 cancellation. Keep the event loop running until shutdown exits. Only opt in if shared
-resources, validators, session stores and [middleware](hug2.md#request-and-response-middleware)
+resources, validators, session stores and [middleware](managed.md#request-and-response-middleware)
 can be used concurrently. Use request-scoped providers for resources
 that must be created and closed together.
 Async Hug handlers use the native client's separate asyncio loop. Keep
@@ -91,7 +91,7 @@ For a trusted host delivering HTTPS and WSS scopes, set `scheme="https"`.
 The scheme must match even if a request supplies forwarded headers.
 Exactly one Host and at most one matching HTTP Origin are accepted. HTTP can also opt into an exact origin allowlist via CORSMiddleware.
 Register each origin once. Credentials require explicit
-[`allow_credentials=True`](hug2.md) on trusted origins. Preflight checks
+[`allow_credentials=True`](managed.md) on trusted origins. Preflight checks
 the requested method against the selected version and path without calling
 the handler.
 The bridge translates those fields to the fixture's local authority after
@@ -113,7 +113,10 @@ rewrite requests, so use only trusted middleware.
   specify a different limit in bytes with `max_body_size=`.
   An early disconnect stops dispatch. Ordinary responses buffer up to
   16 MiB, including [file downloads](http-responses.md#text-redirects-and-downloads)
-  with single byte ranges. Two dedicated threads admit fixed and parameterized
+  with single byte ranges. A separate stream pool defaults to the larger of two and
+  `concurrency`. Set `stream_concurrency=8` to allow eight simultaneous streams
+  independently of ordinary requests. The supported range is 1 to 64.
+  A full pool returns 503. This covers fixed and parameterized
   [NDJSON, SSE and binary streams](streams.md).
   Keep stream resources safe for concurrent use. The adapter waits for each
   send before reading another chunk. Disconnects cancel async producers.

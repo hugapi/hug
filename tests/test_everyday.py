@@ -55,9 +55,8 @@ class Everyday(unittest.TestCase):
         def identity(hug_user):
             return hug_user
 
-        for client in (hug.TestClient, hug.test.Client):
-            with self.assertRaisesRegex(ValueError, "hug_user"), client(app):
-                self.fail("Reserved parameter exposed")
+        with self.assertRaisesRegex(ValueError, "hug_user"), hug.TestClient(app):
+            self.fail("Reserved parameter exposed")
 
     def test_local_timeout_and_public_field(self):
         app = hug.Group()
@@ -153,7 +152,7 @@ class Everyday(unittest.TestCase):
         self.assertFalse(called)
         result = hug.test.get(app, "/old")
         self.assertEqual(result.status_code, 302)
-        self.assertEqual(result.headers_dict["location"], "/proxy")
+        self.assertEqual(result.headers["location"], "/proxy")
 
     def test_repeated_arguments(self):
         app = hug.Group()
@@ -205,11 +204,11 @@ def private(count: int):
                 sock.bind(("127.0.0.1", 0))
                 port = str(sock.getsockname()[1])
             with server(
-                root, "demo.py", api=True, api_options=["--port", port]
+                root, "demo.py", api=True, api_options=["--port", port, "--explicit"]
             ) as host:
                 self.assertEqual(host, "127.0.0.1:" + port)
                 busy = subprocess.run(
-                    [HUG, "serve", "demo.py", "-p", port],
+                    [HUG, "serve", "-p", port, "demo.py"],
                     cwd=root,
                     check=False,
                     capture_output=True,

@@ -32,7 +32,33 @@ pub(super) struct Navigation {
     pub schema: String,
 }
 
+const JS: &str = "/_hug/swagger-ui/5.36.0/bundle.js";
+const CSS: &str = "/_hug/swagger-ui/5.36.0/style.css";
+
 impl Navigation {
+    pub(super) fn assets(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+        let enabled = [&self.root, &self.missing]
+            .into_iter()
+            .flatten()
+            .any(|(kind, _)| kind == "swagger");
+        [
+            (
+                JS,
+                "text/javascript; charset=utf-8",
+                include_str!("../../swagger-ui/swagger-ui-bundle.js"),
+            ),
+            (
+                CSS,
+                "text/css; charset=utf-8",
+                include_str!("../../swagger-ui/swagger-ui.css"),
+            ),
+        ]
+        .into_iter()
+        .filter(move |_| enabled)
+    }
+
     pub(super) fn response(
         &self,
         request: &axum::extract::Request,
@@ -73,7 +99,9 @@ impl Navigation {
                 self.schema.clone(),
             )
                 .into_response(),
-            "swagger" => swagger(&self.schema, status).unwrap_or_else(IntoResponse::into_response),
+            "swagger" => {
+                swagger(&self.schema, status, body).unwrap_or_else(IntoResponse::into_response)
+            }
             "path" if hug_core::route::parameters(body).is_ok_and(|p| p.is_empty()) => {
                 let path = body;
                 if root {
@@ -101,19 +129,25 @@ impl Navigation {
     }
 }
 
-fn swagger(schema: &str, status: StatusCode) -> Result<Response, StatusCode> {
+fn swagger(schema: &str, status: StatusCode, prefix: &str) -> Result<Response, StatusCode> {
     let token = nonce().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let policy=format!("default-src 'none'; script-src 'nonce-{token}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    if !prefix
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/_-".contains(&b))
+        || prefix.starts_with("//")
+    {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let policy=format!("default-src 'none'; script-src 'nonce-{token}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     let html = format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}Swagger UI</title><link rel="icon" href="data:,">
-<style>{css}</style></head><body>
+<link rel="stylesheet" href="{prefix}{CSS}"></head><body>
 {banner}<main id="swagger-ui"></main><noscript>Enable JavaScript to explore this API.</noscript>
 <script type="application/json" id="spec">{spec}</script>
-<script nonce="{token}">{bundle}
-</script>
+<script nonce="{token}" src="{prefix}{JS}"></script>
 <script nonce="{token}">
 SwaggerUIBundle({{
     dom_id:'#swagger-ui', spec:JSON.parse(document.getElementById("spec").textContent),
@@ -140,8 +174,6 @@ SwaggerUIBundle({{
             ""
         },
         spec = schema.replace('<', r"\u003c"),
-        bundle = include_str!("../../swagger-ui/swagger-ui-bundle.js"),
-        css = include_str!("../../swagger-ui/swagger-ui.css"),
         license = include_str!("../../swagger-ui/LICENSE"),
         notice = include_str!("../../swagger-ui/NOTICE"),
         dependencies = include_str!("../../swagger-ui/swagger-ui-bundle.js.LICENSE.txt"),

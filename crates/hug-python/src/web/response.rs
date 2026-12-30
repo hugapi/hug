@@ -123,12 +123,13 @@ pub(super) fn file_range(method: &Method, request: &HeaderMap, response: &mut Re
     }
     let len = data.len();
     let content_range = match byte_range(spec, len) {
-        Some((first, last)) => {
+        Ok(Some((first, last))) => {
             *response.status_mut() = StatusCode::PARTIAL_CONTENT;
             *response.body_mut() = Body::from(data.slice(first..=last));
             format!("bytes {first}-{last}/{len}")
         }
-        None => {
+        Err(()) => return,
+        Ok(None) => {
             *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
             *response.body_mut() = Body::empty();
             response.headers_mut().remove(header::CONTENT_DISPOSITION);
@@ -142,27 +143,29 @@ pub(super) fn file_range(method: &Method, request: &HeaderMap, response: &mut Re
     );
 }
 
-fn byte_range(spec: &str, len: usize) -> Option<(usize, usize)> {
-    fn number(value: &str) -> Option<usize> {
+// Invalid syntax leaves the complete response intact. Only a valid range
+// with no overlap returns 416.
+fn byte_range(spec: &str, len: usize) -> Result<Option<(usize, usize)>, ()> {
+    fn number(value: &str) -> Result<usize, ()> {
         if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
+            return Err(());
         }
-        // A decimal too large for usize still sorts after every file offset.
-        Some(value.parse().unwrap_or(usize::MAX))
+        Ok(value.parse().unwrap_or(usize::MAX))
     }
-    let last = len.checked_sub(1)?;
-    let (start, end) = spec.split_once('-')?;
+    let (start, end) = spec.split_once('-').ok_or(())?;
     let (first, last) = if start.is_empty() {
-        (len.saturating_sub(number(end)?), last)
+        (len.saturating_sub(number(end)?), usize::MAX)
     } else {
-        (
-            number(start)?,
-            if end.is_empty() {
-                last
-            } else {
-                last.min(number(end)?)
-            },
-        )
+        let first = number(start)?;
+        let last = if end.is_empty() {
+            usize::MAX
+        } else {
+            number(end)?
+        };
+        if last < first {
+            return Err(());
+        }
+        (first, last)
     };
-    (first <= last).then_some((first, last))
+    Ok((first < len).then(|| (first, last.min(len - 1))))
 }

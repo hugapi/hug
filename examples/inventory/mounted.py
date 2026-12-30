@@ -2,6 +2,7 @@
 
 import csv
 import io
+import sys
 
 from inventory.items import Item, stockroom
 from starlette.applications import Starlette
@@ -11,10 +12,8 @@ import hug
 from hug.asgi import Application
 
 # This fictional stockroom and its bearer token exist only for local use.
-api = hug.API(__name__)
-api.http.add_middleware(
+hug.add_middleware(
     hug.middleware.CORSMiddleware(
-        api,
         allow_origins=["http://localhost:5173"],
         allow_headers=["Authorization", "Content-Type", "X-Trace"],
         expose_headers=["X-Imported"],
@@ -54,5 +53,5 @@ def load_stock(file: hug.UploadFile) -> hug.Response[int]:
 
 
 hug.mount(imports)
-child = Application(api, host="127.0.0.1:8000", prefix="/tools")
+child = Application(sys.modules[__name__], host="127.0.0.1:8000", prefix="/tools")
 app = Starlette(routes=[Mount("/tools", app=child)], lifespan=child.lifespan)

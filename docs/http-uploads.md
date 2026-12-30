@@ -65,9 +65,9 @@ headers or cookies. The handler owns payload verification and decoding.
 OpenAPI describes the byte body as `application/octet-stream` and typed
 file operations as `multipart/form-data`.
 
-For existing handlers, `body: hug.input_format.upload` receives a mapping
+A bare `body` receives a multipart mapping
 of unique field names to bytes or text. This form materializes every file
-in memory. See [managed HTTP routes](hug2.md) for examples.
+in memory. See [managed HTTP routes](managed.md) for examples.
 
 ## Consume a request incrementally on ASGI
 

@@ -16,10 +16,14 @@ impl super::App {
         mut input: Inputs,
         source: hug_core::Source,
         mut captures: Inputs,
+        raw: Option<&[u8]>,
+        whole: Option<&str>,
     ) -> Result<Inputs, hug_core::Errors> {
         // Coerce only text parameters. JSON values retain their wire types.
         for field in &self.plan.fields {
-            if field.kind.base() != &Kind::Boolean {
+            if field.kind.base() != &Kind::Boolean
+                && !matches!(&field.kind, Kind::ScalarList(k) if k.base()==&Kind::Boolean)
+            {
                 continue;
             }
             let value = captures.get_mut(&field.name).or_else(|| {
@@ -29,7 +33,13 @@ impl super::App {
                     None
                 }
             });
-            if let Some(Value::String(text)) = value {
+            let Some(value) = value else { continue };
+            let items = match value {
+                Value::Array(items) => items.as_mut_slice(),
+                other => std::slice::from_mut(other),
+            };
+            for item in items {
+                let Value::String(text) = item else { continue };
                 match text.to_ascii_lowercase().as_str() {
                     "0" | "no" | "off" | "n" | "f" | "false" => *text = "false".into(),
                     "1" | "yes" | "on" | "y" | "t" | "true" => *text = "true".into(),
@@ -38,13 +48,43 @@ impl super::App {
             }
         }
         if source == hug_core::Source::Json {
+            // Structural and duplicate checks have already run. Preserve original
+            // numeric tokens when handing a model to its Python validator.
+            let mut documents: std::collections::BTreeMap<String, &serde_json::value::RawValue> =
+                std::collections::BTreeMap::new();
+            if let Some(bytes) = raw.filter(|_| !self.operands.is_empty()) {
+                let invalid = |_| {
+                    vec![hug_core::FieldError {
+                        field: String::new(),
+                        code: "invalid_json",
+                        message: "Expected a JSON document.".into(),
+                    }]
+                };
+                if let Some(key) = whole {
+                    documents.insert(
+                        key.to_owned(),
+                        serde_json::from_slice(bytes).map_err(invalid)?,
+                    );
+                } else {
+                    documents = serde_json::from_slice(bytes).map_err(invalid)?;
+                }
+            }
             for (name, operand) in &self.operands {
                 let types = operand.types;
                 let Some(value) = input.get_mut(name) else {
                     continue;
                 };
                 let kind = match value {
-                    Value::Null => continue, // The ordinary binder checks nullability.
+                    Value::Null
+                        if self
+                            .plan
+                            .fields
+                            .iter()
+                            .any(|f| f.name == *name && f.nullable) =>
+                    {
+                        continue
+                    }
+                    Value::Null => "null",
                     Value::Bool(_) => "boolean",
                     Value::Number(_) => "number",
                     Value::String(_) => "string",
@@ -58,7 +98,11 @@ impl super::App {
                         message: format!("{name} must be a JSON {}.", types.join(" or ")),
                     }]);
                 }
-                *value = Value::String(value.to_string());
+                *value = Value::String(
+                    documents
+                        .get(name)
+                        .map_or_else(|| value.to_string(), |raw| raw.get().to_owned()),
+                );
             }
         }
         self.plan.bind_http(input, source, captures)

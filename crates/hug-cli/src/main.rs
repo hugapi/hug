@@ -467,9 +467,18 @@ fn dispatch() -> Result<u8, String> {
         let mut preview = false;
         let mut explicit = false;
         let mut no_open = false;
+        let mut port_args = Vec::new();
         while let Some(word) = words.peek() {
             match word.as_str() {
-                "--preview" if !preview => preview = true,
+                "-p" | "--port" if action == "serve" && !preview => {
+                    port_args.push(words.next().unwrap());
+                    port_args.push(words.next().ok_or("Choose one port from 1 to 65535.")?);
+                    continue;
+                }
+                arg if action == "serve" && !preview && arg.starts_with("--port=") => {
+                    port_args.push(arg.to_owned())
+                }
+                "--preview" if !preview && port_args.is_empty() => preview = true,
                 "--explicit" if !explicit => explicit = true,
                 "--no-open" if action == "web" && !no_open => no_open = true,
                 name if file.is_none() && name.ends_with(".py") && !name.starts_with('-') => {
@@ -496,7 +505,7 @@ fn dispatch() -> Result<u8, String> {
                     matches!(w.as_str(), "-p" | "--port") || w.starts_with("--port=")
                 })
             {
-                return serve_file(&file, explicit, words);
+                return serve_file(&file, explicit, port_args.into_iter().chain(words));
             }
         }
     }

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from . import authentication, directives, types
 from . import authentication as auth
 from ._compat import (
-    API,
+    add_middleware,
     default_input_format,
     default_output_format,
     exception,
@@ -23,7 +23,6 @@ from ._compat import (
     sink,
     static,
 )
-from ._compat import object_routes as object
 from ._components import (
     Email,
     File,
@@ -101,7 +100,6 @@ from .surface import component
 from .types import create as type
 
 __all__ = [
-    "API",
     "UNSET",
     "Argument",
     "BackgroundTasks",
@@ -127,6 +125,7 @@ __all__ = [
     "TextArea",
     "Unique",
     "UploadFile",
+    "add_middleware",
     "assets",
     "auth",
     "authentication",
@@ -168,7 +167,6 @@ __all__ = [
     "mount",
     "not_before",
     "not_found",
-    "object",
     "openapi",
     "openapi_for_python_client",
     "options",

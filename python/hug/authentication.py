@@ -26,24 +26,6 @@ class _Challenge(PermissionError):
         self.reason = reason
 
     def response(self):
-        label = {
-            "basic": "Basic HTTP Authentication",
-            "api_key": "API Key Header Authentication",
-            "token": "Token verification",
-            "bearer": "Bearer",
-        }[self.scheme]
-        if self.reason == "missing":
-            title, description = (
-                "Authentication Required",
-                f"Please provide valid {label} credentials",
-            )
-        elif self.reason == "invalid":
-            title, description = (
-                "Invalid Authentication",
-                f"Provided {label} credentials were invalid",
-            )
-        else:
-            title, description = "Authentication Error", self.reason
         scheme = {
             "basic": 'Basic realm="hug"',
             "bearer": "Bearer",
@@ -54,7 +36,20 @@ class _Challenge(PermissionError):
             401,
             [("content-type", "application/json"), ("www-authenticate", scheme)],
             "json",
-            {"errors": {title: description}},
+            {
+                "errors": [
+                    {
+                        "source": "header",
+                        "field": "X-Api-Key"
+                        if self.scheme == "api_key"
+                        else "Authorization",
+                        "code": "missing_credentials"
+                        if self.reason == "missing"
+                        else "invalid_credentials",
+                        "message": "Supply valid credentials.",
+                    }
+                ]
+            },
         )
 
 

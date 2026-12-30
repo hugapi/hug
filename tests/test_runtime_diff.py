@@ -43,7 +43,7 @@ def add(a:int)->int:
 hug.mount(app)
 """
         before = self.export(source)
-        for mode in ("json", "form"):
+        for mode in ("embedded", "form"):
             changed = self.export(
                 source.replace('"/add"', f'"/add", inputs={{"a":"{mode}"}}')
             )

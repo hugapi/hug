@@ -1,79 +1,8 @@
-"""Legacy HTTP test spelling, backed by the real in-process router."""
+"""One-shot HTTP requests and command tests."""
 
-from collections.abc import Mapping, MutableMapping
-from contextlib import nullcontext
 from functools import partial
-from http import HTTPStatus
-from types import SimpleNamespace
 
 from ._client import TestClient
-
-
-class _Headers(MutableMapping):
-    """A standalone, case-insensitive snapshot for the legacy test API."""
-
-    def __init__(self, headers):
-        self._fields = {}
-        self.update(headers)
-
-    def __getitem__(self, key):
-        if not isinstance(key, str):
-            raise KeyError(key)
-        return self._fields[key.lower()][1]
-
-    def __setitem__(self, key, value):
-        if not isinstance(key, str):
-            raise TypeError("Use a string header name.")
-        self._fields[key.lower()] = (key, value)
-
-    def __delitem__(self, key):
-        if not isinstance(key, str):
-            raise KeyError(key)
-        del self._fields[key.lower()]
-
-    def __iter__(self):
-        return (key for key, _ in self._fields.values())
-
-    def __len__(self):
-        return len(self._fields)
-
-    def __eq__(self, other):
-        if not isinstance(other, Mapping):
-            return NotImplemented
-        if not all(isinstance(key, str) for key in other):
-            return False
-        return {k: pair[1] for k, pair in self._fields.items()} == {
-            k.lower(): v for k, v in other.items()
-        }
-
-    def __repr__(self):
-        return repr(dict(self.items()))
-
-    def copy(self):
-        return _Headers(self.items())
-
-
-class Client:
-    """Reuse a router and application lifespan inside a with block."""
-
-    def __init__(self, api_or_module):
-        self.app = TestClient(api_or_module)
-        self.app._caller_thread = True
-        self._active = False
-
-    def __enter__(self):
-        self.app.__enter__()
-        self._active = True
-        return self
-
-    def __exit__(self, *exc):
-        self._active = False
-        return self.app.__exit__(*exc)
-
-    def __getattr__(self, name):
-        if name in ("get", "post", "put", "delete", "patch", "head", "options"):
-            return partial(call, name.upper(), self)
-        raise AttributeError(name)
 
 
 def call(
@@ -102,29 +31,8 @@ def call(
         values.update(body)
     elif body is not None:
         options["content" if isinstance(body, (bytes, str)) else "json"] = body
-    target = (
-        api_or_module if isinstance(api_or_module, Client) else Client(api_or_module)
-    )
-    with nullcontext(target.app) if target._active else target.app as client:
-        response = client.request(
-            method, url, headers=headers, params=values, **options
-        )
-    media = response.headers.get("content-type", "")
-    data = response.content
-    if data and "application/json" in media:
-        data = response.json()
-    elif media.startswith("text/"):
-        data = response.text
-    code = response.status_code
-    phrase = HTTPStatus(code).phrase if code in HTTPStatus._value2member_map_ else ""
-    return SimpleNamespace(
-        status=f"{code} {phrase}".strip(),
-        status_code=code,
-        data=data,
-        headers_dict=_Headers((k.lower(), v) for k, v in response.headers.items()),
-        headers=list(response.headers.items()),
-        content_type=media,
-    )
+    with TestClient(api_or_module, caller_thread=True) as client:
+        return client.request(method, url, headers=headers, params=values, **options)
 
 
 get = partial(call, "GET")
@@ -142,20 +50,17 @@ def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
     import sys
 
     from ._commands import CliRunner
-    from ._compat import API
     from ._local import raw
     from ._registry import bindings
 
     if api is not None and module is not None:
         raise ValueError("Select api or module.")
     target = api if api is not None else module
-    if isinstance(target, API):
-        target = target.group
     if isinstance(target, str):
         target = sys.modules[target]
     if isinstance(method, str):
         if target is None:
-            raise ValueError("Pass a module or API for a named command.")
+            raise ValueError("Pass a module or Group for a named command.")
         matches = [
             e
             for e in bindings(target)
@@ -164,9 +69,7 @@ def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
     else:
         fn = raw(method)
         if target is None:
-            target = (
-                getattr(fn, "__hug_object_group__", None) or sys.modules[fn.__module__]
-            )
+            target = sys.modules[fn.__module__]
         matches = [
             e
             for e in bindings(target)

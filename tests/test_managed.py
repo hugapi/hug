@@ -178,7 +178,12 @@ class Managed(unittest.TestCase):
             self.assertEqual(
                 result.json()["errors"],
                 [
-                    {"field": key, "code": "input_error", "message": message}
+                    {
+                        "source": "query",
+                        "field": key,
+                        "code": "input_error",
+                        "message": message,
+                    }
                     for key, message in expected.items()
                 ],
             )
@@ -200,7 +205,10 @@ class Managed(unittest.TestCase):
         inputs = dict.fromkeys(expected, "secret")
         correction = json.loads(_native.invoke_json(plan, json.dumps(inputs)))
         self.assertEqual(correction["status"], "correction")
-        self.assertEqual(correction["errors"], result.json()["errors"])
+        self.assertEqual(
+            [dict(e, source="query") for e in correction["errors"]],
+            result.json()["errors"],
+        )
         desktop = _native.desktop_form(plan).submit(inputs)
         self.assertEqual(desktop["errors"], expected)
         form = _native.fixture_ui(plan)
@@ -236,7 +244,7 @@ class Managed(unittest.TestCase):
 events=[]
 @hug.startup()
 def initialize(api):
-    events.append(api.name)
+    events.append(api.__name__)
 @hug.startup()
 async def ready():
     events.append("ready")
@@ -303,13 +311,15 @@ def include():
             if value == 0:
                 return hug.Response(status="200 OK\r\nX: invalid")
 
-        with hug.test.Client(app) as c:
+        with hug.TestClient(app, caller_thread=True) as c:
             self.assertEqual(c.get("/html").data, "<p>OK</p>")
-            self.assertEqual(c.get("/html", extra="bad").status_code, 400)
-            self.assertEqual(c.get("/check", value=1, response="bad").status_code, 400)
-            self.assertEqual(c.get("/check", value=1).status_code, 200)
-            self.assertEqual(c.get("/check", value=-1).status_code, 400)
-            self.assertEqual(c.get("/check", value=0).status_code, 500)
+            self.assertEqual(c.get("/html", params={"extra": "bad"}).status_code, 400)
+            self.assertEqual(
+                c.get("/check", params={"value": 1, "response": "bad"}).status_code, 400
+            )
+            self.assertEqual(c.get("/check", params={"value": 1}).status_code, 200)
+            self.assertEqual(c.get("/check", params={"value": -1}).status_code, 400)
+            self.assertEqual(c.get("/check", params={"value": 0}).status_code, 500)
         self.assertEqual(seen, [{}, 1, -1, 0])
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "optional Pillow")
@@ -740,10 +750,10 @@ def sample(item:{annotation}{actor}):
             calls.append("test")
             return {"bar": "bad" if foo == 1 else foo}
 
-        with hug.test.Client(tests) as client:
-            self.assertEqual(client.get("/check", foo="a").status_code, 400)
-            self.assertEqual(client.get("/check", foo=1).status_code, 500)
-            self.assertEqual(client.get("/check", foo=2).data, {"bar": 2})
+        with hug.TestClient(tests, caller_thread=True) as client:
+            self.assertEqual(client.get("/check", params={"foo": "a"}).status_code, 400)
+            self.assertEqual(client.get("/check", params={"foo": 1}).status_code, 500)
+            self.assertEqual(client.get("/check", params={"foo": 2}).data, {"bar": 2})
         self.assertEqual(calls, [4, "run", 0, 1, "test", 2, "test"])
 
     def test_mutable_schema(self):
@@ -1062,7 +1072,7 @@ def add(orders:list[Order])->int:
                 """import hug
 @hug.startup()
 def initialize(api):
-    api.http.add_middleware(object())
+    hug.add_middleware(object())
 @hug.get("/ok")
 def ok():
     return 42
@@ -1181,9 +1191,9 @@ def nested(a:Annotated[offset,"doc"], b:hug.types.Chain(offset), c:hug.types.Nul
             )
             self.assertEqual(module.offset("4", {"n": 8}), 12)
             self.assertEqual(module.quantity("1"), 2)
-            with hug.test.Client(module) as client:
-                self.assertEqual(client.get("/quantity", value="1").data, 4)
-                failure = client.get("/quantity", value="-1")
+            with hug.TestClient(module, caller_thread=True) as client:
+                self.assertEqual(client.get("/quantity", params={"value": "1"}).data, 4)
+                failure = client.get("/quantity", params={"value": "-1"})
                 self.assertEqual(failure.status_code, 400)
                 self.assertNotIn("private", str(failure.data))
             self.assertEqual(
@@ -1273,19 +1283,19 @@ def price(main:Line,others:list[Line])->int:
                 mod.events, ["start", "handler", "end"] + ["start", "end"] * 4
             )
 
-    def test_old_command_spelling(self):
-        api = hug.API("shop")
+    def test_bound_command(self):
+        api = hug.Group()
 
-        @hug.object(name="shop", api=api)
         class Shop:
-            @hug.object.cli
             def price(self, n: int = 2):
                 return n * 4
 
-        self.assertEqual(hug.test.cli(Shop.price, n=3), 12)
+        shop = Shop()
+        api.cli()(shop.price)
+        self.assertEqual(hug.test.cli(shop.price, api=api, n=3), 12)
         self.assertEqual(hug.test.cli("price", api=api), 8)
 
-        @api.group.cli(requires=lambda: False)
+        @api.cli(requires=lambda: False)
         def denied():
             self.fail()
 
@@ -2609,7 +2619,10 @@ def dumped()->Sample():return {"n":2,"internal":1}
 
         with self.assertRaisesRegex(ValueError, "secret"), hug.TestClient(app):
             self.fail("secret fields should never enter the public plan")
-        with self.assertRaisesRegex(ValueError, "secret"), hug.test.Client(app):
+        with (
+            self.assertRaisesRegex(ValueError, "secret"),
+            hug.TestClient(app, caller_thread=True),
+        ):
             self.fail("Invalid routes must fail before dispatch")
         self.assertFalse(invoked)
 
@@ -2619,8 +2632,7 @@ def dumped()->Sample():return {"n":2,"internal":1}
             exec(  # noqa: S102 - isolated registration fixture
                 """import hug
 events=[]
-api=hug.API(__name__)
-api.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://ok.example"))
+hug.add_middleware(hug.middleware.CORSMiddleware(allow_origins="https://ok.example"))
 @hug.request_middleware()
 def observe(request,response):
     events.append(request.path)
@@ -2699,7 +2711,7 @@ def options()->str:
 
         module = ModuleType("legacy_cors_subclass")
         with fixture_modules(module):
-            hug.API(module.__name__).add_middleware(LegacyCors())
+            hug.add_middleware(LegacyCors(), api=module)
             exec(  # noqa: S102 - isolated registration fixture
                 """import hug
 @hug.get("/item")
@@ -2721,13 +2733,12 @@ def item()->int:
             exec(  # noqa: S102 - isolated registration fixture
                 """import hug
 events=[]
-api=hug.API(__name__)
-api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://ok.example",allow_credentials=True,max_age=30))
+hug.add_middleware(hug.middleware.CORSMiddleware(allow_origins="https://ok.example",allow_credentials=True,max_age=30))
 class Other(hug.middleware.CORSMiddleware):
     def process_response(self,request,response):
         events.append("other")
         super().process_response(request,response)
-api.http.add_middleware(Other(api,allow_origins="https://other.example"))
+hug.add_middleware(Other(allow_origins="https://other.example"))
 @hug.request_middleware()
 def observe(request,response):
     events.append(request.method)
@@ -2746,19 +2757,17 @@ def edit():
             )
             cors = hug.middleware.CORSMiddleware
             with self.assertRaisesRegex(ValueError, "only one"):
-                module.api.add_middleware(
+                hug.add_middleware(
                     cors(
-                        module.api,
                         allow_origins=["https://ok.example", "https://new.example"],
-                    )
+                    ),
+                    api=module,
                 )
             for origin in ("*", "null", ""):
                 with self.assertRaises(ValueError):
-                    cors(module.api, allow_origins=origin, allow_credentials=True)
+                    cors(allow_origins=origin, allow_credentials=True)
             with self.assertRaises(TypeError):
-                cors(
-                    module.api, allow_origins="https://ok.example", allow_credentials=1
-                )
+                cors(allow_origins="https://ok.example", allow_credentials=1)
             headers = {
                 "Origin": "https://ok.example",
                 "Access-Control-Request-Method": "GET",
@@ -2893,7 +2902,7 @@ def apis():
 """,
                 vars(top),
             )
-            with hug.test.Client(top) as c:
+            with hug.TestClient(top, caller_thread=True) as c:
                 self.assertEqual(
                     c.get("/restricted", headers={"Authorization": "Basic YTpi"}).data,
                     "a",
@@ -2904,19 +2913,19 @@ def apis():
                     denied = raw.request("HEAD", "/restricted")
                     self.assertEqual((denied.status_code, denied.content), (401, b""))
                 api.events.clear()
-            with hug.test.Client(parent) as c:
+            with hug.TestClient(parent, caller_thread=True) as c:
                 self.assertEqual(c.get("/restricted").status_code, 401)
                 self.assertEqual(api.events, [("end", False)])
                 success = c.get("/restricted", headers={"Authorization": "Basic YTpi"})
                 self.assertEqual(success.data, "a")
-                self.assertNotIn("www-authenticate", success.headers_dict)
+                self.assertNotIn("www-authenticate", success.headers)
                 self.assertEqual(
                     api.events[1:], [("check", "ctx"), ("run", "a"), ("end", True)]
                 )
                 api.events.clear()
                 denial = c.get("/denied", headers={"Authorization": "Basic YTpi"})
                 self.assertEqual(denial.status_code, 403)
-                self.assertNotIn("www-authenticate", denial.headers_dict)
+                self.assertNotIn("www-authenticate", denial.headers)
                 self.assertEqual(api.events, [("check", "ctx"), ("end", False)])
                 api.events.clear()
                 failure = c.get(
@@ -2967,7 +2976,7 @@ def reserve(count:int,*,_db)->int:
 """,
                 vars(mod),
             )
-            with hug.test.Client(mod) as client:
+            with hug.TestClient(mod, caller_thread=True) as client:
                 self.assertEqual(mod.events, [])
                 for path in ("/v2/order", "/v2/order?count=bad", "/v2/order/bad"):
                     with self.subTest(path=path):
@@ -2975,7 +2984,7 @@ def reserve(count:int,*,_db)->int:
                         denial = client.get(path)
                         self.assertEqual(denial.status_code, 401)
                         self.assertNotIn("count", str(denial.data))
-                        self.assertIn("www-authenticate", denial.headers_dict)
+                        self.assertIn("www-authenticate", denial.headers)
                         self.assertEqual(
                             mod.events, [("begin", 2), ("close", 2, True, [])]
                         )
@@ -3011,7 +3020,7 @@ def reserve(count:int,*,_db)->int:
                 mod.events.clear()
                 self.assertEqual(
                     client.post(
-                        "/v1/reserve", {}, headers={"X-Blocked": "1"}
+                        "/v1/reserve", json={}, headers={"X-Blocked": "1"}
                     ).status_code,
                     403,
                 )
@@ -3019,13 +3028,13 @@ def reserve(count:int,*,_db)->int:
                     mod.events, [("begin", 1), ("require", 1), ("close", 1, True, [])]
                 )
                 mod.events.clear()
-                self.assertEqual(client.post("/v1/reserve", {}).status_code, 400)
+                self.assertEqual(client.post("/v1/reserve", json={}).status_code, 400)
                 self.assertEqual(
                     mod.events,
                     [("begin", 1), ("require", 1), ("close", 1, False, ["count"])],
                 )
                 mod.events.clear()
-                self.assertEqual(client.post("/v1/reserve", {"count": 2}).data, 3)
+                self.assertEqual(client.post("/v1/reserve", json={"count": 2}).data, 3)
                 self.assertEqual(
                     mod.events,
                     [
@@ -3161,13 +3170,16 @@ def reserve(count:int,*,_db)->int:
                 client.close()
             return 3
 
-        with hug.TestClient(inner) as client, hug.test.Client(outer) as fixture:
+        with (
+            hug.TestClient(inner) as client,
+            hug.TestClient(outer, caller_thread=True) as fixture,
+        ):
             self.assertEqual(fixture.get("/call").data, 3)
             self.assertEqual(events, ["open"])
             self.assertEqual(client.get("/number").json(), 7)
         self.assertEqual(events, ["open", "closed"])
 
-    def test_legacy_thread_affinity(self):
+    def test_caller_thread_affinity(self):
         app = hug.Group()
         owner = threading.get_ident()
 
@@ -3187,14 +3199,14 @@ def reserve(count:int,*,_db)->int:
             self.assertFalse(client.get("/thread").data)
             self.assertEqual(client.get("/run").data, 42)
 
-        with hug.test.Client(app) as client:
+        with hug.TestClient(app, caller_thread=True) as client:
             asyncio.run(active(client))
             self.assertTrue(client.get("/thread").data)
             self.assertFalse(client.get("/timed").data)
         with hug.TestClient(app) as client:
             self.assertFalse(client.get("/thread").json())
 
-    def test_legacy_client(self):
+    def test_reused_client(self):
         app = hug.Group()
         events = []
 
@@ -3213,16 +3225,17 @@ def reserve(count:int,*,_db)->int:
             events.append("body")
             return body
 
-        with hug.test.Client(app) as client:
-            r = client.get("hello", query_string="name=HUG")
+        with hug.TestClient(app, caller_thread=True) as client:
+            r = client.get("/hello?name=HUG")
+            self.assertEqual((r.status_code, r.data), (200, ["/hello", "HUG"]))
             self.assertEqual(
-                (r.status, r.status_code, r.data), ("200 OK", 200, ["/hello", "HUG"])
-            )
-            self.assertEqual(
-                client.get("hello", name="HUG", request="fake").status_code, 400
+                client.get(
+                    "/hello", params={"name": "HUG", "request": "fake"}
+                ).status_code,
+                400,
             )
             value = {"bytes": {"bytes": "plain"}, "items": [1, None]}
-            self.assertEqual(client.post("echo", body=value).data, value)
+            self.assertEqual(client.post("/echo", json=value).data, value)
             for raw in [
                 b'{"x":1,"x":2}',
                 b"[NaN]",
@@ -3231,12 +3244,12 @@ def reserve(count:int,*,_db)->int:
             ]:
                 self.assertEqual(
                     client.post(
-                        "echo", body=raw, headers={"Content-Type": "application/json"}
+                        "/echo",
+                        content=raw,
+                        headers={"Content-Type": "application/json"},
                     ).status_code,
                     413 if len(raw) > 65536 else 400,
                 )
-            with self.assertRaisesRegex(ValueError, "hosts"):
-                client.get("hello", host="example.org")
         self.assertEqual(events, ["start", "body", "stop"])
 
     def test_clients_agree_on_dynamic_responses(self):
@@ -3265,7 +3278,14 @@ def reserve(count:int,*,_db)->int:
         errors = hug.test.get(app, "/private", value="internal").data["errors"]
         self.assertEqual(
             errors,
-            [{"field": "value", "code": "input_error", "message": "Invalid value."}],
+            [
+                {
+                    "source": "query",
+                    "field": "value",
+                    "code": "input_error",
+                    "message": "Invalid value.",
+                }
+            ],
         )
 
     def test_bare_and_numbered_routes(self):
@@ -3832,10 +3852,9 @@ class Store(dict):
     def set(self,key,value): self[key]=value
     def exists(self,key):return key in self
 store=Store()
-api=hug.API(__name__)
-api.add_middleware(hug.middleware.SessionMiddleware(store))
-api.add_middleware(hug.middleware.LogMiddleware())
-api.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+hug.add_middleware(hug.middleware.SessionMiddleware(store))
+hug.add_middleware(hug.middleware.LogMiddleware())
+hug.add_middleware(hug.middleware.CORSMiddleware(allow_origins="https://app.example"))
 @hug.post("/count")
 def count(n:int,session:hug.directives.session):
     session["n"]=session.get("n",0)+n
@@ -3951,7 +3970,7 @@ def explicit()->int:return 2
         app = hug.Group()
 
         @app.post("/upload")
-        def upload(body: hug.input_format.upload):
+        def upload(body):
             return len(body["data"])
 
         h = {"content-type": "multipart/form-data; boundary=test"}
@@ -4202,8 +4221,7 @@ def other(request):
 
         from hug.asgi import Application
 
-        api = hug.API("test_idle_group")
-        app = api.group
+        app = hug.Group()
         opened = []
         release = threading.Event()
 
@@ -4240,7 +4258,7 @@ def other(request):
             endpoint = f"{host}:{port}"
             server = uvicorn.Server(
                 uvicorn.Config(
-                    Application(api, host=endpoint, prefix="/api"),
+                    Application(app, host=endpoint, prefix="/api"),
                     root_path="/api",
                     lifespan="on",
                     ws="none",
@@ -4433,31 +4451,21 @@ def hello(request):
                 self.assertEqual(reply.headers["Bacon"], "Yumm")
                 self.assertEqual(reply.headers["Ham"], "Buu!!")
 
-            result = hug.test.get(hug.API(archived.__name__), "hello")
+            result = hug.test.get(archived, "hello")
             self.assertEqual(result.data, ["Bacon", "Ham"])
-            self.assertEqual(result.headers_dict["Bacon"], "Yumm")
-            self.assertEqual(result.headers_dict.get("HAM"), "Buu!!")
-            self.assertIn("HaM", result.headers_dict)
-            self.assertNotIn("Absent", result.headers_dict)
-            with self.assertRaises(KeyError):
-                result.headers_dict["Absent"]
+            self.assertEqual(result.headers["Bacon"], "Yumm")
+            self.assertEqual(result.headers.get("HAM"), "Buu!!")
+            self.assertIn("HaM", result.headers)
+            self.assertNotIn("Absent", result.headers)
+            self.assertIsNone(result.headers.get("Absent"))
             denied = hug.test.get(archived, "/protected")
             self.assertEqual(denied.status_code, 401)
-            self.assertIn("WWW-Authenticate", denied.headers_dict)
-            self.assertIn("Yumm", repr(result.headers_dict))
-            self.assertNotIn(1, result.headers_dict)
-            self.assertNotEqual(result.headers_dict, {1: 2})
-            snapshot = result.headers_dict.copy()
-            self.assertEqual(snapshot, {k.upper(): v for k, v in snapshot.items()})
-            snapshot["hAM"] = "changed"
-            self.assertIn("hAM", list(snapshot))
-            self.assertEqual(snapshot.pop("Ham"), "changed")
-            self.assertNotIn("ham", snapshot)
-            self.assertEqual(result.headers_dict["Ham"], "Buu!!")
+            self.assertIn("WWW-Authenticate", denied.headers)
+            self.assertEqual(result.headers.get_all("Bacon"), ["Yumm"])
 
         mod = ModuleType("middleware_signatures")
         with fixture_modules(mod):
-            api = hug.API(mod.__name__)
+            api = mod
             seen = []
 
             @hug.request_middleware(api=api)
@@ -4515,7 +4523,7 @@ def read(n:int):
     def test_middleware_registration_and_cleanup(self):
         mod = ModuleType("middleware_cleanup")
         with fixture_modules(mod):
-            api = hug.API(mod.__name__)
+            api = mod
             events = []
 
             async def wrong(request):
@@ -4527,8 +4535,9 @@ def read(n:int):
             with self.assertRaisesRegex(TypeError, "generator"):
                 hug.reqresp_middleware(api)(wrong)
             with self.assertRaisesRegex(TypeError, "process_resource"):
-                api.add_middleware(
-                    type("Unsupported", (), {"process_resource": lambda self: None})()
+                hug.add_middleware(
+                    type("Unsupported", (), {"process_resource": lambda self: None})(),
+                    api=mod,
                 )
             with self.assertRaisesRegex(TypeError, "loaded module"):
                 hug.request_middleware(api="absent_module_fixture")

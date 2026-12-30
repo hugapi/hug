@@ -16,6 +16,16 @@ class TestResponse:
     content: bytes
 
     @property
+    def data(self):
+        """Decode JSON and text by media type, preserving empty and binary bodies."""
+        media = (
+            self.headers.get_content_type() if "content-type" in self.headers else ""
+        )
+        if self.content and (media == "application/json" or media.endswith("+json")):
+            return self.json()
+        return self.text if media.startswith("text/") else self.content
+
+    @property
     def text(self):
         return self.content.decode(self.headers.get_content_charset() or "utf-8")
 
@@ -226,12 +236,6 @@ def _multipart(data, files):
     return bytes(body), f"multipart/form-data; boundary={boundary}"
 
 
-def application(app):
-    from ._compat import API
-
-    return (app.module or app.group) if isinstance(app, API) else app
-
-
 class TestClient:
     """Use as a context manager to start and close application resources."""
 
@@ -245,13 +249,14 @@ class TestClient:
         headers=None,
         default_version=None,
         negotiation=None,
+        caller_thread=False,
         _docs_prefix="",
         _external_host=None,
     ):
         self._docs_prefix = _docs_prefix
         self._external_host = _external_host
         self.negotiation = negotiation
-        self.app = application(app)
+        self.app = app
         from ._registry import _version_number
 
         self.default_version = (
@@ -262,7 +267,7 @@ class TestClient:
         self._stack = None
         self._router = None
         self._bridge = None
-        self._caller_thread = False
+        self._caller_thread = caller_thread
 
     def __enter__(self):
         from . import _native
@@ -478,7 +483,7 @@ class TestClient:
             router = self._router
         from ._compat import fallback, version_path
         from ._local import Request
-        from .input_format import decode
+        from .input_format import BodyTooLarge, decode
 
         def automatic_head(path):
             from ._compat import _route_rank
@@ -539,7 +544,11 @@ class TestClient:
                     return TestResponse(404, Message(), b"")
                 else:
                     path = selected
-            content, pairs = decode(content or b"", pairs, self.app)
+            content, pairs = decode(
+                content or b"", pairs, self.app, self._body_limit(method, path, pairs)
+            )
+        except BodyTooLarge:
+            return TestResponse(413, Message(), b"")
         except ValueError:
             return TestResponse(400, Message(), b"")
         middleware = vars(self.app).get("__hug_middleware__", ())

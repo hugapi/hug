@@ -204,7 +204,7 @@ def compile_result(
 
         public = {}
         defaults = {}
-        omit_unset = exclude_unset and cls is annotation
+        omit_unset = exclude_unset
         if structural and is_model(cls) and hasattr(cls, "model_fields"):
             # Only declared defaults. Never run factories, serializers or validation hooks.
             defaults = {

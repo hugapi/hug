@@ -1,54 +1,6 @@
 # Managed Python calls and HTTP routes
 
-## Start with ordinary inputs
-
-Save this as `demo.py` and run `hug serve demo.py --port 8000`.
-Hug listens on loopback. Omit the port for an
-available port. Open the printed URL for the interactive documentation.
-If a file has no HTTP registrations, Hug can infer POST routes from its
-public functions. Review them with `--preview` or require registrations
-with `--explicit`.
-
-```python
-import hug
-
-@hug.get("/hello/{team}")
-def hello(team, name):
-    return f"Hello {name} from {team}"
-
-@hug.post(examples="name=Ada&count=2")
-def echo(name, count: int = 1):
-    return name * count
-```
-
-Try `/hello/hug?name=Ada` or POST `{"name":"Ada"}` to `/echo`.
-Required public HTTP arguments without annotations default to text.
-Use annotations for numbers and structured inputs. On POST, a bare
-`body` receives the whole JSON value, form fields or multipart mapping.
-`request` supplies request metadata. Return `hug.Response(data, status=201)` to set a status dynamically. Hug reserves untyped `hug_*` and
-`api_version` arguments for directives. Use a provider for identity.
-Ordinary names such as `user` and `session` are public inputs. Documentation examples
-do not alter binding. Use `request_examples=` for nested JSON documents.
-Supply each argument once. Conflicting path, query and body values,
-repeated scalars and undeclared fields are rejected.
-
-Return bytes directly for a binary response. Annotate the return as
-`bytes` to document it. Decode text explicitly if it belongs in JSON.
-To reuse a calculation, call a shared function and return its result.
-Returning a function object never dispatches a second request.
-
-A command with one positional list accepts both `add 1 2 3` and
-`add --numbers 1 --numbers 2 --numbers 3`. Keyword-only lists and
-commands with multiple inputs use named options.
-
-For direct calls, `hug.use.HTTP(url, timeout=5).get("items", timeout=(1, 3))`
-sets connect and read timeouts for one request. Each limit is in seconds,
-above zero and at most 300. For POST, PUT and PATCH requests, use
-`query_params={"page": 2}` to put specific parameters in the URL. Other fields
-stay in the JSON body. Avoid sending secrets in URLs. Local calls accept
-the timeout options for interchangeability and run synchronously without a
-network deadline. Pass `fields={"timeout": 1}` to send an application field
-named `timeout`.
+For a first application see [Start an HTTP API](http-quickstart.md).
 
 ## Add a managed Python call
 
@@ -332,7 +284,7 @@ A field typed as `T | None` accepts JSON null. Use `NotRequired[T | None]`
 to allow [both omission and null](use.md#distinguish-omission-from-null).
 For string literals, enum members and flat Pydantic inputs, see
 [choice and model contracts](use.md#share-string-choices-and-model-inputs).
-Legacy model result reconstruction still needs an explicit adapter.
+Model result reconstruction still needs an explicit adapter.
 For public parameters and dataclass inputs annotated with `Decimal` or
 `UUID`, declare native Python defaults such as `Decimal("1.20")` or
 `UUID(int=1)`. Hug publishes text in the schema and leaves omitted values
@@ -390,11 +342,11 @@ quotes = hug.Group()
 def quote(quantity: int) -> int:
     return quantity * 5
 
-with hug.test.Client(quotes) as client:
+with hug.TestClient(quotes) as client:
     assert client.get("/quote").status_code == 401
     headers = {"X-Api-Key": "fixture"}
     assert client.get("/quote", headers=headers).status_code == 400
-    assert client.get("/quote", headers=headers, quantity=3).data == 15
+    assert client.get("/quote", headers=headers, params={"quantity": 3}).data == 15
 ```
 
 The example uses a fixed test key. Supply your own verifier for real
@@ -404,24 +356,21 @@ skips directives and providers on binding failure and releases the context.
 A `delete_context` hook can accept `errors=None` to receive the native field
 messages after successful authorization. Unexpected HTTP verifier failures
 produce a generic requirement error to avoid logging credentials. Local handler
-tracebacks follow the usual route diagnostics. Malformed transport data, invalid
-input locations and unsupported routes can still fail earlier. See [callback deadlines](deadlines.md) for
+tracebacks follow the usual route diagnostics. Malformed transport data and unsupported routes can still fail earlier. See [callback deadlines](deadlines.md) for
 capacity and cleanup when a verifier blocks.
 
-Use `with hug.test.Client(app) as client:` to reuse a single router and
-lifespan across calls. Outside the block each request opens and closes its own
-lifespan. Untimed synchronous test handlers run on the calling thread,
-which preserves thread-local fixtures such as in-memory SQLite. Inside an
-already running asyncio loop they use a worker instead. A nested
-fixture on that runtime thread is refused. Use a separate thread for a nested
-client. Timed handlers, ordinary TestClient, WSGI and ASGI still use workers.
-Use a shared database for those workers. A response has `status` such as `"200 OK"`, numeric `status_code`,
-`headers_dict` and `data`. This adapter accepts relative paths, query_string
-and GET field dictionaries. For other hosts or schemes use ASGI.
+Use `with hug.TestClient(app) as client:` to reuse the router and lifespan.
+For thread-local fixtures such as an in-memory SQLite database, set
+`caller_thread=True`. Timed handlers and calls inside a running asyncio
+loop still use workers. One-shot helpers such as `hug.test.get(app, "/quote")`
+open a lifespan per request and opt into the calling thread.
+Both return the same response. Use `status_code`, `headers`, `content` and
+`data`. The latter decodes JSON or text by media type. Use ASGI to test
+different hosts and schemes.
 
 A required untyped `request` receives the current
 request. Use `request: hug.directives.request` for explicit injection.
-An untyped POST `body` receives the entire JSON document, URL-encoded
+An untyped POST, PUT or PATCH `body` receives the entire JSON document, URL-encoded
 fields or multipart mapping. The default request limit is 64 KiB. The
 native binder rejects duplicate JSON keys and excessive nesting.
 Prefer typed public fields for schema generation. An untyped `hug_timer`
@@ -429,11 +378,11 @@ receives elapsed seconds through `float(hug_timer)` in managed Python calls
 and HTTP. Its default sets rounding precision. New code can annotate
 a timer explicitly with `hug.directives.Timer`.
 
-## Reference and migration matrix
+## Interface reference
 
-| Area | Available | Remaining differences |
+| Area | Available | Usage notes |
 | --- | --- | --- |
-| Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | No wholesale Falcon API. Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
+| Python | `@hug.local()`, `hug.call`, `__wrapped__`, `raw`, instance methods, async, `map_params`, `version`, `directives`, `validate`, `raise_on_invalid`, `transform`, `output`, `on_invalid`, `output_invalid` | Async calls need await. Explicit False from a requirement denies. Generic return annotations describe data. |
 | Injection | `@hug.directive()`, context factory, delete context, synchronous cleanup, user and api_version | No automatic injection by arbitrary public parameter name. Use Hug 3 providers for async resources. |
 | Types | `@hug.type()`, number, text, decimal, uuid, smart_boolean, DelimitedList, InlineDictionary, OneOf, Mapping, Nullable, Chain, InRange, UUID, Decimal, Path, dates, enums and scalar Annotated bounds | Decimal travels as finite text. Paths confer no read permission. Homogeneous scalar lists and tuples accept repeated text fields or typed JSON arrays up to 128 items. Arbitrary nested containers are local only. No full schema parity. |
 | Responses | Public projection before HTTP output, text, JSON, PNG and MP4 file formatters, FileResponse, redirect, Response | Bounded downloads support [single byte ranges](http-responses.md#text-redirects-and-downloads). Use `@hug.stream` for incremental NDJSON, SSE or bytes. No automatic redirect to a returned callable. |
@@ -564,7 +513,7 @@ version. A synchronous handler takes no arguments, one parameter named
 `exception` (also accepted as keyword-only or with a default), or one
 required positional parameter named `error`. Rename other parameters that
 receive the exception to `exception`. Hug rejects ambiguous signatures at
-registration to keep private errors out of request fields. Legacy request, body and
+registration to keep private errors out of request fields. Request, body and
 response injection into exception handlers is unsupported. Choose a 4xx
 or 5xx status, defaulting to 500. Authorization
 denials, busy responses and input corrections retain their own handling.
@@ -606,10 +555,8 @@ Middleware hooks share a response header view with `set_header`,
 `get_header`, read-only `status` and `status_code`. Header setters use
 Hug's normal response header restrictions. The operation's own headers
 take precedence over pending request headers. Return the body and status
-from the operation. In `hug.test`, `result.headers_dict["X-Service"]`
-and `result.headers_dict["x-service"]` read the same header. This mapping
-is a mutable mapping. Use `dict(result.headers_dict)` for JSON serialization
-and `result.headers` to see repeated fields.
+from the operation. Response headers are case-insensitive.
+Use `result.headers.get_all("Set-Cookie")` to read repeated fields.
 Shorter Hug 3 hooks remain available as
 `before(request)` and `after(request, response)`. The latter gets the
 completed test response with its mutable header collection.
@@ -644,9 +591,9 @@ Hug closes each generator on its own request, even on early rejection.
 Transport rejections can precede middleware. A denied request or an
 intercepted CORS preflight skips ordinary response hooks. Use `provide=`
 for route-specific access checks. Pass `api=` to these decorators for a
-loaded module, its name or its `hug.API`. Register hooks before startup.
+loaded module or its name. Register hooks before startup.
 
-Register `hug.middleware.LogMiddleware()` with `hug.API(__name__).add_middleware`
+Register `hug.middleware.LogMiddleware()` with `hug.add_middleware`
 to record method, status and byte count. SessionMiddleware requires an
 application store with exists, get and set. Supply atomic commit_session
 for concurrent use. The store owns expiry, revocation and capacity. By default
@@ -665,8 +612,8 @@ Use `expose_headers=["X-Page"]` for response fields browser scripts may read.
 Register each exact origin with one CORSMiddleware. Wildcards are refused.
 
 ```python
-api.http.add_middleware(hug.middleware.CORSMiddleware(
-    api, allow_origins=["https://app.example"], allow_credentials=True, max_age=30
+hug.add_middleware(hug.middleware.CORSMiddleware(
+    allow_origins=["https://app.example"], allow_credentials=True, max_age=30
 ))
 ```
 
@@ -686,7 +633,7 @@ same check run once. Different checks all apply.
 
 The native listener (`hug serve`), ASGI and `hug.TestClient` accept up to 64
 URL-encoded fields or 32 multipart parts. The default request size is 64 KiB.
-A multipart `body: hug.input_format.upload` maps unique field names to bytes or
+An untyped multipart `body` maps unique field names to bytes or
 text. Use [`hug.UploadFile`](http-uploads.md) for repeated files, filename
 and declared media type, and `max_body_size=` to bound a larger request.
 Only serve a fixed, trusted static directory. Keep mutable uploads outside it.
@@ -864,7 +811,7 @@ that request's context, including validators in nested schemas. Keep
 schema instances and fields copyable. Public output still uses a separate
 projection of declared fields. Do not rely on request context in HTTP dump hooks.
 
-Omit `inputs=` to send the same object under the `line` key. The legacy
+Use `inputs={"line": "embedded"}` to send the object under the `line` key. The
 `hug.types.MarshmallowInputSchema(Line())` and
 `hug.types.MarshmallowReturnSchema(Line())` wrappers use the same wire plan. Declare
 String, Integer, Float, Boolean or Nested fields with direct public names.

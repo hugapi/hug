@@ -515,6 +515,8 @@ class Operation:
     method: str
     path: str
     version: int | None = None
+    status: int = 200
+    query_fields: tuple[str, ...] = ()
 
     def bind(self, args, kwargs):
         bound = self.sig.bind(*args, **kwargs)
@@ -524,7 +526,7 @@ class Operation:
                 self.sig.parameters[key].annotation,
                 value,
                 key,
-                query=self.method == "get",
+                query=self.method in ("get", "delete") or key in self.query_fields,
             )
             for key, value in bound.arguments.items()
             if not (
@@ -536,8 +538,9 @@ class Operation:
 
     def verify(self, schema, result):
         properties = schema.get("properties", {})
-        if properties.keys() != self.sig.parameters.keys() or not _matches(
-            self.sig.return_annotation, result, result=True
+        if properties.keys() != self.sig.parameters.keys() or (
+            self.status not in (204, 205)
+            and not _matches(self.sig.return_annotation, result, result=True)
         ):
             raise ValueError(f"{self.name}: destination contract changed")
         required = set(schema.get("required", ()))
@@ -552,7 +555,11 @@ class Operation:
                 else _wire(p.annotation, p.default, key)
             )
             try:
-                matches = _matches(p.annotation, spec, query=self.method == "get")
+                matches = _matches(
+                    p.annotation,
+                    spec,
+                    query=self.method in ("get", "delete") or key in self.query_fields,
+                )
             except (TypeError, ValueError, AttributeError, KeyError):
                 raise ValueError(f"{self.name}: incompatible field {key}") from None
             if (
@@ -582,7 +589,13 @@ class Operation:
             op = description["paths"][self.path][self.method]
             if self.version is not None:
                 check_version(self.path, op, self.version)
-            result = op["responses"]["200"]["content"]["application/json"]["schema"]
+            response = op["responses"][str(self.status)]
+            if self.status in (204, 205):
+                if "content" in response:
+                    raise ValueError(f"{self.name}: expected a bodyless response")
+                result = None
+            else:
+                result = response["content"]["application/json"]["schema"]
             schema = http_fields(self.method, self.path, op)
             # Hug adds its own path grammar to string captures. The native
             # router enforces it. Keep rejecting unrelated schema restrictions.
@@ -600,6 +613,12 @@ class Operation:
                             for k, v in spec.items()
                             if k not in ("minLength", "not")
                         }
+            if self.method in ("post", "put", "patch") and set(self.query_fields) != {
+                p["name"] for p in op.get("parameters", ()) if p["in"] == "query"
+            }:
+                raise ValueError(
+                    f"{self.name}: destination parameter locations changed"
+                )
             self.verify(schema, result)
             return op.get("requestBody", {}).get("x-hug-parameter")
         except (KeyError, TypeError, AttributeError) as exc:
@@ -642,8 +661,6 @@ def http_fields(method, path, op):
     ):
         raise ValueError("Ambiguous or changed HTTP parameter locations.")
     if method in ("post", "put", "patch"):
-        if len(locations) != len(params):
-            raise ValueError("Mixed query and body inputs need an explicit client.")
         body = op.get("requestBody", {})
         schema = body["content"]["application/json"]["schema"] if body else {}
         if "x-hug-parameter" in body:
@@ -659,11 +676,16 @@ def http_fields(method, path, op):
                 "required": [key] if body.get("required") else [],
             }
         properties = schema.get("properties", {})
-        if locations.intersection(properties) or (body and "properties" not in schema):
+        if any(p["name"] in properties for p in params) or (
+            body and "properties" not in schema
+        ):
             raise ValueError("Use distinct path parameters and a JSON object body.")
         return {
             "properties": {p["name"]: p["schema"] for p in params} | properties,
-            "required": [*locations, *schema.get("required", ())],
+            "required": [
+                *(p["name"] for p in params if p.get("required")),
+                *schema.get("required", ()),
+            ],
         }
     if "requestBody" in op:
         raise ValueError("Use a separate client for this request body.")
@@ -885,7 +907,7 @@ def _stub(path):
         )
 
 
-def _module(module, version):
+def _module(module, version, requested=None):
     from ._signatures import signature
 
     entries = bindings(module)
@@ -906,11 +928,17 @@ def _module(module, version):
         if entry.kind not in _HTTP or entry.version != version:
             continue
         fn = entry.function
+        if requested is not None and fn.__name__ != requested:
+            continue
         if (
-            entry.inputs
+            any(
+                source not in ("query", "body", "embedded") or alias and alias != name
+                for name, (source, alias) in entry.inputs.items()
+            )
             or entry.defaults
             or entry.output
-            or entry.kind not in ("get", "post", "patch")
+            or entry.kind not in ("get", "post", "patch", "put", "delete")
+            or not 200 <= entry.status < 300
         ):
             raise ValueError("Use a separate contract for custom HTTP bindings.")
         sig = signature(fn, entry)
@@ -927,6 +955,10 @@ def _module(module, version):
             entry.kind,
             entry.name,
             entry.version,
+            entry.status,
+            tuple(
+                name for name, (source, _) in entry.inputs.items() if source == "query"
+            ),
         )
 
 
@@ -962,18 +994,24 @@ def from_execution(client, contract):
     return _method(client, op)
 
 
-def install(client, interface, version=None, *, http=False):
+def install(client, interface, version=None, *, http=False, requested=None):
     if interface is None:
         return
     operations = (
         _stub(Path(interface))
         if isinstance(interface, (str, Path))
-        else _module(interface, version)
+        else _module(interface, version, requested)
     )
     selected = {}
     for op in operations:
-        if op.method == "patch" and not http:
-            raise ValueError("PATCH contracts require a Local or HTTP destination.")
+        if not http and (op.status != 200 or op.query_fields):
+            raise ValueError(
+                "HTTP status and location declarations require a Local or HTTP destination."
+            )
+        if op.method in ("patch", "put", "delete") and not http:
+            raise ValueError(
+                f"{op.method.upper()} contracts require a Local or HTTP destination."
+            )
         if (
             not op.name.isidentifier()
             or op.name.startswith("_")
@@ -988,7 +1026,12 @@ def install(client, interface, version=None, *, http=False):
             if _choice(hint) or _record(hint) or _nullable(hint) is not None:
                 _shape(hint)
         result = _nullable(op.sig.return_annotation) or op.sig.return_annotation
-        if (
+        if op.status in (204, 205):
+            if result not in (None, NoneType):
+                raise TypeError(
+                    f"{op.name}: declare a None result for a bodyless response"
+                )
+        elif (
             not _choice(result)
             and not _record(result)
             and result not in _JSON
@@ -1006,14 +1049,17 @@ def install(client, interface, version=None, *, http=False):
                 or k in ("url", "method", "headers", "url_params", "self")
                 or (
                     inner is not None
-                    and (op.method not in ("post", "patch") or "{" + k + "}" in op.path)
+                    and (
+                        op.method not in ("post", "put", "patch")
+                        or "{" + k + "}" in op.path
+                    )
                 )
                 or (
                     kind not in _JSON
                     and not _choice(kind)
                     and kind not in _ARRAYS
                     and not (
-                        op.method in ("post", "patch")
+                        op.method in ("post", "put", "patch")
                         and (_record(kind) or _model(kind))
                     )
                 )
@@ -1043,10 +1089,16 @@ def _method(client, op):
     def invoke(*args, **kwargs):
         values = op.bind(args, kwargs)
         response = client._invoke(op, values)
-        if response.status_code != 200:
+        if response.status_code != op.status:
             from .use import ServiceError
 
             raise ServiceError(response)
+        if op.status in (204, 205):
+            if response.data not in (None, b"", ""):
+                raise TypeError(
+                    "Unexpected response body. Check effects before trying again."
+                )
+            return None
         try:
             result = _value(
                 op.sig.return_annotation, response.data, "result", result=True

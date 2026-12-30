@@ -7,7 +7,7 @@ pub use bounds::Bounds;
 pub mod companion;
 mod json;
 mod records;
-pub use json::unique_json;
+pub use json::{unique_document, unique_json};
 pub const MAX_ROWS: usize = 32;
 pub const MAX_COLUMNS: usize = 16;
 pub mod route;

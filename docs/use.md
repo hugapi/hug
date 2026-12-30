@@ -280,7 +280,10 @@ opened by this conversion. The application decides which paths it may use.
   `hug.use.MCP("inventory")` or `hug.use.AWS("inventory")`. The last two
   select matching named config. An execution socket without a supplied
   interface describes the requested operation on first attribute access.
-* A registered module or group supplies its explicit GET or POST signatures.
+* A registered module or group supplies its explicit HTTP signatures.
+  Local discovery checks only the requested method. Passing `interface=`
+  checks every declared operation. Local and HTTP support GET, DELETE,
+  POST and PUT with a declared JSON result.
   Local and HTTP clients also accept [PATCH signatures](first-class.md)
   with named JSON fields. Leave a `hug.UNSET` parameter out of a call
   or pass the sentinel to omit its key. Pass `None` only if the annotation
@@ -340,12 +343,13 @@ opened by this conversion. The application decides which paths it may use.
   request returning the same response envelope. It checks the destination
   description before each call and refuses a mismatched version or path
   parameter location. GET and DELETE accept path and query fields. POST,
-  PUT and PATCH accept path fields and a JSON object. Inputs support scalars, bounded lists and closed JSON records.
+  PUT and PATCH accept path fields, named query fields and JSON bodies. Inputs support scalars, bounded lists and closed JSON records.
   Record and dynamic responses retain their projected JSON shape. A change to
   the operation or shared components requires a fresh description. A server
   without public discovery needs a trusted `HTTP(description=document)`
   snapshot, which cannot detect later changes.
-* Typed calls return a checked value for 200. Catch `hug.use.ServiceError`
+* Typed calls return a checked value for the declared success status, including 201.
+  For 204 and 205, declare a `None` result. Catch `hug.use.ServiceError`
   and inspect `exc.response` for service errors. MCP does not supply HTTP
   headers or exact failure codes. Tool errors map to 400. Transport failure
   before discovery can raise an OS or contract error. A timeout or lost reply

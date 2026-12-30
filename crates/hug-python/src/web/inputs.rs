@@ -271,8 +271,30 @@ impl Locations {
         };
         if self.strict_sources.contains("header") {
             for key in headers.keys() {
-                // These two fields may have been inserted by the in-process transport.
-                if !matches!(key.as_str(), "host" | "content-length")
+                // Transport and credential headers do not become model fields.
+                if !matches!(
+                    key.as_str(),
+                    "host"
+                        | "content-length"
+                        | "content-type"
+                        | "content-encoding"
+                        | "transfer-encoding"
+                        | "connection"
+                        | "accept"
+                        | "accept-encoding"
+                        | "accept-language"
+                        | "user-agent"
+                        | "origin"
+                        | "referer"
+                        | "authorization"
+                        | "x-api-key"
+                        | "cookie"
+                        | "cache-control"
+                        | "pragma"
+                        | "priority"
+                        | "upgrade-insecure-requests"
+                ) && !key.as_str().starts_with("sec-fetch-")
+                    && !key.as_str().starts_with("sec-ch-")
                     && !self
                         .fields
                         .values()
@@ -422,7 +444,7 @@ impl Locations {
 impl super::Site {
     pub(super) fn gathered_query(&self, captures: &Inputs) -> Vec<String> {
         let locations = &self.app.http_inputs;
-        if !locations.validation_detail || locations.flexible.is_empty() {
+        if locations.flexible.is_empty() {
             return Vec::new();
         }
         captures
@@ -432,77 +454,39 @@ impl super::Site {
             .collect()
     }
 
-    pub(super) fn input_errors(&self, issues: hug_core::Errors) -> super::Response {
-        self.binding_errors(issues, &[])
-    }
-
     pub(super) fn binding_errors(
         &self,
+        method: &str,
         issues: hug_core::Errors,
         query: &[String],
     ) -> super::Response {
         use axum::{http::StatusCode, response::IntoResponse, Json};
         use serde_json::json;
         let locations = &self.app.http_inputs;
-        if !locations.validation_detail {
-            return (StatusCode::BAD_REQUEST, Json(json!({"errors":issues}))).into_response();
-        }
-        let detail: Vec<_> = issues
+        let status = if locations.validation_detail {
+            StatusCode::UNPROCESSABLE_ENTITY
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        let errors: Vec<_> = issues
             .into_iter()
             .map(|issue| {
                 let name = issue.field.as_str();
                 let root = name.split(['.', '[']).next().unwrap_or(name);
-                let (source, wire) = match locations.fields.get(root) {
-                    _ if issue.code == "extra_forbidden" => (name, ""),
-                    Some(Location::Query(k)) => ("query", k.as_str()),
-                    Some(Location::Header(k)) => ("header", k.as_str()),
-                    Some(Location::Cookie(k)) => ("cookie", k.as_str()),
-                    None if self.path.contains(&format!("{{{root}}}")) => ("path", root),
-                    None if query.iter().any(|name| name == root) => ("query", root),
-                    None if locations.max_body_size.is_some() => ("body", root),
-                    None => ("query", root),
+                let source = match locations.fields.get(root) {
+                    _ if issue.code == "extra_forbidden" => name,
+                    Some(Location::Query(_)) => "query",
+                    Some(Location::Header(_)) => "header",
+                    Some(Location::Cookie(_)) => "cookie",
+                    None if self.path.contains(&format!("{{{root}}}")) => "path",
+                    None if query.iter().any(|key| key == root) => "query",
+                    None if matches!(method, "POST" | "PUT" | "PATCH") => "body",
+                    None => "query",
                 };
-                let mut loc = vec![json!(source)];
-                if !wire.is_empty() && locations.body.as_deref() != Some(root) {
-                    loc.push(json!(wire));
-                }
-                for part in name[root.len()..]
-                    .split(['.', '['])
-                    .filter(|s| !s.is_empty())
-                {
-                    loc.push(if let Some(index) = part.strip_suffix(']') {
-                        json!(index.parse::<usize>().unwrap_or_default())
-                    } else {
-                        json!(part)
-                    });
-                }
-                let (kind, msg) = match issue.code {
-                    "required" | "model_missing" => ("missing", "Field required"),
-                    "invalid_integer" => (
-                        "int_parsing",
-                        "Input should be a valid integer, unable to parse string as an integer",
-                    ),
-                    "invalid_boolean" => (
-                        "bool_parsing",
-                        "Input should be a valid boolean, unable to interpret input",
-                    ),
-                    "invalid_float" => (
-                        "float_parsing",
-                        "Input should be a valid number, unable to parse string as a number",
-                    ),
-                    "model_extra" | "extra_forbidden" => {
-                        ("extra_forbidden", "Extra inputs are not permitted")
-                    }
-                    _ => (issue.code, issue.message.as_str()),
-                };
-                json!({"type":kind,"loc":loc,"msg":msg})
+                json!({"source":source,"field":name,"code":issue.code,"message":issue.message})
             })
             .collect();
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({"detail":detail})),
-        )
-            .into_response()
+        (status, Json(json!({"errors":errors}))).into_response()
     }
 }
 

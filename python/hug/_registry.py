@@ -54,7 +54,7 @@ class _StreamOptions(TypedDict, total=False):
     requires: Callable | tuple[Callable, ...]
     inputs: Mapping[
         str,
-        Literal["body", "json", "embedded", "form", "query", "header", "cookie"]
+        Literal["body", "embedded", "form", "query", "header", "cookie"]
         | tuple[Literal["header", "cookie", "query"], str]
         | tuple[Literal["body"], Literal[""]],
     ]
@@ -122,6 +122,8 @@ class Registration:
     request_examples: Mapping = field(default_factory=dict)
     response_examples: Mapping = field(default_factory=dict)
     validation_status: int = 400
+    inherit_status: bool = True
+    inherit_limit: bool = True
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
     examples: str | None = None
@@ -373,7 +375,8 @@ def _register(
     examples=None,
     deprecated=False,
 ):
-    if max_body_size is UNSET:
+    inherit_limit = max_body_size is UNSET
+    if inherit_limit:
         max_body_size = (
             group.max_body_size
             if group is not None and kind in ("post", "put", "patch", "stream_post")
@@ -419,7 +422,7 @@ def _register(
     sources = {}
     for key, source in (inputs or {}).items():
         if isinstance(key, str) and isinstance(source, str):
-            if source in ("form", "embedded", "json"):
+            if source in ("form", "embedded"):
                 if kind not in (
                     "post",
                     "put",
@@ -429,7 +432,7 @@ def _register(
                     raise ValueError(
                         "Declare form or embedded inputs only on public body fields."
                     )
-                sources[key] = ("embedded" if source == "json" else source, "")
+                sources[key] = (source, "")
                 continue
             if source == "body":
                 source = ("body", "")
@@ -614,6 +617,7 @@ def _register(
             response_examples=_public_metadata(response_examples),
             max_body_size=max_body_size,
             validation_status=group.validation_status if group else 400,
+            inherit_limit=inherit_limit,
             auto_head=auto_head,
             heartbeat=heartbeat,
             openapi_extra=extra,
@@ -714,9 +718,13 @@ def _operation(group, method, path, include, options):
     if type(unset) is not bool:
         raise TypeError("Use exclude_unset=True or False.")
     if unset:
+        from typing import get_args, get_origin
+
         from ._models import is_model
 
         model = options.get("response_model")
+        if get_origin(model) is list and get_args(model):
+            model = get_args(model)[0]
         if not is_model(model) or not hasattr(model, "model_fields"):
             raise ValueError("Use a Pydantic response_model with exclude_unset.")
     return _register(kind, path, include=include, group=group, **options)
@@ -1106,8 +1114,8 @@ class Group:
         version="1.0",
         docs=True,
         openapi_url="/openapi.json",
-        validation_status=400,
-        max_body_size=65536,
+        validation_status=UNSET,
+        max_body_size=UNSET,
         docs_url="/docs",
         redoc_url="/redoc",
         root="swagger",
@@ -1136,6 +1144,12 @@ class Group:
             self.group_checks = _group_checks(requires)
         if type(auto_head) is not bool:
             raise TypeError("Use auto_head=True or False.")
+        self._inherit_status = validation_status is UNSET
+        self._inherit_limit = max_body_size is UNSET
+        if self._inherit_status:
+            validation_status = 400
+        if self._inherit_limit:
+            max_body_size = 65536
         if type(validation_status) is not int or validation_status not in (400, 422):
             raise ValueError("Use validation_status=400 or 422.")
         self.validation_status = validation_status
@@ -1222,6 +1236,15 @@ class Group:
                     name=path if path and entry.name == "/" else path + entry.name,
                     tags=self.tags + entry.tags,
                     group_checks=self.group_checks + entry.group_checks,
+                    validation_status=self.validation_status
+                    if entry.inherit_status
+                    else entry.validation_status,
+                    inherit_status=entry.inherit_status and self._inherit_status,
+                    max_body_size=self.max_body_size
+                    if entry.inherit_limit
+                    and entry.http_kind in ("post", "put", "patch")
+                    else entry.max_body_size,
+                    inherit_limit=entry.inherit_limit and self._inherit_limit,
                     auto_head=True
                     if entry.kind == "get"
                     and self.auto_head
@@ -1259,7 +1282,7 @@ class Group:
     def route(
         self,
         method: str,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1296,7 +1319,7 @@ class Group:
 
     def get(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1304,7 +1327,7 @@ class Group:
 
     def post(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1312,7 +1335,7 @@ class Group:
 
     def put(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1320,7 +1343,7 @@ class Group:
 
     def patch(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1328,7 +1351,7 @@ class Group:
 
     def delete(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1336,7 +1359,7 @@ class Group:
 
     def head(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:
@@ -1344,7 +1367,7 @@ class Group:
 
     def options(
         self,
-        path: str | tuple[str, ...],
+        path: str | tuple[str, ...] | None = None,
         include: _Include | None = None,
         **options: Unpack[_Operation],
     ) -> Callable[[_F], _F]:

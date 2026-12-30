@@ -7,7 +7,10 @@ use std::fmt;
 
 // Deserializing a nested object directly into Value would silently keep
 // only the last occurrence of each key. Visit every level before binding.
-struct UniqueKeys;
+#[derive(Clone, Copy)]
+struct UniqueKeys {
+    dotted: bool,
+}
 
 impl<'de> DeserializeSeed<'de> for UniqueKeys {
     type Value = Value;
@@ -27,7 +30,7 @@ impl<'de> Visitor<'de> for UniqueKeys {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut fields = serde_json::Map::new();
         while let Some(key) = map.next_key::<String>()? {
-            if key.contains('.') {
+            if !self.dotted && key.contains('.') {
                 return Err(A::Error::custom(
                     "use nested objects instead of dotted keys",
                 ));
@@ -35,14 +38,14 @@ impl<'de> Visitor<'de> for UniqueKeys {
             let serde_json::map::Entry::Vacant(slot) = fields.entry(key) else {
                 return Err(A::Error::custom("duplicate key"));
             };
-            slot.insert(map.next_value_seed(UniqueKeys)?);
+            slot.insert(map.next_value_seed(self)?);
         }
         Ok(Value::Object(fields))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
         let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(UniqueKeys)? {
+        while let Some(item) = seq.next_element_seed(self)? {
             items.push(item);
         }
         Ok(Value::Array(items))
@@ -70,8 +73,17 @@ impl<'de> Visitor<'de> for UniqueKeys {
 
 /// Decode nested JSON once, rejecting duplicate and dotted keys at any depth.
 pub fn unique_json(bytes: &[u8]) -> serde_json::Result<Value> {
+    decode(bytes, false)
+}
+
+/// Whole documents never use dotted field names for binding.
+pub fn unique_document(bytes: &[u8]) -> serde_json::Result<Value> {
+    decode(bytes, true)
+}
+
+fn decode(bytes: &[u8], dotted: bool) -> serde_json::Result<Value> {
     let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    let value = decoder.deserialize_any(UniqueKeys)?;
+    let value = decoder.deserialize_any(UniqueKeys { dotted })?;
     decoder.end()?;
     Ok(value)
 }

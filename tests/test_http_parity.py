@@ -38,7 +38,7 @@ class Routes(unittest.TestCase):
                 ("body", client.post("/count", json={"value": "bad"})),
             ]:
                 self.assertEqual(reply.status_code, 422)
-                self.assertEqual(reply.json()["detail"][0]["loc"], [source, "value"])
+                self.assertEqual(reply.json()["errors"][0]["source"], source)
 
     def test_gather_by_name(self):
         app = hug.Group()
@@ -49,7 +49,7 @@ class Routes(unittest.TestCase):
             calls.append(n)
             return n + a + b
 
-        @app.post("/restricted", inputs={"a": "json", "b": "query"})
+        @app.post("/restricted", inputs={"a": "embedded", "b": "query"})
         def restricted(a: int, b: int):
             return a + b
 
@@ -88,7 +88,7 @@ class Routes(unittest.TestCase):
         outer = hug.Group()
         child = hug.Group(validation_status=422)
 
-        @child.post("/named", inputs={"name": "json"})
+        @child.post("/named", inputs={"name": "embedded"})
         @outer.post("/inferred")
         def save(name: str):
             return name
@@ -152,7 +152,7 @@ hug.mount(app)
             self.assertEqual(err.status_code, 422)
             self.assertNotIn("private-value", err.text)
             self.assertEqual(
-                [i["loc"] for i in err.json()["detail"]],
+                [[i["source"], i["field"]] for i in err.json()["errors"]],
                 [["path", "sku"], ["query", "short"]],
             )
             self.assertEqual(len(seen), 10)
@@ -398,7 +398,7 @@ class Models(unittest.TestCase):
             self.assertEqual(client.post("/optional").json(), 0)
             error = client.put("/items/1", json={})
             self.assertEqual(error.status_code, 422)
-            self.assertEqual(error.json()["detail"][0]["loc"], ["body", "price"])
+            self.assertEqual(error.json()["errors"][0]["source"], "body")
             self.assertEqual(
                 client.put("/items/1", data={"price": 2}).json(), [1, 2, False]
             )

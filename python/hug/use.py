@@ -122,7 +122,7 @@ class Service:
             if whole is None or whole in params:
                 value = params if whole is None else params[whole]
                 content = json.dumps(value, allow_nan=False).encode()
-            fields.setdefault("Content-Type", "application/json")
+                fields.setdefault("Content-Type", "application/json")
         elif params:
             path += "?" + urlencode(list(_query(params)))
         status, meta, body = self._send(method, path, fields, content)
@@ -141,9 +141,9 @@ class Service:
 
     def _invoke(self, op, values):
         whole = op.verify_http(self._describe())
-        return self._submit(op.method, op.path, values, whole)
+        return self._submit(op.method, op.path, values, whole, op.query_fields)
 
-    def _submit(self, method, route, values, whole=None):
+    def _submit(self, method, route, values, whole=None, query_fields=()):
         # This exact path was checked against the destination description.
         # Its version segment can follow one or more group prefixes.
         path = route
@@ -155,8 +155,15 @@ class Service:
             for v in params.values()
         ):
             raise ValueError("Invalid path parameter.")
+        query = (
+            {key: values.pop(key) for key in query_fields if key in values}
+            if method in ("post", "put", "patch")
+            else None
+        )
         try:
-            return self._request(method, path, params, None, values, None, whole)
+            return self._request(
+                method, path, params, None, values, None, whole, query_params=query
+            )
         except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
@@ -218,6 +225,9 @@ class Service:
         expected = fingerprint(description)
 
         query = method in ("get", "delete")
+        query_fields = {
+            p["name"] for p in op.get("parameters", ()) if p["in"] == "query"
+        }
 
         def input_type(spec):
             if type(spec) is not dict or (
@@ -280,7 +290,7 @@ class Service:
                     sig.parameters[key].annotation,
                     value,
                     key,
-                    query=query,
+                    query=query or key in query_fields,
                 )
                 choices = schema["properties"][key].get("enum")
                 if choices is not None and value not in choices:
@@ -288,7 +298,11 @@ class Service:
             if fingerprint(self._describe()) != expected:
                 raise ValueError("Destination operation changed.")
             return self._submit(
-                method, path, kwargs, op.get("requestBody", {}).get("x-hug-parameter")
+                method,
+                path,
+                kwargs,
+                op.get("requestBody", {}).get("x-hug-parameter"),
+                query_fields,
             )
 
         invoke.__signature__ = sig
@@ -323,7 +337,7 @@ class Local(Service):
             raise AttributeError(name)
         with self._lock:
             if name not in vars(self):
-                install(self, self.client.app, self.version, http=True)
+                install(self, self.client.app, self.version, http=True, requested=name)
         if name not in vars(self):
             raise AttributeError(name)
         return vars(self)[name]

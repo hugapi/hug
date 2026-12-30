@@ -260,33 +260,43 @@ pub(super) async fn serve(
             .await
             .map_err(|e| e.status())?;
         match super::body::parse(&site.app, &headers, body).await {
-            Ok((args, source, None)) => Some((args, source)),
+            Ok((args, source, None, raw)) => Some((args, source, raw)),
             Ok(_) => return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
             Err(response) => return Ok(response),
         }
     } else {
         None
     };
-    if let Err(issue) = site.app.http_inputs.collect(
+    if let Err(issue) = super::collect_http(
+        &site,
         &headers,
         &mut input,
         payload.as_ref().map(|p| &p.0),
         &mut captures,
     ) {
-        return Ok(site.input_errors(vec![issue]));
+        return super::rejected_input(
+            &site,
+            method,
+            caller,
+            vec![issue],
+            &input.into_keys().collect::<Vec<_>>(),
+        )
+        .await;
     }
-    let (input, source) = if let Some(payload) = payload {
-        if !input.is_empty() {
-            return Err(StatusCode::BAD_REQUEST);
-        }
+    let (input, source, raw) = if let Some(payload) = payload {
         payload
     } else {
-        fields::normalize(&site.app.plan, &mut input, false)?;
-        (input, Source::Query)
+        (input, Source::Query, None)
     };
     let gathered_query = site.gathered_query(&captures);
     let args = match site.measure(method, "binding", || {
-        site.app.bind_http(input, source, captures)
+        site.app.bind_http(
+            input,
+            source,
+            captures,
+            raw.as_deref(),
+            site.app.http_inputs.body.as_deref(),
+        )
     }) {
         Ok(args) => args,
         Err(errors) => {
@@ -335,7 +345,7 @@ pub(super) async fn serve(
                     }
                 });
                 reply.map_err(|e| match site.app.rejection(py, &e) {
-                    Some(issues) => site.binding_errors(issues, &gathered_query),
+                    Some(issues) => site.binding_errors(method, issues, &gathered_query),
                     None => application_error(py, e, site.quiet_errors()).into_response(),
                 })?
             })

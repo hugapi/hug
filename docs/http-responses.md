@@ -145,8 +145,8 @@ A successful GET returning `FileResponse` advertises `Accept-Ranges: bytes`.
 Try `curl -i -H 'Range: bytes=0-9' http://127.0.0.1:8000/report` to read
 up to ten bytes. A satisfiable range returns 206 with `Content-Range`.
 Use `bytes=10-` for an open end or `bytes=-10` for the last ten bytes.
-An invalid or unsatisfiable single byte range returns an empty 416 with
-`Content-Range: bytes */SIZE`. Other units and multiple ranges receive
+A valid but unsatisfiable single byte range returns an empty 416 with
+`Content-Range: bytes */SIZE`. Malformed ranges, other units and multiple ranges receive
 the complete response. With `If-Range`, only an exact match against a
 strong `ETag` supplied by the application selects a range.
 

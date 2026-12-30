@@ -1,6 +1,16 @@
 # Implementation status
 
-**Ordinary inputs.** [HTTP examples](docs/hug2.md) and [regression tests](tests/test_everyday.py) cover unannotated HTTP inputs, POST examples, binary responses, positional CLI lists, loopback port selection and per-request timeouts. Returned functions are never implicitly executed.
+**Native HTTP contracts.** [Regression tests](tests/test_native_http.py) cover
+inherited group settings, guarded source failures, mixed service requests,
+model projection, body limits, full integer tokens, middleware failures and
+independent home and missing routes. One structured errors list serves
+validation and built-in credential challenges. An explicit status controls
+the HTTP code. The [quickstart](docs/http-quickstart.md) uses the same
+TestClient response as one-shot requests. Module middleware registers
+directly and bound methods register on groups. Module composition remains
+available for context propagation and named command imports.
+
+**Ordinary inputs.** [HTTP examples](docs/managed.md) and [regression tests](tests/test_everyday.py) cover unannotated HTTP inputs, POST examples, binary responses, positional CLI lists, loopback port selection and per-request timeouts. Returned functions are never implicitly executed.
 
 **HTTP inputs.** [Request binding](docs/http-inputs.md) gathers named query and body arguments together, rejects duplicates and binds a lone record to the whole document. Routes can restrict individual sources and groups can select 422 validation. Slash redirects and text boolean parsing apply to HTTP routes by default. Explicit whole JSON bodies and strict header and cookie models enforce their declared source even in ordinary groups. [Regression tests](tests/test_http_parity.py) cover native dispatch, ASGI, OpenAPI, client forms, response projection and SQLite resource ownership. Exact error payloads, full schema equivalence and universal code-size parity remain unverified.
 
@@ -261,7 +271,7 @@ historical builds. Use [Flutter installation](packaging/flutter.md) and
 application binding and image-mount checks remain independent of widgets.
 Project aliases retain their scoped catalog through the Flutter handoff.
 
-**Managed calls.** [HTTP routes](docs/hug2.md) use one request binder and response format. Invalid declarations fail during application planning. [Tests](tests/test_managed.py) exercise credential challenges, validation, middleware and cleanup. The [service
+**Managed calls.** [HTTP routes](docs/managed.md) use one request binder and response format. Invalid declarations fail during application planning. [Tests](tests/test_managed.py) exercise credential challenges, validation, middleware and cleanup. The [service
 guide](docs/use.md) exercises an external scalar contract across local,
 HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static

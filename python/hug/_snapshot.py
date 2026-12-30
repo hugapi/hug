@@ -41,7 +41,9 @@ _SCALARS = {
 }
 
 
-def _shape(annotation, include, *, for_openapi=False, choices=False):
+def _shape(
+    annotation, include, *, for_openapi=False, choices=False, exclude_unset=False
+):
     """Describe selected fields once for both diff and response schemas."""
     from ._marshmallow import is_schema, plan
     from .types import result_type
@@ -194,8 +196,17 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
         else:
             return None, {}
         properties = {}
+        required = []
         for field, child in fields:
+            optional = (
+                exclude_unset
+                and is_model(hint)
+                and hasattr(hint, "model_fields")
+                and not hint.model_fields[field].is_required()
+            )
             field = wire_name(hint, field)
+            if not optional:
+                required.append(field)
             path = prefix + field
             types[path], properties[field] = visit(
                 child, None, (*parents, hint), path + "."
@@ -205,7 +216,7 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
         record = {
             "type": "object",
             "properties": properties,
-            "required": list(properties),
+            "required": required,
             "additionalProperties": False,
         }
 
@@ -284,7 +295,12 @@ def output_shape(signature, entry, *, for_openapi=False):
             return "bytes", {}, {"type": "string", "format": "binary"}
     if entry.kind == "page":
         return None, None, {}
-    return _shape(annotation, entry.include, for_openapi=for_openapi)
+    return _shape(
+        annotation,
+        entry.include,
+        for_openapi=for_openapi,
+        exclude_unset=entry.exclude_unset,
+    )
 
 
 def _inputs(fields, sensitive):

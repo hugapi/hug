@@ -337,9 +337,7 @@ class Contracts(unittest.TestCase):
                 ("bytes=2-99", b"cdef"),
                 ("bytes=-99", b"abcdef"),
                 ("bytes=5-5", b"f"),
-                ("bytes=3-2", b""),
                 ("bytes=-0", b""),
-                ("bytes=+1-2", b""),
                 ("bytes=9999999999999999999999999-", b""),
             ):
                 fields = {"Range": value, "Authorization": "ok", "If-Range": '"v1"'}
@@ -350,6 +348,9 @@ class Contracts(unittest.TestCase):
                 ("bytes=1-2", '"old"'),
                 ("bytes=1-2", 'W/"v1"'),
                 ("items=0-2", '"v1"'),
+                ("bytes=3-2", '"v1"'),
+                ("bytes=+1-2", '"v1"'),
+                ("bytes=abc", '"v1"'),
                 ("bytes=0-1,4-5", '"v1"'),
             ):
                 fields = {"Range": value, "Authorization": "ok", "If-Range": tag}

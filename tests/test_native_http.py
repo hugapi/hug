@@ -1,0 +1,273 @@
+"""HTTP contracts shared across composed groups, transports and service clients."""
+
+import sys
+import unittest
+from collections.abc import Iterator
+from types import ModuleType
+from typing import Any
+
+import hug
+from hug import use
+from hug.asgi import Application
+from test_asgi import http
+
+
+class NativeHTTP(unittest.IsolatedAsyncioTestCase):
+    def module(self, source):
+        module = ModuleType("native_http_fixture")
+        sys.modules[module.__name__] = module
+        self.addCleanup(sys.modules.pop, module.__name__)
+        exec(source, vars(module))  # noqa: S102 - fixed fixture
+        return module
+
+    def test_service_discovery(self):
+        app = hug.Group()
+
+        @app.get()
+        def plain(n: int) -> int:
+            return n
+
+        @app.get("/formatted", output=hug.output_format.text)
+        def formatted() -> str:
+            return "text"
+
+        @app.post(status=201)
+        def create(n: int) -> int:
+            return n
+
+        @app.delete("/items/{sku}")
+        def remove(sku: int) -> int:
+            return sku
+
+        @app.put("/items/{sku}", inputs={"preview": "query", "count": "embedded"})
+        def update(sku: int, count: int, preview: bool = False) -> int:
+            return sku + count if preview else 0
+
+        @app.delete("/empty/{sku}", status=204)
+        def discard(sku: int) -> None:
+            pass
+
+        service = use.Local(app)
+        self.assertEqual(service.plain(4), 4)
+        self.assertEqual(service.create(1), 1)
+        self.assertEqual(service.remove(5), 5)
+        self.assertIsNone(service.discard(5))
+        self.assertEqual(service.update(3, 2, True), 5)
+        update_by_name = service.operation(app.openapi(), "put_items_sku")
+        self.assertEqual(update_by_name(sku=3, count=2, preview=True).data, 5)
+
+    def test_defaults_and_overrides(self):
+        parent = hug.Group(validation_status=422, max_body_size=90000)
+        middle = hug.Group()
+        child = hug.Group()
+        custom = hug.Group(validation_status=400, max_body_size=65536)
+
+        @child.post("/inherited")
+        @custom.post("/explicit")
+        @child.post("/limited", max_body_size=12)
+        def size(text: str) -> int:
+            return len(text)
+
+        middle.include(child)
+        middle.include(custom)
+        parent.include(middle)
+        paths = parent.openapi()["paths"]
+        self.assertIn("422", paths["/inherited"]["post"]["responses"])
+        self.assertEqual(
+            paths["/inherited"]["post"]["requestBody"]["x-hug-max-body-size"], 90000
+        )
+        with hug.TestClient(parent) as client:
+            for route, invalid, large in [
+                ("inherited", 422, 200),
+                ("explicit", 400, 413),
+                ("limited", 422, 413),
+            ]:
+                self.assertEqual(client.post("/" + route, json={}).status_code, invalid)
+                self.assertEqual(
+                    client.post("/" + route, json={"text": "a" * 70000}).status_code,
+                    large,
+                )
+
+    def test_inputs(self):
+        app = hug.Group()
+
+        @app.post("/doc")
+        @app.put("/doc")
+        @app.patch("/doc")
+        def document(body):
+            return body
+
+        @app.post("/bytes")
+        def raw(body: bytes | None = None) -> int:
+            return -1 if body is None else len(body)
+
+        @app.get()
+        def flags(active: list[bool]) -> list[bool]:
+            return active
+
+        with hug.TestClient(app) as c:
+            for method in ("POST", "PUT", "PATCH"):
+                data = {"a.b": 1}
+                self.assertEqual(c.request(method, "/doc", json=data).data, data)
+                self.assertEqual(
+                    c.request(
+                        method,
+                        "/doc",
+                        content=b'{"x":1,"x":2}',
+                        headers={"Content-Type": "application/json"},
+                    ).status_code,
+                    400,
+                )
+            self.assertEqual(c.post("/bytes").data, -1)
+            self.assertEqual(
+                c.post(
+                    "/bytes",
+                    content=b"",
+                    headers={"Content-Type": "application/octet-stream"},
+                ).data,
+                0,
+            )
+            self.assertEqual(c.get("/flags?active=yes&active=no").data, [True, False])
+
+    def test_protected_sources(self):
+        app = hug.Group(
+            requires=hug.auth.bearer(lambda t: t == "ok"), validation_status=422
+        )
+
+        @app.post("/one")
+        def one(n: int) -> int:
+            self.fail()
+
+        @app.stream("/many", method="POST")
+        def many(n: int) -> Iterator[int]:
+            self.fail()
+            yield n
+
+        with hug.TestClient(app) as c:
+            for path in ["/one?extra=1", "/many?extra=1"]:
+                denied = c.post(path, json={"n": 1})
+                self.assertEqual(denied.status_code, 401)
+                self.assertEqual(
+                    denied.data["errors"][0]["code"], "missing_credentials"
+                )
+                err = c.post(
+                    path, json={"n": 1}, headers={"Authorization": "Bearer ok"}
+                )
+                self.assertEqual(err.status_code, 422)
+                self.assertEqual(err.data["errors"][0]["source"], "query")
+        conflict = hug.Group(requires=hug.auth.bearer(lambda t: True))
+
+        @conflict.get("/private", responses={401: str})
+        def private() -> str:
+            return ""
+
+        with self.assertRaisesRegex(ValueError, "401"):
+            conflict.openapi()
+
+    def test_docs_fallback(self):
+        module = self.module("""import hug
+g=hug.Group()
+@g.get("/ping")
+def ping()->int:return 1
+hug.mount(g)
+@hug.not_found()
+def missing():return {"missing":True}
+""")
+        with hug.TestClient(module, _docs_prefix="/tools") as c:
+            headers = {"Accept": "text/html;q=0.9"}
+            root = c.get("/", headers=headers)
+            self.assertEqual(root.status_code, 200)
+            self.assertLess(len(root.content), 50000)
+            path = "/_hug/swagger-ui/5.36.0/bundle.js"
+            self.assertIn("/tools" + path, root.text)
+            self.assertIn("immutable", c.get(path).headers["cache-control"])
+            self.assertEqual(c.get("/missing", headers=headers).data, {"missing": True})
+            self.assertEqual(
+                c.get("/", headers={"Accept": "text/html;q=0"}).status_code, 404
+            )
+
+    async def test_completed_write(self):
+        module = self.module("""import hug
+writes=[]
+@hug.response_middleware()
+def after(request,response):raise ValueError("internal")
+@hug.post("/items")
+def write()->int:
+    writes.append(1)
+    return 1
+""")
+        app = Application(module, host="testserver", stream_concurrency=4)
+        async with app.lifespan():
+            result = await http(app, path="/items", method="POST")
+        self.assertEqual(module.writes, [1])
+        self.assertEqual(result[0]["status"], 500)
+
+    def test_custom_decoder(self):
+        module = self.module("""import hug
+@hug.default_input_format("text/csv")
+def decode(data):return {"n":len(data.read())}
+@hug.post("/csv",max_body_size=80000)
+def size(n:int)->int:return n
+""")
+        with hug.TestClient(module) as c:
+            headers = {"content-type": "text/csv"}
+            self.assertEqual(
+                c.post("/csv", content=b"a" * 70000, headers=headers).data, 70000
+            )
+            self.assertEqual(
+                c.post("/csv", content=b"a" * 80001, headers=headers).status_code, 413
+            )
+
+    def test_models(self):
+        try:
+            from pydantic import BaseModel
+        except ImportError:
+            self.skipTest("optional Pydantic")
+
+        class Headers(BaseModel):
+            model_config = {"extra": "forbid"}
+            x_role: str
+
+        class Item(BaseModel):
+            n: Any
+
+        class Child(BaseModel):
+            n: int = 1
+
+        class Parent(BaseModel):
+            child: Child
+
+        g = hug.Group()
+
+        @g.post(
+            "/strict",
+            inputs={"h": "header"},
+            requires=hug.auth.bearer(lambda t: t == "ok"),
+        )
+        def strict(h: Headers, item: Item) -> str:
+            return str(item.n)
+
+        @g.get("/nested", response_model=list[Parent], exclude_unset=True)
+        def nested():
+            return [Parent(child=Child()), Parent(child=Child(n=1))]
+
+        with hug.TestClient(g) as c:
+            headers = {
+                "X-Role": "admin",
+                "Authorization": "Bearer ok",
+                "User-Agent": "example",
+                "Accept": "application/json",
+            }
+            value = 2**70 + 1
+            self.assertEqual(
+                c.post("/strict", headers=headers, json={"n": value}).data, str(value)
+            )
+            self.assertEqual(
+                c.post(
+                    "/strict", headers={**headers, "X-Unknown": "1"}, json={"n": value}
+                ).status_code,
+                400,
+            )
+            self.assertEqual(
+                c.get("/nested").data, [{"child": {}}, {"child": {"n": 1}}]
+            )

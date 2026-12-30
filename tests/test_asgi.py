@@ -293,8 +293,7 @@ def sink():
         exec(  # noqa: S102 - isolated registration fixture
             """import hug
 events=[]
-api=hug.API(__name__)
-api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+hug.add_middleware(hug.middleware.CORSMiddleware(allow_origins="https://app.example"))
 @hug.request_middleware()
 def observe(request,response):
     events.append(request.method)

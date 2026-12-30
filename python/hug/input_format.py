@@ -1,8 +1,7 @@
-"""Request body declarations and compatibility decoders."""
+"""Request bodies, scoped uploads and custom media types."""
 
 from contextlib import contextmanager
 from typing import BinaryIO
-from urllib.parse import parse_qsl
 
 
 class UploadFile:
@@ -85,9 +84,11 @@ def _plan(signature, entry):
             mode = "bytes"
         elif get_origin(annotation) is list and get_args(annotation) == (bytes,):
             mode = "byte_list"
-        elif name == "body" and annotation is upload:
-            mode = "mapping"
-        elif name == "body" and entry.kind == "post" and annotation is param.empty:
+        elif (
+            name == "body"
+            and entry.kind in ("post", "put", "patch")
+            and annotation is param.empty
+        ):
             mode = "document"
         else:
             params.append(param)
@@ -98,6 +99,10 @@ def _plan(signature, entry):
             or "{" + name + "}" in entry.name
         ):
             raise ValueError(f"{name}: use a public body field outside the path.")
+        if mode == "document" and param.default is not param.empty:
+            raise ValueError(
+                "Use a required body parameter or annotate an optional JSON model."
+            )
         if name in entry.defaults or (
             param.default is not param.empty
             and not (optional and param.default is None)
@@ -111,7 +116,7 @@ def _plan(signature, entry):
         params.append(param.replace(annotation=str | None if optional else str))
     if not fields:
         return signature, fields
-    whole = fields.get("body") in ("raw", "mapping", "document")
+    whole = fields.get("body") in ("raw", "document")
     for param in params:
         name = param.name
         if name.startswith("_") or "{" + name + "}" in entry.name:
@@ -205,7 +210,7 @@ def describe_body(op, entry, handler):
         op["responses"].pop("415", None)
         return
     content = request["content"]
-    if mode in ("mapping", "document"):
+    if mode == "document":
         schema = {
             "type": "object",
             "additionalProperties": True,
@@ -250,65 +255,6 @@ def describe_body(op, entry, handler):
     op["responses"]["400"]["description"] = "Invalid request body or arguments."
 
 
-def form(data):
-    pairs = parse_qsl(
-        data.decode(),
-        keep_blank_values=True,
-        strict_parsing=True,
-        max_num_fields=64,
-        errors="strict",
-    )
-    if len(dict(pairs)) != len(pairs):
-        raise ValueError("Duplicate form field.")
-    return dict(pairs)
-
-
-def multipart(data, content_type):
-    from email.parser import BytesParser
-    from email.policy import default
-
-    if len(data) > 65536 or len(content_type) > 256 or not content_type.isprintable():
-        raise ValueError("Invalid multipart size.")
-    message = BytesParser(policy=default).parsebytes(
-        b"Content-Type: " + content_type.encode("ascii") + b"\r\n\r\n" + data
-    )
-    if message.defects or not message.is_multipart():
-        raise ValueError("Invalid multipart message.")
-    result = {}
-    for item in message.iter_parts():
-        key = item.get_param("name", header="content-disposition")
-        if (
-            item.defects
-            or item.is_multipart()
-            or item.get_content_disposition() != "form-data"
-            or not key
-            or key in result
-            or len(result) >= 32
-            or item.get("Content-Transfer-Encoding")
-        ):
-            raise ValueError("Invalid multipart field.")
-        value = item.get_payload(decode=True)
-        result[key] = value if item.get_filename() is not None else value.decode()
-    return result
-
-
-def upload(value, *, context=None):
-    """Declare a multipart field mapping as body: hug.input_format.upload."""
-    import base64
-    import json
-
-    fields = json.loads(value)
-    if not isinstance(fields, dict) or len(fields) > 32:
-        raise ValueError("Expected multipart fields.")
-    return {
-        k: base64.b64decode(v["bytes"], validate=True) if isinstance(v, dict) else v
-        for k, v in fields.items()
-    }
-
-
-upload.__hug_codec__ = True
-
-
 def _parse_document(content):
     import json
 
@@ -347,7 +293,11 @@ def _parse_document(content):
         raise ValueError("JSON nesting exceeds decoder limits.") from None
 
 
-def decode(content, pairs, app):
+class BodyTooLarge(ValueError):
+    pass
+
+
+def decode(content, pairs, app, limit=65536):
     import json
 
     media = [v for k, v in pairs if k.lower() == "content-type"]
@@ -361,8 +311,8 @@ def decode(content, pairs, app):
     if decoder:
         from io import BytesIO
 
-        if len(content) > 65536:
-            raise ValueError("Invalid body size.")
+        if len(content) > limit:
+            raise BodyTooLarge("Invalid body size.")
         data = decoder(BytesIO(content))
         if (
             type(data) is not dict
@@ -371,8 +321,8 @@ def decode(content, pairs, app):
         ):
             raise ValueError("Expected a mapping of up to 64 public fields.")
         payload = json.dumps(data, allow_nan=False).encode()
-        if len(payload) > 65536:
-            raise ValueError("Decoded body too large.")
+        if len(payload) > limit:
+            raise BodyTooLarge("Decoded body too large.")
         return payload, [
             (k, v)
             for k, v in pairs

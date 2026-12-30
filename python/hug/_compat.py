@@ -37,54 +37,9 @@ def _middleware(namespace, hook, *, generator=False, response_function=False):
     namespace.setdefault("__hug_middleware__", []).append(prepared)
 
 
-class API:
-    def __init__(self, name):
-        self.name = name
-        self.module = sys.modules.get(name)
-        self.group = Group(title=name, docs=False)
-        self.http = self
-
-    def add_middleware(self, middleware):
-        if self.module is None:
-            raise ValueError("Build API(__name__) in the declaring module.")
-        _middleware(vars(self.module), middleware)
-
-    def cli(self, argv=None):
-        return self.group.main(argv)
-
-
-class Object:
-    def cli(self, fn):
-        fn.__hug_method__ = ("cli", fn.__name__)
-        return fn
-
-    def get(self, path):
-        def register(fn):
-            fn.__hug_method__ = ("get", path)
-            return fn
-
-        return register
-
-    def __call__(self, *, name, api, version="1.0"):
-        def register(cls):
-            if api.name != name:
-                raise ValueError("Use the API name as the object name.")
-            api.group.version = version
-            instance = cls()
-            for key, method in vars(cls).items():
-                if spec := getattr(method, "__hug_method__", None):
-                    kind, label = spec
-                    getattr(api.group, kind)(label)(getattr(instance, key))
-                    if kind == "cli":
-                        method.__hug_object_group__ = api.group
-                    if kind == "get" and api.module is not None:
-                        _extend(vars(api.module), list(bindings(api.group)[-1:]))
-            return cls
-
-        return register
-
-
-object_routes = Object()
+def add_middleware(hook, *, api=None):
+    """Install a request hook on this module before startup."""
+    _middleware(_hook_namespace(api), hook)
 
 
 def extend_api(*, prefix="", sub_command=None):
@@ -159,7 +114,7 @@ def _handler_versions(versions):
 
 
 def not_found(*, versions=None):
-    selected = _handler_versions(None if versions is any else versions)
+    selected = _handler_versions(versions)
 
     def register(fn):
         routes = vars(sys.modules[fn.__module__]).setdefault("__hug_fallbacks__", {})
@@ -563,12 +518,10 @@ def _hook_namespace(api):
 
     if api is None:
         return sys._getframe(2).f_globals
-    if isinstance(api, API):
-        api = api.module
     if isinstance(api, str):
         api = sys.modules.get(api)
     if not isinstance(api, ModuleType):
-        raise TypeError("Register middleware on a loaded module or its hug.API.")
+        raise TypeError("Register middleware on a loaded module.")
     return vars(api)
 
 

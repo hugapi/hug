@@ -24,7 +24,6 @@ class CORSMiddleware:
 
     def __init__(
         self,
-        api,
         *,
         allow_origins,
         max_age=600,
@@ -35,7 +34,6 @@ class CORSMiddleware:
         if allow_headers is not None:
             self.allow_headers = _header_names(allow_headers)
         self.expose_headers = _header_names(expose_headers)
-        self.api = api
         self.origins = frozenset(
             [allow_origins] if isinstance(allow_origins, str) else allow_origins
         )

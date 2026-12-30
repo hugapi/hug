@@ -33,7 +33,9 @@ class HTTPRequirements(unittest.TestCase):
                 denial = client.get(url, headers={"X-Office": "north"})
                 self.assertEqual(denial.status_code, 401)
                 self.assertEqual(denial.headers["www-authenticate"], "Bearer")
-                self.assertIn("Authentication Required", denial.json()["errors"])
+                self.assertEqual(
+                    denial.json()["errors"][0]["code"], "missing_credentials"
+                )
             self.assertEqual(client.get("/feed?n=x", headers=headers).status_code, 400)
             self.assertEqual(client.get("/feed", headers=headers).content, b"3\n")
         self.assertEqual(events, ["GET"] * 5 + ["stream"])

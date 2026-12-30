@@ -2,6 +2,8 @@
 
 Run `hug dev app.py` from `examples/inventory`. Open the printed loopback
 address to try Swagger UI. The JavaScript and styles ship with Hug.
+The browser caches the versioned assets locally. The HTML and embedded
+schema stay uncached. No public CDN or external validator is needed.
 To follow this example in Hug's own explorer, append `/docs` to the address. Filter for Stock and expand PUT. Use item
 7, enter `Bearer demo` in the authorization field and set the JSON body to
 `{"stock": 5}`. Choose **Send request**. Expect 201 for the first write
@@ -30,6 +32,8 @@ HTTP status 404. Visiting the page never calls your operations. Use
 With an ASGI mount prefix such as `/tools`, both `/tools` and `/tools/`
 reach the application root.
 
+A module's `@hug.not_found()` handler on ASGI or TestClient handles
+actual misses. It leaves a successful home page or root redirect intact.
 Registered routes take precedence, including their method restrictions.
 A handler returning 404 keeps its response. Existing ASGI fallback handlers
 also take precedence. Ordinary API requests without an HTML preference
@@ -87,7 +91,8 @@ hug.mount(app)
 The default group paths are `/openapi.json`, `/docs` and `/redoc`. Set
 an individual URL to `None` to remove that route. The HTML pages embed the
 schema even when the JSON route is disabled. Set `docs=False` on the
-mounted root group to disable all three. Paths must be fixed and must
+mounted root group to disable all three, both automatic browser fallbacks
+and the Swagger assets. Paths must be fixed and must
 avoid other registered routes. Direct module decorators alone do not add
 documentation routes. Local `hug dev` also offers Swagger UI for direct
 module API declarations at otherwise unmatched browser URLs. A single

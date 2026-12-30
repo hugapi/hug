@@ -37,7 +37,13 @@ class ApplicationDocs(DevServerTests):
             page.locator(".opblock-summary-control").press("Enter")
             expect(page.get_by_role("button", name="Try it out")).to_be_visible()
             self.assertIn("Swagger UI", page.title())
-        self.assertEqual(requests, [base + "/", base + "/nothing-here"])
+        assets = base + "/_hug/swagger-ui/5.36.0/"
+        self.assertIn(assets + "bundle.js", requests)
+        self.assertIn(assets + "style.css", requests)
+        self.assertEqual(
+            [url for url in requests if not url.startswith(assets)],
+            [base + "/", base + "/nothing-here"],
+        )
         self.assertEqual(errors, [])
 
     def test_swagger_execute(self):

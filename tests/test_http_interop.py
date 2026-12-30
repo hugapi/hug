@@ -394,8 +394,7 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
             """import hug
 from collections.abc import Iterator
 from datetime import datetime
-api=hug.API(__name__)
-api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+hug.add_middleware(hug.middleware.CORSMiddleware(allow_origins="https://app.example"))
 @hug.stream("/times",method="POST")
 def times()->Iterator[datetime]:
     yield datetime(2026,1,1)

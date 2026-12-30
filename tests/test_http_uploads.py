@@ -23,8 +23,8 @@ app = hug.Group()
 def upload(data: hug.UploadFile) -> int:
     return len(data.read())
 
-@app.post("/legacy")
-def legacy(body: hug.input_format.upload) -> int:
+@app.post("/document")
+def document(body) -> int:
     return len(body["data"])
 
 @app.post("/big/{item}", max_body_size=90000)
@@ -62,10 +62,10 @@ def part(data, name="data", filename="a.dat"):
 def cases():
     for size in (3, 52000):
         data = part(b"\xff" * size) + END
-        for path in ("/upload", "/legacy"):
+        for path in ("/upload", "/document"):
             yield path, MULTIPART, data, 200, size
     one = part(b"abc")
-    for path in ("/upload", "/legacy"):
+    for path in ("/upload", "/document"):
         yield path, MULTIPART, one + one + END, 400, None
         yield path, MULTIPART, one, 400, None
         yield path, MULTIPART, one + END + b"x" * 65536, 413, None

@@ -202,6 +202,24 @@ def _download_ranges(op, success):
     }
 
 
+def _error_content():
+    keys = ["source", "field", "code", "message"]
+    item = {
+        "type": "object",
+        "required": keys,
+        "properties": {key: {"type": "string"} for key in keys},
+    }
+    return {
+        _JSON: {
+            "schema": {
+                "type": "object",
+                "required": ["errors"],
+                "properties": {"errors": {"type": "array", "items": item}},
+            }
+        }
+    }
+
+
 def _responses(entry, op, result, annotation):
     responses = op["responses"]
     success = responses.pop("200")
@@ -255,55 +273,11 @@ def _responses(entry, op, result, annotation):
     # Only the stream handler skips the native bounded body extractor.
     if entry.kind == "stream":
         responses.pop("413", None)
-    op["responses"]["400"]["content"] = {
-        _JSON: {
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "errors": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                key: {"type": "string"}
-                                for key in ("field", "code", "message")
-                            },
-                            "required": ["field", "code", "message"],
-                        },
-                    },
-                    "error": {"type": "string"},
-                },
-            }
-        }
-    }
+    responses["400"]["content"] = _error_content()
     if entry.validation_status == 422:
         responses["422"] = {
             "description": "Validation Error",
-            "content": {
-                _JSON: {
-                    "schema": {
-                        "type": "object",
-                        "required": ["detail"],
-                        "properties": {
-                            "detail": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "required": ["loc", "msg", "type"],
-                                    "properties": {
-                                        "loc": {
-                                            "type": "array",
-                                            "items": {"type": ["string", "integer"]},
-                                        },
-                                        "msg": {"type": "string"},
-                                        "type": {"type": "string"},
-                                    },
-                                },
-                            }
-                        },
-                    }
-                }
-            },
+            "content": _error_content(),
         }
     for code, response_type in entry.responses.items():
         if type(code) is not int or not 200 <= code <= 599:
@@ -373,19 +347,6 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         ids.add(identifier)
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
-        if entry.exclude_unset and "required" in result:
-            from ._models import wire_name
-
-            model = entry.response_model
-            required = {
-                wire_name(model, k)
-                for k, v in model.model_fields.items()
-                if v.is_required()
-            }
-            # The recursive component shares this list with its root.
-            result["required"][:] = [
-                name for name in result["required"] if name in required
-            ]
         op = _inputs(entry, plan, result)
         if (
             entry.kind == "patch"
@@ -420,23 +381,12 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         op.update(deepcopy(entry.openapi_extra))
         declared, required, challenges = _security(entry)
         if challenges:
+            if 401 in entry.responses:
+                raise ValueError("Built-in authentication reserves the 401 response.")
             op["responses"]["401"] = {
                 "description": "Missing or invalid credentials",
                 "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
-                "content": {
-                    _JSON: {
-                        "schema": {
-                            "type": "object",
-                            "required": ["errors"],
-                            "properties": {
-                                "errors": {
-                                    "type": "object",
-                                    "additionalProperties": {"type": "string"},
-                                }
-                            },
-                        }
-                    }
-                },
+                "content": _error_content(),
             }
         if declared:
             for name, scheme in declared.items():
@@ -608,7 +558,7 @@ def _navigation(settings, prefix, key):
         raise ValueError(f"Use a static HTML, text or JSON response for {key}.")
     if value == "swagger":
         # A disabled interactive page must not reappear on a fallback.
-        return (value, "") if settings.get("docs_url", True) is not None else None
+        return (value, prefix) if settings.get("docs_url", True) is not None else None
     if value == "openapi":
         if not settings.get("openapi_url"):
             raise ValueError("Enable openapi_url before choosing openapi.")

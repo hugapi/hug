@@ -50,28 +50,37 @@ from a supplied object. Use `"embedded"` for omission of a named property.
   a named JSON property or `inputs={"item": "body"}` for a whole JSON-only
   model or list. With multiple body arguments use named properties.
 * For values that should never appear in URLs, restrict the input.
-  `inputs={"note": "json"}` requires a named JSON property.
+  `inputs={"note": "embedded"}` requires a named JSON property.
   `"form"` selects URL-encoded form input and `"query"` selects the query.
   Headers and cookies always require explicit declarations. Use `"header"`
   (underscores become hyphens), `"cookie"` or an alias such as
   `("header", "X-Store")`. Strict header and cookie models reject
-  unexpected fields except transport metadata Host and Content-Length.
-* Scalar boolean text accepts common spellings including yes, off, 1 and 0.
+  unexpected fields. Strict header models ignore undeclared transport,
+  browser negotiation, cookie and authentication headers such as
+  Content-Type, User-Agent and Authorization. Explicit header inputs
+  still bind normally.
+* Scalar and repeated boolean text accepts yes, off, 1 and 0.
   An alternate trailing slash redirects with 307 when the route exists.
-  Use Pydantic Field constraints such as `pattern` for validated strings.
-* Binding failures normally return 400 and an errors array. With
-  `validation_status=422` they return 422 with a `detail` list containing `loc`, `type`
-  and `msg`. Hug omits rejected values, which may contain private data.
-  Messages can differ. Malformed requests, unsupported media and size
-  violations can still produce 400, 415 and 413. Application errors keep
-  their own contracts.
+* Validation returns an `errors` list. Each entry contains `source`,
+  `field`, `code` and `message`. For example, a bad integer can return
+  `{"errors":[{"source":"query","field":"n","code":"invalid_integer","message":"n must be an integer."}]}`.
+  The default status is 400. Set `validation_status=422` to change the
+  status while keeping the same fields. Missing or invalid credentials
+  return 401 with this same structure and a challenge header. Transport
+  decoding, media and size failures can occur earlier.
+* Included groups inherit validation status and body limits. Explicit
+  settings on a child or route take precedence, even when they match
+  the framework defaults.
 * Set `max_body_size` on the group or override it on a body route. The
   default is 65,536 bytes. Use [uploads](http-uploads.md) for multipart
   fields. Named bytes and lists of bytes
-  also accept file parts. The special `body: bytes` stays raw.
+  also accept file parts. The special `body: bytes` stays raw. For
+  `body: bytes | None = None`, an empty request without Content-Type
+  uses the default. An empty typed request yields `b""`.
 * Use `summary` and `description` for operation documentation. For a
   Pydantic `response_model`, select the fields to publish with
-  `include=["name", "stock"]`. Use `exclude_unset=True` to omit unset fields.
+  `include=["name", "stock"]`. Use `exclude_unset=True` to omit unset fields
+  throughout nested models and lists.
 
 Test without a listening socket. For forms use `client.post(path, data=values)`
 and for multipart use `files={"file": ("example.txt", b"abc", "text/plain")}`.

@@ -154,7 +154,7 @@ lose a business transaction.
 
 Annotate command and HTTP parameters with `uuid.UUID` and
 `decimal.Decimal`. Hug parses text into native values and publishes the
-`uuid` and `decimal` formats. Use [native defaults](hug2.md) in Python.
+`uuid` and `decimal` formats. Use [native defaults](managed.md) in Python.
 Keep decimal values finite and choose an explicit scale for money.
 An optional Pydantic input model can parse these fields. Convert them to
 supported public fields before returning a result. A model serializer alone

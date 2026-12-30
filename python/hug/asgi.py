@@ -9,7 +9,7 @@ from contextvars import copy_context
 from urllib.parse import quote, unquote
 
 from . import _native
-from ._client import TestClient, application
+from ._client import TestClient
 from ._registry import _HTTP, bindings
 from .websockets import _COUNT, _open_session, _session_paths, _too_large
 
@@ -146,6 +146,7 @@ class Application:
         default_version=None,
         negotiation=None,
         concurrency=1,
+        stream_concurrency=None,
         body_timeout=10,
     ):
         if type(body_timeout) not in (int, float) or not 0 < body_timeout < float(
@@ -156,6 +157,11 @@ class Application:
         if type(concurrency) is not int or not 1 <= concurrency <= 8:
             raise ValueError("Choose ASGI concurrency from 1 to 8.")
         self._concurrency = concurrency
+        if stream_concurrency is None:
+            stream_concurrency = max(2, concurrency)
+        if type(stream_concurrency) is not int or not 1 <= stream_concurrency <= 64:
+            raise ValueError("Choose stream_concurrency from 1 to 64.")
+        self._stream_concurrency = stream_concurrency
         self._negotiation = negotiation
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
@@ -172,7 +178,7 @@ class Application:
             raise ValueError("Supply a host name with optional port, without a scheme.")
         self._host = host.lower().encode("ascii")
         self._origin = scheme.encode("ascii") + b"://" + self._host
-        self._app = application(app)
+        self._app = app
         self._protocols = dict(protocols or {})
         for path, protocol in self._protocols.items():
             if not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", path) or not callable(protocol):
@@ -246,7 +252,7 @@ class Application:
             if self._concurrency == 1
             else ThreadPoolExecutor(max_workers=self._concurrency)
         )
-        self._stream_pool = ThreadPoolExecutor(max_workers=2)
+        self._stream_pool = ThreadPoolExecutor(max_workers=self._stream_concurrency)
         self._stream_pending = set()
         self._client = TestClient(
             self._app,
@@ -501,7 +507,7 @@ class Application:
             verb == method.lower() and _route_rank(template, target.partition("?")[0])
             for verb, template in self._streams
         )
-        if streaming and len(self._stream_pending) >= 2:
+        if streaming and len(self._stream_pending) >= self._stream_concurrency:
             return await self._unavailable(scope, send)
         if streaming:
             watcher = asyncio.create_task(disconnected())
@@ -532,9 +538,8 @@ class Application:
             request.cancel()
             future.add_done_callback(_observe)
             raise
-        except ValueError:
-            return await _reply(send, 400)
-        except OSError:
+        except Exception:
+            # A handler may already have committed a write when middleware fails.
             if stopped or not self._ready:
                 return
             if started:

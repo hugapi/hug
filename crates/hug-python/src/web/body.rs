@@ -65,7 +65,7 @@ impl Payload {
     }
 }
 
-type Parsed = (Inputs, Source, Option<Payload>);
+pub(super) type Parsed = (Inputs, Source, Option<Payload>, Option<Bytes>);
 
 pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result<Parsed, Response> {
     let locations = &app.http_inputs;
@@ -81,14 +81,24 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         && (locations.bodyless
             || !matches!(
                 locations.body_fields.get("body").map(String::as_str),
-                Some("raw" | "mapping" | "document")
+                Some("raw" | "document")
             ))
     {
-        return Ok((Inputs::new(), Source::Json, None));
+        return Ok((Inputs::new(), Source::Json, None, None));
     }
     let media = content.split(';').next().unwrap_or_default().trim();
     let mode = locations.body_fields.get("body").map(String::as_str);
     if mode == Some("raw") {
+        if body.is_empty()
+            && !headers.contains_key(header::CONTENT_TYPE)
+            && app
+                .plan
+                .fields
+                .iter()
+                .any(|f| f.name == "body" && !f.required())
+        {
+            return Ok((Inputs::new(), Source::Json, None, None));
+        }
         return Ok(whole(Payload::Raw(body)));
     }
     if media.eq_ignore_ascii_case("multipart/form-data") && !locations.body_fields.is_empty() {
@@ -147,6 +157,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
                 Inputs::from([(name.clone(), serde_json::json!(values))]),
                 Source::Json,
                 None,
+                None,
             ));
         }
         fields::normalize(&app.plan, &mut values, false).map_err(IntoResponse::into_response)?;
@@ -158,7 +169,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
                 values.insert(field.name.clone(), false.into());
             }
         }
-        return Ok((values, Source::Query, None));
+        return Ok((values, Source::Query, None, None));
     }
     let json = media.eq_ignore_ascii_case("application/json")
         || media
@@ -169,15 +180,15 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         return Err(UNSUPPORTED.into_response());
     }
     if mode == Some("document") {
-        hug_core::unique_json(&body).map_err(|_| BAD.into_response())?;
+        hug_core::unique_document(&body).map_err(|_| BAD.into_response())?;
         return Ok(whole(Payload::Document(body)));
     }
     locations.parse_body(&body)
-        .map(|input| (input, Source::Json, None))
+        .map(|input| (input, Source::Json, None, (!app.operands.is_empty()).then_some(body)))
         .map_err(|_| {
             let expected = if locations.body.is_some() { "value" } else { "object" };
             (BAD, axum::Json(
-                serde_json::json!({"error":format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")})
+                serde_json::json!({"errors":[{"source":"body","field":"","code":"invalid_json","message":format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")}]})
             )).into_response()
         })
 }
@@ -187,6 +198,7 @@ fn whole(payload: Payload) -> Parsed {
         Inputs::from([("body".into(), "".into())]),
         Source::Query,
         Some(payload),
+        None,
     )
 }
 
@@ -204,7 +216,7 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
     let mut parts = multer::Multipart::new(Body::from(body).into_data_stream(), boundary);
     let mapping = matches!(
         locations.body_fields.get("body").map(String::as_str),
-        Some("mapping" | "document")
+        Some("document")
     );
     let mut values = Inputs::new();
     let mut files: BTreeMap<String, Vec<File>> = BTreeMap::new();
@@ -270,6 +282,6 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
         Ok(whole(Payload::Mapping(binary, values)))
     } else {
         fields::normalize(&app.plan, &mut values, false)?;
-        Ok((values, Source::Query, Some(Payload::Files(files))))
+        Ok((values, Source::Query, Some(Payload::Files(files)), None))
     }
 }

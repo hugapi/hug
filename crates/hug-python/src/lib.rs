@@ -760,7 +760,13 @@ fn invoke_json(py: Python<'_>, handler: Handler, body: String) -> PyResult<Strin
     let Ok(inputs) = api::parse(body.as_bytes()) else {
         return Ok(json!({"status":"invalid","errors":[]}).to_string());
     };
-    let reply = match app.bind_http(inputs, hug_core::Source::Json, Inputs::new()) {
+    let reply = match app.bind_http(
+        inputs,
+        hug_core::Source::Json,
+        Inputs::new(),
+        Some(body.as_bytes()),
+        None,
+    ) {
         Err(errors) => json!({"status":"invalid","errors":errors}),
         Ok(values) => match app.call(py, values, None)? {
             Outcome::Success(value) => json!({"status":"ok","value":value}),

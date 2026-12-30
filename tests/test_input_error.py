@@ -141,7 +141,12 @@ class InputErrorTests(unittest.TestCase):
                     json.loads(body),
                     {
                         "errors": [
-                            {"field": "text", "code": "input_error", "message": message}
+                            {
+                                "source": "body",
+                                "field": "text",
+                                "code": "input_error",
+                                "message": message,
+                            }
                         ]
                     },
                 )
@@ -285,6 +290,7 @@ class InputErrorTests(unittest.TestCase):
                 {
                     "errors": [
                         {
+                            "source": "body",
                             "field": "text",
                             "code": "input_error",
                             "message": "Use a smaller file.",

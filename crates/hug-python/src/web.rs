@@ -266,7 +266,9 @@ async fn unknown_route(
         .and_then(|nav| nav.response(&request, &origin));
     drain_rejected(request).await;
     let mut response = page.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
-    response.extensions_mut().insert(Unmatched);
+    if response.status() == StatusCode::NOT_FOUND {
+        response.extensions_mut().insert(Unmatched);
+    }
     response
 }
 
@@ -325,7 +327,9 @@ async fn protect(
         && !response.headers().contains_key(header::CONTENT_TYPE)
         && axum::body::HttpBody::is_end_stream(response.body())
     {
-        *response.body_mut() = axum::body::Body::from(r#"{"error":"Invalid request arguments."}"#);
+        *response.body_mut() = axum::body::Body::from(
+            r#"{"errors":[{"source":"request","field":"","code":"invalid_request","message":"Invalid request arguments."}]}"#,
+        );
         response.headers_mut().remove(header::CONTENT_LENGTH);
         response.headers_mut().insert(
             header::CONTENT_TYPE,
@@ -354,7 +358,18 @@ const SESSION_LIMIT: usize = 512;
 fn wants_html(headers: &HeaderMap) -> bool {
     header_value(headers, "accept")
         .and_then(|value| value.split(',').next())
-        .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+        .is_some_and(|media| {
+            let mut parts = media.split(';');
+            parts
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
+                && parts
+                    .filter_map(|p| p.trim().split_once('='))
+                    .all(|(k, v)| {
+                        !k.trim().eq_ignore_ascii_case("q")
+                            || v.trim().parse::<f32>().is_ok_and(|q| q > 0. && q <= 1.)
+                    })
+        })
 }
 
 fn session_failure(headers: &HeaderMap, status: StatusCode) -> Result<Response, StatusCode> {
@@ -914,29 +929,23 @@ pub fn listen(
         })
 }
 
-async fn operation(
-    context: Option<axum::Extension<Context>>,
-    method: axum::http::Method,
-    State(site): State<Shared>,
-    uri: axum::http::Uri,
-    headers: HeaderMap,
-    axum::extract::RawQuery(raw): axum::extract::RawQuery,
-    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
-) -> Result<Response, StatusCode> {
-    let body = body.map_err(|error| error.status())?;
-    let (input, source, payload) = match body::parse(&site.app, &headers, body).await {
-        Ok(parsed) => parsed,
-        Err(response) => return Ok(response),
+fn collect_http(
+    site: &Site,
+    headers: &HeaderMap,
+    query: &mut Inputs,
+    body: Option<&Inputs>,
+    captures: &mut Inputs,
+) -> Result<(), hug_core::FieldError> {
+    site.app
+        .http_inputs
+        .collect(headers, query, body, captures)?;
+    let Some(input) = body else {
+        return fields::normalize(&site.app.plan, query, false).map_err(|_| hug_core::FieldError {
+            field: String::new(),
+            code: "duplicate_source",
+            message: "Supply scalar query parameters once.".into(),
+        });
     };
-    let mut captures = paths::values(&site.path, uri.path())?;
-    let mut query = fields::decode(raw.as_deref().unwrap_or_default())?;
-    if let Err(issue) =
-        site.app
-            .http_inputs
-            .collect(&headers, &mut query, Some(&input), &mut captures)
-    {
-        return Ok(site.input_errors(vec![issue]));
-    }
     if let Some(key) = query.keys().next() {
         let code = if input.contains_key(key) || captures.contains_key(key) {
             "duplicate_source"
@@ -948,7 +957,7 @@ async fn operation(
         } else {
             "Use a declared request parameter."
         };
-        return Ok(site.input_errors(vec![hug_core::FieldError {
+        return Err(hug_core::FieldError {
             field: if key.starts_with('_') {
                 String::new()
             } else {
@@ -956,17 +965,44 @@ async fn operation(
             },
             code,
             message: message.into(),
-        }]));
+        });
     }
+    Ok(())
+}
+
+async fn operation(
+    context: Option<axum::Extension<Context>>,
+    method: axum::http::Method,
+    State(site): State<Shared>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
+    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> Result<Response, StatusCode> {
+    let body = body.map_err(|error| error.status())?;
+    let parsed = match body::parse(&site.app, &headers, body).await {
+        Ok(parsed) => parsed,
+        Err(response) => return Ok(response),
+    };
+    let mut captures = paths::values(&site.path, uri.path())?;
+    let mut query = fields::decode(raw.as_deref().unwrap_or_default())?;
     let auth = credential(&site, &headers, uri.path(), context)?;
+    if let Err(issue) = collect_http(&site, &headers, &mut query, Some(&parsed.0), &mut captures) {
+        return rejected_input(
+            &site,
+            profile::method_key(method.as_str()),
+            auth,
+            vec![issue],
+            &query.into_keys().collect::<Vec<_>>(),
+        )
+        .await;
+    }
     json_response(
         profile::method_key(method.as_str()),
         site,
-        input,
-        source,
+        parsed,
         auth,
         captures,
-        payload,
     )
     .await
 }
@@ -985,23 +1021,23 @@ async fn query(
     }
     let mut input = fields::decode(raw.as_deref().unwrap_or_default())?;
     let mut captures = paths::values(&site.path, uri.path())?;
-    if let Err(issue) = site
-        .app
-        .http_inputs
-        .collect(&headers, &mut input, None, &mut captures)
-    {
-        return Ok(site.input_errors(vec![issue]));
-    }
-    fields::normalize(&site.app.plan, &mut input, false)?;
     let auth = credential(&site, &headers, uri.path(), context)?;
+    if let Err(issue) = collect_http(&site, &headers, &mut input, None, &mut captures) {
+        return rejected_input(
+            &site,
+            profile::method_key(method.as_str()),
+            auth,
+            vec![issue],
+            &[],
+        )
+        .await;
+    }
     let mut result = json_response(
         profile::method_key(method.as_str()),
         site,
-        input,
-        Source::Query,
+        (input, Source::Query, None, None),
         auth,
         captures,
-        None,
     )
     .await?;
     response::file_range(&method, &headers, &mut result);
@@ -1048,15 +1084,19 @@ fn callback_failure(status: StatusCode) -> Result<Response, StatusCode> {
 async fn json_response(
     method: &'static str,
     site: Shared,
-    input: Inputs,
-    source: Source,
+    (input, source, payload, raw): body::Parsed,
     auth: Caller,
     captures: Inputs,
-    payload: Option<Payload>,
 ) -> Result<Response, StatusCode> {
     let gathered_query = site.gathered_query(&captures);
     match site.measure(method, "binding", || {
-        site.app.bind_http(input, source, captures)
+        site.app.bind_http(
+            input,
+            source,
+            captures,
+            raw.as_deref(),
+            site.app.http_inputs.body.as_deref(),
+        )
     }) {
         Ok(args) => {
             let (result, schedule) =
@@ -1079,7 +1119,7 @@ async fn json_response(
                     }
                     Ok(crate::Outcome::Success(value)) => value,
                     Ok(crate::Outcome::Rejected(errors)) => {
-                        return Ok(site.binding_errors(errors, &gathered_query))
+                        return Ok(site.binding_errors(method, errors, &gathered_query))
                     }
                     Err(status) => return callback_failure(status),
                 };
@@ -1134,7 +1174,7 @@ async fn rejected_input(
     } else {
         errors
     };
-    Ok(site.binding_errors(errors, gathered_query))
+    Ok(site.binding_errors(method, errors, gathered_query))
 }
 
 fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Shared>)> {
@@ -1290,6 +1330,37 @@ fn build_router(
                 "/openapi.json",
                 get(move || async move { schema })
                     .layer(middleware::from_fn_with_state(site, protect)),
+            );
+        }
+    }
+    if let Some(nav) = &navigation {
+        for (path, media, content) in nav.assets() {
+            if allowed.contains_key(path)
+                || asset_prefixes
+                    .iter()
+                    .any(|prefix| path.starts_with(&format!("{prefix}/")))
+            {
+                return Err(io::Error::other(format!(
+                    "Swagger asset conflicts with {path}"
+                )));
+            }
+            let authority = origin.clone();
+            router = router.route(
+                path,
+                get(move |headers: HeaderMap| async move {
+                    if !authority.accepts(&headers) {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    (
+                        [
+                            (header::CONTENT_TYPE, media),
+                            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                        ],
+                        content,
+                    )
+                        .into_response()
+                }),
             );
         }
     }

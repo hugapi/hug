@@ -341,7 +341,7 @@ hug.mount(app)
         for headers in (["*"], ["x\rheader"], ["X,Other"]):
             with self.assertRaises(ValueError):
                 hug.middleware.CORSMiddleware(
-                    None, allow_origins=["http://test"], allow_headers=headers
+                    allow_origins=["http://test"], allow_headers=headers
                 )
         with self.assertRaises(ValueError):
             Application(hug.Group(), host="testserver", scheme="ftp")
