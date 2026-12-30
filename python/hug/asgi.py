@@ -199,6 +199,7 @@ class Application:
         self._ready = False
         self._pending = set()
         self._active = 0
+        self._active_streams = 0
 
     async def _lifespan(self, receive, send):
         if (await receive())["type"] != "lifespan.startup" or self._pool is not None:
@@ -302,7 +303,7 @@ class Application:
                         if not task.cancelling():
                             task.cancel()
                     await drain(set(self._socket_tasks))
-                    await drain(set(self._pending))
+                    await drain(self._pending | self._stream_pending)
                     close = loop.run_in_executor(self._pool, self._client.close)
                     await drain({close})
                 try:
@@ -328,6 +329,10 @@ class Application:
             size += len(name) + len(value)
             if index >= 100 or size > 16384:
                 raise ValueError("Too many headers.")
+            if not re.fullmatch(
+                rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name
+            ) or not re.fullmatch(rb"[\t -~]*", value):
+                raise ValueError("Malformed HTTP header.")
             name = name.lower()
             if name == b"host":
                 hosts.append(value.lower())
@@ -380,10 +385,22 @@ class Application:
             headers = self._headers(scope, target)
             if target is None or len(target) > 8192:
                 status = 414
-            elif not self._ready or self._active >= 16:
+            elif not self._ready:
                 status = 503
             else:
-                status = None
+                from ._compat import _route_rank
+
+                streaming = not socket and any(
+                    verb == scope["method"].lower()
+                    and _route_rank(template, target.partition("?")[0])
+                    for verb, template in self._streams
+                )
+                full = (
+                    self._active_streams >= self._stream_concurrency
+                    if streaming
+                    else self._active >= 16
+                )
+                status = 503 if full else None
         except ValueError:
             status = 400
         except PermissionError:
@@ -394,7 +411,10 @@ class Application:
             if status == 503:
                 return await self._unavailable(scope, send)
             return await _reply(send, status)
-        self._active += 1
+        if streaming:
+            self._active_streams += 1
+        else:
+            self._active += 1
         try:
             if socket:
                 task = asyncio.create_task(
@@ -408,9 +428,12 @@ class Application:
             elif protocol := self._protocols.get(target.partition("?")[0]):
                 await protocol(scope, receive, send)
             else:
-                await self._http(scope, receive, send, target, headers)
+                await self._http(scope, receive, send, target, headers, streaming)
         finally:
-            self._active -= 1
+            if streaming:
+                self._active_streams -= 1
+            else:
+                self._active -= 1
 
     def _cors_headers(self, scope):
         from types import SimpleNamespace
@@ -440,7 +463,7 @@ class Application:
             telemetry.unavailable(scope.get("method"), self._ready)
         await self._early(scope, send, 503)
 
-    async def _http(self, scope, receive, send, target, headers):
+    async def _http(self, scope, receive, send, target, headers, streaming):
         try:
             limit = self._client._body_limit(scope["method"], target, headers)
         except ValueError:
@@ -456,7 +479,7 @@ class Application:
             if exc.status is None:
                 return
             return await self._early(scope, send, exc.status)
-        if not self._ready or len(self._pending) >= 8:
+        if not self._ready:
             return await self._unavailable(scope, send)
         method = scope["method"]
         if not re.fullmatch("[A-Z]+", method):
@@ -501,13 +524,8 @@ class Application:
             # Wait for downstream backpressure before polling the native stream.
             asyncio.run_coroutine_threadsafe(deliver(item), loop).result()
 
-        from ._compat import _route_rank
-
-        streaming = any(
-            verb == method.lower() and _route_rank(template, target.partition("?")[0])
-            for verb, template in self._streams
-        )
-        if streaming and len(self._stream_pending) >= self._stream_concurrency:
+        pending = self._stream_pending if streaming else self._pending
+        if len(pending) >= (self._stream_concurrency if streaming else 8):
             return await self._unavailable(scope, send)
         if streaming:
             watcher = asyncio.create_task(disconnected())
@@ -525,11 +543,8 @@ class Application:
             _emit=emit if streaming else None,
         )
         future = asyncio.wrap_future(request)
-        if streaming:
-            self._stream_pending.add(future)
-            future.add_done_callback(self._stream_pending.discard)
-        self._pending.add(future)
-        future.add_done_callback(self._pending.discard)
+        pending.add(future)
+        future.add_done_callback(pending.discard)
         try:
             response = await asyncio.shield(future)
         except asyncio.CancelledError:
@@ -538,12 +553,23 @@ class Application:
             request.cancel()
             future.add_done_callback(_observe)
             raise
-        except Exception:
-            # A handler may already have committed a write when middleware fails.
+        except Exception as exc:
+            # Middleware can fail after a committed write. Never log its message,
+            # request path, source lines or locals, which may contain private data.
             if stopped or not self._ready:
                 return
             if started:
                 raise
+            tb = exc.__traceback__
+            while tb and tb.tb_next:
+                tb = tb.tb_next
+            location = (
+                f" in {tb.tb_frame.f_code.co_name} at line {tb.tb_lineno}" if tb else ""
+            )
+            print(
+                f"Hug: {method} dispatch failed{location}. Check effects before retrying.",
+                file=sys.stderr,
+            )
             return await _reply(send, 500)
         finally:
             if watcher:

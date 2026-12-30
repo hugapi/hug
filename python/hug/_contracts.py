@@ -549,23 +549,27 @@ class Operation:
             # An omitted PATCH key is never a wire value, even for a
             # nullable field. A change to a JSON default is contract drift.
             unset = self.method == "patch" and p.default is UNSET
+            query = self.method in ("get", "delete") or key in self.query_fields
+            optional_query = (
+                query and p.default is None and _nullable(p.annotation) is not None
+            )
             default = (
                 P.empty
-                if p.default is P.empty or unset
+                if p.default is P.empty or unset or optional_query
                 else _wire(p.annotation, p.default, key)
             )
             try:
                 matches = _matches(
-                    p.annotation,
+                    _nullable(p.annotation) if optional_query else p.annotation,
                     spec,
-                    query=self.method in ("get", "delete") or key in self.query_fields,
+                    query=query,
                 )
             except (TypeError, ValueError, AttributeError, KeyError):
                 raise ValueError(f"{self.name}: incompatible field {key}") from None
             if (
                 not matches
                 or (key in required) != (p.default is P.empty)
-                or unset
+                or (unset or optional_query)
                 and "default" in spec
                 or default is not P.empty
                 and (

@@ -56,9 +56,10 @@ from a supplied object. Use `"embedded"` for omission of a named property.
   (underscores become hyphens), `"cookie"` or an alias such as
   `("header", "X-Store")`. Strict header and cookie models reject
   unexpected fields. Strict header models ignore undeclared transport,
-  browser negotiation, cookie and authentication headers such as
-  Content-Type, User-Agent and Authorization. Explicit header inputs
-  still bind normally.
+  browser negotiation, forwarding, tracing, cookie and authentication
+  headers such as Content-Type, User-Agent, X-Forwarded-For, Traceparent
+  and Authorization. Explicit header inputs still bind normally. Only
+  trust forwarding headers from a proxy you control.
 * Scalar and repeated boolean text accepts yes, off, 1 and 0.
   An alternate trailing slash redirects with 307 when the route exists.
 * Validation returns an `errors` list. Each entry contains `source`,

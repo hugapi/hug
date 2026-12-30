@@ -229,7 +229,7 @@ class Service:
             p["name"] for p in op.get("parameters", ()) if p["in"] == "query"
         }
 
-        def input_type(spec):
+        def input_type(spec, query):
             if type(spec) is not dict or (
                 spec.get("type") == "array" and type(spec.get("items")) is not dict
             ):
@@ -272,7 +272,7 @@ class Service:
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
-                    annotation=input_type(spec),
+                    annotation=input_type(spec, query or key in query_fields),
                     default=inspect.Parameter.empty
                     if key in schema["required"]
                     else spec.get("default", UNSET if method == "patch" else None),

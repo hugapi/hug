@@ -101,7 +101,8 @@ message and connection limits. This adapter does not terminate TLS or
 establish a public deployment policy. Middleware can see private headers and
 rewrite requests, so use only trusted middleware.
 
-* Up to 16 active exchanges and eight outstanding native calls. Excess HTTP
+* Up to 16 active non-streaming exchanges and eight outstanding ordinary
+  HTTP calls. Streams have a separate limit from the start of upload. Excess HTTP
   work gets 503. A cancelled queued call is cancelled where possible. A
   running native call can still finish and commit. Never retry writes blindly.
 * ASCII headers up to 100 fields and 16 KiB combined, target up to 8 KiB.

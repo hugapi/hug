@@ -12,8 +12,12 @@ pub(super) struct Capacity {
 
 impl Capacity {
     pub(super) fn worker() -> Self {
+        Self::with_limit(16)
+    }
+
+    pub(super) fn with_limit(limit: usize) -> Self {
         Self {
-            running: Arc::new(Semaphore::new(16)),
+            running: Arc::new(Semaphore::new(limit)),
             waiting: Semaphore::new(8),
         }
     }

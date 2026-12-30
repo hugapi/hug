@@ -323,6 +323,13 @@ def scan(path, *, tree=None, imported=None):
             continue
         opts = {k.arg: literal(k.value) for k in call.keywords}
         args = list(call.args)
+        if kind == "stream":
+            method = opts.get("method", "GET")
+            if not isinstance(method, str) or method.upper() not in ("GET", "POST"):
+                incomplete = True
+                continue
+            if method.upper() == "POST":
+                kind = "stream_post"
         if kind == "route":
             kind = str(literal(args.pop(0)) if args else opts.get("method")).lower()
             if kind not in _HTTP:

@@ -13,7 +13,7 @@ pub(crate) struct Locations {
     pub(super) body_fields: BTreeMap<String, String>,
     pub(super) redirect_prefix: Option<String>,
     validation_detail: bool,
-    external_host: Option<String>,
+    pub(super) external_host: Option<String>,
     flexible: BTreeSet<String>,
     json_fields: BTreeSet<String>,
     strict_sources: BTreeSet<String>,
@@ -293,7 +293,31 @@ impl Locations {
                         | "pragma"
                         | "priority"
                         | "upgrade-insecure-requests"
-                ) && !key.as_str().starts_with("sec-fetch-")
+                        | "x-api-version"
+                        | "forwarded"
+                        | "via"
+                        | "x-real-ip"
+                        | "traceparent"
+                        | "tracestate"
+                        | "baggage"
+                        | "x-request-id"
+                        | "x-correlation-id"
+                        | "te"
+                        | "trailer"
+                        | "keep-alive"
+                        | "upgrade"
+                        | "proxy-authorization"
+                        | "proxy-connection"
+                        | "range"
+                        | "if-range"
+                        | "if-match"
+                        | "if-none-match"
+                        | "if-modified-since"
+                        | "if-unmodified-since"
+                        | "dnt"
+                        | "expect"
+                ) && !key.as_str().starts_with("x-forwarded-")
+                    && !key.as_str().starts_with("sec-fetch-")
                     && !key.as_str().starts_with("sec-ch-")
                     && !self
                         .fields
@@ -422,6 +446,7 @@ impl Locations {
                         || captures.contains_key(name)
                         || (value.is_array() && !repeated)
                     {
+                        query.insert(name.clone(), value);
                         return Err(FieldError {
                             field: name.clone(),
                             code: "duplicate_source",

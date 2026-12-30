@@ -749,7 +749,7 @@ def post(
 
 
 def put(
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -758,7 +758,7 @@ def put(
 
 
 def patch(
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -767,7 +767,7 @@ def patch(
 
 
 def delete(
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -776,7 +776,7 @@ def delete(
 
 
 def head(
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:
@@ -785,7 +785,7 @@ def head(
 
 
 def options(
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:

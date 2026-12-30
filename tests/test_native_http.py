@@ -1,8 +1,13 @@
 """HTTP contracts shared across composed groups, transports and service clients."""
 
+import asyncio
+import io
 import sys
+import tempfile
 import unittest
 from collections.abc import Iterator
+from contextlib import redirect_stderr
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -10,6 +15,7 @@ import hug
 from hug import use
 from hug.asgi import Application
 from test_asgi import http
+from test_runtime import server
 
 
 class NativeHTTP(unittest.IsolatedAsyncioTestCase):
@@ -47,7 +53,14 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
         def discard(sku: int) -> None:
             pass
 
+        @app.post("/mixed", inputs={"tags": "query", "q": "query"})
+        def mixed(n: int, tags: list[str], q: int | None = None) -> int:
+            return n + len(tags) + (q or 0)
+
         service = use.Local(app)
+        self.assertEqual(service.mixed(2, ["a", "b"]), 4)
+        op = service.operation(app.openapi(), "post_mixed")
+        self.assertEqual(op(n=2, tags=["a", "b"], q=4).data, 8)
         self.assertEqual(service.plain(4), 4)
         self.assertEqual(service.create(1), 1)
         self.assertEqual(service.remove(5), 5)
@@ -97,6 +110,10 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
         def document(body):
             return body
 
+        @app.post("/one")
+        def one(n: int) -> int:
+            return n
+
         @app.post("/bytes")
         def raw(body: bytes | None = None) -> int:
             return -1 if body is None else len(body)
@@ -118,6 +135,8 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
                     ).status_code,
                     400,
                 )
+            duplicate = c.post("/one?n=1", json={"n": 1})
+            self.assertEqual(duplicate.data["errors"][0]["source"], "query")
             self.assertEqual(c.post("/bytes").data, -1)
             self.assertEqual(
                 c.post(
@@ -186,6 +205,69 @@ def missing():return {"missing":True}
                 c.get("/", headers={"Accept": "text/html;q=0"}).status_code, 404
             )
 
+    def test_mounted_post_stream(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "demo.py").write_text("""import hug
+from collections.abc import Iterator
+child=hug.Group()
+@child.stream("/events",method="POST")
+def events(n:int)->Iterator[int]: yield n
+app=hug.Group()
+app.include(child)
+hug.mount(app)
+""")
+            with server(root, "demo.py", api=True, api_options=["--explicit"]) as host:
+                response = use.HTTP("http://" + host).post("events", n=4)
+                self.assertEqual(response.data, b"4\n")
+
+    async def test_independent_stream_capacity(self):
+        group = hug.Group()
+
+        @group.stream("/feed")
+        def feed() -> Iterator[int]:
+            yield 1
+
+        @group.get("/ok")
+        def ok() -> int:
+            return 1
+
+        started = asyncio.Queue()
+        release = asyncio.Event()
+        app = Application(group, host="testserver", stream_concurrency=17)
+
+        async def one():
+            incoming = asyncio.Queue()
+            incoming.put_nowait({"type": "http.request"})
+
+            async def send(message):
+                if message["type"] == "http.response.start":
+                    started.put_nowait(message["status"])
+                    await release.wait()
+
+            await app(
+                {
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/feed",
+                    "headers": [(b"host", b"testserver")],
+                },
+                incoming.get,
+                send,
+            )
+
+        async with app.lifespan():
+            tasks = [asyncio.create_task(one()) for _ in range(17)]
+            try:
+                statuses = await asyncio.wait_for(
+                    asyncio.gather(*(started.get() for _ in tasks)), 10
+                )
+                self.assertEqual(statuses, [200] * 17)
+                self.assertEqual((await http(app, path="/ok"))[0]["status"], 200)
+                self.assertEqual((await http(app, path="/feed"))[0]["status"], 503)
+            finally:
+                release.set()
+                await asyncio.gather(*tasks)
+
     async def test_completed_write(self):
         module = self.module("""import hug
 writes=[]
@@ -198,7 +280,18 @@ def write()->int:
 """)
         app = Application(module, host="testserver", stream_concurrency=4)
         async with app.lifespan():
-            result = await http(app, path="/items", method="POST")
+            for bad in ((b"bad name", b"x"), (b"x-a", b"\x01")):
+                rejected = await http(
+                    app,
+                    path="/items",
+                    method="POST",
+                    headers=((b"host", b"testserver"), bad),
+                )
+                self.assertEqual(rejected[0]["status"], 400)
+            with redirect_stderr(io.StringIO()) as log:
+                result = await http(app, path="/items", method="POST")
+            self.assertIn("dispatch failed", log.getvalue())
+            self.assertNotIn("internal", log.getvalue())
         self.assertEqual(module.writes, [1])
         self.assertEqual(result[0]["status"], 500)
 
@@ -256,6 +349,10 @@ def size(n:int)->int:return n
                 "X-Role": "admin",
                 "Authorization": "Bearer ok",
                 "User-Agent": "example",
+                "X-Forwarded-For": "192.0.2.1",
+                "Via": "1.1 proxy",
+                "traceparent": "trace",
+                "If-None-Match": "*",
                 "Accept": "application/json",
             }
             value = 2**70 + 1
