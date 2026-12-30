@@ -30,9 +30,15 @@ class ResultTests(unittest.TestCase):
 
         hidden = quantity("2 meter")
         hidden._magnitude = Hidden()
+        exact = pint.Quantity(2, "meter")
+        exact._magnitude = Hidden()
         for value in (
             Private(2, "meter"),
             hidden,
+            exact,
+            pint.Quantity(2, "meter/second"),
+            pint.Quantity(list(range(5000)), "meter"),
+            pint.Quantity("2 dimensionless"),
             quantity("2 meter/second"),
             quantity([1, 2], "meter"),
         ):

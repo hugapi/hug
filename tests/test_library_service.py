@@ -157,9 +157,13 @@ class LibraryService(unittest.TestCase):
         flags = ["--expose-library", "--trust-library"]
         self.assertIn("--trust-library", self.cli("serve", target, "--expose-library"))
         with server(self.root, target, api=True, api_options=flags) as host:
-            code, body = api_request(host, "/Quantity", '{"value":"2 meter/second"}')
-            self.assertEqual(code, 500)
-            self.assert_incomplete(json.loads(body))
+            for payload in (
+                {"value": "2 meter/second"},
+                {"value": "2", "units": "meter/second"},
+            ):
+                code, body = api_request(host, "/Quantity", json.dumps(payload))
+                self.assertEqual(code, 500)
+                self.assert_incomplete(json.loads(body))
             self.assertEqual(
                 api_request(host, "/Quantity", '{"value":"2 meter"}'),
                 (200, b'"2 meter"'),
