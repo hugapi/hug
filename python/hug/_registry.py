@@ -832,7 +832,6 @@ def _register(
                 or formatter is not None
                 or command_version
                 or aliases
-                or name is not None
             )
             if remember:
                 try:

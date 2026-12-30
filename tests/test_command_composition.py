@@ -570,3 +570,18 @@ def external(dry_run: bool=False):
                 vars(module),
             )
         self.assertEqual(bindings(module), ())
+
+    def test_name_alone_does_not_require_policy_tracking(self):
+        class Job:
+            __slots__ = ()
+
+            def __call__(self) -> int:
+                return 3
+
+        module = ModuleType("_named_job")
+        module.job = Job()
+        exec("import hug\nhug.cli('show')(job)", vars(module))  # noqa: S102
+        group = hug.Group()
+        group.cli("other")(module.job)
+        self.assertEqual(hug.CliRunner(module).invoke(["show"]).stdout, "3\n")
+        self.assertEqual(hug.CliRunner(group).invoke(["other"]).stdout, "3\n")

@@ -40,7 +40,10 @@ screens matched the previous experiment.
 **Explicit command composition.** The [command guide](docs/first-class.md#declare-commands-beside-their-functions)
 shows how to select independent `@hug.cli` functions with `app.include`.
 The [composition tests](tests/test_command_composition.py) cover direct
-calls, result policies, atomic inclusion and provider denial. The
+calls, result policies, atomic inclusion and provider denial. A command
+name alone works on slotted callable instances. For module-level CLI
+policies on instances without weak reference support, register a Python
+wrapper function or use a group directly. The
 [source tests](crates/hug-source/tests/commands.rs) exercise import-free
 `hug inspect FILE.py --commands --json` and disk-based group checks.
 Discovery follows explicit local imports and literal annotations for one
