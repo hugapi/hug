@@ -287,6 +287,10 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
     // validators consume the encoded value after the shared plan binds it.
     let mut operands = api::Operands::new();
     for (name, ty, choices, ..) in &mut fields {
+        // Registered HTTP datetimes use the offset-aware Python converter.
+        if ty == "http_datetime" {
+            *ty = "str".into();
+        }
         let types: &[&str] = match ty.as_str() {
             "library_array" | "models" => &["array"],
             "library_sequence" => &["array", "string"],

@@ -136,8 +136,8 @@ def _preflight(app, request, operation, content):
         if rank > best:
             best = rank
             methods.clear()
-        if entry.kind in _HTTP:
-            methods.add(entry.kind.upper())
+        if entry.http_kind in _HTTP:
+            methods.add(entry.http_kind.upper())
             if entry.auto_head and entry.kind == "get":
                 methods.add("HEAD")
     if operation not in methods:

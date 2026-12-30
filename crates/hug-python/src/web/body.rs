@@ -109,9 +109,13 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
                 .as_ref()
                 .ok_or_else(|| BAD.into_response())?["properties"];
             for (field, value) in &mut values {
-                if props[field]["type"] == "array" && value.is_string() {
+                let repeated = props[field]["type"] == "array"
+                    || props[field]["anyOf"]
+                        .as_array()
+                        .is_some_and(|cases| cases.iter().any(|case| case["type"] == "array"));
+                if repeated && value.is_string() {
                     *value = serde_json::Value::Array(vec![value.take()]);
-                } else if value.is_array() && props[field]["type"] != "array" {
+                } else if value.is_array() && !repeated {
                     return Err(BAD.into_response());
                 }
             }

@@ -52,6 +52,7 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
         schema, _ = plan(annotation, output=True)
         return ("list[record]" if annotation.many else "record"), None, schema
     recursive = {}
+    names = {}
     types = {}
     # Runtime diff has no vocabulary for positions or arbitrary mapping keys.
     # Only the public schema needs to descend into these containers.
@@ -172,7 +173,15 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
             and is_model(hint)
         ):
             recursive.setdefault(hint, None)
-            return "record", {"$ref": f"#/components/schemas/{hint.__name__}Output"}
+            if hint not in names:
+                stem = re.sub(r"[^a-zA-Z0-9._-]", "_", hint.__name__) + "Output"
+                name = stem
+                suffix = 2
+                while name in names.values():
+                    name = f"{stem}_{suffix}"
+                    suffix += 1
+                names[hint] = name
+            return "record", {"$ref": f"#/components/schemas/{names[hint]}"}
         if origin is Page and len(args) == 1:
             # The wire representation always includes both keys, even on the last page.
             fields = (("items", list[args[0]]), ("next_cursor", str | None))
@@ -208,9 +217,7 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
     if recursive:
         schema = {
             **schema,
-            "x-hug-definitions": {
-                key.__name__ + "Output": v for key, v in recursive.items()
-            },
+            "x-hug-definitions": {names[key]: v for key, v in recursive.items()},
         }
     return kind, types if kind else None, schema
 
@@ -377,7 +384,7 @@ def _describe(fn, entry, handler, sensitive):
         binding["output_types"] = types
     if entry.timeout_ms is not None:
         binding["timeout_ms"] = entry.timeout_ms
-    if entry.kind in ("post", "put", "patch"):
+    if entry.http_kind in ("post", "put", "patch"):
         binding["max_body_size"] = entry.max_body_size
     return binding
 

@@ -50,7 +50,9 @@ def _projection(annotation, binding):
     if get_origin(item) is ServerSentEvent:
         if binding.stream_format != "sse":
             raise TypeError("Use format='sse' for ServerSentEvent[T].")
-        project = compile_result(get_args(item)[0], include=binding.include)
+        project = compile_result(
+            get_args(item)[0], include=binding.include, local_datetime=True
+        )
 
         def event(value):
             if type(value) is not ServerSentEvent:
@@ -71,7 +73,7 @@ def _projection(annotation, binding):
         raise TypeError("Declare the data type with ServerSentEvent[T].")
     if item is bytes:
         raise TypeError("Use format='binary' to stream bytes.")
-    return compile_result(item, include=binding.include)
+    return compile_result(item, include=binding.include, local_datetime=True)
 
 
 def streaming(function, annotation, binding, call, bridge, scoped, telemetry=None):

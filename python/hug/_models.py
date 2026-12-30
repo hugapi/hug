@@ -92,7 +92,11 @@ def flat_form(schema):
 
     fields = json.loads(schema).get("properties", {})
     return bool(fields) and all(
-        scalar(node) or (node.get("type") == "array" and scalar(node.get("items", {})))
+        all(
+            scalar(case)
+            or (case.get("type") == "array" and scalar(case.get("items", {})))
+            for case in node.get("anyOf", [node])
+        )
         for node in fields.values()
     )
 
@@ -348,7 +352,28 @@ def request_model(annotation, name, kind, *, codec_context=None):
         except ValidationError as error:
             raise _correction(name, schema, error, query) from None
 
-    validate.__hug_model__ = True
+    # A second model may run application code. Preserve short-circuiting
+    # if validation, defaults or construction can invoke a Python callback.
+    def independent(node):
+        if isinstance(node, list):
+            return all(independent(item) for item in node)
+        if not isinstance(node, dict):
+            return True
+        if (
+            node.get("custom_init")
+            or node.get("post_init")
+            or "default_factory" in node
+            or "function" in node
+        ):
+            return False
+        return all(
+            independent(child)
+            for key, child in node.items()
+            if key not in ("metadata", "serialization", "default")
+        )
+
+    if independent(adapter.core_schema):
+        validate.__hug_model__ = True
     return json.dumps(schema, allow_nan=False), validate
 
 

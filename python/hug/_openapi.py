@@ -363,19 +363,37 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         "paths": paths,
     }
 
-    def definitions(schema):
+    def definitions(schema, refs=None):
         if not isinstance(schema, dict):
             return
-        for name, value in schema.pop("x-hug-definitions", {}).items():
-            if components.setdefault(name, value) != value:
-                raise ValueError(f"Conflicting schema {name}")
+        local = schema.pop("x-hug-definitions", {})
+        if local:
+            # A component name only identifies a model within this schema.
+            # Move the whole graph together so mutual references stay local.
+            suffix = ""
+            number = 2
+            while any(
+                name + suffix in components and components[name + suffix] != value
+                for name, value in local.items()
+            ):
+                suffix = f"_{number}"
+                number += 1
+            refs = {
+                f"#/components/schemas/{name}": f"#/components/schemas/{name}{suffix}"
+                for name in local
+            }
+            for name, value in local.items():
+                definitions(value, refs)
+                components.setdefault(name + suffix, value)
+        if refs and schema.get("$ref") in refs:
+            schema["$ref"] = refs[schema["$ref"]]
         for child in schema.get("properties", {}).values():
-            definitions(child)
+            definitions(child, refs)
         for key in ("items", "additionalProperties"):
-            definitions(schema.get(key))
+            definitions(schema.get(key), refs)
         for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
             for child in schema.get(key, ()):
-                definitions(child)
+                definitions(child, refs)
 
     for methods in paths.values():
         for operation in methods.values():

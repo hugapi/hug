@@ -628,7 +628,7 @@ def error_boundary(function, binding):
     from ._registry import _HTTP
     from ._response import compile_response
 
-    stream = binding and binding.kind == "stream"
+    stream = binding and binding.streaming
     if not binding or (not stream and binding.kind not in _HTTP):
         return None, None
     tables = getattr(function, "__globals__", {}).get("__hug_exceptions__", {})

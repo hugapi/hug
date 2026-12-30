@@ -334,24 +334,48 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
 
             return root
         if hint is timedelta:
+            try:
+                from pydantic import TypeAdapter
+            except ImportError:
+                raise ProjectionError(
+                    f"{path}: install Pydantic for duration results"
+                ) from None
+            adapter = TypeAdapter(timedelta)
 
             def duration(value, location, active):
                 if type(value) is not timedelta:
                     raise ProjectionError(f"{location}: expected a duration")
-                from pydantic import TypeAdapter
-
-                return TypeAdapter(timedelta).dump_python(value, mode="json")
+                return adapter.dump_python(value, mode="json")
 
             return duration
         if origin in (Union, UnionType) and not (len(args) == 2 and NoneType in args):
             variants = [build(a, path, records) for a in args]
 
             def union(value, location, active):
+                for hint, variant in zip(args, variants, strict=True):
+                    if type(value) is hint:
+                        return variant(value, location, active)
+                matches = []
                 for variant in variants:
                     try:
-                        return variant(value, location, active)
+                        result = variant(value, location, active)
                     except ProjectionError:
-                        pass
+                        continue
+                    if not structural or type(value) is not dict:
+                        return result
+                    matches.append(result)
+                if matches:
+                    # A structural mapping has no runtime model type. Only
+                    # select a unique most-specific projection.
+                    if all(type(item) is dict for item in matches):
+                        matches = [
+                            item
+                            for item in matches
+                            if not any(item.keys() < other.keys() for other in matches)
+                        ]
+                    if len(matches) == 1:
+                        return matches[0]
+                    raise ProjectionError(f"{location}: ambiguous result variants")
                 raise ProjectionError(f"{location}: no matching result variant")
 
             return union

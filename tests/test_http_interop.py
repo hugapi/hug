@@ -53,6 +53,34 @@ class HTTP(unittest.TestCase):
                 406,
             )
 
+    def test_stream_postconditions_are_rejected_before_dispatch(self):
+        app = hug.Group()
+
+        @app.stream("/updates", method="POST")
+        @hug.ensure(lambda result: False)
+        def updates() -> Iterator[int]:
+            yield 1
+
+        with self.assertRaisesRegex(ValueError, "non-streaming"):
+            hug.openapi(app)
+
+    def test_ordered_datetimes(self):
+        app = hug.Group()
+
+        @app.post("/slot")
+        @hug.not_before("start", field="end", message="Check the end.")
+        def slot(start: datetime, end: datetime) -> int:
+            return 1
+
+        with hug.TestClient(app) as client:
+            for end, status in [
+                ("10:30+01:00", 400),
+                ("11:30+01:00", 200),
+                ("11:30", 400),
+            ]:
+                data = {"start": "2026-01-01T10:00Z", "end": "2026-01-01T" + end}
+                self.assertEqual(client.post("/slot", json=data).status_code, status)
+
     def test_datetime_preserves_offset(self):
         app = hug.Group()
 
@@ -132,6 +160,105 @@ class Models(unittest.TestCase):
             data = {"payload": {"names": {"title": None, "labels": ["abc"]}}}
             self.assertEqual(client.post("/nested", json=data).status_code, 500)
 
+    def test_optional_form_list(self):
+        from pydantic import BaseModel
+
+        class Filter(BaseModel):
+            tags: list[str] | None = None
+
+        app = hug.Group()
+
+        @app.post("/filter")
+        def filter_tags(filters: Filter) -> list[str]:
+            return filters.tags or []
+
+        with hug.TestClient(app) as client:
+            for body, tags in [(b"tags=x", ["x"]), (b"tags=x&tags=y", ["x", "y"])]:
+                response = client.post(
+                    "/filter",
+                    content=body,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.assertEqual(response.json(), tags)
+
+    def test_validator_is_not_run_after_failure(self):
+        from pydantic import BaseModel, field_validator
+
+        called = []
+
+        class First(BaseModel):
+            count: int
+
+        class Second(BaseModel):
+            count: int
+
+            @field_validator("count")
+            @classmethod
+            def observe(cls, value):
+                called.append(value)
+                return value
+
+        app = hug.Group()
+
+        @app.post("/combine")
+        def combine(a: First, b: Second) -> int:
+            return a.count + b.count
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.post("/combine", json={"a": {}, "b": {"count": 2}}).status_code,
+                400,
+            )
+        self.assertEqual(called, [])
+
+    def test_recursive_names_and_union_results(self):
+        from pydantic import BaseModel
+
+        def node(kind):
+            class Node(BaseModel):
+                value: kind
+                children: list["Node"] = []
+
+            return Node
+
+        first, second = node(str), node(int)
+        app = hug.Group()
+
+        @app.get("/one")
+        def one() -> first:
+            return first(value="ok")
+
+        @app.get("/two")
+        def two() -> second:
+            return second(value=2)
+
+        class Basic(BaseModel):
+            sku: int
+
+        class Extended(Basic):
+            quantity: int
+
+        @app.get("/record")
+        def record() -> Basic | Extended:
+            return Extended(sku=1, quantity=2)
+
+        @app.get("/mapping", response_model=Basic | Extended)
+        def mapping():
+            return {"sku": 1, "quantity": 2}
+
+        spec = hug.openapi(app)
+        for path, kind in (("/one", "string"), ("/two", "integer")):
+            schema = spec["paths"][path]["get"]["responses"]["200"]["content"][
+                "application/json"
+            ]["schema"]
+            ref = schema["properties"]["children"]["items"]["$ref"].split("/")[-1]
+            self.assertEqual(
+                spec["components"]["schemas"][ref]["properties"]["value"]["type"], kind
+            )
+        with hug.TestClient(app) as client:
+            for path in ("/record", "/mapping"):
+                self.assertEqual(client.get(path).json(), {"sku": 1, "quantity": 2})
+
     def test_model_sources_and_limits(self):
         from pydantic import BaseModel, Field
 
@@ -209,6 +336,46 @@ class Models(unittest.TestCase):
 
 
 class Streaming(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_preflight_and_datetime(self):
+        import sys
+        from types import ModuleType
+
+        module = ModuleType("stream_cors")
+        sys.modules[module.__name__] = module
+        self.addCleanup(sys.modules.pop, module.__name__)
+        exec(  # noqa: S102 - isolated registration fixture
+            """import hug
+from collections.abc import Iterator
+from datetime import datetime
+api=hug.API(__name__)
+api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https://app.example"))
+@hug.stream("/times",method="POST")
+def times()->Iterator[datetime]:
+    yield datetime(2026,1,1)
+""",
+            vars(module),
+        )
+        app = Application(module, host="testserver")
+        origin = (b"origin", b"https://app.example")
+        async with app.lifespan():
+            result = await http(
+                app,
+                path="/times",
+                method="OPTIONS",
+                headers=(
+                    HOST,
+                    origin,
+                    (b"access-control-request-method", b"POST"),
+                    (b"access-control-request-headers", b"content-type"),
+                ),
+            )
+            self.assertEqual(result[0]["status"], 204)
+            self.assertEqual(
+                dict(result[0]["headers"])[b"access-control-allow-origin"], origin[1]
+            )
+        with hug.TestClient(module) as client:
+            self.assertEqual(client.post("/times").text, '"2026-01-01T00:00:00"\n')
+
     async def test_post(self):
         app = hug.Group()
 

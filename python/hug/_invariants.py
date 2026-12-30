@@ -183,6 +183,8 @@ def result_bounds(annotation):
 
 def control(kind, choices):
     """Return the underlying scalar control and its accessible guidance."""
+    if kind == "http_datetime":
+        return "datetime", [], ""
     if kind in ("integers", "floats", "booleans"):
         return "strings", [], ""
     if kind in ("range_int", "range_float", "length_str"):
@@ -267,6 +269,10 @@ class _Dependency:
         if self.op == "not_before":
             if value is None:
                 return True
+            if isinstance(source, datetime) and (source.utcoffset() is None) != (
+                value.utcoffset() is None
+            ):
+                return False
             if isinstance(source, datetime) and source.utcoffset() is not None:
                 # An aware pair may straddle a repeated local hour. Python
                 # ignores fold when both operands use the same tzinfo.
@@ -405,7 +411,7 @@ def rule_hints(groups, inputs):
                 continue
             if op == "not_before":
                 if (
-                    left.kind not in ("date", "time", "datetime")
+                    left.kind not in ("date", "time", "datetime", "http_datetime")
                     or left.kind != right.kind
                 ):
                     raise ValueError(
@@ -485,7 +491,7 @@ def preconditions(function, signature, descriptions, binding):
         if "." not in name
         and kind not in ("file", "strings", "integers", "floats", "booleans", "records")
     }
-    if binding and binding.kind in ("page", "stream"):
+    if binding and (binding.kind == "page" or binding.streaming):
         raise ValueError("Use hug.require on an action or a scalar operation.")
     for _, names, field, _ in rules:
         if not allowed.issuperset(names):

@@ -497,7 +497,7 @@ def _fields(
                 from ._models import parse_datetime
 
                 converters[name] = parse_datetime(name)
-                kind = "str"
+                kind = "http_datetime"
             if param.default is not empty:
                 value = param.default
                 if type(value) is not annotation:
@@ -1784,7 +1784,7 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
-        http=bool(binding and binding.http),
+        http=bool(binding and binding.http and binding.kind not in ("page", "ui")),
         codec_context=codec_context,
     ):
         if len(fields) >= 512:

@@ -192,7 +192,7 @@ def inspect_data(filename, name, machine, load, handler, selected_signature):
             ):
                 raise ValueError
             entries = [item for item in bindings(module) if item.function is fn]
-            if any(item.kind in ("page", "stream") for item in entries):
+            if any(item.kind == "page" or item.streaming for item in entries):
                 raise ValueError
             if review:
                 review = json.loads(review)

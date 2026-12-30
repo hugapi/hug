@@ -115,6 +115,16 @@ def publish():
             return None
         return json.loads(result.stdout)["changes"]
 
+    def test_post_stream_review(self):
+        source = APP.replace(
+            '"/events",', '"/events", method="POST", max_body_size=4096,'
+        )
+        snapshot = self.inspect(source)
+        binding = snapshot["bindings"][0]
+        self.assertEqual(binding["kind"], "stream_post")
+        self.assertEqual(binding["max_body_size"], 4096)
+        self.diff(snapshot, snapshot, 1)  # provider implementation requires review
+
     def test_format_is_explicit_and_reviewable(self):
         for register in (hug.stream, hug.Group().stream):
             for invalid in ("SSE", "json", None, []):

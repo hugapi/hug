@@ -86,7 +86,16 @@ fn output_type(mut kind: &str) -> bool {
     }
     matches!(
         kind,
-        "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" | "NoneType" | "record"
+        "str"
+            | "int"
+            | "float"
+            | "bool"
+            | "date"
+            | "time"
+            | "datetime"
+            | "NoneType"
+            | "record"
+            | "union"
     )
 }
 
@@ -150,7 +159,7 @@ fn parse(snapshot: &Value) -> Result<(Bindings, u64), String> {
     for (kind, name) in bindings.keys() {
         let methods: &[&str] = match kind.as_str() {
             "get" | "stream" => &["GET"],
-            "post" => &["POST"],
+            "post" | "stream_post" => &["POST"],
             "put" => &["PUT"],
             "patch" => &["PATCH"],
             "delete" => &["DELETE"],
@@ -297,8 +306,8 @@ impl Binding {
 
     fn valid(&self) -> bool {
         let target = match self.kind.as_str() {
-            "get" | "stream" | "post" | "page" | "put" | "patch" | "delete" | "head"
-            | "options" => route::parameters(&self.name).is_ok_and(|names| {
+            "get" | "stream" | "stream_post" | "post" | "page" | "put" | "patch" | "delete"
+            | "head" | "options" => route::parameters(&self.name).is_ok_and(|names| {
                 names.into_iter().all(|name| {
                     self.inputs
                         .iter()
@@ -321,12 +330,18 @@ impl Binding {
                 .any(|a| a == &self.name || !command_name(a))
             || self.locations.iter().any(|(key, (source, wire))| {
                 !self.inputs.iter().any(|i| i.name == *key)
-                    || !matches!(source.as_str(), "header" | "cookie" | "query")
-                    || !safe_label(wire)
+                    || !(matches!(source.as_str(), "header" | "cookie" | "query")
+                        && safe_label(wire)
+                        || source == "body"
+                            && wire.is_empty()
+                            && matches!(
+                                self.kind.as_str(),
+                                "post" | "stream_post" | "put" | "patch"
+                            ))
             })
             || self.statuses.iter().any(|code| !(200..=599).contains(code))
             || self.max_body_size.is_some_and(|bytes| {
-                !matches!(self.kind.as_str(), "post" | "put" | "patch")
+                !matches!(self.kind.as_str(), "post" | "stream_post" | "put" | "patch")
                     || !(1..=64 * 1024 * 1024).contains(&bytes)
             })
             || self.security_schemes.iter().any(|label| !safe_label(label))
@@ -336,7 +351,8 @@ impl Binding {
                     || scopes.iter().any(|scope| !safe_label(scope))
             })
             || self.stream_format.as_deref().is_some_and(|mode| {
-                self.kind != "stream" || !matches!(mode, "ndjson" | "sse" | "binary")
+                !matches!(self.kind.as_str(), "stream" | "stream_post")
+                    || !matches!(mode, "ndjson" | "sse" | "binary")
             })
             || ((self.sse_metadata || self.heartbeat.is_some())
                 && self.stream_format.as_deref() != Some("sse"))

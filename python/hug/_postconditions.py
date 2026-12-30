@@ -60,7 +60,7 @@ def postconditions(function, signature, fields, binding, converters):
     rules = guarantees(function)
     if not rules:
         return None
-    if binding and binding.kind in ("page", "stream"):
+    if binding and (binding.kind == "page" or binding.streaming):
         raise ValueError("Use hug.ensure on a form action or non-streaming operation.")
     if "result" in signature.parameters:
         raise ValueError("Rename the input named result before using hug.ensure.")
