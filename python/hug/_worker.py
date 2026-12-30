@@ -1719,6 +1719,21 @@ def _handler(
             bound.__hug_external_host__ = host
         if strict := getattr(fields, "strict_sources", None):
             bound.__hug_strict_sources__ = strict
+    if body_route:
+        bound.__hug_flexible__ = {
+            key
+            for key, kind, *_ in fields
+            if key not in locations
+            and key not in binding.inputs
+            and key not in body_fields
+            and not key.startswith("_")
+            and "." not in key
+            and "{" + key + "}" not in binding.name
+            and kind not in ("model", "models", "records", "json_value")
+        }
+        bound.__hug_json_fields__ = {
+            key for key, (source, _) in binding.inputs.items() if source == "embedded"
+        }
     if body_route and not body_fields:
         body_args = [
             f
@@ -1733,7 +1748,6 @@ def _handler(
         elif (
             len(body_args) == 1
             and body_args[0][1] == "model"
-            and body_args[0][0] not in locations
             and (
                 body_args[0][0] not in binding.inputs
                 or getattr(fields, "form_only", False)
@@ -1889,12 +1903,7 @@ def _adapter(
                 f"{field[0]}: use a model in a POST, PUT or PATCH JSON body"
             )
         fields.append(field)
-    if (
-        binding
-        and binding.infer_inputs
-        and not binary_body
-        and binding.http_kind in ("post", "put", "patch")
-    ):
+    if binding and not binary_body and binding.http_kind in ("post", "put", "patch"):
         from .input_format import infer_locations
 
         infer_locations(fields, locations, binding.name)
@@ -1920,8 +1929,8 @@ def _adapter(
                 "Declare existing body fields outside the path and whole body."
             )
         if form_only:
-            if any(explicit_body.get(key) != "form" for key in body):
-                raise ValueError("Mark every form field with 'form'.")
+            if "embedded" in explicit_body.values():
+                raise ValueError("Choose one body encoding per request.")
             if any(
                 key in body
                 and not (kind == "model" and len(body) == 1 and flat_form(schema))

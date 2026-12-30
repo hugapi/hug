@@ -25,11 +25,55 @@ PYDANTIC = (
 
 
 class Routes(unittest.TestCase):
+    def test_gather_by_name(self):
+        app = hug.Group()
+        calls = []
+
+        @app.post("/sum/{n}")
+        def add(n: int, a: int, b: int):
+            calls.append(n)
+            return n + a + b
+
+        @app.post("/restricted", inputs={"a": "json", "b": "query"})
+        def restricted(a: int, b: int):
+            return a + b
+
+        @app.post("/form-only", inputs={"a": "form"})
+        def form_only(a: int, b: int):
+            return a + b
+
+        with hug.TestClient(app) as client:
+            for kwargs in ({"json": {"b": 3}}, {"data": {"b": 3}}):
+                self.assertEqual(client.post("/sum/1?a=2", **kwargs).json(), 6)
+            self.assertEqual(client.post("/sum/1?a=2&b=3").json(), 6)
+            self.assertEqual(client.post("/sum/1", json={"a": 2, "b": 3}).json(), 6)
+            for path, values in (
+                ("?a=2", {"a": 2, "b": 3}),
+                ("?a=2&a=4", {"b": 3}),
+                ("?n=9", {"a": 2, "b": 3}),
+                ("", {"a": 2, "b": 3, "n": 9}),
+            ):
+                for arg in ("json", "data"):
+                    self.assertEqual(
+                        client.post("/sum/1" + path, **{arg: values}).status_code, 400
+                    )
+            self.assertEqual(calls, [1] * 4)
+            self.assertEqual(client.post("/restricted?b=2", json={"a": 1}).json(), 3)
+            self.assertEqual(
+                client.post("/restricted?b=2", data={"a": 1}).status_code, 415
+            )
+            self.assertEqual(client.post("/restricted?a=1&b=2").status_code, 400)
+            self.assertEqual(
+                client.post("/restricted", json={"a": 1, "b": 2}).status_code, 400
+            )
+            self.assertEqual(client.post("/form-only?b=2", data={"a": 1}).json(), 3)
+            self.assertEqual(client.post("/form-only?a=1&b=2").status_code, 400)
+
     def test_group_input_contract_survives_inclusion(self):
-        outer = hug.Group(infer_inputs=True)
+        outer = hug.Group()
         child = hug.Group(validation_status=422)
 
-        @child.post("/named")
+        @child.post("/named", inputs={"name": "json"})
         @outer.post("/inferred")
         def save(name: str):
             return name
@@ -45,14 +89,12 @@ class Routes(unittest.TestCase):
         self.assertNotIn("422", paths["/inferred"]["post"]["responses"])
         with self.assertRaises(ValueError):
             hug.Group(validation_status=200)
-        with self.assertRaises(TypeError):
-            hug.Group(infer_inputs="yes")
 
     def test_native_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "app.py").write_text("""import hug
-app = hug.Group(infer_inputs=True, validation_status=422)
+app = hug.Group(validation_status=422)
 @app.get("/items/{item}/")
 def item(item:int, active:bool=False):
     return item if active else 0
@@ -65,7 +107,7 @@ hug.mount(app)
                 self.assertEqual(request(host, path="/nope")[0], 404)
 
     def test_routing_and_binding(self):
-        app = hug.Group(infer_inputs=True, validation_status=422)
+        app = hug.Group(validation_status=422)
         seen = []
 
         class Color(StrEnum):
@@ -76,7 +118,7 @@ hug.mount(app)
             seen.append(sku)
             return {"short": short, "color": color}
 
-        @app.post("/publish", status_code=201)
+        @app.post("/publish", status_code=201, inputs={"name": "query"})
         def publish(name: str) -> str:
             return name
 
@@ -129,7 +171,7 @@ hug.mount(app)
             validate(app.openapi())
 
     def test_multipart_and_forms(self):
-        app = hug.Group(infer_inputs=True, validation_status=422)
+        app = hug.Group(validation_status=422)
 
         @app.post("/file")
         def upload(file: bytes, parts: list[bytes], label: str):
@@ -181,7 +223,6 @@ hug.mount(app)
         from contextlib import closing, contextmanager
 
         app = hug.Group(
-            infer_inputs=True,
             validation_status=422,
             requires=hug.auth.bearer(lambda token: token == "demo"),
         )
@@ -222,7 +263,7 @@ hug.mount(app)
             self.assertEqual(closed, opened)
 
     def test_stream_and_provider(self):
-        app = hug.Group(infer_inputs=True, validation_status=422)
+        app = hug.Group(validation_status=422)
 
         def authorize(request):
             raise PermissionError
@@ -246,7 +287,7 @@ class Models(unittest.TestCase):
             name: str
             stock: int = 1
 
-        app = hug.Group(infer_inputs=True, max_body_size=32)
+        app = hug.Group(max_body_size=32)
 
         @app.post("/items", response_model=Item)
         def create(item: Item):
@@ -282,9 +323,9 @@ class Models(unittest.TestCase):
         class Item(pydantic.BaseModel):
             price: int
 
-        app = hug.Group(infer_inputs=True, validation_status=422)
+        app = hug.Group(validation_status=422)
 
-        @app.put("/items/{sku}")
+        @app.put("/items/{sku}", inputs={"notify": "query"})
         def update(sku: int, item: Item, notify: bool = False):
             return [sku, item.price, notify]
 
@@ -316,7 +357,9 @@ class Models(unittest.TestCase):
             error = client.put("/items/1", json={})
             self.assertEqual(error.status_code, 422)
             self.assertEqual(error.json()["detail"][0]["loc"], ["body", "price"])
-            self.assertEqual(client.put("/items/1", data={"price": 2}).status_code, 415)
+            self.assertEqual(
+                client.put("/items/1", data={"price": 2}).json(), [1, 2, False]
+            )
             self.assertEqual(client.post("/form", data={"price": 3}).json(), 3)
             self.assertEqual(
                 client.post("/embedded", json={"price": 3}).status_code, 422
@@ -334,7 +377,7 @@ class Models(unittest.TestCase):
         )
         self.assertEqual(
             set(paths["/items/{sku}"]["put"]["requestBody"]["content"]),
-            {"application/json"},
+            {"application/json", "application/x-www-form-urlencoded"},
         )
 
     def test_explicit_whole_body_is_json_only(self):

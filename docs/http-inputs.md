@@ -8,14 +8,14 @@ as `shop.py` and run `hug serve shop.py`. PUT JSON such as
 import hug
 from pydantic import BaseModel
 
-app = hug.Group(infer_inputs=True, validation_status=422)
+app = hug.Group(validation_status=422)
 
 
 class Item(BaseModel):
     price: float
 
 
-@app.put("/items/{item_id}")
+@app.put("/items/{item_id}", inputs={"preview": "query"})
 def update(item_id: int, item: Item, preview: bool = False):
     return {"id": item_id, "price": item.price, "preview": preview}
 
@@ -23,25 +23,35 @@ def update(item_id: int, item: Item, preview: bool = False):
 hug.mount(app)
 ```
 
-Hug normally takes named POST, PUT and PATCH fields from the request body.
-This keeps values out of URLs unless you choose query parameters. Set
-`infer_inputs=True` to choose sources by type. Avoid putting sensitive
-values in query strings. Set `validation_status=422` independently for
-location-aware errors. Each option applies to routes declared directly
-on that group. Including a group preserves its input contract.
-Use `app.openapi()` to inspect the result.
+Hug gathers ordinary POST, PUT and PATCH arguments by name. A query
+string can supply some or all of them. Use a JSON object or URL-encoded
+form for the rest. For example, this handler accepts `POST /sum/1?a=2`
+with either `{"b": 3}` or a form containing `b=3`. It also accepts
+`POST /sum/1?a=2&b=3` with no body.
 
-* With inference, on ordinary POST, PUT and PATCH operations, scalar arguments outside the
-  path come from the query. A single unassigned record or list takes the
-  entire JSON body. Multiple body arguments use named properties.
-  Use `inputs={"item": "embedded"}` for a single named property.
-* Explicit `inputs` work with or without inference. Use `"body"` for a whole
-  JSON value, `"query"`, `"cookie"` or `"header"` for a named source
-  (header underscores become hyphens), or a pair such as
-  `("header", "X-Store")` for an alias. Mark all URL-encoded fields
-  with `"form"` or use one flat form model. A whole JSON model rejects
-  URL-encoded input. Strict header and cookie models reject unexpected
-  fields. Host and Content-Length are transport metadata for this check.
+```python
+@hug.post("/sum/{n}")
+def add(n: int, a: int, b: int):
+    return n + a + b
+```
+
+Path values cannot be overridden. Supplying the same argument in two
+locations fails even if the values agree. Repeated keys within a query
+or form are for lists only. JSON values retain their JSON types.
+OpenAPI shows the canonical body shape for generated clients.
+Use `app.openapi()` to inspect it.
+
+* A single remaining model takes the entire JSON object. Flat Pydantic
+  models also accept form fields. Use `inputs={"item": "embedded"}` for
+  a named JSON property or `inputs={"item": "body"}` for a whole JSON-only
+  model or list. With multiple body arguments use named properties.
+* For values that should never appear in URLs, restrict the input.
+  `inputs={"note": "json"}` requires a named JSON property.
+  `"form"` selects URL-encoded form input and `"query"` selects the query.
+  Headers and cookies always require explicit declarations. Use `"header"`
+  (underscores become hyphens), `"cookie"` or an alias such as
+  `("header", "X-Store")`. Strict header and cookie models reject
+  unexpected fields except transport metadata Host and Content-Length.
 * Scalar boolean text accepts common spellings including yes, off, 1 and 0.
   An alternate trailing slash redirects with 307 when the route exists.
   Use Pydantic Field constraints such as `pattern` for validated strings.

@@ -179,7 +179,7 @@ class Models(unittest.TestCase):
         schema = op["responses"]["200"]["content"]["application/json"]["schema"]
         self.assertEqual(schema["properties"]["labels"]["items"]["minLength"], 3)
         with hug.TestClient(app) as client:
-            data = {"payload": {"names": {"title": None, "labels": ["abc"]}}}
+            data = {"names": {"title": None, "labels": ["abc"]}}
             self.assertEqual(client.post("/nested", json=data).status_code, 500)
 
     def test_optional_form_list(self):
@@ -375,7 +375,10 @@ class Models(unittest.TestCase):
                     self.assertIn("NodeOutput", spec["components"]["schemas"])
                 with hug.TestClient(app) as client:
                     self.assertEqual(
-                        client.post("/echo", json={"item": value}).json(), value
+                        client.post(
+                            "/echo", json=value if hint is Node else {"item": value}
+                        ).json(),
+                        value,
                     )
 
 

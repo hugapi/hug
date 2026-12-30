@@ -109,6 +109,9 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             return Err(BAD.into_response());
         }
         let mut values = fields::decode(text).map_err(IntoResponse::into_response)?;
+        if !locations.allows_form(&values) {
+            return Err(UNSUPPORTED.into_response());
+        }
         if let Some(name) = &locations.form_model {
             let props = &app.operands[name]
                 .record

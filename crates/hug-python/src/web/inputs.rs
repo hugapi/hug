@@ -14,6 +14,8 @@ pub(crate) struct Locations {
     pub(super) redirect_prefix: Option<String>,
     validation_detail: bool,
     external_host: Option<String>,
+    flexible: BTreeSet<String>,
+    json_fields: BTreeSet<String>,
     strict_sources: BTreeSet<String>,
     pub(super) form_only: bool,
     pub(super) form_model: Option<String>,
@@ -67,6 +69,17 @@ impl App {
             .getattr_opt("__hug_external_host__")?
             .map(|v| v.extract())
             .transpose()?;
+        if let Some(names) = function.getattr_opt("__hug_flexible__")? {
+            self.http_inputs.flexible = names.extract()?;
+            for field in &self.plan.fields {
+                if field.kind.repeated() && self.http_inputs.flexible.contains(&field.name) {
+                    self.http_inputs.repeated.insert(field.name.clone());
+                }
+            }
+        }
+        if let Some(names) = function.getattr_opt("__hug_json_fields__")? {
+            self.http_inputs.json_fields = names.extract()?;
+        }
         if let Some(strict) = function.getattr_opt("__hug_strict_sources__")? {
             self.http_inputs.strict_sources =
                 strict.extract::<Vec<String>>()?.into_iter().collect();
@@ -237,6 +250,10 @@ impl Locations {
         }
     }
 
+    pub(super) fn allows_form(&self, values: &Inputs) -> bool {
+        !values.keys().any(|name| self.json_fields.contains(name))
+    }
+
     /// Remove explicitly mapped query values before checking for undeclared
     /// query keys. Never let a missing header fall back to a body/query value.
     pub(super) fn collect(
@@ -373,6 +390,29 @@ impl Locations {
             }
             if let Some(value) = value {
                 captures.insert(name.clone(), value);
+            }
+        }
+        if let Some(body) = body {
+            for name in &self.flexible {
+                if let Some(value) = query.remove(name) {
+                    let repeated = self.repeated.contains(name);
+                    if body.contains_key(name)
+                        || captures.contains_key(name)
+                        || (value.is_array() && !repeated)
+                    {
+                        return Err(FieldError {
+                            field: name.clone(),
+                            code: "duplicate_source",
+                            message: "Supply this value in only one location.".into(),
+                        });
+                    }
+                    let value = if repeated && value.is_string() {
+                        Value::Array(vec![value])
+                    } else {
+                        value
+                    };
+                    captures.insert(name.clone(), value);
+                }
             }
         }
         Ok(())

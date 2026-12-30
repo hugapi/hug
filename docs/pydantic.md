@@ -21,8 +21,8 @@ class Receipt(BaseModel):
 
 app = hug.Group()
 
-@app.post("/orders", status=201)
-@app.post("/imports", status=201, inputs={"order": ("body", "")})
+@app.post("/orders", status=201, inputs={"order": "embedded"})
+@app.post("/imports", status=201)
 def create(order: Order) -> Receipt:
     units = sum(line.units for line in order.lines)
     return Receipt(units=units, cost=units * 5)
@@ -35,7 +35,7 @@ HTTP 201 and `{"units":2}`. Open `/docs` to try each one.
 
 | Route | JSON body |
 | --- | --- |
-| `POST /orders` uses the parameter name by default | `{"order":{"lines":[{"sku":"A","units":2}]}}` |
+| `POST /orders` explicitly names the property | `{"order":{"lines":[{"sku":"A","units":2}]}}` |
 | `POST /imports` takes the whole body | `{"lines":[{"sku":"A","units":2}]}` |
 
 Use the second form for clients that already send a model directly.
@@ -49,8 +49,7 @@ the same way. Private providers still control access.
 POST, PUT and PATCH accept a model, a list of models or a scalar list.
 With `inputs={"parts": ("body", "")}`, a parameter `parts: list[int]`
 accepts a JSON array such as `[2, 3]`. A nullable annotation also accepts
-JSON `null`. The request still needs a JSON body, even with a Python
-default of `None`. For PATCH, use `model_fields_set` to distinguish an
+JSON `null`. A Python default of `None` allows omitting the body. For PATCH, use `model_fields_set` to distinguish an
 omitted model field from an explicit null. Direct Python callers pass
 model instances as usual.
 

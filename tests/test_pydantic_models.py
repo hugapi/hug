@@ -104,7 +104,12 @@ class PydanticModels(unittest.TestCase):
         self.calls = []
         self.app = hug.Group()
 
-        @self.app.put("/orders/{number}", include=["items"], status=201)
+        @self.app.put(
+            "/orders/{number}",
+            inputs={"order": "embedded"},
+            include=["items"],
+            status=201,
+        )
         def save(number: int, order: Order) -> hug.Response[Receipt]:
             self.calls.append((number, order))
             items = [
@@ -259,7 +264,7 @@ class Stock(BaseModel):
     line: Line
 
 @hug.post("/raw", inputs={"stock": ("body", "")})
-@hug.post("/save")
+@hug.post("/save", inputs={"stock":"embedded"})
 def save(stock: Stock) -> Stock:
     return stock
 """)

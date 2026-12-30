@@ -54,7 +54,7 @@ class _StreamOptions(TypedDict, total=False):
     requires: Callable | tuple[Callable, ...]
     inputs: Mapping[
         str,
-        Literal["body", "embedded", "form", "query", "header", "cookie"]
+        Literal["body", "json", "embedded", "form", "query", "header", "cookie"]
         | tuple[Literal["header", "cookie", "query"], str]
         | tuple[Literal["body"], Literal[""]],
     ]
@@ -125,7 +125,6 @@ class Registration:
     openapi_callbacks: Mapping = field(default_factory=dict)
     request_examples: Mapping = field(default_factory=dict)
     response_examples: Mapping = field(default_factory=dict)
-    infer_inputs: bool = False
     validation_status: int = 400
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
@@ -426,7 +425,7 @@ def _register(
     sources = {}
     for key, source in (inputs or {}).items():
         if isinstance(key, str) and isinstance(source, str):
-            if source in ("form", "embedded"):
+            if source in ("form", "embedded", "json"):
                 if kind not in (
                     "post",
                     "put",
@@ -436,7 +435,7 @@ def _register(
                     raise ValueError(
                         "Declare form or embedded inputs only on public body fields."
                     )
-                sources[key] = (source, "")
+                sources[key] = ("embedded" if source == "json" else source, "")
                 continue
             if source == "body":
                 source = ("body", "")
@@ -622,7 +621,6 @@ def _register(
             request_examples=_public_metadata(request_examples),
             response_examples=_public_metadata(response_examples),
             max_body_size=max_body_size,
-            infer_inputs=group.infer_inputs if group else False,
             validation_status=group.validation_status if group else 400,
             auto_head=auto_head,
             heartbeat=heartbeat,
@@ -1168,7 +1166,6 @@ class Group:
         version="1.0",
         docs=True,
         openapi_url="/openapi.json",
-        infer_inputs=False,
         validation_status=400,
         max_body_size=65536,
         docs_url="/docs",
@@ -1199,11 +1196,8 @@ class Group:
             self.group_checks = _group_checks(requires)
         if type(auto_head) is not bool:
             raise TypeError("Use auto_head=True or False.")
-        if type(infer_inputs) is not bool:
-            raise TypeError("Use infer_inputs=True or False.")
         if type(validation_status) is not int or validation_status not in (400, 422):
             raise ValueError("Use validation_status=400 or 422.")
-        self.infer_inputs = infer_inputs
         self.validation_status = validation_status
         if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
             raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")

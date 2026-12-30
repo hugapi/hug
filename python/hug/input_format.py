@@ -42,29 +42,20 @@ def _spool(filename, content_type, data):
 
 
 def infer_locations(fields, locations, path):
-    """Only infer unassigned inputs. Preserve explicit locations and path fields."""
-    bodies = set()
+    """A lone record consumes the document. Ordinary fields stay name-bound."""
+    if any(source in ("body", "embedded", "form") for source, _ in locations.values()):
+        return
+    roots = set()
+    records = set()
     for key, kind, *_ in fields:
         root = key.partition(".")[0]
-        if key in locations or root in locations or "{" + root + "}" in path:
+        if root in locations or key in locations or "{" + root + "}" in path:
             continue
-        if "." in key or kind in (
-            "model",
-            "models",
-            "json_value",
-            "records",
-            "strings",
-            "integers",
-            "floats",
-            "booleans",
-        ):
-            bodies.add(root)
-        else:
-            locations[key] = ("query", key)
-    if len(bodies) == 1 and not any(
-        source in ("body", "embedded", "form") for source, _ in locations.values()
-    ):
-        locations[bodies.pop()] = ("body", "")
+        roots.add(root)
+        if "." in key or kind == "model":
+            records.add(root)
+    if len(roots) == 1 and roots == records:
+        locations[roots.pop()] = ("body", "")
 
 
 def _plan(signature, entry, bridge):

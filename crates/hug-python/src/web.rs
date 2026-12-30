@@ -943,7 +943,7 @@ async fn operation(
         let message = if captures.contains_key(key) {
             "Supply this value only in the path."
         } else {
-            "Send inputs only in the JSON body."
+            "Use a declared request parameter."
         };
         return Ok(site.input_errors(vec![hug_core::FieldError {
             field: if key.starts_with('_') {
