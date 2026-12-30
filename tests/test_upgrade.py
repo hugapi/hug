@@ -99,3 +99,24 @@ class ProtocolUpgrade(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("pre-import refusal in both directions", result.stdout)
         self.assertIn("SQLite quote 45.0 and clean removal", result.stdout)
+
+
+class ReleaseUpgrade(unittest.TestCase):
+    def test_write_read_restore_and_reactivate(self):
+        previous = os.environ.get("HUG_RELEASE_PREVIOUS_WHEEL")
+        current = os.environ.get("HUG_RELEASE_CANDIDATE_WHEEL")
+        if not previous and not current:
+            self.skipTest("Set both HUG_RELEASE_*_WHEEL paths to trusted local wheels.")
+        self.assertTrue(previous and current)
+        result = subprocess.run(
+            [sys.executable, "-IB", DRIVER, "--release-rollback", previous, current],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn(
+            "older reader, database restore and reactivation passed", result.stdout
+        )
+        self.assertIn("pre-import refusal in both directions", result.stdout)

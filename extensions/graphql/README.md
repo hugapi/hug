@@ -16,7 +16,7 @@ python -m build "$work/source" -o "$work/dist"
 python -I tools/check_extension_boundaries.py \
   "$work/dist/hug_graphql-*.tar.gz" "$work/dist/hug_graphql-*.whl"
 cd "$work"
-python -m pip install --find-links dist 'hug[graphql]==3.0.0a2'
+python -m pip install --find-links dist 'hug[graphql]==3.0.0a3'
 # Or install both local wheels directly
 python -I -m unittest discover -s source/tests -v
 cd source/examples

@@ -6,8 +6,8 @@ image=quay.io/pypa/manylinux_2_28_x86_64@sha256:bebc4d849e2a03ded5255f6ab2bc20ac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work"/{source,output,upgrade}
-if (( $# > 3 )) || { (( $# == 3 )) && [[ $3 != --protocol-upgrade ]]; }; then
-    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl [--protocol-upgrade]]]" >&2
+if (( $# > 3 )) || { (( $# == 3 )) && [[ $3 != --protocol-upgrade && $3 != --release-rollback ]]; }; then
+    echo "Usage: bash packaging/portable.sh [new-directory [trusted-previous.whl [--protocol-upgrade|--release-rollback]]]" >&2
     exit 2
 fi
 if (( $# >= 2 )); then
@@ -17,14 +17,12 @@ if (( $# >= 2 )); then
     cp -R "$(python -I -c 'import packaging; print(packaging.__path__[0])')" "$work/upgrade/packaging"
 fi
 # Stage only build inputs. Never relabel the checkout or mount credentials.
-cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
-    crates python/hug docs examples research tests/test_*.py benchmarks/*.py \
-    browser_tests/{test_library_browser,test_shipping,test_accessibility,test_unstyled,test_tracker,dev_server}.py \
-    benchmarks/html_control.html benchmarks/html-requirements.txt \
-    tools/check_wheel.py tools/check_upgrade.py tools/verify_pair.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py \
-    tools/beta/*.py tools/beta/*.bash \
-    tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE \
-    packaging/owner-guide.md packaging/build-manylinux.sh "$work/source"
+# Use tracked inputs only, including the source archive's Android and site assets.
+git ls-files -z -- Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.txt README.md pyproject.toml setup.cfg setup.py \
+    crates python/hug docs examples research tests benchmarks browser_tests flutter artwork/hug-3 \
+    designer/tools/check_form.py tools website/{app.py,shipping.py,site.toml,templates,assets,FONT-LICENSE} \
+    packaging/notices/ruff-LICENSE packaging/owner-guide.md packaging/build-manylinux.sh |
+    xargs -0 cp --parents -t "$work/source" --
 "$engine" run --rm -e SOURCE_DATE_EPOCH -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh
 # Keep test output and diffs in the log. Only the short report goes to

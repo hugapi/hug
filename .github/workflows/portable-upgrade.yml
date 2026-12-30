@@ -57,7 +57,7 @@ jobs:
           (cd previous && bash packaging/portable.sh dist)
           options=()
           if [[ "${{ matrix.baseline }}" == protocol22 ]]; then
-            options+=(--protocol-upgrade)
+            options+=(--release-rollback)
           fi
           (cd candidate && bash packaging/portable.sh dist ../previous/dist/*.whl "${options[@]}")
       - name: Give the historical macOS build the current architecture check

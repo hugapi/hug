@@ -136,6 +136,7 @@ class PairedInstall(unittest.TestCase):
         with ZipFile(latest) as archive:
             guide = archive.read("README.md")
             self.assertIn(tag.encode(), guide)
+            self.assertIn(b"hug[studio]==3.0.0a3", guide)
             self.assertNotIn(b"protocol.27", guide)
             self.assertIn(b"quotes/README.md", guide)
             for name in ("README.md", "file.py", "file.quote_shipping.hug.json"):

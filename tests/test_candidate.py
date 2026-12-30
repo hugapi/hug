@@ -115,6 +115,7 @@ class Candidate(unittest.TestCase):
     def test_new_release_requires_rollback(self):
         self.upgrade_mode = "--release-rollback"
         self.main([*self.args, "--release-upgrade"])
+        self.assertEqual(json.loads(self.output.read_text())["upgrade_mode"], "release")
         self.assertEqual(
             json.loads(self.output.read_text())["protocol_upgrade_and_rollback"],
             "passed",
@@ -130,6 +131,7 @@ class Candidate(unittest.TestCase):
         self.assertNotIn(self.root.name, text)
         result = json.loads(text)
         self.assertEqual(result["declared_commits"], {"studio": "a" * 40})
+        self.assertEqual(result["upgrade_mode"], "protocol")
         self.assertEqual(result["candidate"], self.receipt)
         self.assertEqual(result["previews"], self.pair.return_value)
         self.assertNotEqual(

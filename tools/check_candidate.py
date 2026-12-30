@@ -153,7 +153,9 @@ def check(options):
         },
         "candidate": receipt,
         "previous": baseline,
+        # Keep the legacy launcher field for existing beta homes.
         "protocol_upgrade_and_rollback": "passed",
+        "upgrade_mode": "release" if options.release_upgrade else "protocol",
         "previews": pair,
     }
     if compared:

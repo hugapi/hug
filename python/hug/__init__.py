@@ -285,6 +285,7 @@ else:
             return openapi
         if name in (
             "extensions",
+            "surface",
             "test",
             "use",
             "output_format",
@@ -310,6 +311,15 @@ def __dir__() -> list[str]:
     return sorted(
         set(globals())
         | set(__all__)
-        | {"extensions", "docs", "library", "schedule", "store", "tui"}
+        | {
+            "extensions",
+            "input_format",
+            "docs",
+            "library",
+            "schedule",
+            "store",
+            "surface",
+            "tui",
+        }
         | set(aliases())
     )

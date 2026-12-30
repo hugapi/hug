@@ -38,8 +38,8 @@ const modes = {
   phone: [
     "build",
     t(
-      "This Android slider needs a separate surface.json and Flutter.",
-      "Este control de Android requiere surface.json y Flutter.",
+      "This slider uses its own formula. It doesn’t run Python.",
+      "Este control usa su propia fórmula. No ejecuta Python.",
     ),
   ],
   mcp: [

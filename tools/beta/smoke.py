@@ -111,6 +111,17 @@ def launch(project, command, verify=None):
         child.wait(timeout=5)
 
 
+def versions(protocol, core, studio, renderer):
+    # Rollback uses the same verifier as activation. Keep the previous
+    # developer pair compatible without accepting a mixed installation.
+    expected = {
+        "3.0.0-alpha.2+protocol.28": ("3.0.0a2", "0.1.0a1"),
+        "3.0.0-alpha.3+protocol.28": ("3.0.0a3", "0.1.0a2"),
+    }.get(protocol)
+    if expected is None or (core, studio, renderer) != (*expected, expected[1]):
+        raise RuntimeError("Unexpected Hug, Studio or Flutter build.")
+
+
 def check(project, protocol):
     import hug_studio
 
@@ -124,25 +135,19 @@ def check(project, protocol):
             timeout=15,
         ).strip()
 
-    # Rollback uses the same verifier as activation. Keep the previous
-    # developer pair compatible without accepting a mixed installation.
-    expected = {
-        "3.0.0-alpha.2+protocol.28": ("3.0.0a2", "0.1.0a1"),
-        "3.0.0-alpha.3+protocol.28": ("3.0.0a3", "0.1.0a2"),
-    }.get(protocol)
     if (
-        expected is None
-        or run("--protocol") != protocol
+        run("--protocol") != protocol
         or hug_studio.PROTOCOL_TAG != protocol
         or hug_studio.PROTOCOL_HANDOFF != 1
-        or version("hug") != expected[0]
-        or version("hug-studio") != expected[1]
     ):
         raise RuntimeError("Unexpected Hug or Studio build.")
     if find_spec("hug_flutter") is None:
         raise RuntimeError("Missing hug-flutter.")
     else:
-        if version("hug-flutter") != expected[1] or find_spec("PySide6") is not None:
+        versions(
+            protocol, version("hug"), version("hug-studio"), version("hug-flutter")
+        )
+        if find_spec("PySide6") is not None:
             raise RuntimeError("Expected a Qt-free Flutter installation.")
         for package, path in (
             ("hug-flutter", "hug_flutter/build/linux/x64/release/bundle/hug_flutter"),

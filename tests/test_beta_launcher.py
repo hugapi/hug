@@ -296,3 +296,20 @@ class BetaLauncher(unittest.TestCase):
             path.unlink()
             moved.rename(path)
         self.smoke.assert_not_called()
+
+
+class BetaVersions(unittest.TestCase):
+    def test_matched_slots_and_mixed_refusal(self):
+        versions = runpy.run_path(str(BETA / "smoke.py"))["versions"]
+        old = ("3.0.0a2", "0.1.0a1", "0.1.0a1")
+        new = ("3.0.0a3", "0.1.0a2", "0.1.0a2")
+        for alpha, pair, other in ((2, old, new), (3, new, old)):
+            tag = f"3.0.0-alpha.{alpha}+protocol.28"
+            versions(tag, *pair)
+            for index in range(3):
+                mixed = list(pair)
+                mixed[index] = other[index]
+                with self.assertRaises(RuntimeError):
+                    versions(tag, *mixed)
+            with self.assertRaises(RuntimeError):
+                versions(tag + "0", *pair)

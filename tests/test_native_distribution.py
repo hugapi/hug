@@ -134,6 +134,8 @@ import sys
 import hug._worker
 assert "hug.extensions" not in sys.modules
 assert "hug._compat" not in sys.modules
+assert "surface" in dir(hug)
+assert hug.surface.bounds("int", ge=1, le=200)
 from hug import progress, component, add_middleware
 from hug import extensions, surface, _compat
 assert progress is extensions.progress

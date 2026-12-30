@@ -22,7 +22,7 @@ python3.12 -m venv .venv
 Install Hug and Studio together.
 
 ```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse 'hug[studio]==3.0.0a2'
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse 'hug[studio]=={{version}}'
 python -m pip check
 hug --protocol
 ```

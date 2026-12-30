@@ -64,7 +64,13 @@ async def capture(folder, option="", fee=0):
                         tool.inputSchema["properties"]["express"]["type"] == "boolean"
                     )
                     assert "express" not in tool.inputSchema.get("required", [])
-                    assert '"express"' in json.dumps(spec)
+                    body = spec["paths"]["/shipping"]["post"]["requestBody"]
+                    schema = body["content"]["application/json"]["schema"]
+                    assert schema["required"] == ["weight"]
+                    assert schema["properties"]["express"] == {
+                        "type": "boolean",
+                        "default": False,
+                    }
                 for weight in [*range(1, 21), "oops", 4]:
                     for enabled in (
                         [False, True] if fee and weight != "oops" else [False]

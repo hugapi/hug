@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def terminal():
         print("Keyboard quote", price, flush=True)
 
 
-def desktop(folder, hug):
+def desktop(folder, hug, prices, capture):
     smoke = runpy.run_path(str(ROOT / "flutter/native_smoke.py"))
     with ExitStack() as stack:
         smoke["isolate"](folder, stack)
@@ -42,8 +43,16 @@ def desktop(folder, hug):
         os.environ["PATH"] = str(hug.parent) + os.pathsep + os.environ["PATH"]
         nodes, _, tap, _, _, enter = smoke["controls"]("org.hugapi.hug_flutter")
         with smoke["running"](hug, "ui", "app.py"):
+            tap("button", "Shipping")
+            smoke["wait"](
+                lambda: any(
+                    "is required" in (n.get_name() or "").lower() for n in nodes()
+                ),
+                "Required weight",
+            )
+            print("Desktop refused missing weight.", flush=True)
             enter("Weight", "4")
-            for price in ("5.0", "15.0"):
+            for price in prices:
                 if price == "15.0":
                     tap("check box", "Express")
                 tap("button", "Shipping")
@@ -54,9 +63,23 @@ def desktop(folder, hug):
                     price,
                 )
                 print("Desktop quote", price, flush=True)
+                if capture:
+                    time.sleep(0.6)
+                    subprocess.run(
+                        [
+                            "spectacle",
+                            "-b",
+                            "-n",
+                            "-f",
+                            "-o",
+                            capture / f"desktop-{price}.png",
+                        ],
+                        check=True,
+                        timeout=15,
+                    )
 
 
-def browser(folder, hug):
+def browser(folder, hug, prices, capture):
     from playwright.sync_api import expect, sync_playwright
 
     with sync_playwright() as pw:
@@ -81,11 +104,21 @@ def browser(folder, hug):
                         if html
                         else page.get_by_role("textbox", name="Weight")
                     )
+                    if not html:
+                        page.get_by_role(
+                            "button", name="Shipping", exact=True
+                        ).dispatch_event("click")
+                        expect(
+                            page.locator("flt-semantics")
+                            .get_by_text("is required", exact=False)
+                            .first
+                        ).to_be_attached()
+                        print("Flutter web refused missing weight.", flush=True)
                     field.click() if html else field.dispatch_event("click")
                     expect(field).to_be_focused()
                     page.keyboard.type("4", delay=60)
                     expect(field).to_have_value("4")
-                    for price in ("5.0", "15.0"):
+                    for price in prices:
                         if price == "15.0":
                             toggle = page.get_by_role("checkbox", name="Express")
                             toggle.click() if html else toggle.dispatch_event("click")
@@ -94,6 +127,12 @@ def browser(folder, hug):
                         scope = page if html else page.locator("flt-semantics")
                         expect(scope.get_by_text(price, exact=True)).to_be_attached()
                         print("HTML" if html else "Flutter web", price, flush=True)
+                        if capture:
+                            page.wait_for_timeout(600)
+                            page.screenshot(
+                                path=capture
+                                / f"{'html' if html else 'web'}-{price}.png"
+                            )
                     page.close()
                 finally:
                     host.terminate()
@@ -135,13 +174,29 @@ if __name__ == "__main__":
     parser.add_argument(
         "--hug", type=Path, default=Path(sys.executable).with_name("hug")
     )
+    parser.add_argument(
+        "--original",
+        action="store_true",
+        help="Use the original file for a rendered host.",
+    )
+    parser.add_argument(
+        "--capture", type=Path, help="New directory for rendered screenshots."
+    )
     args = parser.parse_args()
+    if (args.original or args.capture) and args.mode not in ("desktop", "browser"):
+        parser.error("Choose desktop or browser for rendered checks.")
+    if args.capture:
+        args.capture = args.capture.absolute()
+        args.capture.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "app.py").write_text(CHANGED)
+        (folder / "app.py").write_text(BASE if args.original else CHANGED)
         if args.mode == "terminal":
             terminal()
+        elif args.mode == "direct":
+            direct(folder, args.hug.absolute())
         else:
-            {"desktop": desktop, "browser": browser, "direct": direct}[args.mode](
-                folder, args.hug.absolute()
+            prices = ["5.0"] if args.original else ["5.0", "15.0"]
+            {"desktop": desktop, "browser": browser}[args.mode](
+                folder, args.hug.absolute(), prices, args.capture
             )

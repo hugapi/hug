@@ -253,9 +253,7 @@ def check(previous, following, *, protocol_upgrade=False, release_rollback=False
             print(
                 "Candidate write, older reader, database restore and reactivation passed."
             )
-            print(
-                "Verified protocol rollback and pre-import refusal in both directions."
-            )
+            print("Verified rollback and pre-import refusal in both directions.")
         run(*pip, "uninstall", "-y", "hug")
         final = inventory(directory)
         if final != initial:

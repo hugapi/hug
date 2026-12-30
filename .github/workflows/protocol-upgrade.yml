@@ -68,7 +68,7 @@ jobs:
           done
       - name: Check both crossed interpreters, SQLite continuity and rollback
         working-directory: candidate
-        run: python -IB tools/check_upgrade.py --protocol-upgrade ../previous/dist/*.whl dist/*.whl
+        run: python -IB tools/check_upgrade.py --release-rollback ../previous/dist/*.whl dist/*.whl
 
       - name: Exercise the same candidate in fixed browser pages and missing-renderer checks after rollback
         working-directory: candidate
