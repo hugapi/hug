@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import CancelledError
@@ -10,6 +12,19 @@ from unittest.mock import patch
 
 import hug
 from hug import extensions
+
+
+class Startup(unittest.TestCase):
+    def test_sync_worker_defers_async_runtime(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                "-c",
+                'import sys, hug._worker, hug._installed_call; assert "asyncio" not in sys.modules',
+            ],
+            check=True,
+        )
 
 
 class Contract(unittest.TestCase):

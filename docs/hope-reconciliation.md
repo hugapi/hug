@@ -9,6 +9,23 @@ by requirement. This review concerns the architecture of the local workspace.
 The inventory includes ongoing governance and earlier decisions. It does
 not certify complete implementation of any proposal.
 
+## Proposed release boundaries
+
+These are recommendations for the current development line. They leave
+proposal status, acceptance criteria and verification counts unchanged.
+
+| Disposition | Scope | Evidence still needed |
+| --- | --- | --- |
+| Proposed for shipping | Ordinary Python functions, explicit per-interface registration, static inspection and previews, local CLI, Linux terminal UI, HTTP, core semantic HTML, single-user stdio MCP, paired Linux Flutter clients and Studio | Recheck the exact distribution, installation, access controls, keyboard recovery and startup for each advertised platform. Record human usability separately. |
+| Optional for shipping | Authored Jinja templates with the templates extra | Check escaping and missing dependencies with the installed template engine. |
+| Experimental | Tasks and GraphQL extensions, HOPE 324 navigation with the experimental LSP build, bespoke applications and non-reference renderer targets | Exercise the actual packaged client on its target. A feature build cannot satisfy the default wheel's navigation check. |
+| Deferred draft work | Multi-user stdio grants and revocation, independent recipient application distribution and rollback | Demonstrate actor identity and revocation per operation, and a verified recipient upgrade followed by safe restoration of application and data. HTTP revocation and switching the paired developer beta cover different operations. |
+| Unsupported in the proposed scope | Sharing a trusted local stdio process between mutually untrusted users, automatic retries after an uncertain outcome, exposing arbitrary library objects and assuming every desktop, phone or cloud environment works | Use separate trusted processes, reconcile effects before another call, and explicitly select public values in a reviewed wrapper. Qualify each host before advertising it. |
+
+Track [terminal acceptance](terminal-acceptance.md) and the
+[installed first run](first-minutes.md) separately from simulated adapter
+checks. A local offline installation on Linux cannot certify macOS or Windows.
+
 ## Which text governs
 
 * Start at HOPE 0 and 1. The earlier corpus at

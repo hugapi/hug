@@ -14,7 +14,7 @@ import types
 from collections import Counter, OrderedDict, deque
 from itertools import islice
 
-from ._explorer_call import _declared, _stored, _visible_field
+from ._explorer_call import _declared, _pint_type, _stored, _visible_field
 from ._explorer_call import _hidden as _private
 
 
@@ -33,23 +33,6 @@ def qualified_type(value):
 def _loaded(module, name):
     obj = sys.modules.get(module)
     return vars(obj).get(name) if type(obj) is types.ModuleType else None
-
-
-def _pint_type(cls, name):
-    # A registry creates its own Quantity and Unit classes. Require the
-    # registry's actual declaration, never an arbitrary user subclass.
-    base = _loaded("pint.registry", name)
-    if cls is base:
-        return True
-    if base is None or type(cls) is not type(base):
-        return False
-    namespace = type.__dict__["__dict__"].__get__(cls)
-    registry = namespace.get("_REGISTRY")
-    return (
-        type(registry) is _loaded("pint.registry", "UnitRegistry")
-        and vars(registry).get(name) is cls
-        and any(c is base for c in type.__dict__["__mro__"].__get__(cls))
-    )
 
 
 def _clip(text, size=160):

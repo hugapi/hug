@@ -1,18 +1,30 @@
 # Your first fifteen minutes with Hug
 
-Start with the [offline Linux installation](installation.md). For the full
-walkthrough, use a wheelhouse containing matching Hug, Flutter, Studio and
-MCP dependency wheels. Keep just one build of each package there. With
-CPython 3.12 and a graphical desktop, run these commands beside the wheelhouse.
+Start in a folder containing a trusted [wheelhouse](installation.md)
+named `wheelhouse`. The first three commands after you write the function
+need only the core wheel. On Linux with CPython 3.12, run
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio,mcp]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug==3.0.0a2"
 python -m pip check
+hug --build-id
 mkdir hello
 cd hello
 ```
+
+For the complete desktop, browser, Studio and MCP walkthrough, use
+`"hug[app,studio,mcp]==3.0.0a2"` in the install command above. If you
+already started with core, you can add those features later from `hello`
+
+```sh
+python -m pip install --no-index --find-links=../wheelhouse --only-binary=:all: "hug[app,studio,mcp]==3.0.0a2"
+python -m pip check
+```
+
+If pip cannot find an extra, check the [list of required wheels](installation.md#add-just-the-features-you-use).
+You can continue with the CLI and `hug web --html greet` on core.
 
 ## Write the function
 

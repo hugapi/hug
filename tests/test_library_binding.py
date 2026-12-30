@@ -1,5 +1,6 @@
 """A fresh receiver and its method are two independently bound Python calls."""
 
+import gc
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,27 @@ class Label:
 
     def invoke(self, form, values):
         return _installed_call._invoke("bindingfixture", form["origin"], form, values)
+
+    def test_isolated_catalog_restores_collection_before_import_and_on_failure(self):
+        self.source.write_text(
+            "import gc\nstate = gc.isenabled()\ndef enabled(): return state\n"
+        )
+        _, form = _library_cli.describe("bindingfixture.enabled")
+        self.enterContext(patch.object(_installed_call, "__name__", "__main__"))
+        self.addCleanup(gc.enable if gc.isenabled() else gc.disable)
+        for enabled in (True, False):
+            (gc.enable if enabled else gc.disable)()
+            with (
+                patch.object(
+                    _installed, "describe", side_effect=ValueError("bad catalog")
+                ),
+                self.assertRaisesRegex(ValueError, "bad catalog"),
+            ):
+                self.invoke(form, {})
+            self.assertEqual(gc.isenabled(), enabled)
+            sys.modules.pop("bindingfixture", None)
+            self.assertEqual(self.invoke(form, {}), enabled)
+            self.assertEqual(gc.isenabled(), enabled)
 
     def test_minimum_call_agrees_across_form_cli_and_service(self):
         target = "bindingfixture.Parser.split"

@@ -9,6 +9,10 @@ Use standard CPython for Hug's `cp311-abi3` wheels. Free-threaded CPython
 needs a separately compiled extension. The free-threaded Linux build is
 experimental and outside the supported installation path.
 
+For a first run with only the core wheel, follow the
+[short walkthrough](first-minutes.md). Keep a single build of each
+package in the wheelhouse. Record its SHA-256 as well as `hug --build-id`.
+
 ## Choose optional packages
 
 `pip install "hug[everything]"` and `pip install "hug[all]"` request the same
