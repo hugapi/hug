@@ -96,6 +96,26 @@ token renewal and deployment have not been exercised.
   Do not switch authorities, restore over active writers or migrate
   existing databases with this trial. No import or cutover tool exists.
 
+## Recover a local upgrade with work still queued
+
+Run `python -IB -m unittest discover -s tests -p test_sync_migration.py`
+from a checkout with Hug installed. The test uses disposable SQLite files.
+One operation reached the authority but its acknowledgement was lost.
+Another has never been sent. Both must still appear as pending.
+
+The rehearsal interrupts a local collection upgrade after backfilling
+the records in the same database as the outbox. It compares the recovered
+file with the pre-upgrade backup, restores to a fresh path and verifies
+account separation and the original operation tokens. Only the restored
+copy reconnects. After revocation the queue must still be intact. Once
+membership is restored, replay confirms both writes at revision one.
+An old client cannot write to the upgraded collection.
+
+The replicated record format stays fixed. A mismatched replica refuses
+synchronization before dispatch. Keep the matching code and backup until
+a separate migration has been reviewed. This exercise covers one
+quiescent device and one unchanged authority.
+
 ## Installed studio evidence
 
 The [studio authoring ledger](https://github.com/hugapi/hug/blob/codex/hug-3-designer/designer/VISUAL_AUTHORING.md)
@@ -135,7 +155,9 @@ and one refresh. These editor checks did not exchange records with AWS.
 - [x] Exercise [Unique](unique.md) in exact and folded modes. Check the
   direct SQLite race and migration recheck, contention on both authorities,
   independent households, rejected parent and child, replay and draft retention.
-- [ ] Prove migration, backup, cutover and recovery with pending work.
+- [x] Recover an interrupted additive SQLite upgrade alongside pending work.
+- [ ] Prove a change of replica schema or authority with pending work,
+  including a single-writer cutover and verified restore.
 - [ ] Separately authorize and verify hosted AWS, Cognito login, HTTPS,
   restricted invocation, limits and costs. No live provisioning in this trial.
 - [ ] Test real Android and iOS offline capture and authenticated reconnection,

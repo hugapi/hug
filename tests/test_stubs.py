@@ -182,6 +182,25 @@ class A:
         self.assertIn("inline", info["diagnostics"][0])
         self.assertNotIn("456789", json.dumps(info))
 
+    def test_compiled_overloads_and_external_precedence(self):
+        before = inspect.signature(math.ceil)
+        sig, info = resolve(math.ceil)
+        self.assertEqual(info["source"], "typeshed")
+        self.assertGreaterEqual(len(info["overloads"]), 2)
+        self.assertIs(sig.parameters["x"].annotation, inspect.Parameter.empty)
+        self.assertIn("x", info["unresolved_inputs"])
+        self.write("external/math.pyi", "def ceil(x: float, /) -> int: ...")
+        os.environ["HUG_STUB_PATH"] = str(self.root / "external")
+        sig, info = resolve(math.ceil)
+        self.assertEqual(info["annotations"], {"x": "override", "return": "override"})
+        self.assertIs(sig.parameters["x"].annotation, float)
+        self.assertEqual(math.ceil(*sig.bind(1.25).args), 2)
+        self.write("external/math.pyi", "def ceil(*, stale: int) -> int: ...")
+        sig, info = resolve(math.ceil)
+        self.assertIn("x", info["unresolved_inputs"])
+        self.assertEqual(sig, before)
+        self.assertEqual(inspect.signature(math.ceil), before)
+
     def test_overloads_only_fill_shared_fields(self):
         fn = self.load(
             "def parse(data, *, limit): ...",

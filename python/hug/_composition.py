@@ -47,7 +47,11 @@ def inject(**loaders: Callable | Binding) -> Callable[[_F], _F]:
         previous = getattr(target, "__hug_inject__", {})
         params = inspect.signature(target).parameters
         for name in links:
-            if name.startswith("_") or name not in params or name in previous:
+            if name.startswith("_"):
+                raise ValueError(
+                    f"{target.__name__}: private input. Bind a declared public parameter instead."
+                )
+            if name not in params or name in previous:
                 raise ValueError(
                     f"{target.__name__}.{name}: bind a declared public parameter once."
                 )

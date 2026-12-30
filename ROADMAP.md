@@ -51,8 +51,10 @@ graphical commands and test a terminal-only installation separately.
 [HOPE 335](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
 is foundational alongside HOPE 334. Use the [linked journal](docs/linked-journal.md)
 to check stable identity, scoped reads and atomic relationship checks on
-both providers. Next verify migration with outstanding drafts and explicit
-recovery for failed dependencies before extending key strategies.
+both providers. The local [interruption rehearsal](docs/portable-persistence.md#recover-a-local-upgrade-with-work-still-queued)
+keeps the replica schema and authority fixed. Verify any change to either
+with outstanding drafts and explicit recovery for failed dependencies
+before extending key strategies.
 
 [HOPE 334](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
 is foundational. Start with the [joint acceptance checklist](docs/portable-persistence.md#joint-acceptance-checklist).

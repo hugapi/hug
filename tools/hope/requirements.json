@@ -2388,7 +2388,8 @@
       "python/hug/_project.py",
       "python/hug/_surfaces.py",
       "python/hug/_worker.py",
-      "python/hug/_signatures.py"
+      "python/hug/_signatures.py",
+      "python/hug/_composition.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2398,7 +2399,8 @@
       "tests/test_project_discovery.py::Discovery.test_bad_sibling",
       "tests/test_project_discovery.py::Discovery.test_planning_errors",
       "tests/test_project_discovery.py::Discovery.test_rejected_stub_is_not_raw_text",
-      "tests/test_project_discovery.py::Discovery.test_binding_diagnostics"
+      "tests/test_project_discovery.py::Discovery.test_binding_diagnostics",
+      "tests/test_project_discovery.py::Discovery.test_private_injection_startup_error"
     ],
     "gap": ""
   },
@@ -6203,12 +6205,23 @@
     "description": "Static controls, examples and runtime binding agree on supported evidence.",
     "source": [
       "crates/hug-source/src/examples.rs",
-      "python/hug/_example_suite.py"
+      "python/hug/_example_suite.py",
+      "python/hug/_worker.py",
+      "python/hug/_project.py",
+      "python/hug/_surfaces.py",
+      "python/hug/_mcp.py",
+      "examples/timer/timer.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Exercise the same unsupported decorator and stale stub in real hosts. The installed bridge refusal only covers its tested path.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_runtime.py::RuntimeTests.test_registered_timer",
+      "tests/test_runtime.py::RuntimeTests.test_timer_denials_and_required_fields_across_hosts",
+      "tests/test_example_suite.py::ExampleSuite.test_adjacent_stub_and_stale_signature",
+      "tests/test_project_discovery.py::Discovery.test_no_eligible_host_does_not_preview_as_launchable",
+      "tests/test_project_discovery.py::Discovery.test_rejected_stub_is_not_raw_text",
+      "tests/test_project_discovery.py::Discovery.test_mixed_inputs"
+    ],
+    "gap": "Timer, adjacent stubs, unknown decorators and mixed-project hosts. An unknown CLI option uses a parser diagnostic. Additional dynamic decorators and third-party renderers require individual review."
   },
   {
     "id": "304-named-refusal",
@@ -6468,12 +6481,21 @@
     "category": "normative",
     "description": "Distinguish annotation, stub, suggestion, override and runtime evidence.",
     "source": [
-      "crates/hug-source/src/library.rs"
+      "crates/hug-source/src/library.rs",
+      "python/hug/_signatures.py",
+      "python/hug/_stubs.py",
+      "python/hug/_library.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Review compiled overloads and external stub precedence on unseen packages.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_stubs.py::StubTests.test_compiled_overloads_and_external_precedence",
+      "tests/test_stubs.py::StubTests.test_package_and_partial_stub_distribution",
+      "tests/test_stubs.py::StubTests.test_override_root_keeps_inline_and_runtime_defaults",
+      "tests/test_stubs.py::StubTests.test_default_suggestions_are_not_binding_evidence",
+      "tests/test_library_resolution.py::TrustedSelection.test_explicit_types_do_not_override_private_fields_or_live_contract",
+      "tests/test_library_service.py::LibraryService.test_select_one_overload_before_exposure"
+    ],
+    "gap": "Tests cover compiled math and itertools functions and isolated stub packages. They cannot establish compatibility with arbitrary external stubs."
   },
   {
     "id": "329-launcher",
@@ -6579,12 +6601,18 @@
     "source": [
       "designer/ARCHITECTURE.md",
       "designer/compat/653a1b15-repair.patch",
-      "docs/designer.md"
+      "docs/designer.md",
+      "designer/flutter/lib/main.dart",
+      "designer/flutter/test_web_host.py"
     ],
-    "suite": "review",
+    "suite": "manual",
     "tests": [],
-    "gap": "Verify readable old and new field names in both Studio hosts, explicit order and mapping choices, undo, stale refusal and an independent run after reopening. The repair widget tests live in a patch for the paired editor.",
-    "state": "Partial"
+    "gap": "Exercise a reviewed field rename in both Flutter hosts. Confirm order, mapping, undo, stale refusal, reopen and independent execution. Cold opens without a baseline and arbitrary page repairs remain outside this exercise.",
+    "state": "Manual verification required",
+    "renders": [
+      "native",
+      "web"
+    ]
   },
   {
     "id": "334-migration",
@@ -6595,12 +6623,15 @@
     "description": "Recover interrupted migrations with outstanding operations.",
     "source": [
       "docs/portable-persistence.md",
-      "python/hug/store.py"
+      "python/hug/store.py",
+      "python/hug/sync.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "A backed-up additive migration preserves existing journal events. Interrupted upgrades with outstanding synchronization work still need a separate recovery rehearsal.",
-    "state": "Deferred"
+    "suite": "installed",
+    "tests": [
+      "tests/test_sync_migration.py::Migration.test_resume_after_process_exit_with_pending_work",
+      "tests/test_household_clock.py::ClockTests.test_add_review_to_existing_events"
+    ],
+    "gap": "Interrupted additive SQLite migration with a pending outbox in the same file. Changing the replica schema is refused. No authority migration, simultaneous writers or cloud cutover."
   },
   {
     "id": "335-records",
@@ -11038,10 +11069,13 @@
       "tests/owned_image.py",
       "flutter/lib/controls.dart"
     ],
-    "suite": "review",
+    "suite": "manual",
     "tests": [],
     "gap": "The paired Chromium rehearsal needs separate Studio helpers and an application launcher. The installed protocol test does not inspect the dialog or rendered results.",
-    "state": "Implemented but unverified"
+    "state": "Manual verification required",
+    "renders": [
+      "web"
+    ]
   },
   {
     "id": "311-current-page",

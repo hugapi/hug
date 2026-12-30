@@ -41,7 +41,11 @@ See [group composition](first-class.md) for prefixes and command aliases.
    A duplicate within one interface needs another name or HTTP method.
    Incomplete reviews may lack dynamic names or imported group contents.
    Use `hug inspect --runtime app.py` only after trusting the imports.
-   A mismatch can stop startup.
+   A mismatch can stop startup. For directories, `hug serve . --preview`
+   and `hug mcp . --preview` report an error when there are no eligible
+   operations. A missing mount also blocks HTTP launch. Read the exclusions
+   before changing exports. If a selected input has an adjacent stub,
+   compare its parameter names and kinds with the implementation.
 4. Pin each configured invocation, for example `hug serve app.py --explicit`,
    `hug run app.py --explicit sum 1 2` or `hug mcp app.py --explicit --tool total`.
    Removing the final registration then fails closed. Without the pin it

@@ -1029,6 +1029,20 @@ def _application(
             if proxy is not None:
                 raise
             label = name if source else function.__name__
+            if not library:
+                location = Path(filename).name
+                if (
+                    project is not None
+                    and action == "dev"
+                    and inspect.isfunction(function)
+                ):
+                    path = Path(function.__code__.co_filename)
+                    location = (
+                        path.relative_to(filename)
+                        if path.is_relative_to(filename)
+                        else path.name
+                    )
+                label = f"{location}:{label}"
             print(f"{label}: {exc}", file=sys.stderr)
             if action == "ui":
                 print(

@@ -625,6 +625,66 @@ def collect(*, labels: list[str], send: bool = True):
                 self.assertEqual(status, 200)
                 self.assertIn(f'<pre id="hug-result">{expected}</pre>', html)
 
+    def test_timer_denials_and_required_fields_across_hosts(self):
+        source = (FIXTURE.parents[1] / "timer/timer.py").read_text()
+        self.script.write_text(
+            "from pathlib import Path\n"
+            + source.replace(
+                "    return minutes", '    Path("entered").touch()\n    return minutes'
+            )
+        )
+        help_text = self.cli("file.py", "seconds", "--help").stdout
+        self.assertIn("minutes Integer (required)", help_text)
+        self.assertIn("--extra Integer (default 0)", help_text)
+        with server(self.root, ".", api=True) as host:
+            status, spec = api_request(host, "/openapi.json")
+            self.assertEqual(status, 200)
+            params = json.loads(spec)["paths"]["/seconds"]["get"]["parameters"]
+            self.assertEqual(
+                {p["name"]: p["required"] for p in params},
+                {"minutes": True, "extra": False},
+            )
+            status, cookie, html = request(host, path="/timer")
+            self.assertEqual(status, 200)
+            self.assertRegex(html, 'name="minutes"[^>]*aria-required="true"')
+            self.assertNotRegex(html, 'name="extra"[^>]*aria-required="true"')
+            token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
+            for args, values, key, code in (
+                ([], {}, "minutes", "required"),
+                (["two"], {"minutes": "two"}, "minutes", "invalid_integer"),
+                (
+                    ["2", "--hours", "1"],
+                    {"minutes": "2", "hours": "1"},
+                    "hours",
+                    "unexpected",
+                ),
+            ):
+                with self.subTest(code=code):
+                    err = self.cli("file.py", "seconds", *args, code=2).stderr
+                    self.assertIn(
+                        "Unknown option --hours"
+                        if key == "hours"
+                        else f"{key} / {code}",
+                        err,
+                    )
+                    status, data = api_request(host, "/seconds?" + urlencode(values))
+                    self.assertEqual(status, 400)
+                    (error,) = json.loads(data)["errors"]
+                    self.assertEqual((error["field"], error["code"]), (key, code))
+                    status, _, page = request(
+                        host,
+                        dict(values, _hug_csrf=token),
+                        path="/timer",
+                        Cookie=cookie.split(";")[0],
+                    )
+                    self.assertEqual(status, 400)
+                    self.assertIn(error["message"].lower(), page.lower())
+                    self.assertFalse((self.root / "entered").exists())
+            self.assertEqual(
+                api_request(host, "/seconds?minutes=2&extra=0"), (200, b"120")
+            )
+            self.assertTrue((self.root / "entered").exists())
+
     def test_external_bindings_and_public_selection(self):
         (self.root / "reports.py").write_text(
             "from dataclasses import dataclass\n"

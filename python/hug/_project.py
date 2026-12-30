@@ -534,13 +534,18 @@ def main():
         return 0
     if options.preview or surface not in SURFACES:
         project.show()
-        if surface == "mcp" and not project.names:
-            raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
-        return 0
+        if surface not in SURFACES:
+            return 0
     if project.unresolved:
         raise ValueError(
             f"{', '.join(project.unresolved)}: unresolved mount. Include its source or use a literal group import."
         )
+    if surface == "mcp" and not project.names:
+        raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
+    if surface == "serve" and not project.names:
+        raise ValueError("No serve entries. Check --explicit, exports and exclusions.")
+    if options.preview:
+        return 0
     if surface == "run":
         return project.run(rest)
     if surface == "serve":
@@ -552,8 +557,6 @@ def main():
     if surface == "mcp":
         from ._mcp import _serve
 
-        if not project.names:
-            raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
         _serve(project.root, None, project=project)
         return 0
     from . import _app_session as runtime

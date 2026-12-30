@@ -180,7 +180,9 @@ if True:
             paths = json.loads(api_request(host, "/openapi.json")[1])["paths"]
             self.assertEqual(set(paths), {"/staff/ls", "/other/ls", "/plain/p", "/c"})
         self.write(".hugignore", "pkg/groups.py")
-        self.assertIn("unresolved mount", self.cli("serve", ".", "--preview"))
+        self.assertIn(
+            "unresolved mount", self.cli("serve", ".", "--preview", success=False)
+        )
         self.assertIn("unresolved mount", self.cli("serve", ".", success=False))
 
     def test_bare_target_never_falls_through_on_ambiguity(self):
@@ -518,9 +520,15 @@ async def repeat(word, times: int):
                 self.assertIn(
                     "incompatible declaration", self.cli("mcp", ".", "--preview")
                 )
-                for args in (("run", ".", "ops", "label", "007"), ("mcp", ".")):
+                for args in (
+                    ("run", ".", "ops", "label", "007"),
+                    ("mcp", "."),
+                    ("serve", "."),
+                    ("serve", "ops.py:label"),
+                ):
                     self.assertIn(
-                        "code: unresolved stub", self.cli(*args, success=False)
+                        "ops.py:label: code: unresolved stub",
+                        self.cli(*args, success=False),
                     )
                 self.assertFalse((self.root / "entered").exists())
         self.write("ops.pyi", "def label(code: int): ...")
@@ -543,6 +551,42 @@ async def repeat(word, times: int):
                 self.assertIn("sub/needs.py", error)
                 self.assertIn(message, error)
                 self.assertNotIn("private canary", error)
+
+    def test_no_eligible_host_does_not_preview_as_launchable(self):
+        self.write(
+            "sub/tools.py",
+            """from pathlib import Path
+Path("imported").touch()
+def _change(fn):
+    def other(replacement: str):
+        Path("called").touch()
+    return other
+
+@_change
+def quote(weight: int): return weight * 2
+""",
+        )
+        for host, reason in (("serve", "No serve entries"), ("mcp", "No MCP tools")):
+            for options in (("--preview",), ()):
+                self.assertIn(reason, self.cli(host, ".", *options, success=False))
+        self.assertIn("unresolved decorator", self.cli("inspect", "sub/tools.py"))
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse((self.root / "called").exists())
+
+    def test_private_injection_startup_error(self):
+        self.write(
+            "decor.py",
+            """import hug
+class Actor: pass
+def who() -> Actor: return Actor()
+@hug.inject(_actor=who)
+def bad(_actor: Actor, name): return name
+""",
+        )
+        diagnostic = self.cli("serve", "decor.py:bad", success=False)
+        self.assertIn("decor.py", diagnostic)
+        self.assertIn("bad: private input", diagnostic)
+        self.assertNotIn("_actor", diagnostic)
 
     def test_reload(self):
         for dev in (True, False):
