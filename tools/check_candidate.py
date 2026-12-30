@@ -119,7 +119,7 @@ def check(options):
             sys.executable,
             "-IB",
             TOOLS / "check_upgrade.py",
-            "--protocol-upgrade",
+            "--release-rollback" if options.release_upgrade else "--protocol-upgrade",
             previous,
             core,
         ],
@@ -181,6 +181,11 @@ def main(argv=None):
         type=Path,
         required=True,
         help="Older protocol wheel of the same release",
+    )
+    parser.add_argument(
+        "--release-upgrade",
+        action="store_true",
+        help="Verify an earlier release and rollback instead of a protocol-only change.",
     )
     parser.add_argument("--studio", type=Path, required=True)
     parser.add_argument(

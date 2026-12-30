@@ -90,3 +90,12 @@ Flutter wheel digest beginning `99b92827`. The rehearsal upgraded from
 protocol receipt and recovered the candidate. Both pinned Python processes
 and the edited shipping file survived. This candidate used refresh on
 return. The test used a QuickPython stand-in and disposable local data.
+
+For a release change, select `--release-upgrade` in tools/check_candidate.py.
+The previous release must be older. The driver writes a new SQLite rate
+under the candidate, reads it under the previous release, restores the
+original database and reinstalls the candidate. The same-version protocol
+gate still requires a strictly newer protocol. A rebuilt wheel with an
+unchanged protocol needs a separate byte comparison and force reinstall.
+Existing private installations must retain a smoke checker that understands
+both slots before switching. Staging a report does not replace that script.

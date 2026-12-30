@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def snippets(route):
-    path = ROOT / "target/public" / route / "index.html"
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target/public"
+    path = root / route / "index.html"
     doc = BeautifulSoup(path.read_text(), "html.parser")
     return [block.text for block in doc.select("pre code")]
 
