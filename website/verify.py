@@ -93,6 +93,7 @@ def journey(browser, base, width, spanish=False):
     lang = "es" if spanish else "en"
     loc = page.locator
     fit(page)
+    assert page.evaluate("document.getAnimations().length === 0")
     assert loc(".intro img").evaluate(
         "i=>i.naturalWidth===1344 && Math.abs(i.width/i.height-1344/624)<0.05"
     )
@@ -108,6 +109,11 @@ def journey(browser, base, width, spanish=False):
     expect(loc(".skip")).to_be_focused()
     page.keyboard.press("Enter")
     expect(loc("main")).to_be_focused()
+    loc(".source pre button").click()
+    assert (
+        page.evaluate("navigator.clipboard.readText()").strip()
+        == (ROOT / "shipping.py").read_text().strip()
+    )
     loc("#kg").fill("9")
     code = loc(".source code").inner_text()
     assert code.strip() == (ROOT / "shipping.py").read_text().strip()
@@ -120,6 +126,13 @@ def journey(browser, base, width, spanish=False):
             page.keyboard.press("Enter")
         expect(key).to_have_attribute("aria-pressed", "true")
         assert loc("#kg").input_value() == "9"
+        expect(loc("[data-next]:visible")).to_have_attribute("data-next", mode)
+        assert key.evaluate("""key => getComputedStyle(key).backgroundColor ===
+            getComputedStyle(document.querySelector('.stage')).backgroundColor""")
+        if mode == "desktop":
+            assert loc("#answer").evaluate(
+                "el => getComputedStyle(el).color === 'rgb(34, 55, 79)'"
+            )
         assert loc(".source code").inner_text() == code
         assert "11.25" not in loc("#answer").inner_text()
         if mode == "mcp":
@@ -154,7 +167,19 @@ def journey(browser, base, width, spanish=False):
         if width in (390, 1280) and not spanish:
             loc(".stage").screenshot(path=PROOF / f"{mode}-{width}.png")
         loc("#copyPrompt" if mode == "cli" else "#command button").click()
-        assert page.evaluate("navigator.clipboard.readText()").startswith("hug ")
+        copied = page.evaluate("navigator.clipboard.readText()")
+        assert (
+            copied
+            == {
+                "cli": "hug run app.py shipping 9",
+                "http": "hug serve app.py",
+                "desktop": "hug ui app.py",
+                "web": "hug web app.py",
+                "tui": "hug tui app.py",
+                "mcp": "hug mcp app.py",
+                "phone": "hug build . --platform android --android-arch android-x64 --unsigned --output phone-build",
+            }[mode]
+        )
         loc("#share").click()
         shared = page.evaluate("navigator.clipboard.readText()")
         assert shared == page.url and f"view={mode}" in shared and "kg=9" in shared
@@ -204,6 +229,36 @@ def journey(browser, base, width, spanish=False):
     expect(loc("output").first).to_contain_text("ValueError")
     loc("input").fill("nothingmatches")
     expect(loc("[role=status]")).to_contain_text("No matches")
+    page.goto(base + "handbook/")
+    fit(page)
+    context.set_offline(True)
+    search = page.get_by_role("searchbox")
+    search.fill("shipping")
+    expect(loc("#matches a").first).to_be_visible()
+    chapter = loc("#matches a").first.get_attribute("href")
+    assert chapter.startswith(base + "manual/")
+    search.fill("nonexistentguide")
+    expect(loc("#count")).to_contain_text("No chapters")
+    search.fill("")
+    shipping = loc("#shipping")
+    shipping.locator("[name=international]").check()
+    shipping.get_by_role("button", name="Calculate", exact=True).click()
+    expect(shipping.locator("output")).to_have_text("45.0")
+    expect(shipping.locator("pre").last).to_contain_text("--international")
+    shipping.locator("[name=weight]").fill("0")
+    expect(shipping.locator("output")).to_contain_text("whole numbers")
+    shipping.locator("[name=weight]").fill("3")
+    shipping.locator("[name=international]").uncheck()
+    shipping.get_by_role("button", name="Calculate", exact=True).click()
+    expect(shipping.locator("output")).to_have_text("3.75")
+    loc("#calculator select").select_option("subtract")
+    loc("#calculator [name=b]").press("Enter")
+    expect(loc("#calculator output")).to_have_text("7")
+    if width in (1280, 390) and not spanish:
+        page.screenshot(path=PROOF / f"handbook-{width}.png", full_page=True)
+    context.set_offline(False)
+    page.goto(chapter)
+    expect(loc("h1").first).to_be_visible()
     for route in ("search.html", "manual/"):
         page.goto(base + route)
         context.set_offline(True)
@@ -212,6 +267,9 @@ def journey(browser, base, width, spanish=False):
             loc("#hug-matches a" if route == "manual/" else "li a").first
         ).to_be_visible()
         context.set_offline(False)
+        result = loc("#hug-matches a" if route == "manual/" else "li a").first
+        result.click()
+        assert page.url.startswith(base) and page.url != base + route
     assert not errors, errors
     context.close()
 

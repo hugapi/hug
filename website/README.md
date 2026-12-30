@@ -19,15 +19,15 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install build
 python -m build --wheel -o target/site-wheel
-python -m pip install --find-links=target/site-wheel "hug[sites,mcp,browser]==3.0.0a2"
+wheel=$(echo target/site-wheel/hug-*.whl)
+python -m pip install "${wheel}[sites,mcp,browser]"
 hug build website --static --plan
 hug build website --static --output target/public
 python -m http.server --bind 127.0.0.1 --directory target/public 8843
 ```
 
 Open http://127.0.0.1:8843/ and try /?view=phone&kg=9 or /es/?view=mcp&kg=8.
-Only the sites extra is needed to export. Prefer an explicit wheel path if
-another source offers the same version. For offline installation supply a
+Only the sites extra is needed to export. For offline installation supply a
 complete local wheelhouse and use --no-index. Install the Chromium revision
 matching Playwright if needed with `python -m playwright install chromium`.
 
@@ -50,6 +50,13 @@ Review their diffs and rebuild after intentional changes. Screenshot pixels
 can vary across hosts. The recorded examples are inputs to the static build,
 so an export does not need Flutter, Playwright or an MCP server.
 
+The optional paired-client check requires the matching hug-flutter wheel.
+Follow extensions/flutter/README.md to build it in isolation and scan both
+archives before installing. With that wheel and Playwright installed, run
+`python website/check_flutter.py` to exercise all 20 weights in the real
+Flutter web form and refresh the screenshot on /built. The helper starts
+its own loopback session and keeps the private launch URL out of the site.
+
 ## Design and evidence
 
 - Keep the supplied blue banner intact and support it with the Python
@@ -60,7 +67,9 @@ so an export does not need Flutter, Playwright or an MCP server.
 - The playground accepts whole kilograms from 1 through 20. That is a
   recording limit. Python accepts floats. CLI, HTTP and MCP results were
   captured from the installed build. Desktop, Web and TUI simulate controls
-  and replay CLI values. The Android example uses a separate, bounded
+  and replay CLI values. All 20 values were also checked in the Flutter web
+  form and a pseudo-terminal. The actual Linux desktop form returned 5.0
+  for 4 kg on a private virtual display. The Android example uses a separate, bounded
   integer calculation in cents. Both the browser trial and the unsigned
   x86-64 Flutter APK built locally. No signing, device installation, physical
   phone, iOS or store testing was done.
@@ -69,10 +78,14 @@ so an export does not need Flutter, Playwright or an MCP server.
   boundary scan. The installed wheel returned QUOTE 5.00 and refused an
   unknown operation, negative weight and unregistered function. Discovery
   works before explicit project enablement. Invocation requires enablement.
-- The HOPE list is a local snapshot of accepted 300–336 and the drafts at
-  2ae7dcdc3ec5dca382e55a27a27082f69788fae1. Proposal links require network
-  access and the corresponding revision on the public remote. Verify those
-  links and supply a real --base-url before any future publication.
+- All 37 accepted HOPE links use 3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1,
+  the tracked first-class-tui revision. The documents matched the read-only
+  sibling checkout at 2ae7dcdc3ec5dca382e55a27a27082f69788fae1 byte for byte.
+  The 12 local drafts have offline summaries. Full proposals require network
+  access. Supply a real --base-url before any future publication.
+- /handbook searches the wheel's own index and offers two bounded JavaScript
+  examples. Their Python and command outputs are checked against the installed
+  wheel. /manual and /search.html remain available directly.
 - Two independent design reviews covered the prototype and the expanded
   site. Follow-up fixes include stable focus, preserving unsent valid edits,
   correct terminal keys, short-screen branding, and command visibility.
@@ -83,6 +96,6 @@ so an export does not need Flutter, Playwright or an MCP server.
 - The verification host used CPython 3.15.3, Hug 3.0.0a2, MCP 1.30.0,
   Playwright 1.56.0, Jinja2 3.1.6, Markdown 3.11.5, Beautiful Soup 4.15.0,
   Pillow 13.0.0, Pygments 2.21.1 and PyYAML 6.0.5. Two fresh exports
-  matched byte for byte across 172 files. The home page requested about
-  795 kB of local resources, mostly the supplied PNG. Local timings do
+  matched byte for byte across 175 files. The home page requested about
+  797 kB of local resources, mostly the supplied PNG. Local timings do
   not predict public-network performance.

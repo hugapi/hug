@@ -66,7 +66,7 @@ const views = {
   cli: `<div class="terminal"><div class="line"><input aria-label="CLI" spellcheck="false"></div>
         <div class="actions"><button id="go">▶ ${run}</button><button id="copyPrompt">${t("Copy", "Copiar")}</button></div></div>`,
   http: `<div class="line"><code>POST /shipping</code><button id="go">${t("Send", "Enviar")}</button></div><code>Content-Type: application/json<br><span id="args"></span></code>`,
-  desktop: `<div class="window"><strong>Shipping</strong> <span aria-hidden="true">−　□　×</span><label>${label}${number}</label><button id="go">Shipping</button></div>`,
+  desktop: `<div class="window"><strong>Shipping</strong><label><span>${label} (${t("required", "obligatorio")})</span>${number}</label><button id="go">Shipping</button></div>`,
   web: `<div class="browser"><small>◎　localhost　/　Shipping</small><form><label>${label}${number}</label><button id="go">Shipping →</button></form></div>`,
   tui: `<fieldset><legend>┤ Shipping ├</legend><button id="edit"></button>${number}<button id="go">▸ Shipping</button></fieldset>`,
   phone: `<div class="handset"><strong>Parcel</strong><label>${label} · <span id="reading"></span> kg<input type="range" min="1" max="20"></label></div>`,
@@ -167,7 +167,10 @@ function selectMode(key, initial = false) {
   const [action, description] = modes[mode];
   $("#explain").textContent = description;
   $("#screen").className = mode;
+  // Keep a single live region, including when it belongs inside the native form.
+  $("#command").before(out);
   $("#controls").innerHTML = views[mode];
+  if (mode === "desktop") $(".window").append(out);
   $("#command").hidden = mode === "cli";
   for (const link of document.querySelectorAll("[data-next]"))
     link.hidden = link.dataset.next !== mode;

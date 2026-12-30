@@ -109,7 +109,27 @@ def check(folder):
         "weight",
         125,
     ]
-    print("Tutorial, migration, MCP and phone examples passed")
+    shipping, _, calculator, _ = snippets("handbook")
+    for source, cases in (
+        (
+            shipping,
+            [
+                ("calculate_shipping 10", "12.5"),
+                ("calculate_shipping 10 --international", "45.0"),
+                ("calculate_shipping 3", "3.75"),
+            ],
+        ),
+        (
+            calculator,
+            [("add 9 2", "11"), ("subtract 9 2", "7"), ("subtract 1 100", "-99")],
+        ),
+    ):
+        app.write_text(source)
+        for args, value in cases:
+            assert (
+                command(folder, "hug", "run", "app.py", *args.split()).strip() == value
+            )
+    print("Tutorial, migration, MCP, phone and handbook examples passed")
 
 
 if __name__ == "__main__":

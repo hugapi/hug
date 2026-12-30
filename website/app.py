@@ -58,3 +58,8 @@ def extend():
 @hug.page("/phone", template="phone.html")
 def phone():
     return {"title": "A native Android calculator · Hug 3"}
+
+
+@hug.page("/handbook", template="handbook.html")
+def handbook():
+    return {"title": "Search the manual and try examples · Hug 3"}

@@ -568,12 +568,54 @@ button:disabled {
   padding: 12px;
   border-radius: 10px;
 }
-.window span {
-  float: right;
+#screen .window {
+  background: white;
+  padding: 16px;
+  border-radius: 16px;
+  color: #181b21;
+  font-family: Roboto, Arial, sans-serif;
+}
+#screen .window label {
+  position: relative;
+  display: block;
+  margin-top: 16px;
+}
+.window label span {
+  position: absolute;
+  left: 12px;
+  top: -9px;
+  background: white;
+  padding: 0 5px;
+  font-size: 13px;
+  color: #464e59;
+}
+#screen .window input {
+  border: 1px solid #6d7480;
+  height: 48px;
+  padding: 12px;
+  font-size: 16px;
 }
 #screen .window button {
-  border-radius: 30px;
-  margin-top: 8px;
+  color: white;
+  background: #365d90;
+  border-radius: 9px;
+  width: 100%;
+  margin-top: 12px;
+}
+#screen .window #answer {
+  margin: 12px 0 0;
+  color: #22374f;
+  background: #dae6fa;
+  padding: 10px;
+  border-radius: 9px;
+  font: 16px/1.4 system-ui;
+}
+#screen .window #answer.error {
+  background: #ffe4e4;
+  color: #771629;
+}
+#screen .window output.done:before {
+  content: none;
 }
 .browser form {
   display: flex;
@@ -949,10 +991,6 @@ summary {
   outline: 3px solid #db3846;
   outline-offset: -3px;
 }
-#screen .window label {
-  display: block;
-  margin-top: 10px;
-}
 #screen.tui #controls button {
   width: 100%;
   justify-content: start;
@@ -1262,3 +1300,80 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 */
+.handbook {
+  --accent: #6fd0ff;
+}
+.handbook section {
+  margin-top: 36px;
+  padding: clamp(12px, 3vw, 28px);
+  background: white;
+  border: var(--edge);
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+.handbook h3 {
+  font-size: clamp(24px, 4vw, 32px);
+  margin: 0;
+}
+.handbook form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+.handbook label,
+#lookup {
+  display: block;
+  font-weight: 700;
+}
+.handbook input:not([type="checkbox"]),
+.handbook select {
+  display: block;
+  border: var(--edge);
+  padding: 8px;
+  border-radius: 10px;
+  background: white;
+  margin-top: 6px;
+  min-height: 46px;
+}
+.handbook input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+}
+.handbook button:not(pre button) {
+  background: var(--accent);
+  border: var(--edge);
+  min-height: 46px;
+  padding: 6px 18px;
+}
+.handbook output {
+  display: block;
+  margin-bottom: 20px;
+  font: bold 19px monospace;
+}
+#lookup input {
+  width: 100%;
+}
+#matches {
+  padding: 0;
+  list-style: none;
+  max-height: 52vh;
+  overflow: auto;
+}
+#matches li {
+  padding: 12px 6px;
+  border-bottom: 1px solid #bcb8c2;
+}
+#matches p {
+  margin: 4px 0;
+  font-size: 15px;
+}
+.capture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: var(--edge);
+  border-radius: 16px;
+  margin-bottom: 20px;
+}
