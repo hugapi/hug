@@ -1,15 +1,7 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="/assets/home.css"><script src="/assets/silk.js" defer></script>{% endblock %}
 {% block content %}
-{% set interfaces = [
-('HTTP','M2 8h19l-5-5M22 16H3l5 5'),
-('CLI','M3 5l7 7-7 7m10 0h8'),
-('TUI','M2 3h20v18H2zM2 8h20M9 8v13M13 12h5m-5 4h3'),
-('Phone','M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2'),
-('Web','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'),
-('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
-('MCP','M5 11l8-8a3 3 0 0 1 4 4L9 15m-7-1 8 8m-3-5L17 7a3 3 0 0 1 4 4l-7 7 3 3')
-] %}
+{% from "views.html" import interfaces %}
 <div class="home">
 <div class="sky" aria-hidden="true"></div>
 <h1><img src="/assets/lettering.png" alt="hug everything." width="984" height="804"></h1>
@@ -58,6 +50,7 @@
 ('mcp','/mcp','Connect a client','Conectar un cliente')] %}
 <a hidden data-next="{{ view }}" href="{{ url }}">{{ sp ~ ' (EN)' if spanish else en }} →</a>
 {% endfor %}
+<a class="ask-change" href="{{ '/es/change' if spanish else '/change' }}">{{ 'Pide un cambio' if spanish else 'Ask for a change' }} →</a>
 <a href="/start#install">{{ 'Instalar Hug (EN)' if spanish else 'Install Hug' }}</a>
 <a href="/start">{{ 'Crea tu primera página (EN)' if spanish else 'Build your first page' }} →</a></div>
 </div>
@@ -71,6 +64,9 @@ hug mcp app.py</code></pre></article></noscript>
 <script src="/assets/samples.js" defer></script>
 <script src="/assets/ribbons.js" defer></script>
 <script src="/assets/demo.js" defer></script>
+<section class="invitation"><h2>{{ 'Crea más. Entiéndelo todo.' if spanish else 'Build more. Understand everything.' }}</h2>
+<p>{{ 'Una persona pide envío exprés. Un agente propone dos líneas. ¿Cuánto cuesta ahora el envío normal?' if spanish else 'You ask for express delivery. An agent proposes two lines. What happens to the price of ordinary shipping?' }}</p>
+<a class="ask-change" href="{{ '/es/change' if spanish else '/change' }}">{{ 'Revisa el cambio' if spanish else 'Review the change' }} →</a> · <a href="/film">{{ 'Ver el corto (EN)' if spanish else 'Watch the film' }}</a></section>
 <section class="paths">
 <h2>{{ 'Sigue explorando (en inglés)' if spanish else 'Where will your function go?' }}</h2>
 {% for url, en, sp in [

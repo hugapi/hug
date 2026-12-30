@@ -162,3 +162,12 @@ Use [the reproduction instructions](evidence/README.md) to rescore the
 216 records, or run [local_trial.py](local_trial.py) with two local
 servers and [local_score.py](local_score.py) in a disposable environment.
 Never pool this evidence with autonomous agent or human results.
+
+## Ribbon World · local CLI and HTTP study
+
+The [protocol](ribbon/README.md), [failure-inclusive results](ribbon/RESULTS.md)
+and [sanitized rows](ribbon/runs.jsonl) cover a separate nursery pilot and
+two multi-interface utilities through ten edits. The handoff swaps two sizes
+of one model family. Compare creation and maintenance separately. These
+fixed-prompt completions do not measure human understanding, distinguish
+the impact of each line of guidance or establish productivity savings.

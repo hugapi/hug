@@ -980,3 +980,24 @@
     visibility: hidden;
   }
 }
+.invitation {
+  padding: clamp(32px, 6vw, 100px) 8%;
+  background: var(--ink);
+  color: white;
+  border-bottom: 12px solid;
+  border-image: var(--stripes) 1;
+}
+.invitation h2 {
+  font-size: clamp(36px, 5vw, 80px);
+  color: #ffdb4b;
+}
+.invitation p {
+  max-width: 52ch;
+  font-size: clamp(18px, 2vw, 26px);
+}
+.under .ask-change {
+  background: #ffdb4b;
+  color: var(--ink);
+  padding: 8px 14px;
+  border-radius: 24px;
+}

@@ -63,3 +63,31 @@ def phone():
 @hug.page("/handbook", template="handbook.html")
 def handbook():
     return {"title": "Search the manual and try examples · Hug 3"}
+
+
+@hug.page("/change", template="change.html")
+def change():
+    return {"title": "Ask for a change · Hug 3"}
+
+
+@hug.page("/es/change", template="change.html")
+def cambio():
+    return {
+        "title": "Pide un cambio · Hug 3",
+        "spanish": True,
+    }
+
+
+@hug.page("/evidence", template="evidence.html")
+def evidence():
+    return {"title": "What did a working change cost? · Hug 3"}
+
+
+@hug.page("/film", template="film.html")
+def film():
+    return {"title": "Build more. Understand everything. · Hug 3"}
+
+
+@hug.page("/records", template="records.html")
+def records():
+    return {"title": "Trial records · Hug 3"}

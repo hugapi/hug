@@ -14,3 +14,11 @@ es = "/es"
 [alternates."/es"]
 en = "/"
 es = "/es"
+
+[alternates."/change"]
+en = "/change"
+es = "/es/change"
+
+[alternates."/es/change"]
+en = "/change"
+es = "/es/change"

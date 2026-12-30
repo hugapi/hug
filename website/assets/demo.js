@@ -163,6 +163,8 @@ function update(value, source, initial = false) {
   url.searchParams.set("view", mode);
   url.searchParams.set("kg", weight);
   language.search = url.search;
+  for (const link of document.querySelectorAll(".ask-change"))
+    link.search = new URLSearchParams({ view: mode, kg: weight });
   $("#language").href = language.href;
   if (!initial) history.replaceState(null, "", url);
   kg.removeAttribute("aria-invalid");

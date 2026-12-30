@@ -1,5 +1,8 @@
 // The site's own pages join the manual's chapters in one search.
 const PAGES = [
+  ["/change", "Ask for a change", "shipping express review predict agent"],
+  ["/film", "Launch film", "technical walkthrough transcript captions"],
+  ["/evidence", "Working changes", "study models costs trials"],
   [
     "/start",
     "Your first page",

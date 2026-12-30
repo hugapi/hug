@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="/assets/review.css">{% endblock %}
+{% block look %}page all{% endblock %}
+{% block content %}
+<article class="review records">
+<a href="/evidence">← Read the study</a>
+<h1>Recheck the numbers.</h1>
+<p>Copy the complete <a href="#runs">JSON Lines</a> record or read the <a href="#method">protocol</a>. No locally generated programs are embedded here.</p>
+{% include "tables.html" %}
+</article>
+{% endblock %}
