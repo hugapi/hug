@@ -93,6 +93,8 @@ def _cli_type(converter):
             return converter(value)
         except (ValueError, InvalidTypeData) as error:
             raise argparse.ArgumentTypeError(str(error)) from error
+        except KeyError as error:  # Raised by the types that accept a fixed set of values
+            raise argparse.ArgumentTypeError(*error.args) from error
     return convert
 
 
@@ -559,6 +561,9 @@ class CLI(Interface):
                 elif transform == bool or isinstance(transform, type(types.boolean)):
                     kwargs["action"] = "store_true"
                     self.reaffirm_types[option] = transform
+                elif isinstance(transform, types.Mapping):
+                    # argparse would compare choices with the value the text is mapped to
+                    kwargs["metavar"] = "{{{0}}}".format(",".join(transform.values))
                 elif isinstance(transform, types.OneOf):
                     kwargs["choices"] = transform.values
             elif (
@@ -568,7 +573,7 @@ class CLI(Interface):
                 kwargs["help"] = option
             if (
                 kwargs.get("type", None) == bool or kwargs.get("action", None) == "store_true"
-            ) and not kwargs["default"]:
+            ) and not kwargs.get("default", True):
                 kwargs["action"] = "store_true"
                 kwargs.pop("type", None)
             elif kwargs.get("action", None) == "store_true":
@@ -640,16 +645,14 @@ class CLI(Interface):
 
         for field, type_handler in self.reaffirm_types.items():
             if field in pass_to_function:
-                if not pass_to_function[field] and type_handler in (
-                    list,
-                    tuple,
-                    hug.types.Multiple,
+                value = pass_to_function[field]
+                if not value and (
+                    type_handler in (list, tuple) or isinstance(type_handler, types.Multiple)
                 ):
-                    pass_to_function[field] = type_handler(())
-                else:
-                    pass_to_function[field] = self.initialize_handler(
-                        type_handler, pass_to_function[field], context=context
-                    )
+                    value = []
+                pass_to_function[field] = self.initialize_handler(
+                    type_handler, value, context=context
+                )
 
         if getattr(self, "validate_function", False):
             errors = self.validate_function(pass_to_function)
