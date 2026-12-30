@@ -80,6 +80,16 @@ class Build(unittest.TestCase):
         self.lib = self.root / "lib/python3.15"
         self.lib.mkdir(parents=True)
 
+    def test_source_archive_is_not_a_mobile_sdk(self):
+        application = build["application"]
+        with (
+            patch.dict(application.__globals__, HERE=self.root),
+            patch("subprocess.run") as command,
+            self.assertRaisesRegex(ValueError, "complete trusted Hug checkout"),
+        ):
+            application("app", b"", ["f"], self.root / "trial", None, 1)
+        command.assert_not_called()
+
     def test_offline_abi_and_nested_output(self):
         library = self.lib.parent / "libpython3.15.so"
         sdk = self.root / "android/build-tools/36.0.0"

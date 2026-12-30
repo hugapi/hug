@@ -208,6 +208,21 @@ ARCHES = {
 
 
 def application(name, source, names, output, arch, number):
+    # A core source distribution contains the archive helper for its tests,
+    # but only a full framework checkout supplies a native runner.
+    for path in (
+        HERE / "MainActivity.kt",
+        HERE / "offline.c",
+        HERE / "mobile_entry.py",
+        HERE / "check.py",
+        HERE.parent / "pubspec.yaml",
+        HERE.parent / "pubspec.lock",
+        HERE.parent / "lib/mobile_offline.dart",
+    ):
+        if not path.is_file():
+            raise ValueError(
+                f"Missing {path.name}. Set HUG_MOBILE_SDK to a complete trusted Hug checkout"
+            )
     prefix = Path(os.environ.get("HUG_ANDROID_PYTHON", ""))
     library = prefix / "lib/libpython3.15.so"
     if not prefix.is_absolute() or not library.is_file():
