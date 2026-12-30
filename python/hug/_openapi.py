@@ -133,6 +133,16 @@ def _inputs(entry, plan, result):
             if not whole:
                 model = model["properties"][form]
             content["application/x-www-form-urlencoded"] = {"schema": deepcopy(model)}
+        if whole and "requestBody" in op:
+            op["requestBody"]["required"] = next(
+                bool(field[6])
+                for field in plan[3]
+                if field[0].partition(".")[0] == whole
+            )
+        if hasattr(plan[0], "__hug_form_only__"):
+            content = op["requestBody"]["content"]
+            fallback = content.pop(_JSON)
+            content.setdefault("application/x-www-form-urlencoded", fallback)
     return op
 
 
@@ -243,6 +253,35 @@ def _responses(entry, op, result, annotation):
             }
         }
     }
+    if entry.validation_status == 422:
+        responses["422"] = {
+            "description": "Validation Error",
+            "content": {
+                _JSON: {
+                    "schema": {
+                        "type": "object",
+                        "required": ["detail"],
+                        "properties": {
+                            "detail": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["loc", "msg", "type"],
+                                    "properties": {
+                                        "loc": {
+                                            "type": "array",
+                                            "items": {"type": ["string", "integer"]},
+                                        },
+                                        "msg": {"type": "string"},
+                                        "type": {"type": "string"},
+                                    },
+                                },
+                            }
+                        },
+                    }
+                }
+            },
+        }
     for code, response_type in entry.responses.items():
         if type(code) is not int or not 200 <= code <= 599:
             raise ValueError("Use integer response statuses from 200 to 599.")
@@ -311,6 +350,18 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         ids.add(identifier)
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
+        if entry.response_model_exclude_unset and "required" in result:
+            from ._models import wire_name
+
+            model = entry.response_model
+            required = {
+                wire_name(model, k)
+                for k, v in model.model_fields.items()
+                if v.is_required()
+            }
+            result["required"] = [
+                name for name in result["required"] if name in required
+            ]
         op = _inputs(entry, plan, result)
         if (
             entry.kind == "patch"
@@ -332,6 +383,10 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
             op["x-hug-unversioned-only"] = True
         op["operationId"] = identifier
         op["description"] = op["description"].partition(">>>")[0].rstrip()
+        if entry.summary:
+            op["summary"] = entry.summary
+        if entry.description:
+            op["description"] = entry.description
         if entry.tags:
             op["tags"] = list(entry.tags)
         if entry.openapi_callbacks:

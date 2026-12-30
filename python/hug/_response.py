@@ -533,6 +533,7 @@ def compile_response(annotation, include, ensure, binding, bridge=None, telemetr
             hint,
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
+            exclude_unset=getattr(binding, "response_model_exclude_unset", False),
             local_datetime=(binding is not None and not command and not dynamic)
             or (dynamic and getattr(bridge, "legacy_http", False)),
         )

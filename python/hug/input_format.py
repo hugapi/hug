@@ -41,6 +41,32 @@ def _spool(filename, content_type, data):
         yield UploadFile(filename, content_type, file, size)
 
 
+def infer_locations(fields, locations, path):
+    """Only infer unassigned inputs. Preserve explicit locations and path fields."""
+    bodies = set()
+    for key, kind, *_ in fields:
+        root = key.partition(".")[0]
+        if key in locations or root in locations or "{" + root + "}" in path:
+            continue
+        if "." in key or kind in (
+            "model",
+            "models",
+            "json_value",
+            "records",
+            "strings",
+            "integers",
+            "floats",
+            "booleans",
+        ):
+            bodies.add(root)
+        else:
+            locations[key] = ("query", key)
+    if len(bodies) == 1 and not any(
+        source in ("body", "embedded", "form") for source, _ in locations.values()
+    ):
+        locations[bodies.pop()] = ("body", "")
+
+
 def _plan(signature, entry, bridge):
     """Select the native wire parser before compiling the scalar field plan."""
     from types import UnionType
@@ -64,6 +90,10 @@ def _plan(signature, entry, bridge):
             mode = "files"
         elif name == "body" and annotation is bytes:
             mode = "raw"
+        elif annotation is bytes:
+            mode = "bytes"
+        elif get_origin(annotation) is list and get_args(annotation) == (bytes,):
+            mode = "byte_list"
         elif name == "body" and annotation is upload:
             mode = "mapping"
         elif name == "body" and entry.kind == "post" and annotation is param.empty:
@@ -121,7 +151,11 @@ def _bind(handler, fields, plan, *, scoped):
     ):
         raise ValueError("Use scalar or repeated text fields alongside uploaded files.")
 
-    files = {name: mode for name, mode in fields.items() if mode in ("file", "files")}
+    files = {
+        name: mode
+        for name, mode in fields.items()
+        if mode in ("file", "files", "bytes", "byte_list")
+    }
     if not files:
         return handler, None
 
@@ -129,6 +163,11 @@ def _bind(handler, fields, plan, *, scoped):
         for name, mode in files.items():
             parts = kwargs.get(name)
             if parts is None:
+                continue
+            if mode in ("bytes", "byte_list"):
+                kwargs[name] = (
+                    parts[0][2] if mode == "bytes" else [part[2] for part in parts]
+                )
                 continue
             uploads = [cleanup.enter_context(_spool(*part)) for part in parts]
             # Release the temporary byte buffers before application code.
@@ -196,7 +235,7 @@ def describe_body(op, entry, handler):
         for name, kind in fields.items():
             schema["properties"][name] = (
                 {"type": "array", "items": binary, "maxItems": 32}
-                if kind == "files"
+                if kind in ("files", "byte_list")
                 else binary
             )
         schema["description"] = (

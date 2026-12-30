@@ -11,6 +11,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Locations {
     pub(super) max_body_size: Option<usize>,
     pub(super) body_fields: BTreeMap<String, String>,
+    pub(super) redirect_prefix: Option<String>,
+    validation_detail: bool,
+    external_host: Option<String>,
+    strict_sources: BTreeSet<String>,
+    pub(super) form_only: bool,
     pub(super) form_model: Option<String>,
     pub(super) bodyless: bool,
     pub(super) navigation: Option<super::docs::Navigation>,
@@ -53,6 +58,20 @@ impl App {
             .getattr_opt("__hug_form_model__")?
             .map(|v| v.extract())
             .transpose()?;
+        self.http_inputs.validation_detail = function.hasattr("__hug_validation_detail__")?;
+        self.http_inputs.redirect_prefix = function
+            .getattr_opt("__hug_redirect_prefix__")?
+            .map(|v| v.extract())
+            .transpose()?;
+        self.http_inputs.external_host = function
+            .getattr_opt("__hug_external_host__")?
+            .map(|v| v.extract())
+            .transpose()?;
+        if let Some(strict) = function.getattr_opt("__hug_strict_sources__")? {
+            self.http_inputs.strict_sources =
+                strict.extract::<Vec<String>>()?.into_iter().collect();
+        }
+        self.http_inputs.form_only = function.hasattr("__hug_form_only__")?;
         self.http_inputs.bodyless = function.hasattr("__hug_bodyless__")?;
         if let Some(config) = function.getattr_opt("__hug_navigation__")? {
             let (root, missing, schema) = config.extract()?;
@@ -227,6 +246,39 @@ impl Locations {
         body: Option<&Inputs>,
         captures: &mut Inputs,
     ) -> Result<(), FieldError> {
+        // Check names only. Never include untrusted field names or values in errors.
+        let extra = |source: &str| hug_core::FieldError {
+            field: source.to_owned(),
+            code: "extra_forbidden",
+            message: format!("Remove unexpected {source} fields."),
+        };
+        if self.strict_sources.contains("header") {
+            for key in headers.keys() {
+                // These two fields may have been inserted by the in-process transport.
+                if !matches!(key.as_str(), "host" | "content-length")
+                    && !self
+                        .fields
+                        .values()
+                        .any(|loc| matches!(loc,Location::Header(h) if h==key))
+                {
+                    return Err(extra("header"));
+                }
+            }
+        }
+        if self.strict_sources.contains("cookie") {
+            for line in headers.get_all(header::COOKIE) {
+                for part in line.to_str().map_err(|_| extra("cookie"))?.split(';') {
+                    let (key, _) = part.trim().split_once('=').ok_or_else(|| extra("cookie"))?;
+                    if !self
+                        .fields
+                        .values()
+                        .any(|loc| matches!(loc,Location::Cookie(k) if k==key))
+                    {
+                        return Err(extra("cookie"));
+                    }
+                }
+            }
+        }
         for (name, location) in &self.fields {
             let repeated = self.repeated.contains(name);
             let error = |code, message: &str| FieldError {
@@ -249,6 +301,11 @@ impl Locations {
                     Some(_) => return Err(duplicate()),
                     None => None,
                 },
+                // The ASGI adapter already checked this configured authority.
+                // Leave the internal Host unchanged for the native origin gate.
+                Location::Header(key) if key == header::HOST && self.external_host.is_some() => {
+                    self.external_host.clone().map(Value::String)
+                }
                 Location::Header(key) if repeated => {
                     let mut values = Vec::new();
                     // Browsers and intermediaries may combine repeated field
@@ -319,6 +376,72 @@ impl Locations {
             }
         }
         Ok(())
+    }
+}
+
+impl super::Site {
+    pub(super) fn input_errors(&self, issues: hug_core::Errors) -> super::Response {
+        use axum::{http::StatusCode, response::IntoResponse, Json};
+        use serde_json::json;
+        let locations = &self.app.http_inputs;
+        if !locations.validation_detail {
+            return (StatusCode::BAD_REQUEST, Json(json!({"errors":issues}))).into_response();
+        }
+        let detail: Vec<_> = issues
+            .into_iter()
+            .map(|issue| {
+                let name = issue.field.as_str();
+                let root = name.split(['.', '[']).next().unwrap_or(name);
+                let (source, wire) = match locations.fields.get(root) {
+                    _ if issue.code == "extra_forbidden" => (name, ""),
+                    Some(Location::Query(k)) => ("query", k.as_str()),
+                    Some(Location::Header(k)) => ("header", k.as_str()),
+                    Some(Location::Cookie(k)) => ("cookie", k.as_str()),
+                    None if self.path.contains(&format!("{{{root}}}")) => ("path", root),
+                    None if locations.max_body_size.is_some() => ("body", root),
+                    None => ("query", root),
+                };
+                let mut loc = vec![json!(source)];
+                if !wire.is_empty() && locations.body.as_deref() != Some(root) {
+                    loc.push(json!(wire));
+                }
+                for part in name[root.len()..]
+                    .split(['.', '['])
+                    .filter(|s| !s.is_empty())
+                {
+                    loc.push(if let Some(index) = part.strip_suffix(']') {
+                        json!(index.parse::<usize>().unwrap_or_default())
+                    } else {
+                        json!(part)
+                    });
+                }
+                let (kind, msg) = match issue.code {
+                    "required" | "model_missing" => ("missing", "Field required"),
+                    "invalid_integer" => (
+                        "int_parsing",
+                        "Input should be a valid integer, unable to parse string as an integer",
+                    ),
+                    "invalid_boolean" => (
+                        "bool_parsing",
+                        "Input should be a valid boolean, unable to interpret input",
+                    ),
+                    "invalid_float" => (
+                        "float_parsing",
+                        "Input should be a valid number, unable to parse string as a number",
+                    ),
+                    "model_extra" | "extra_forbidden" => {
+                        ("extra_forbidden", "Extra inputs are not permitted")
+                    }
+                    _ => (issue.code, issue.message.as_str()),
+                };
+                json!({"type":kind,"loc":loc,"msg":msg})
+            })
+            .collect();
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"detail":detail})),
+        )
+            .into_response()
     }
 }
 

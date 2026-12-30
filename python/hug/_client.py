@@ -299,6 +299,62 @@ def _query(params):
                 yield key, str(item).lower() if type(item) is bool else item
 
 
+def _multipart(data, files):
+    """Encode ordered test parts without an HTTP client dependency."""
+    import secrets
+
+    boundary = secrets.token_hex(24)
+    body = bytearray()
+
+    def parameter(value):
+        if not isinstance(value, str) or not value.isprintable():
+            raise ValueError("Use a printable multipart name.")
+        return value.replace('"', "%22").replace("\\", "%5C")
+
+    def part(name, value, filename=None, media=None):
+        if hasattr(value, "read"):
+            value = value.read()
+        if isinstance(value, str):
+            value = value.encode()
+        if not isinstance(value, bytes):
+            raise TypeError("Supply bytes, text or a readable file.")
+        head = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{parameter(name)}"'
+        )
+        if filename is not None:
+            head += f'; filename="{parameter(filename)}"'
+        if media is not None:
+            if (
+                not isinstance(media, str)
+                or not media.isascii()
+                or not media.isprintable()
+            ):
+                raise ValueError("Use a printable ASCII multipart content type.")
+            head += "\r\nContent-Type: " + media
+        body.extend((head + "\r\n\r\n").encode())
+        body.extend(value)
+        body.extend(b"\r\n")
+
+    for key, value in _query(data or ()):
+        part(key, value if isinstance(value, bytes) else str(value))
+    for key, value in files.items() if hasattr(files, "items") else files:
+        if isinstance(value, tuple):
+            if len(value) not in (2, 3):
+                raise ValueError(
+                    "Supply (filename, data) or (filename, data, content_type)."
+                )
+            filename, value, *mime = value
+            media = mime[0] if mime else None
+        else:
+            from pathlib import Path
+
+            filename = Path(str(getattr(value, "name", "upload"))).name
+            media = None
+        part(key, value, filename, media)
+    body.extend(f"--{boundary}--\r\n".encode())
+    return bytes(body), f"multipart/form-data; boundary={boundary}"
+
+
 def application(app):
     from ._compat import API
 
@@ -363,8 +419,10 @@ class TestClient:
         negotiation=None,
         legacy_http=False,
         _docs_prefix="",
+        _external_host=None,
     ):
         self._docs_prefix = _docs_prefix
+        self._external_host = _external_host
         self.legacy_http = legacy_http
         self.negotiation = negotiation
         self.app = application(app)
@@ -391,6 +449,7 @@ class TestClient:
             bridge = stack.enter_context(AsyncBridge())
             bridge.in_process = True
             bridge.docs_prefix = self._docs_prefix
+            bridge.external_host = self._external_host
             bridge.legacy_http = self.legacy_http
             bridge.raise_validation = self.legacy_http and self._caller_thread
             bridge.documents = set()
@@ -562,9 +621,25 @@ class TestClient:
         headers=None,
         cookies=None,
         json=_MISSING,
+        data=None,
+        files=None,
         content=None,
         _emit=None,
     ):
+        if data is not None or files is not None:
+            if content is not None or json is not _MISSING:
+                raise ValueError("Choose data/files, json or content.")
+            pairs = list(
+                headers.items() if hasattr(headers, "items") else headers or ()
+            )
+            if any(k.lower() == "content-type" for k, _ in pairs):
+                raise ValueError("Use content= for a custom Content-Type.")
+            if files is not None:
+                content, media = _multipart(data, files)
+            else:
+                content = urlencode(list(_query(data))).encode()
+                media = "application/x-www-form-urlencoded"
+            headers = [*pairs, ("Content-Type", media)]
         with ExitStack() as cleanup:
             return self._send(
                 method, path, params, headers, cookies, json, content, _emit, cleanup

@@ -323,7 +323,12 @@ def _fields(
                     )
                 if converters is not None:
                     converters[name] = metadata[0]
-            rule = bounds(annotation, metadata, name)
+            patterns = [] if http and converters is not None else None
+            rule = bounds(annotation, metadata, name, patterns=patterns)
+            if patterns:
+                from ._models import text_pattern
+
+                converters[name] = text_pattern(name, patterns[0])
             if rule:
                 _, kind, choices = rule
                 if isinstance(metadata[0], Duration) and converters is not None:
@@ -1623,6 +1628,7 @@ def _handler(
         binding,
         await_result,
         execute=composed,
+        binary_body=bool(body_route and body_fields),
         codec_context=request_context,
         status_field=status_field,
         scoped=bool(asynchronous),
@@ -1705,6 +1711,14 @@ def _handler(
     if binding and binding.version is not None:
         bound.__hug_version__ = str(binding.version)
     locations = getattr(fields, "locations", binding.inputs if binding else {})
+    if binding and binding.http:
+        bound.__hug_redirect_prefix__ = getattr(await_result, "docs_prefix", "")
+        if binding.validation_status == 422:
+            bound.__hug_validation_detail__ = True
+        if host := getattr(await_result, "external_host", None):
+            bound.__hug_external_host__ = host
+        if strict := getattr(fields, "strict_sources", None):
+            bound.__hug_strict_sources__ = strict
     if body_route and not body_fields:
         body_args = [
             f
@@ -1712,11 +1726,18 @@ def _handler(
             if "{" + f[0] + "}" not in binding.name
             and locations.get(f[0], ("body", ""))[0] == "body"
         ]
+        if getattr(fields, "form_only", False):
+            bound.__hug_form_only__ = True
         if not body_args:
             bound.__hug_bodyless__ = True
         elif (
             len(body_args) == 1
             and body_args[0][1] == "model"
+            and body_args[0][0] not in locations
+            and (
+                body_args[0][0] not in binding.inputs
+                or getattr(fields, "form_only", False)
+            )
             and flat_form(body_args[0][2])
             and getattr(
                 signature.parameters[body_args[0][0]].annotation, "model_fields", None
@@ -1741,6 +1762,7 @@ def _adapter(
     await_result,
     *,
     execute=None,
+    binary_body=False,
     scoped=False,
     telemetry=None,
     codec_context=None,
@@ -1775,6 +1797,7 @@ def _adapter(
     records = []
     fields = []
     filters, filter_formats = [], {}
+    strict_sources = set()
     locations = dict(binding.inputs) if binding else {}
     if binding and binding.kind == "patch":
         for name, param in signature.parameters.items():
@@ -1802,6 +1825,8 @@ def _adapter(
                 location
                 in (
                     ("query", ""),
+                    ("query", field[0]),
+                    ("header", field[0].replace("_", "-")),
                     ("header", ""),
                     ("cookie", ""),
                     ("header", field[0]),
@@ -1817,6 +1842,15 @@ def _adapter(
             if not field[6] or field[5] or "{" + name + "}" in binding.name:
                 raise ValueError(f"{name}: use a required query model outside the path")
             locations.pop(name, None)
+            if (
+                location
+                and location[0] in ("cookie", "header")
+                and getattr(
+                    signature.parameters[name].annotation, "model_config", {}
+                ).get("extra")
+                == "forbid"
+            ):
+                strict_sources.add(location[0])
             expanded, construct_filter = query_model(
                 signature.parameters[name].annotation,
                 name,
@@ -1849,12 +1883,54 @@ def _adapter(
             not binding
             or binding.http_kind not in ("post", "put", "patch")
             or "{" + field[0] + "}" in binding.name
-            or location not in (None, ("body", ""))
+            or location not in (None, ("body", ""), ("form", ""), ("embedded", ""))
         ):
             raise ValueError(
                 f"{field[0]}: use a model in a POST, PUT or PATCH JSON body"
             )
         fields.append(field)
+    if (
+        binding
+        and binding.infer_inputs
+        and not binary_body
+        and binding.http_kind in ("post", "put", "patch")
+    ):
+        from .input_format import infer_locations
+
+        infer_locations(fields, locations, binding.name)
+    explicit_body = {
+        name: kind
+        for name, (kind, _) in locations.items()
+        if kind in ("form", "embedded")
+    }
+    form_only = "form" in explicit_body.values()
+    if explicit_body:
+        body = {
+            key
+            for key, *_ in fields
+            if "{" + key + "}" not in binding.name
+            and (key not in locations or key in explicit_body)
+        }
+        if (
+            binary_body
+            or not explicit_body.keys() <= body
+            or ("body", "") in locations.values()
+        ):
+            raise ValueError(
+                "Declare existing body fields outside the path and whole body."
+            )
+        if form_only:
+            if any(explicit_body.get(key) != "form" for key in body):
+                raise ValueError("Mark every form field with 'form'.")
+            if any(
+                key in body
+                and not (kind == "model" and len(body) == 1 and flat_form(schema))
+                and kind in ("model", "models", "json_value", "records")
+                for key, kind, schema, *_ in fields
+            ):
+                raise ValueError("Use scalar form fields or one flat form model.")
+        for key in explicit_body:
+            del locations[key]
     repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
     if repeated:
         if (
@@ -1912,8 +1988,19 @@ def _adapter(
         if (schema := getattr(converter, "__hug_schema__", None))
     }
     formats.update(filter_formats)
-    if references or checks or durations or switches or conditions or formats:
+    if (
+        references
+        or checks
+        or durations
+        or switches
+        or conditions
+        or formats
+        or locations
+        or explicit_body
+    ):
         fields = InputFields(fields, references, checks)
+        fields.form_only = form_only
+        fields.strict_sources = sorted(strict_sources)
         fields.locations = locations
         fields.formats = formats
         fields.durations = durations

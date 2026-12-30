@@ -77,11 +77,11 @@ def cases():
     yield "/form", "application/x-www-form-urlencoded", b"count=2", 200, 3
     yield "/form", "application/x-www-form-urlencoded", b"count=2&count=3", 400, None
     encoded = "application/x-www-form-urlencoded"
-    for value in (b"1", b"t", b"T", b"True", b"TRUE", b"true"):
+    for value in (b"yes", b"on", b"1", b"t", b"T", b"True", b"TRUE", b"true"):
         yield "/flag", encoded, b"b=" + value, 200, True
     for value in (b"0", b"f", b"F", b"False", b"FALSE", b"false", b""):
         yield "/flag", encoded, b"b=" + value, 200, False
-    for invalid in (b"b=yes", b"b=on", b"b=1&b=0", b"b=+t"):
+    for invalid in (b"b=maybe", b"b=1&b=0", b"b=+t"):
         yield "/flag", encoded, invalid, 400, None
     yield "/flag", "application/json", b'{"b": "1"}', 400, None
 
@@ -223,7 +223,7 @@ class BodyFields(unittest.TestCase):
             self.assertEqual(events[-4:], ["check", "provider", "reader", "cleanup"])
             self.assertTrue(opened[0].closed)
 
-    def test_form_boolean_spellings_do_not_change_query_or_multipart(self):
+    def test_boolean_spellings_in_query_and_multipart(self):
         app = hug.Group()
 
         @app.post("/mixed", inputs={"query": ("query", "query")})
@@ -231,13 +231,20 @@ class BodyFields(unittest.TestCase):
             return query and flag
 
         with hug.TestClient(app) as client:
-            for query, field in (("1", b"true"), ("true", b"1")):
+            for query, field, status in (
+                ("1", b"true", 200),
+                ("true", b"1", 200),
+                ("maybe", b"1", 400),
+                ("1", b"maybe", 400),
+            ):
                 result = client.post(
                     f"/mixed?query={query}",
                     headers={"content-type": MULTIPART},
                     content=part(b"a") + part(field, "flag", None) + END,
                 )
-                self.assertEqual(result.status_code, 400)
+                self.assertEqual(result.status_code, status)
+                if status == 200:
+                    self.assertIs(result.json(), True)
 
     def test_metadata_repetitions_and_cleanup(self):
         app = hug.Group()

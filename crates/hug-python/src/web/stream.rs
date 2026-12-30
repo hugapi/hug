@@ -273,7 +273,7 @@ pub(super) async fn serve(
         payload.as_ref().map(|p| &p.0),
         &mut captures,
     ) {
-        return Ok(super::input_error(issue));
+        return Ok(site.input_errors(vec![issue]));
     }
     let (input, source) = if let Some(payload) = payload {
         if !input.is_empty() {
@@ -288,13 +288,7 @@ pub(super) async fn serve(
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => args,
-        Err(errors) => {
-            return Ok((
-                StatusCode::BAD_REQUEST,
-                axum::Json(serde_json::json!({"errors":errors})),
-            )
-                .into_response())
-        }
+        Err(errors) => return Ok(site.input_errors(errors)),
     };
     let (permit, waiting) = site.admit(method).await?;
     let (tx, rx) = mpsc::channel(2);
@@ -331,7 +325,7 @@ pub(super) async fn serve(
                 result
                     .map(|_| ())
                     .map_err(|e| match site.app.rejection(py, &e) {
-                        Some(issues) => super::input_errors(issues),
+                        Some(issues) => site.input_errors(issues),
                         None => application_error(py, e, site.quiet_errors()).into_response(),
                     })
             })

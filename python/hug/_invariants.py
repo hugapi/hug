@@ -42,7 +42,7 @@ class Duration:
             raise ValueError("Choose seconds or minutes for a duration.")
 
 
-def _external_bounds(metadata, name):
+def _external_bounds(metadata, name, patterns=None):
     """Translate the portable subset without importing optional libraries."""
     numeric, length = {}, {}
 
@@ -94,6 +94,11 @@ def _external_bounds(metadata, name):
             "pydantic.json_schema",
         ):
             if kind == "_PydanticGeneralMetadata":
+                if patterns is not None and set(vars(hint)) == {"pattern"}:
+                    if patterns or type(hint.pattern) is not str:
+                        raise ValueError(f"{name}: use a single text pattern")
+                    patterns.append(hint.pattern)
+                    return
                 kind = ", ".join(vars(hint))
             raise ValueError(f"{name}: unsupported Pydantic constraint {kind}")
 
@@ -110,14 +115,14 @@ def _external_bounds(metadata, name):
     return metadata
 
 
-def bounds(base, metadata, name):
+def bounds(base, metadata, name, *, patterns=None):
     """Return a compiled scalar rule plus the immutable plan's wire description."""
     unique = [hint for hint in metadata if isinstance(hint, Unique)]
     if unique:
         if base is not str or len(unique) != 1:
             raise ValueError(f"{name}: declare Unique once on text")
         metadata = [hint for hint in metadata if not isinstance(hint, Unique)]
-    metadata = _external_bounds(metadata, name)
+    metadata = _external_bounds(metadata, name, patterns if base is str else None)
     if any(isinstance(hint, Duration) for hint in metadata):
         if base is not int or len(metadata) != 1:
             raise ValueError(f"{name}: use Annotated[int, hug.Duration('minutes')]")

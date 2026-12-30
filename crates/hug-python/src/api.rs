@@ -15,8 +15,28 @@ impl super::App {
         &self,
         mut input: Inputs,
         source: hug_core::Source,
-        captures: Inputs,
+        mut captures: Inputs,
     ) -> Result<Inputs, hug_core::Errors> {
+        // Coerce only text parameters. JSON values retain their wire types.
+        for field in &self.plan.fields {
+            if field.kind.base() != &Kind::Boolean {
+                continue;
+            }
+            let value = captures.get_mut(&field.name).or_else(|| {
+                if source == hug_core::Source::Query {
+                    input.get_mut(&field.name)
+                } else {
+                    None
+                }
+            });
+            if let Some(Value::String(text)) = value {
+                match text.to_ascii_lowercase().as_str() {
+                    "0" | "no" | "off" | "n" | "f" | "false" => *text = "false".into(),
+                    "1" | "yes" | "on" | "y" | "t" | "true" => *text = "true".into(),
+                    _ => {}
+                }
+            }
+        }
         if source == hug_core::Source::Json {
             for (name, operand) in &self.operands {
                 let types = operand.types;

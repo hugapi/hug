@@ -44,6 +44,8 @@ class _StreamOptions(TypedDict, total=False):
     provide: Mapping[str, Callable] | None
     tags: tuple[str, ...] | list[str]
     operation_id: str | None
+    summary: str
+    description: str
     security: Mapping[str, Mapping[str, Any]]
     openapi_extra: Mapping[str, Any]
     callbacks: Mapping[str, Any]
@@ -52,7 +54,8 @@ class _StreamOptions(TypedDict, total=False):
     requires: Callable | tuple[Callable, ...]
     inputs: Mapping[
         str,
-        tuple[Literal["header", "cookie", "query"], str]
+        Literal["body", "embedded", "form", "query", "header", "cookie"]
+        | tuple[Literal["header", "cookie", "query"], str]
         | tuple[Literal["body"], Literal[""]],
     ]
 
@@ -71,6 +74,9 @@ class _Operation(_StreamOptions, total=False):
     request_examples: Mapping[str, Any]
     response_examples: Mapping[str, Any]
     response_model: Any
+    response_model_include: set[str] | list[str] | tuple[str, ...]
+    response_model_exclude: set[str] | list[str] | tuple[str, ...]
+    response_model_exclude_unset: bool
     auto_head: bool
     response_headers: Mapping[str, str]
     media_type: str | None
@@ -101,6 +107,8 @@ class Registration:
     callbacks: tuple[Callable, ...] = ()
     tags: tuple[str, ...] = ()
     operation_id: str | None = None
+    summary: str | None = None
+    description: str | None = None
     path_aliases: tuple[str, ...] = ()
     status: int = 200
     media_type: str | None = None
@@ -109,6 +117,7 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     group_checks: tuple[Callable, ...] = field(default=(), repr=False)
     response_model: Any = None
+    response_model_exclude_unset: bool = False
     max_body_size: int = 65536
     heartbeat: float | None = None
     auto_head: bool | None = None
@@ -116,6 +125,8 @@ class Registration:
     openapi_callbacks: Mapping = field(default_factory=dict)
     request_examples: Mapping = field(default_factory=dict)
     response_examples: Mapping = field(default_factory=dict)
+    infer_inputs: bool = False
+    validation_status: int = 400
     inputs: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     stream_format: _StreamFormat = "ndjson"
     examples: str | None = None
@@ -343,15 +354,18 @@ def _register(
     callback=None,
     tags=(),
     operation_id=None,
+    summary=None,
+    description=None,
     status=200,
     media_type=None,
     response_headers=None,
     responses=None,
     security=None,
     response_model=None,
+    response_model_exclude_unset=False,
     request_examples=None,
     response_examples=None,
-    max_body_size=65536,
+    max_body_size=UNSET,
     auto_head=None,
     heartbeat=None,
     openapi_extra=None,
@@ -366,6 +380,12 @@ def _register(
     examples=None,
     deprecated=False,
 ):
+    if max_body_size is UNSET:
+        max_body_size = (
+            group.max_body_size
+            if group is not None and kind in ("post", "put", "patch", "stream_post")
+            else 65536
+        )
     if kind not in ("post", "put", "patch", "stream_post") and max_body_size != 65536:
         raise ValueError("Use max_body_size on POST, PUT or PATCH routes.")
     if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
@@ -400,8 +420,28 @@ def _register(
         raise TypeError("Use a sequence for aliases and tags.")
     if operation_id is not None:
         _word(operation_id)
+    for text in (summary, description):
+        if text is not None and (not isinstance(text, str) or not text.strip()):
+            raise ValueError("Use nonempty text for summary and description.")
     sources = {}
     for key, source in (inputs or {}).items():
+        if isinstance(key, str) and isinstance(source, str):
+            if source in ("form", "embedded"):
+                if kind not in (
+                    "post",
+                    "put",
+                    "patch",
+                    "stream_post",
+                ) or key.startswith("_"):
+                    raise ValueError(
+                        "Declare form or embedded inputs only on public body fields."
+                    )
+                sources[key] = (source, "")
+                continue
+            if source == "body":
+                source = ("body", "")
+            elif source in ("query", "cookie", "header"):
+                source = (source, key.replace("_", "-") if source == "header" else key)
         if (
             isinstance(key, str)
             and not key.startswith("_")
@@ -565,6 +605,8 @@ def _register(
             callbacks=(callback,) if callback is not None else (),
             tags=_tags(tags),
             operation_id=operation_id,
+            summary=summary,
+            description=description,
             status=status,
             media_type=declared,
             response_headers=MappingProxyType(dict(response_headers or {})),
@@ -576,9 +618,12 @@ def _register(
                 }
             ),
             response_model=response_model,
+            response_model_exclude_unset=response_model_exclude_unset,
             request_examples=_public_metadata(request_examples),
             response_examples=_public_metadata(response_examples),
             max_body_size=max_body_size,
+            infer_inputs=group.infer_inputs if group else False,
+            validation_status=group.validation_status if group else 400,
             auto_head=auto_head,
             heartbeat=heartbeat,
             openapi_extra=extra,
@@ -707,6 +752,30 @@ def _operation(group, method, path, include, options):
     for key in options:
         if key not in _Operation.__annotations__:
             raise TypeError(f"Unknown HTTP operation option {key!r}.")
+    keep = options.pop("response_model_include", None)
+    drop = options.pop("response_model_exclude", None)
+    unset = options.get("response_model_exclude_unset", False)
+    if type(unset) is not bool:
+        raise TypeError("Use response_model_exclude_unset=True or False.")
+    if keep is not None or drop is not None or unset:
+        from ._models import is_model, public_fields
+
+        model = options.get("response_model")
+        if not is_model(model) or not hasattr(model, "model_fields"):
+            raise ValueError(
+                "Choose a Pydantic response_model for response field options."
+            )
+        if include is not None or (drop is not None and keep is not None):
+            raise ValueError("Choose a single response field selection.")
+        selected = drop if drop is not None else keep
+        if selected is not None:
+            names = _selection(
+                sorted(selected) if isinstance(selected, set) else selected
+            )
+            public = public_fields(model)
+            if set(names) - public.keys():
+                raise ValueError("Choose public response fields.")
+            include = [key for key in public if (key in names) == (keep is not None)]
     if "status_code" in options:
         if "status" in options:
             raise ValueError("Choose status or status_code.")
@@ -1099,6 +1168,9 @@ class Group:
         version="1.0",
         docs=True,
         openapi_url="/openapi.json",
+        infer_inputs=False,
+        validation_status=400,
+        max_body_size=65536,
         docs_url="/docs",
         redoc_url="/redoc",
         root="swagger",
@@ -1127,6 +1199,15 @@ class Group:
             self.group_checks = _group_checks(requires)
         if type(auto_head) is not bool:
             raise TypeError("Use auto_head=True or False.")
+        if type(infer_inputs) is not bool:
+            raise TypeError("Use infer_inputs=True or False.")
+        if type(validation_status) is not int or validation_status not in (400, 422):
+            raise ValueError("Use validation_status=400 or 422.")
+        self.infer_inputs = infer_inputs
+        self.validation_status = validation_status
+        if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
+            raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")
+        self.max_body_size = max_body_size
         self.auto_head = auto_head
         self.title, self.version = title, version
         self.__hug_openapi__ = {
@@ -1150,6 +1231,12 @@ class Group:
         )
         self.__hug_bindings__ = []
         self._sealed = False
+
+    def openapi(self) -> dict:
+        """Return a fresh document, including unpublished groups."""
+        from ._openapi import openapi
+
+        return openapi(self)
 
     def lifespan(self, function: _F) -> _F:
         """Run this resource around HTTP sessions of the group and its parents."""

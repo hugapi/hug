@@ -59,6 +59,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/guarded-readers.md",
     "docs/hope-reconciliation.md",
     "docs/hope-verification.md",
+    "docs/http-inputs.md",
     "docs/http-responses.md",
     "docs/http-uploads.md",
     "docs/hug2.md",

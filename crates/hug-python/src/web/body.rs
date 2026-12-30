@@ -68,7 +68,13 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
     if types.next().is_some() {
         return Err(UNSUPPORTED.into_response());
     }
-    if locations.bodyless && body.is_empty() {
+    if body.is_empty()
+        && (locations.bodyless
+            || !matches!(
+                locations.body_fields.get("body").map(String::as_str),
+                Some("raw" | "mapping" | "legacy")
+            ))
+    {
         return Ok((Inputs::new(), Source::Json, None));
     }
     let media = content.split(';').next().unwrap_or_default().trim();
@@ -126,30 +132,22 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             ));
         }
         fields::normalize(&app.plan, &mut values, false).map_err(IntoResponse::into_response)?;
-        // Match hug.types.smart_boolean only for scalar URL-encoded form
-        // fields. Path, query, header, JSON and multipart values stay strict.
+        // Only URL-encoded forms treat an empty scalar checkbox as false.
         for field in &app.plan.fields {
-            if field.kind != hug_core::Kind::Boolean {
-                continue;
-            }
-            if let Some(value) = values.get_mut(&field.name) {
-                let Some(text) = value.as_str() else { continue };
-                if text == "1"
-                    || text.eq_ignore_ascii_case("t")
-                    || text.eq_ignore_ascii_case("true")
-                {
-                    *value = true.into();
-                } else if matches!(text, "" | "0")
-                    || text.eq_ignore_ascii_case("f")
-                    || text.eq_ignore_ascii_case("false")
-                {
-                    *value = false.into();
-                }
+            if field.kind == hug_core::Kind::Boolean
+                && values.get(&field.name).and_then(serde_json::Value::as_str) == Some("")
+            {
+                values.insert(field.name.clone(), false.into());
             }
         }
         return Ok((values, Source::Query, None));
     }
-    if !media.eq_ignore_ascii_case("application/json") {
+    let json = media.eq_ignore_ascii_case("application/json")
+        || media
+            .to_ascii_lowercase()
+            .strip_prefix("application/")
+            .is_some_and(|suffix| suffix.ends_with("+json") && suffix.len() > 5);
+    if locations.form_only || !json {
         return Err(UNSUPPORTED.into_response());
     }
     locations.parse_body(&body)
@@ -218,8 +216,8 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
                 binary.insert(name, part.bytes().await.map_err(|_| BAD)?);
                 continue;
             }
-            if !matches!(kind, Some("file" | "files"))
-                || (kind == Some("file") && files.contains_key(&name))
+            if !matches!(kind, Some("file" | "files" | "bytes" | "byte_list"))
+                || (matches!(kind, Some("file" | "bytes")) && files.contains_key(&name))
             {
                 return Err(BAD);
             }
@@ -243,20 +241,6 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
             }
             let data = part.bytes().await.map_err(|_| BAD)?;
             let text = std::str::from_utf8(&data).map_err(|_| BAD)?;
-            let text = if app
-                .plan
-                .fields
-                .iter()
-                .any(|f| f.name == name && f.kind == hug_core::Kind::Boolean)
-            {
-                match text {
-                    "True" => "true",
-                    "False" => "false",
-                    other => other,
-                }
-            } else {
-                text
-            };
             fields::append(&mut values, name, text.to_owned())?;
         }
     }

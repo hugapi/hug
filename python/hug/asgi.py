@@ -260,6 +260,7 @@ class Application:
             negotiation=self._negotiation,
             legacy_http=self._legacy_http,
             _docs_prefix=self._prefix,
+            _external_host=self._host.decode("ascii"),
         )
         cancelled = None
         try:

@@ -178,7 +178,14 @@ def _selection(annotation, include):
     return selected
 
 
-def compile_result(annotation, include=None, *, local_datetime=False, structural=False):
+def compile_result(
+    annotation,
+    include=None,
+    *,
+    local_datetime=False,
+    structural=False,
+    exclude_unset=False,
+):
     """Compile one trusted runtime annotation into a reusable result filter.
 
     The return value accepts one result. Each invocation owns its cycle
@@ -196,6 +203,15 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
             return records[key]
 
         public = {}
+        defaults = {}
+        omit_unset = exclude_unset and cls is annotation
+        if structural and is_model(cls) and hasattr(cls, "model_fields"):
+            # Only declared defaults. Never run factories, serializers or validation hooks.
+            defaults = {
+                name: info
+                for name, info in cls.model_fields.items()
+                if not info.is_required()
+            }
 
         def record(value, location, active):
             source = type(value)
@@ -210,6 +226,20 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
             result = {}
             for wire, (name, project) in public.items():
                 child = f"{location}.{name}"
+                if name in defaults:
+                    if mapping and name not in value:
+                        if omit_unset:
+                            continue
+                        info = defaults[name]
+                        if info.default_factory is None:
+                            result[wire] = project(info.default, child, active)
+                            continue
+                    elif (
+                        omit_unset
+                        and isinstance(value, cls)
+                        and name not in _read(value, "__pydantic_fields_set__", child)
+                    ):
+                        continue
                 if (allowed is not None and name not in allowed) or (
                     mapping and name not in value
                 ):
@@ -258,6 +288,8 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
             return timestamp(value, path, active)
         if kind is Page:
             return page(value, path, active)
+        if isinstance(kind, EnumType):
+            return build(kind, path, {})(value, path, active)
         if is_dataclass(kind):
             plan = dynamic_records.get(kind)
             if plan is None:

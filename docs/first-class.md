@@ -1,5 +1,7 @@
 # Move an API and a command to Hug
 
+See [HTTP inputs](http-inputs.md) for opt-in request binding and validation.
+
 Start with one operation. Keep its Python function callable, choose which
 interfaces may expose it, then test the public result on each. A single
 function still works with `hug run file.py function` without importing Hug.

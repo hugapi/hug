@@ -430,12 +430,12 @@ def query_model(
             or not wire
             or wire not in properties
             or wire in locations
-            or wire in reserved
+            or (wire != name and wire in reserved)
             or wire in mapping
             or _sensitive(wire.replace("-", "_"))
             or not wire.isprintable()
             or any(c.isspace() for c in wire)
-            or field in reserved
+            or (field != name and field in reserved)
             or field in locations
             or field.startswith("_")
             or _sensitive(field)
@@ -473,6 +473,26 @@ def query_model(
         kwargs[name] = validate(json.dumps(data, allow_nan=False), query=mapping)
 
     return fields, construct
+
+
+def text_pattern(name, pattern):
+    """Compile the same linear-time pattern engine as a Pydantic model field."""
+    from pydantic_core import SchemaValidator, ValidationError, core_schema
+
+    from ._errors import InputError
+
+    validator = SchemaValidator(core_schema.str_schema(pattern=pattern, strict=True))
+
+    def parse(text):
+        try:
+            return validator.validate_python(text)
+        except ValidationError:
+            raise InputError(
+                name, "Text does not match the required pattern."
+            ) from None
+
+    parse.__hug_schema__ = {"pattern": pattern}
+    return parse
 
 
 def parse_datetime(name):

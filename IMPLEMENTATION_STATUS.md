@@ -1,5 +1,7 @@
 # Implementation status
 
+**HTTP inputs.** [Request binding](docs/http-inputs.md) supports independent input inference and 422 validation options. Slash redirects and text boolean parsing apply to HTTP routes by default. Explicit whole JSON bodies and strict header and cookie models enforce their declared source even in ordinary groups. [Regression tests](tests/test_http_parity.py) cover native dispatch, ASGI, OpenAPI, client forms, response projection and SQLite resource ownership. Exact error payloads, full schema equivalence and universal code-size parity remain unverified.
+
 **Documentation visibility change.** When a module only mounts groups with
 `docs=False`, `hug serve` now returns 404 for `/openapi.json`. To publish a
 schema, enable documentation on a group containing the public operations.

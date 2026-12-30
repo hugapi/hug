@@ -366,19 +366,19 @@ def save(stock: Stock) -> Stock:
             return lines or []
 
         body = hug.openapi(self.app)["paths"]["/rows"]["patch"]["requestBody"]
-        self.assertTrue(body["required"])
+        self.assertFalse(body["required"])
         media = body["content"]["application/json"]
         self.assertEqual(media["schema"]["type"], ["array", "null"])
         self.assertEqual(media["schema"]["items"]["required"], ["sku", "units"])
         self.assertEqual(media["examples"]["case1"], {"value": None})
         with hug.TestClient(self.app) as client:
+            self.assertEqual(client.patch("/rows").json(), [])
             self.assertEqual(client.patch("/rows", json=None).json(), [])
             response = client.patch("/rows", json=[{"sku": "az", "units": 2}])
             self.assertEqual(response.json(), [{"sku": "AZ", "units": 2}])
-            self.assertEqual(self.calls, [None, [Line(sku="AZ", units=2)]])
+            self.assertEqual(self.calls, [None, None, [Line(sku="AZ", units=2)]])
             self.calls.clear()
             for data in (
-                "",
                 "{}",
                 '[{"sku":"az","units":1,"units":2}]',
                 '[{"sku":"az","units":2,"a.b":3}]',

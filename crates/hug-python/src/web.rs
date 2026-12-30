@@ -235,7 +235,32 @@ async fn unknown_route(
     request: axum::extract::Request,
     origin: Origin,
     navigation: Option<Arc<docs::Navigation>>,
+    redirects: Arc<Vec<(String, String)>>,
 ) -> Response {
+    let path = request.uri().path();
+    if path != "/" && !path.contains("//") && !path.contains('\\') && !redirects.is_empty() {
+        let other = path
+            .strip_suffix('/')
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{path}/"));
+        if let Some((_, prefix)) = redirects.iter().find(|(template, _)| {
+            template == &other
+                || (template.contains('{') && paths::values(template, &other).is_ok())
+        }) {
+            let accepted = origin.accepts(request.headers());
+            let query = request
+                .uri()
+                .query()
+                .map(|q| format!("?{q}"))
+                .unwrap_or_default();
+            let location = format!("{prefix}{other}{query}");
+            drain_rejected(request).await;
+            if !accepted {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            return axum::response::Redirect::temporary(&location).into_response();
+        }
+    }
     let page = navigation
         .as_ref()
         .and_then(|nav| nav.response(&request, &origin));
@@ -907,7 +932,7 @@ async fn operation(
             .http_inputs
             .collect(&headers, &mut query, Some(&input), &mut captures)
     {
-        return Ok(input_error(issue));
+        return Ok(site.input_errors(vec![issue]));
     }
     if let Some(key) = query.keys().next() {
         let code = if input.contains_key(key) || captures.contains_key(key) {
@@ -920,7 +945,7 @@ async fn operation(
         } else {
             "Send inputs only in the JSON body."
         };
-        return Ok(input_error(hug_core::FieldError {
+        return Ok(site.input_errors(vec![hug_core::FieldError {
             field: if key.starts_with('_') {
                 String::new()
             } else {
@@ -928,7 +953,7 @@ async fn operation(
             },
             code,
             message: message.into(),
-        }));
+        }]));
     }
     let auth = credential(&site, &headers, uri.path(), context)?;
     json_response(
@@ -941,18 +966,6 @@ async fn operation(
         payload,
     )
     .await
-}
-
-fn input_error(issue: hug_core::FieldError) -> Response {
-    input_errors(vec![issue])
-}
-
-fn input_errors(issues: hug_core::Errors) -> Response {
-    (
-        StatusCode::BAD_REQUEST,
-        axum::Json(serde_json::json!({"errors":issues})),
-    )
-        .into_response()
 }
 
 async fn query(
@@ -974,7 +987,7 @@ async fn query(
         .http_inputs
         .collect(&headers, &mut input, None, &mut captures)
     {
-        return Ok(input_error(issue));
+        return Ok(site.input_errors(vec![issue]));
     }
     fields::normalize(&site.app.plan, &mut input, false)?;
     let auth = credential(&site, &headers, uri.path(), context)?;
@@ -1061,13 +1074,7 @@ async fn json_response(
                             .into_response())
                     }
                     Ok(crate::Outcome::Success(value)) => value,
-                    Ok(crate::Outcome::Rejected(errors)) => {
-                        return Ok((
-                            StatusCode::BAD_REQUEST,
-                            axum::Json(serde_json::json!({"errors":errors})),
-                        )
-                            .into_response())
-                    }
+                    Ok(crate::Outcome::Rejected(errors)) => return Ok(site.input_errors(errors)),
                     Err(status) => return callback_failure(status),
                 };
             let response = site.measure(method, "serialization", || result.into_response());
@@ -1106,11 +1113,7 @@ async fn json_response(
             } else {
                 errors
             };
-            Ok((
-                StatusCode::BAD_REQUEST,
-                axum::Json(serde_json::json!({"errors":errors})),
-            )
-                .into_response())
+            Ok(site.input_errors(errors))
         }
     }
 }
@@ -1188,6 +1191,17 @@ fn build_router(
         endpoints.push((methods, endpoint));
     }
     let patterns: Arc<[String]> = allowed.keys().cloned().collect();
+    let redirects = Arc::new(
+        routes
+            .iter()
+            .filter_map(|(_, path, app)| {
+                app.http_inputs
+                    .redirect_prefix
+                    .as_ref()
+                    .map(|prefix| (path.clone(), prefix.clone()))
+            })
+            .collect(),
+    );
     let mut navigation = None;
     for (index, ((_, path, mut app), (methods, mut endpoint))) in
         routes.into_iter().zip(endpoints).enumerate()
@@ -1261,7 +1275,7 @@ fn build_router(
         }
     }
     Ok(router
-        .fallback(move |request| unknown_route(request, origin, navigation))
+        .fallback(move |request| unknown_route(request, origin, navigation, redirects))
         .layer(DefaultBodyLimit::max(BODY_LIMIT)))
 }
 
