@@ -702,6 +702,20 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
         # The macOS upgrade job also copies this checker into the pinned a1
         # checkout. verify_payload already required an exact version match.
         if not wheel.name.startswith("hug-3.0.0a1-"):
+            # Exercise the guide in the clean core environment on every
+            # platform, before installing any optional dependencies.
+            run(
+                python,
+                "-IB",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                ROOT / "tests",
+                "-p",
+                "test_first_minutes.py",
+                "-v",
+            )
             manual = Path(work) / "offline manual"
             run(hug, "docs", "--manual", "--build", manual)
             first = "docs/1.-first-steps/index.html"
