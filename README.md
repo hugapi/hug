@@ -45,7 +45,7 @@ hug serve calculate_shipping
 hug mcp calculate_shipping --preview
 ```
 
-To take this function offline on Android, follow the [phone setup](research/mobile-offline.md)
+To take this function offline on Android, follow the [phone setup](docs/application-sharing.md#offline-android-app)
 once, then run `hug build file.py --platform android`. The development APK
 includes Python, the whole file and an inferred form.
 

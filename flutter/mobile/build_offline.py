@@ -214,6 +214,7 @@ def application(name, source, names, output, arch, number):
         raise ValueError(
             "Set HUG_ANDROID_PYTHON to the unpacked Android CPython 3.15 prefix"
         )
+    prefix = prefix.resolve(strict=True)
     with library.open("rb") as stream:
         header = stream.read(20)
     abi = {62: "x86_64", 183: "arm64-v8a"}.get(int.from_bytes(header[18:20], "little"))
@@ -244,6 +245,7 @@ def application(name, source, names, output, arch, number):
     ]
     package_id = "org.hugapi.local.app" + identity
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/mobile")).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
     print(f"Building {package_id} ({abi}): {', '.join(names)}", flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         apk = build(

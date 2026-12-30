@@ -1,6 +1,6 @@
 # No Two Hug Apps Look Alike
 
-For a Python function without a custom design, see [offline Android builds](../research/mobile-offline.md).
+For a Python function without a custom design, see [offline Android builds](application-sharing.md#offline-android-app).
 The historical matrix below concerns authored clients.
 
 Acceptance ledger for the managed-effects baseline e6624a64 and proposals

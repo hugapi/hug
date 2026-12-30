@@ -45,7 +45,7 @@ def build():
 
         from hug.rendering import scan, select_surface
 
-        tree = ast.parse(workshop.__loader__.get_source(workshop.__name__))
+        tree = ast.parse(workshop.__loader__.get_data(workshop.__file__))
         plan = select_surface(scan(path, tree=tree), "ui")
         if plan.mode != "inferred":
             raise ValueError("Expected ordinary functions.")

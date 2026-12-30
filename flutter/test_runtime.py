@@ -684,7 +684,7 @@ def entries() -> list[Entry]:
             """from dataclasses import dataclass
 @dataclass
 class Entry:
-    owner: set[str]
+    owner: complex
 def entries() -> list[Entry]:
     raise AssertionError("private-canary")
 """,

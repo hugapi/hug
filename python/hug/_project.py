@@ -496,8 +496,8 @@ class Project:
             if surface == "run" and name.endswith(" " + words[0])
         ]
         root = self.options.root
-        hint = f" Try hug run {root} {matches[0]} ..." if len(matches) == 1 else ""
-        raise ValueError(f"Unknown command. List commands with hug run {root}.{hint}")
+        hint = f" or try hug run {root} {matches[0]} ..." if len(matches) == 1 else ""
+        raise ValueError(f"Unknown command. List commands with hug run {root}{hint}")
 
 
 def main():

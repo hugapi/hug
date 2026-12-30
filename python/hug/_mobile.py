@@ -15,6 +15,8 @@ from ._bundle import _bytes, _resolve
 
 
 def select(target):
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise ValueError("Use a Linux build host for offline Python apps")
     directory = Path(target)
     if directory.is_dir():
         if directory.is_symlink():
@@ -106,14 +108,30 @@ def build(args):
             "Set HUG_MOBILE_SDK to an absolute, trusted matching Hug checkout. See research/mobile-offline.md"
         )
     output = args.output or Path(f"{name}-android")
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise FileExistsError(17, "Choose a new output directory", str(output))
     try:
-        if (root / "flutter/runtime.py").read_bytes() != Path(
-            _app_session.__file__
-        ).read_bytes():
+        # The native toolchain and Rust checkout are trusted build inputs.
+        # Match the selector, runtime and framework Python to the wheel.
+        installed = Path(__file__).parent
+        framework = root / "python/hug"
+        sources = {p.relative_to(framework) for p in framework.rglob("*.py")}
+        if (
+            (root / "flutter/runtime.py").read_bytes()
+            != Path(_app_session.__file__).read_bytes()
+            or sources
+            != {
+                p.relative_to(installed)
+                for p in installed.rglob("*.py")
+                if p != Path(_app_session.__file__)
+            }
+            or any(
+                (framework / p).read_bytes() != (installed / p).read_bytes()
+                for p in sources
+            )
+        ):
             raise ValueError(
-                "Use the same Hug revision for HUG_MOBILE_SDK and your installed wheel"
+                "HUG_MOBILE_SDK Python sources differ from the wheel. Reinstall from the trusted checkout"
             )
         application = runpy.run_path(str(builder)).get("application")
         if not application:

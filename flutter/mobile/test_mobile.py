@@ -80,6 +80,49 @@ class Build(unittest.TestCase):
         self.lib = self.root / "lib/python3.15"
         self.lib.mkdir(parents=True)
 
+    def test_offline_abi_and_nested_output(self):
+        library = self.lib.parent / "libpython3.15.so"
+        sdk = self.root / "android/build-tools/36.0.0"
+        sdk.mkdir(parents=True)
+        for tool in ("aapt", "apksigner"):
+            (sdk / tool).touch()
+        application = build["application"]
+        for machine, abi in ((62, "x86_64"), (183, "arm64-v8a")):
+            library.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + bytes([machine, 0]))
+            target = self.root / "dist" / abi
+            with (
+                patch.dict(
+                    "os.environ",
+                    HUG_ANDROID_PYTHON=str(self.root),
+                    ANDROID_HOME=str(self.root / "android"),
+                ),
+                patch("shutil.which", return_value="tool"),
+                patch.dict(
+                    application.__globals__, build=lambda *args, **kwargs: library
+                ),
+                patch(
+                    "runpy.run_path",
+                    return_value={
+                        "check_android": lambda *args, expected=abi, **kwargs: (
+                            self.assertEqual(kwargs["abi"], expected)
+                        )
+                    },
+                ),
+            ):
+                application("app", b"def f(): pass", ["f"], target, None, 1)
+                self.assertEqual(
+                    (target / "app.apk").read_bytes(), library.read_bytes()
+                )
+                with self.assertRaisesRegex(ValueError, "matching"):
+                    application(
+                        "app",
+                        b"",
+                        ["f"],
+                        target,
+                        "android-x64" if machine == 183 else "android-arm64",
+                        1,
+                    )
+
     def test_only_framework_and_reviewed_source(self):
         (self.lib / "synthetic.py").write_text("raise RuntimeError('imported')")
         (self.lib / "example.sqlite3").write_bytes(b"private")

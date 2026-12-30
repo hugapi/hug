@@ -11,9 +11,10 @@ from pathlib import Path
 from hug import _mobile
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux Android build host")
 class Phone(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(contextlib.chdir(self.root))
         self.file = Path("app.py")
         self.file.write_text("def shipping(weight: float):\n    return weight * 1.25\n")
@@ -102,3 +103,36 @@ def _secret(): raise AssertionError
         self.assertIn("one entry", self.cli(".", "android"))
         Path("app.pyi").touch()
         self.assertIn("stubs", self.cli("app.py", "android"))
+
+    def test_zip_launch_matches_reviewed_source_encoding(self):
+        from runpy import run_path
+        from zipfile import ZipFile
+
+        builder = (
+            Path(__file__).resolve().parents[1] / "flutter/mobile/build_offline.py"
+        )
+        package = run_path(str(builder))["package"]
+        for header in (b"\xef\xbb\xbf", b"# coding: latin-1\n# caf\xe9\n"):
+            with self.subTest(header=header):
+                source = header + b"def times(value: int): return value * 7\n"
+                self.file.write_bytes(source)
+                _, snapshot, names = _mobile.select("app.py")
+                self.file.write_text("raise AssertionError('changed file imported')")
+                with ZipFile("runtime.zip", "w") as archive:
+                    package(archive, self.root, app=(snapshot, names))
+                    self.assertEqual(archive.read("workshop.py"), source)
+                script = """
+import sys, json, hug._native
+sys.path.insert(0, "runtime.zip")
+from mobile_entry import request
+print(json.loads(request(b'{"action":"submit","id":"times","values":{"value":"6"}}'))["result"])
+"""
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", script],
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "42")

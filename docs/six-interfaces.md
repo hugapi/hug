@@ -12,7 +12,7 @@ Launch only trusted files. Imports and resource hooks can have effects.
 | `hug tui app.py` | Terminal forms | `@hug.tui("edit")` |
 | `hug mcp app.py` | Local stdio tools | `@hug.mcp("edit")` |
 
-For offline Android use [the phone builder](../research/mobile-offline.md).
+For offline Android use [the phone builder](application-sharing.md#offline-android-app).
 For the shipping example the file command is `hug run app.py shipping 10`.
 The directory command is `hug run . app shipping 10`. HTTP uses POST
 `/shipping` or `/app/shipping` respectively. MCP exposes `shipping` or
