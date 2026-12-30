@@ -277,6 +277,21 @@ class TestStaticRouter(TestHTTPRouter):
         assert self.route2.route["urls"] == ("/here", "/there")
         assert self.route2.route["api"] == "api"
 
+    def test_init_cache(self):
+        """Test to ensure the cache argument sets the cache header, next to other headers"""
+        assert self.route.route["response_headers"] == {
+            "cache-control": "public, max-age=31536000"
+        }
+        assert self.route2.route["response_headers"] == {
+            "cache-control": "public, max-age=31536000, no-store"
+        }
+        route = StaticRouter("/here", cache={"max_age": 60}, response_headers={"one": "two"})
+        assert route.route["response_headers"] == {
+            "one": "two",
+            "cache-control": "public, max-age=60",
+        }
+        assert "response_headers" not in StaticRouter("/here").route
+
 
 class TestSinkRouter(TestHTTPRouter):
     """Collection of tests to ensure that the SinkRouter works as expected"""

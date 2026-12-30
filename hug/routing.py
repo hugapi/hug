@@ -384,9 +384,9 @@ class StaticRouter(SinkRouter):
     def __init__(self, urls=None, output=hug.output_format.file, cache=False, **kwargs):
         super().__init__(urls=urls, output=output, **kwargs)
         if cache is True:
-            self.cache()
+            self.route = self.cache().route
         elif cache is not False:
-            self.cache(**cache)
+            self.route = self.cache(**cache).route
 
     @staticmethod
     def _resolve_path(directory, filename):
@@ -404,7 +404,7 @@ class StaticRouter(SinkRouter):
         api = self.route.get("api", hug.api.from_object(api_function))
         for base_url in self.route.get("urls", ("/{0}".format(api_function.__name__),)):
 
-            def read_file(request=None, path=""):
+            def read_file(request=None, response=None, path=""):
                 filename = path.lstrip("/")
                 for directory in directories:
                     path = self._resolve_path(directory, filename)
@@ -413,6 +413,7 @@ class StaticRouter(SinkRouter):
                     if os.path.isfile(path):
                         return path
 
+                response.delete_header("cache-control")  # The file may be added later
                 hug.redirect.not_found()
 
             api.http.add_sink(self._create_interface(api, read_file)[0], base_url)

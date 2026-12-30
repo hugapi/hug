@@ -1946,6 +1946,21 @@ def test_multiple_cli(hug_api):
     hug_api.cli([None, "multiple", "-i", "one", "-i", "two"])
 
 
+def test_static_cache(hug_api, tmp_path):
+    """Test to ensure static files are sent with a cache header, but missing files are not"""
+    (tmp_path / "found.txt").write_text("found")
+
+    @hug.static("/static", cache={"max_age": 60}, api=hug_api)
+    def files():
+        return [str(tmp_path)]
+
+    response = hug.test.get(hug_api, "/static/found.txt")
+    assert response.headers_dict["cache-control"] == "public, max-age=60"
+    response = hug.test.get(hug_api, "/static/missing.txt")
+    assert response.status == falcon.HTTP_404
+    assert "cache-control" not in response.headers_dict
+
+
 @pytest.mark.parametrize("parent", ["..", "%2e%2e"])
 def test_static_sibling(hug_api, tmp_path, parent):
     root = tmp_path / "static"
