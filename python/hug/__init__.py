@@ -243,10 +243,10 @@ if TYPE_CHECKING:
     from ._pages import HTML as html
     from ._providers import provider as provider
     from ._registry import tui as tui
-    from .console import CommandError as CommandError
-    from .console import Exit as Exit
     from ._streams import ServerSentEvent
     from ._table_proof import preview_table
+    from .console import CommandError as CommandError
+    from .console import Exit as Exit
     from .directives import directive
     from .extensions import progress as progress
     from .input_format import UploadFile

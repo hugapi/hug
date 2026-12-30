@@ -141,41 +141,59 @@ impl Reader<'_> {
         option(annotation, &self.files[path])
     }
 
-    fn command(&mut self, path: &Path, function: &StmtFunctionDef) -> Result<Value> {
-        let cli = function
-            .decorator_list
-            .iter()
-            .filter_map(|d| d.expression.as_call_expr())
-            .filter(|c| member(c, "cli") == Some("hug"))
-            .collect::<Vec<_>>();
-        let [cli] = cli.as_slice() else {
-            return Err(format!("Expected one @hug.cli on {}.", function.name));
+    fn command(
+        &mut self,
+        path: &Path,
+        function: &StmtFunctionDef,
+        selection: Selection,
+    ) -> Result<Value> {
+        let cli = match &selection.registration {
+            Registration::Include => {
+                let mut declarations = function
+                    .decorator_list
+                    .iter()
+                    .filter_map(|d| d.expression.as_call_expr())
+                    .filter(|c| member(c, "cli") == Some("hug"));
+                let first = declarations.next();
+                if first.is_none() || declarations.next().is_some() {
+                    return Err(format!("Expected one @hug.cli on {}.", function.name));
+                }
+                first
+            }
+            Registration::Plain => None,
+            Registration::Explicit(call) => Some(call.as_ref()),
         };
-        if cli.arguments.args.len() > 1
-            || cli
-                .arguments
-                .keywords
-                .iter()
-                .any(|k| !matches!(k.arg.as_deref(), Some("result" | "defaults" | "name")))
-        {
-            return Err("Inspect literal name, defaults and result policies only.".into());
+        if let Some(cli) = cli {
+            if cli.arguments.args.len() > 1
+                || cli.arguments.keywords.iter().any(|k| {
+                    !matches!(
+                        k.arg.as_deref(),
+                        Some("result" | "defaults" | "name" | "output")
+                    )
+                })
+            {
+                return Err(
+                    "Inspect literal name, defaults, output and result policies only.".into(),
+                );
+            }
         }
         let command = cli
-            .arguments
-            .find_argument_value("name", 0)
+            .and_then(|c| c.arguments.find_argument_value("name", 0))
             .map(text)
             .transpose()?
             .unwrap_or(function.name.as_str());
-        let result = cli
-            .arguments
-            .find_keyword("result")
-            .map(|k| text(&k.value))
-            .transpose()?;
-        if !matches!(result, None | Some("status" | "silent")) {
-            return Err("Unknown command result policy.".into());
-        }
+        let keyword = |key| cli.and_then(|c| c.arguments.find_keyword(key));
+        let explicit = keyword("result").map(|k| policy(&k.value)).transpose()?;
+        let output = keyword("output").map(|k| text(&k.value)).transpose()?;
+        let (result, source) = match (explicit, output, selection.policy.as_ref()) {
+            (Some(value), None, _) => (value, "command"),
+            (None, Some("json"), _) => ("data", "output"),
+            (None, None, Some((value, owner))) => (value.as_str(), owner.as_str()),
+            (None, None, None) => ("data", "default"),
+            _ => return Err("Choose one literal result policy or JSON output.".into()),
+        };
         let mut defaults = BTreeMap::new();
-        if let Some(arg) = cli.arguments.find_keyword("defaults") {
+        if let Some(arg) = keyword("defaults") {
             let Expr::Dict(dict) = &arg.value else {
                 return Err("Use literal CLI defaults.".into());
             };
@@ -235,7 +253,9 @@ impl Reader<'_> {
         if !defaults.is_empty() {
             return Err("Unknown CLI default.".into());
         }
-        Ok(json!({"name":command,"result":result,"parameters":fields}))
+        Ok(
+            json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields}),
+        )
     }
 }
 
@@ -344,12 +364,173 @@ pub(crate) fn claims(file: &Path) -> Option<BTreeMap<TextSize, Vec<String>>> {
     let path = file.canonicalize().ok()?;
     let mut claims = BTreeMap::<_, Vec<_>>::new();
     for (start, entry) in read_commands(path.parent()?, &path).ok()? {
-        claims
-            .entry(start)
-            .or_default()
-            .push(entry["name"].as_str()?.to_owned());
+        claims.entry(start).or_default().push(
+            entry["name"]
+                .as_str()?
+                .split_whitespace()
+                .last()?
+                .to_owned(),
+        );
     }
     Some(claims)
+}
+
+fn policy(expr: &Expr) -> Result<&str> {
+    match text(expr)? {
+        value @ ("data" | "status" | "silent") => Ok(value),
+        _ => Err("Unknown command result policy.".into()),
+    }
+}
+
+enum Registration {
+    Include,
+    Plain,
+    Explicit(Box<ExprCall>),
+}
+
+struct Selection {
+    start: TextSize,
+    key: String,
+    registration: Registration,
+    policy: Option<(String, String)>,
+    prefix: String,
+}
+
+#[derive(Default)]
+struct Group {
+    prefix: String,
+    policy: Option<(String, String)>,
+    commands: Vec<Selection>,
+}
+
+impl Group {
+    fn add(&mut self, mut command: Selection) {
+        if command.policy.is_none() {
+            command.policy.clone_from(&self.policy);
+        }
+        command.prefix.insert_str(0, &self.prefix);
+        self.commands.push(command);
+    }
+}
+
+// Consume each child at its inclusion site. Reject ambiguous graphs rather
+// than guessing which application the caller intended to inspect.
+fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
+    surfaces::hug_import(body, &mut None, false).ok_or("Expected an unambiguous import hug.")?;
+    let bindings = Names::module_bindings(body);
+    let mut groups = BTreeMap::<&str, Group>::new();
+    let mut count = 0;
+    for stmt in body {
+        if let Some(owner) = surfaces::group_name(stmt, &bindings) {
+            let call = surfaces::outer(stmt).unwrap();
+            if member(call, "Group") != Some("hug") {
+                continue;
+            }
+            if call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
+                return Err("Use explicit group settings.".into());
+            }
+            let prefix = call
+                .arguments
+                .find_argument_value("name", 0)
+                .map(text)
+                .transpose()?
+                .map(|n| format!("{n} "))
+                .unwrap_or_default();
+            let policy = call
+                .arguments
+                .find_keyword("cli_result")
+                .map(|k| policy(&k.value))
+                .transpose()?
+                .map(|v| (v.to_owned(), owner.to_owned()));
+            groups.insert(
+                owner,
+                Group {
+                    prefix,
+                    policy,
+                    ..Group::default()
+                },
+            );
+            continue;
+        }
+        let add = |group: &mut Group, start, key: &str, registration| {
+            group.add(Selection {
+                start,
+                key: key.to_owned(),
+                registration,
+                policy: None,
+                prefix: String::new(),
+            });
+        };
+        if let Stmt::FunctionDef(f) = stmt {
+            for d in &f.decorator_list {
+                let Some(call) = d.expression.as_call_expr() else {
+                    continue;
+                };
+                if let Some(group) = member(call, "cli").and_then(|o| groups.get_mut(o)) {
+                    add(
+                        group,
+                        call.start(),
+                        f.name.as_str(),
+                        Registration::Explicit(Box::new(call.clone())),
+                    );
+                    count += 1;
+                }
+            }
+        }
+        let Stmt::Expr(e) = stmt else { continue };
+        let Some(call) = e.value.as_call_expr() else {
+            continue;
+        };
+        let factory = call.func.as_call_expr();
+        let Some((owner, method)) = surfaces::receiver(factory.unwrap_or(call)) else {
+            continue;
+        };
+        if !groups.contains_key(owner) || !matches!(method, "cli" | "include") {
+            continue;
+        }
+        let args = &call.arguments.args;
+        if !call.arguments.keywords.is_empty()
+            || args.is_empty()
+            || factory.is_some() && (args.len() != 1 || method != "cli")
+        {
+            return Err("Select explicit command functions.".into());
+        }
+        if method == "include" && args.len() == 1 {
+            if let Some(child) = name(&args[0]).and_then(|n| groups.remove(n)) {
+                let parent = groups
+                    .get_mut(owner)
+                    .ok_or("Cannot include a group in itself.")?;
+                for command in child.commands {
+                    parent.add(command);
+                }
+                continue;
+            }
+        }
+        let group = groups.get_mut(owner).unwrap();
+        count += args.len();
+        if count > 512 {
+            return Err("Inspect up to 512 commands.".into());
+        }
+        for arg in args {
+            let key = name(arg).ok_or("Use a function name for command registration.")?;
+            let registration = match factory {
+                Some(c) => Registration::Explicit(Box::new(c.clone())),
+                None if method == "include" => Registration::Include,
+                None => Registration::Plain,
+            };
+            add(group, call.start(), key, registration);
+        }
+    }
+    if groups.len() != 1 || count == 0 || count > 512 {
+        return Err("Expected one console root with 1 to 512 commands.".into());
+    }
+    let selected = groups.into_values().next().unwrap().commands;
+    for command in &selected {
+        if !bindings.unique(&command.key) {
+            return Err(format!("Ambiguous command binding {}.", command.key));
+        }
+    }
+    Ok(selected)
 }
 
 fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
@@ -359,86 +540,19 @@ fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
     };
     let path = root.join(file);
     reader.load(&path)?;
-    let mut bindings = None;
-    let body = &reader.files[&path];
-    surfaces::hug_import(body, &mut bindings, false)
-        .ok_or("Expected an unambiguous import hug.")?;
-    let bindings = Names::module_bindings(body);
-    let mut groups = BTreeSet::new();
-    let mut selected = Vec::new();
-    for stmt in &reader.files[&path] {
-        match stmt {
-            Stmt::Assign(a)
-                if a.targets.len() == 1
-                    && a.value.as_call_expr().and_then(|c| member(c, "Group")) == Some("hug") =>
-            {
-                if let Some(call) = a.value.as_call_expr() {
-                    if !call.arguments.args.is_empty()
-                        || call.arguments.find_keyword("name").is_some()
-                    {
-                        return Err("Select an unnamed console root.".into());
-                    }
-                }
-                if let Some(owner) = surfaces::group_name(stmt, &bindings) {
-                    groups.insert(owner);
-                }
-            }
-            Stmt::Expr(e) => {
-                let Some(call) = e.value.as_call_expr() else {
-                    continue;
-                };
-                if member(call, "include").is_some_and(|owner| groups.contains(owner)) {
-                    if !call.arguments.keywords.is_empty() {
-                        return Err("Use an explicit list of command functions.".into());
-                    }
-                    if selected.len() + call.arguments.args.len() > 512 {
-                        return Err("Inspect up to 512 commands.".into());
-                    }
-                    for arg in &call.arguments.args {
-                        selected.push((
-                            call.start(),
-                            name(arg)
-                                .ok_or("Use a function name in include().")?
-                                .to_owned(),
-                        ));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if groups.len() != 1 || selected.is_empty() {
-        return Err("Expected one hug.Group and explicit command includes.".into());
-    }
-    if body.iter().any(|stmt| match stmt {
-        Stmt::FunctionDef(f) => f.decorator_list.iter().any(|d| {
-            d.expression
-                .as_call_expr()
-                .and_then(|c| member(c, "cli"))
-                .is_some_and(|owner| groups.contains(owner))
-        }),
-        Stmt::Expr(e) => e
-            .value
-            .as_call_expr()
-            .and_then(|outer| outer.func.as_call_expr())
-            .and_then(|c| member(c, "cli"))
-            .is_some_and(|owner| groups.contains(owner)),
-        _ => false,
-    }) {
-        return Err("Mixed registration styles require live inspection.".into());
-    }
+    let selected = selections(&reader.files[&path])?;
     let mut commands = Vec::new();
     let mut seen = BTreeSet::new();
-    for (_, key) in &selected {
-        if !bindings.unique(key) {
-            return Err(format!("Ambiguous command binding {key}."));
-        }
-    }
-    for (start, key) in selected {
-        let (file, original) = reader.imported(&path, &key)?.unwrap_or((path.clone(), key));
+    for selection in selected {
+        let start = selection.start;
+        let key = &selection.key;
+        let (file, original) = reader
+            .imported(&path, key)?
+            .unwrap_or_else(|| (path.clone(), key.clone()));
         reader.load(&file)?;
         let mut names = None;
-        if surfaces::hug_import(&reader.files[&file], &mut names, false).is_none()
+        if matches!(selection.registration, Registration::Include)
+            && surfaces::hug_import(&reader.files[&file], &mut names, false).is_none()
             || !Names::module_bindings(&reader.files[&file]).unique(&original)
         {
             return Err(format!("Unresolved command declaration for {original}."));
@@ -454,7 +568,7 @@ fn read_commands(root: &Path, file: &Path) -> Result<Vec<(TextSize, Value)>> {
         if functions.next().is_some() {
             return Err(format!("Ambiguous command {original}."));
         }
-        let command = reader.command(&file, &function)?;
+        let command = reader.command(&file, &function, selection)?;
         let mut flags =
             BTreeSet::from(["--help", "-h", "--version", "--completion", "--traceback"]);
         for field in command["parameters"].as_array().unwrap() {

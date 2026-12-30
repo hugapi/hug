@@ -215,6 +215,60 @@ over loopback. Runner stream and directory changes are process-wide.
 Like [Typer's testing workflow](https://typer.tiangolo.com/tutorial/testing/),
 also check a clean installation to catch entry-point packaging mistakes.
 
+## Set a default result policy for a CLI
+
+A group can give several ordinary Python functions the same exit behavior.
+For example, save these functions in `checks.py`.
+
+```python
+def ready() -> bool:
+    return True
+
+def changed() -> bool:
+    return False
+
+def count() -> int:
+    return 3
+```
+
+Register them from `app.py`. The root group sets the default for the CLI.
+
+```python
+import hug
+from checks import changed, count, ready
+
+app = hug.Group(cli_result="status")
+app.cli(ready, changed)
+app.cli(result="data")(count)
+app.cli("query", output="json")(changed)
+main = app.main
+```
+
+Here `changed` exits 1 without printing its return value. The same function
+registered as `query` prints `false` and exits 0. The `count` command prints
+`3` and exits 0. Direct calls and HTTP responses are unaffected.
+
+Use `app.cli(ready)` for one plain function or pass several in declaration
+order. A failure leaves the whole batch unregistered. Use `app.include`
+to copy existing `@hug.cli` declarations, including their options and
+providers. Declare any command-specific settings on the decorator or use
+the external form `app.cli(...)(function)`.
+
+The following rules apply to both registration styles.
+
+- A command's explicit `result=` or `output=` wins. Setting both on the same
+  command is an error.
+- The nearest enclosing group with a `cli_result` setting supplies the default.
+  An included child keeps its own setting. An unset child inherits separately
+  for each parent. The fallback is `"data"`.
+- `"data"` renders the value. `"silent"` suppresses the returned value.
+  `"status"` requires a boolean and suppresses it, mapping true to 0 and
+  false to 1. Integer counts and other truthy values do not qualify.
+
+Run `hug inspect app.py --commands --json` to see each effective `result`.
+The `result_source` field identifies the group variable, an explicit
+`command` or `output` setting, or the framework `default`.
+
 ## Declare commands beside their functions
 
 For code you own, put the CLI policy on the function and reuse ordinary
@@ -259,13 +313,13 @@ registrations are copied. Including an undecorated function or a duplicate
 command fails the entire inclusion. Use separate calls for child groups.
 
 Run `hug inspect app.py --commands --json` from the project directory for
-a source-only report. It reads an unnamed root group, explicit function
-names, direct local imports, scalar inputs, and literal `Annotated` metadata
+a source-only report. It reads a single root, local child groups, explicit
+function names, direct local imports, scalar inputs, and literal `Annotated` metadata
 in the function module or a directly imported alias. It reports CLI defaults
 and hides text and path values. Disk-based `hug check` can resolve these
 includes within the entry module's directory. Isolated editor checks stay
 conservative. The report describes visible declarations, not the effects of
-Python execution. Dynamic registration, mixed group styles, re-export
+Python execution. Dynamic registration, reused child graphs, re-export
 chains and custom decorators that change signatures require live checks.
 For third-party functions, keep registration-specific options on the group.
 

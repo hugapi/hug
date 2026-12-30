@@ -678,7 +678,7 @@ def _dispatch(group, args, overrides, simulated, sig, inferred):
                     if type(value) is not bool:
                         raise TypeError("Use result='status' with a boolean result.")
                     failed = not value
-                if entry.command_result:
+                if entry.command_result in ("status", "silent"):
                     silent = True
                     return None
                 # Native text rendering cannot distinguish None from the string "null".

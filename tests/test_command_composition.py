@@ -67,3 +67,93 @@ def read(_actor):
         result = hug.CliRunner(app).invoke(["read"])
         self.assertEqual(result.exit_code, 1, result)
         self.assertIn("Permission denied", result.stderr)
+
+    def test_plain_batch_and_registration_local_defaults(self):
+        def check() -> bool:
+            return False
+
+        def ready() -> bool:
+            return True
+
+        app = hug.Group(cli_result="status")
+        app.cli(check, ready)
+        app.cli("query", output="json")(check)
+        app.cli("value", result="data")(check)
+        runner = hug.CliRunner(app)
+        self.assertIs(check(), False)
+        self.assertEqual(runner.invoke(["check"]).exit_code, 1)
+        self.assertEqual(runner.invoke(["ready"]).stdout, "")
+        for name in ("query", "value"):
+            response = runner.invoke([name])
+            self.assertEqual((response.exit_code, response.stdout), (0, "false\n"))
+        other = hug.Group()
+        self.assertIs(other.cli(check), check)
+        self.assertEqual(hug.CliRunner(other).invoke(["check"]).stdout, "false\n")
+
+    def test_nearest_group_wins_without_changing_child(self):
+        app = hug.Group(cli_result="silent")
+        child = hug.Group("child", cli_result="data")
+        leaf = hug.Group("leaf")
+
+        @leaf.cli()
+        def count() -> int:
+            return 3
+
+        child.include(leaf)
+        app.include(child)
+        self.assertIsNone(bindings(leaf)[0].command_result)
+        result = hug.CliRunner(app).invoke(["child", "leaf", "count"])
+        self.assertEqual(result.stdout, "3\n")
+
+    def test_atomic_batch_and_invalid_policies(self):
+        def check() -> bool:
+            return False
+
+        def count() -> int:
+            return 3
+
+        app = hug.Group(cli_result="status")
+        with self.assertRaises(TypeError):
+            app.cli(check, count)
+        with self.assertRaises(ValueError):
+            app.cli(check, check)
+        self.assertEqual(bindings(app), ())
+        with self.assertRaises(ValueError):
+            hug.Group(cli_result="auto")
+        with self.assertRaises(ValueError):
+            app.cli(output="json", result="data")(check)
+
+    def test_included_status_is_strict_and_silent_override_wins(self):
+        ops = self.module("""
+@hug.cli()
+def wrong():
+    return 1
+@hug.cli(result="silent")
+def save() -> str:
+    return "result"
+""")
+        app = hug.Group(cli_result="status")
+        app.include(ops.wrong, ops.save)
+        runner = hug.CliRunner(app)
+        self.assertNotEqual(runner.invoke(["wrong"]).exit_code, 0)
+        result = runner.invoke(["save"])
+        self.assertEqual((result.exit_code, result.stdout), (0, ""))
+
+    def test_parent_status_does_not_change_http_or_other_parent(self):
+        child = hug.Group()
+
+        @child.get("/enabled")
+        @child.cli()
+        def enabled() -> bool:
+            return False
+
+        app = hug.Group(cli_result="status")
+        app.include(child)
+        data = hug.Group()
+        data.include(child)
+        self.assertEqual(hug.CliRunner(app).invoke(["enabled"]).exit_code, 1)
+        self.assertEqual(hug.CliRunner(data).invoke(["enabled"]).stdout, "false\n")
+        with hug.TestClient(app) as client:
+            response = client.get("/enabled")
+            self.assertEqual(response.status_code, 200)
+            self.assertIs(response.json(), False)

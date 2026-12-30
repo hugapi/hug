@@ -1387,6 +1387,36 @@ fn analyze(
                     }
                     checks.compose(owner, outer);
                 }
+            } else if let Some((owner, "cli")) = surfaces::receiver(outer).filter(|(owner, _)| {
+                *owner != "hug"
+                    && checks.groups.contains_key(owner)
+                    && matches!(inputs, siblings::Inputs::Disk)
+                    && matches!(stmt, Stmt::Expr(_))
+                    && !outer.arguments.args.is_empty()
+                    && outer
+                        .arguments
+                        .args
+                        .iter()
+                        .all(|arg| arg.as_name_expr().is_some())
+            }) {
+                if let Some(labels) = command_claims
+                    .get_or_insert_with(|| super::commands::claims(path))
+                    .as_ref()
+                    .and_then(|claims| claims.get(&outer.start()))
+                {
+                    for label in labels {
+                        checks.claim_command(owner, label, outer.range());
+                    }
+                } else {
+                    checks.report(
+                        "HUG-BINDING-001",
+                        "error",
+                        outer.range(),
+                        None,
+                        "Cannot resolve the command functions.",
+                        "Use explicit Python function names and literal group settings.",
+                    );
+                }
             } else if member(outer) == Some("assets") {
                 checks.route(outer, outer.range(), None);
             } else if matches!(stmt, Stmt::Expr(_)) {

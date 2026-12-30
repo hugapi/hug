@@ -29,7 +29,7 @@ fn inspect_composed_functions_without_importing() {
 }
 
 #[test]
-fn reject_dynamic_ambiguous_and_mixed_declarations() {
+fn reject_dynamic_and_ambiguous_declarations() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let file = Path::new("app.py");
@@ -43,9 +43,56 @@ fn reject_dynamic_ambiguous_and_mixed_declarations() {
         "run=other",
         "app.include(*extra)",
         "app.include(run)",
-        "@app.cli()\ndef another(): pass",
+        "app.cli(run)",
     ] {
         fs::write(root.join(file), format!("{app}{extra}\n")).unwrap();
         assert!(commands(root, file).is_err(), "{extra}");
+    }
+}
+
+#[test]
+fn group_defaults_and_plain_commands_are_visible_without_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    fs::write(root.join("ops.py"),"raise AssertionError\ndef check() -> bool: return False\ndef ready() -> bool: return True\ndef save() -> str: return 'ok'\n").unwrap();
+    let app = r#"import hug
+from ops import check, ready, save
+app = hug.Group(cli_result="status")
+child = hug.Group("sub", cli_result="silent")
+app.cli(check, ready)
+child.cli(save)
+app.include(child)
+app.cli("query", output="json")(check)
+@app.cli(result="data")
+def count() -> int: return 2
+"#;
+    fs::write(root.join(file), app).unwrap();
+    let report = commands(root, file).unwrap();
+    let rows = report["commands"].as_array().unwrap();
+    let labels: Vec<_> = rows
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap(),
+                c["result"].as_str().unwrap(),
+                c["result_source"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("check", "status", "app"),
+            ("ready", "status", "app"),
+            ("sub save", "silent", "child"),
+            ("query", "data", "output"),
+            ("count", "data", "command")
+        ]
+    );
+    assert!(check(&root.join(file)).unwrap().is_empty());
+    for invalid in ["compute()", "'bad'"] {
+        fs::write(root.join(file), app.replace("\"status\"", invalid)).unwrap();
+        assert!(commands(root, file).is_err());
     }
 }

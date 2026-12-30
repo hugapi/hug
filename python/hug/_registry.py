@@ -374,6 +374,7 @@ def _register(
     versions=None,
     command_options=None,
     command_result=None,
+    command_batch=None,
     command_version=None,
     args=None,
     examples=None,
@@ -504,11 +505,11 @@ def _register(
         ):
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
-    if command_result not in (None, "status", "silent") or (
+    if command_result not in (None, "status", "silent", "data") or (
         command_result is not None and output is not None
     ):
         raise ValueError(
-            "Choose result='status', result='silent' or an output formatter."
+            "Choose one result policy ('status', 'silent', 'data') or an output formatter."
         )
     if command_options is not None:
         from ._commands import Argument, Option
@@ -583,7 +584,7 @@ def _register(
             raise ValueError("Provide a nonempty command name or path without spaces.")
 
         # Imported functions belong to the app that binds them. Do not retain frames.
-        caller = sys._getframe(1)
+        caller = sys._getframe(1 if command_batch is None else 2)
         line = caller.f_lineno
         formatter = output
         if kind in _HTTP and formatter is None and media_type is None:
@@ -666,6 +667,9 @@ def _register(
                 for v in versions
                 for item in entries
             ]
+        if command_batch is not None:
+            command_batch.extend(entries)
+            return original
         if group is None:
             _extend(namespace, entries)
         else:
@@ -704,7 +708,7 @@ def cli(
     provide: Mapping[str, Callable] | None = None,
     requires: Callable | tuple[Callable, ...] | None = None,
     version: str | None = None,
-    result: Literal["status", "silent"] | None = None,
+    result: Literal["status", "silent", "data"] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
     return _register(
@@ -1137,6 +1141,7 @@ class Group:
         version="1.0",
         cli_help="",
         cli_stdout="stderr",
+        cli_result=None,
         docs=True,
         openapi_url="/openapi.json",
         validation_status=UNSET,
@@ -1157,6 +1162,9 @@ class Group:
             )
         self.cli_help = cli_help
         self.cli_stdout = cli_stdout
+        if cli_result not in (None, "data", "status", "silent"):
+            raise ValueError("Use cli_result='data', 'status' or 'silent'.")
+        self.cli_result = cli_result
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
         self.tags = _tags(tags)
@@ -1234,6 +1242,23 @@ class Group:
         command = " ".join(filter(None, (self.name, name)))
         for entry in entries:
             if entry.kind == "cli":
+                if (
+                    entry.command_result is None
+                    and entry.output is None
+                    and self.cli_result
+                ):
+                    entry = replace(entry, command_result=self.cli_result)
+                if entry.command_result == "status":
+                    hint = inspect.signature(entry.function).return_annotation
+                    if hint is None or (
+                        isinstance(hint, type)
+                        and hint is not bool
+                        and hint is not Any
+                        and hint is not inspect.Signature.empty
+                    ):
+                        raise TypeError(
+                            f"Command {entry.name!r} needs a boolean result for result='status'."
+                        )
                 # A request provider cannot establish a command's identity.
                 # A private default must never stand in for that decision.
                 unbound = self.provide.keys() - entry.provide.keys()
@@ -1350,7 +1375,7 @@ class Group:
     def cli(
         self,
         name=None,
-        *,
+        *functions,
         defaults=None,
         options=None,
         result=None,
@@ -1360,6 +1385,40 @@ class Group:
         provide=None,
         requires=None,
     ):
+        """Decorate one command or register plain functions together atomically."""
+        if functions or inspect.isfunction(name):
+            if (
+                any(
+                    value is not None
+                    for value in (
+                        defaults,
+                        options,
+                        result,
+                        output,
+                        callback,
+                        provide,
+                        requires,
+                    )
+                )
+                or aliases
+            ):
+                raise TypeError(
+                    "Use app.cli(...)(function) for command-specific options."
+                )
+            batch = []
+            collect = _register("cli", None, command_batch=batch)
+            for function in (name, *functions):
+                if not inspect.isfunction(function):
+                    raise TypeError(
+                        "Pass only Python functions to app.cli(first, second)."
+                    )
+                collect(function)
+            self._add(batch)
+            namespace = sys._getframe(1).f_globals
+            namespace.setdefault("__hug_group_entries__", []).extend(
+                self.__hug_bindings__[-len(batch) :]
+            )
+            return name if not functions else None
         return _register(
             "cli",
             name,

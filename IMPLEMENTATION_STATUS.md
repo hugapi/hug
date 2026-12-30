@@ -1,5 +1,16 @@
 # Implementation status
 
+**Group result defaults.** The [CLI guide](docs/first-class.md#set-a-default-result-policy-for-a-cli)
+covers plain function batches, explicit command overrides and inheritance
+through included groups. A group copies the policy onto CLI registrations
+only. An explicit output formatter wins over an inherited result policy.
+The source reader reports the effective policy and its origin for literal
+registrations under one root. Dynamic registration and shared child graphs
+still need runtime review. The CPython 3.12 wheel passed 142 focused tests
+in 13 suites and the offline installation check. The workspace passed 768
+Rust tests. Cruft passed 217 tests with one existing warning. All five help
+screens matched the previous experiment.
+
 **Explicit command composition.** The [command guide](docs/first-class.md#declare-commands-beside-their-functions)
 shows how to select independent `@hug.cli` functions with `app.include`.
 The [composition tests](tests/test_command_composition.py) cover direct
