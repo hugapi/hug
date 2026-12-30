@@ -272,7 +272,7 @@ def one(n:int)->int:return n
                 )
                 issue = result.data["errors"][0]
                 self.assertEqual(issue["source"], "query")
-                field = "" if "_secret" in name else name
+                field = name.split("_secret")[0].rstrip(".")
                 self.assertEqual(issue["field"], field)
                 self.assertEqual(list(module.events[-1]), [field])
 

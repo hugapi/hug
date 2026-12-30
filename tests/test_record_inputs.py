@@ -118,7 +118,7 @@ class RecordInputs(unittest.TestCase):
                 (BASE | {"destination": {"street": " "}}, "parcel.destination.street"),
                 (
                     BASE | {"destination": {"street": "N", "_code": 1}},
-                    "parcel.destination._code",
+                    "parcel.destination",
                 ),
                 (BASE | {"calculated": 3}, "parcel.calculated"),
                 (BASE | {"day": "2025-02-29"}, "parcel.day"),
@@ -129,6 +129,7 @@ class RecordInputs(unittest.TestCase):
                     host, "/quote", json.dumps({"parcel": data, "quantity": 1})
                 )
                 self.assertEqual(status, 400, body)
+                self.assertNotIn(b"_code", body)
                 self.assertIn(path, [e["field"] for e in json.loads(body)["errors"]])
             self.assertFalse(self.constructed.exists())
             status, body = api_request(

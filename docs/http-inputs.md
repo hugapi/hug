@@ -66,6 +66,8 @@ from a supplied object. Use `"embedded"` for omission of a named property.
 * Validation returns an `errors` list. Each entry contains `source`,
   `field`, `code` and `message`. For example, a bad integer can return
   `{"errors":[{"source":"query","field":"n","code":"invalid_integer","message":"n must be an integer."}]}`.
+  For private names starting with an underscore, the field path stops at
+  the last public parent. A private top-level name produces an empty field.
   The default status is 400. Set `validation_status=422` to change the
   status while keeping the same fields. Missing or invalid credentials
   return 401 with this same structure and a challenge header. Transport

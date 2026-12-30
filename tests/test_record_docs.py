@@ -143,13 +143,14 @@ class RecordDocsTests(unittest.TestCase):
             for payload, field in [
                 (fields | {"weight": "2"}, "parcel.weight"),
                 (fields | {"address": {}}, "parcel.address.zip_code"),
-                (fields | {"_rate": 1}, "parcel._rate"),
+                (fields | {"_rate": 1}, "parcel"),
             ]:
                 with self.subTest(field=field):
                     status, raw = api_request(
                         host, "/quote", json.dumps({"parcel": payload})
                     )
                     self.assertEqual(status, 400, raw)
+                    self.assertNotIn(b"_rate", raw)
                     self.assertIn(
                         field, [issue["field"] for issue in json.loads(raw)["errors"]]
                     )

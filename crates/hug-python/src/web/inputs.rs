@@ -545,11 +545,12 @@ impl super::Site {
 }
 
 pub(super) fn public_field(name: &str) -> &str {
-    if name.split(['.', '[']).any(|part| part.starts_with('_')) {
-        ""
-    } else {
-        name
+    if name.starts_with('_') {
+        return "";
     }
+    name.match_indices(['.', '['])
+        .find(|(index, _)| name[index + 1..].starts_with('_'))
+        .map_or(name, |(index, _)| &name[..index])
 }
 
 #[cfg(test)]
