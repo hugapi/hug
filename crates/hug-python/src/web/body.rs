@@ -81,7 +81,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         && (locations.bodyless
             || !matches!(
                 locations.body_fields.get("body").map(String::as_str),
-                Some("raw" | "mapping" | "legacy" | "document")
+                Some("raw" | "mapping" | "document")
             ))
     {
         return Ok((Inputs::new(), Source::Json, None));
@@ -97,7 +97,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             .map_err(IntoResponse::into_response)?;
         return Ok(parsed);
     }
-    if !locations.body_fields.is_empty() && !matches!(mode, Some("legacy" | "document")) {
+    if !locations.body_fields.is_empty() && mode != Some("document") {
         return Err(UNSUPPORTED.into_response());
     }
     if media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
@@ -204,7 +204,7 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
     let mut parts = multer::Multipart::new(Body::from(body).into_data_stream(), boundary);
     let mapping = matches!(
         locations.body_fields.get("body").map(String::as_str),
-        Some("mapping" | "legacy" | "document")
+        Some("mapping" | "document")
     );
     let mut values = Inputs::new();
     let mut files: BTreeMap<String, Vec<File>> = BTreeMap::new();

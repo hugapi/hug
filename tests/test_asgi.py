@@ -235,7 +235,7 @@ def sink():
             seen.append(n)
             return n
 
-        server = Application(app, host="testserver", legacy_http=True)
+        server = Application(app, host="testserver")
         await self.start(server)
         self.assertFalse(seen)
         for key, query, status in [
@@ -258,7 +258,7 @@ def sink():
             )
         self.assertEqual(seen, ["bad", "ok", "ok", 3])
 
-    async def test_reserved_route_challenges(self):
+    async def test_secret_route_refused_at_startup(self):
         app = hug.Group(docs=False)
         events = []
 
@@ -270,34 +270,18 @@ def sink():
         def signup(password: str):
             events.append("signup")
 
-        server = Application(app, host="testserver", legacy_http=True)
-        with self.assertWarnsRegex(RuntimeWarning, "/v2/signup unavailable"):
-            await self.start(server)
-        for auth, status in [
-            (None, 401),
-            (b"Basic invalid", 401),
-            (b"Bearer fixture", 501),
-        ]:
-            headers = (
-                HOST,
-                (b"x-api-version", b"2"),
-                (b"user-agent", b"demo\tclient"),
-                (b"content-type", b"application/json"),
-            )
-            if auth:
-                headers += ((b"authorization", auth),)
-            result = await http(
-                server,
-                {"type": "http.request", "body": b'{"password":"private"}'},
-                path="/signup",
-                method="POST",
-                headers=headers,
-            )
-            self.assertEqual(result[0]["status"], status)
-            fields = dict(result[0]["headers"])
-            self.assertEqual(fields[b"cache-control"], b"no-store")
-            self.assertEqual(b"www-authenticate" in fields, status == 401)
-            self.assertNotIn(b"private", result[-1]["body"])
+        server = Application(app, host="testserver")
+        messages = []
+
+        async def receive():
+            return {"type": "lifespan.startup"}
+
+        async def send(message):
+            messages.append(message)
+
+        with self.assertRaisesRegex(RuntimeError, "startup failed"):
+            await asyncio.wait_for(server({"type": "lifespan"}, receive, send), 5)
+        self.assertEqual(messages[0]["type"], "lifespan.startup.failed")
         self.assertFalse(events)
 
     async def test_cors_preflight(self):
@@ -315,7 +299,7 @@ api.http.add_middleware(hug.middleware.CORSMiddleware(api,allow_origins="https:/
 def observe(request,response):
     events.append(request.method)
 @hug.post("/reserved",versions=2)
-def signup(password:str):
+def signup():
     events.append("signup")
 @hug.options("/reserved",versions=2)
 def options()->str:
@@ -328,9 +312,8 @@ def update(sku:int)->int:
 """,
             vars(mod),
         )
-        server = Application(mod, host="testserver", legacy_http=True)
-        with self.assertWarns(RuntimeWarning):
-            await self.start(server)
+        server = Application(mod, host="testserver")
+        await self.start(server)
         origin = (b"origin", b"https://app.example")
         options = {"path": "/v2/items/1", "method": "POST", "headers": (HOST, origin)}
         stalled = {"type": "http.request", "more_body": True}
@@ -351,7 +334,7 @@ def update(sku:int)->int:
         self.assertEqual(mod.events, [])
         preflight = (b"access-control-request-method", b"POST")
         for host, site, status in [
-            (HOST, origin, 200),
+            (HOST, origin, 204),
             ((b"host", b"wrong"), origin, 403),
             (HOST, (b"origin", b"https://wrong"), 403),
         ]:
@@ -364,19 +347,18 @@ def update(sku:int)->int:
             self.assertEqual(result[0]["status"], status)
             fields = dict(result[0]["headers"])
             self.assertNotIn(b"access-control-allow-credentials", fields)
-            if status == 200:
+            if status == 204:
                 self.assertEqual(fields[b"access-control-allow-origin"], origin[1])
-                self.assertEqual(
-                    fields[b"access-control-allow-methods"], b"OPTIONS, POST"
-                )
-        self.assertEqual(mod.events, [])
+                self.assertEqual(fields[b"access-control-allow-methods"], b"POST")
+        self.assertNotIn("signup", mod.events)
+        mod.events.clear()
         result = await http(
             server,
             method="OPTIONS",
             path="/v2/items/9",
             headers=(HOST, origin, preflight),
         )
-        self.assertEqual(result[0]["status"], 200)
+        self.assertEqual(result[0]["status"], 204)
         self.assertEqual(mod.events, ["OPTIONS"])
         mod.events.clear()
         result = await http(
@@ -449,20 +431,6 @@ def update(sku:int)->int:
         self.assertNotIn(b"private-input", invalid[-1]["body"])
         self.assertEqual(calls, [3, "3"])
 
-        tests = hug.Group()
-
-        @tests.get("/test-only", args={"n": hug.types.number}, raise_on_invalid=True)
-        def test_only(n):
-            raise AssertionError
-
-        messages = await exchange(
-            Application(tests, host="testserver", legacy_http=True),
-            {"type": "lifespan"},
-            {"type": "lifespan.startup"},
-        )
-        self.assertEqual(messages[0]["type"], "lifespan.startup.failed")
-        self.assertIn("/test-only: raise_on_invalid", messages[0]["message"])
-
     async def test_module_context_denies_before_plain_http(self):
         import sys
         from unittest.mock import patch
@@ -483,13 +451,12 @@ def sealed():
 """,
                 vars(mod),
             )
-            for legacy in (False, True):
-                with hug.TestClient(mod, legacy_http=legacy) as c:
-                    self.assertEqual(c.get("/sealed").status_code, 403)
+            with hug.TestClient(mod) as c:
+                self.assertEqual(c.get("/sealed").status_code, 403)
             app = Application(mod, host="testserver")
             await self.start(app)
             self.assertEqual((await http(app, path="/sealed"))[0]["status"], 403)
-            self.assertEqual(mod.events, ["check"] * 3)
+            self.assertEqual(mod.events, ["check"] * 2)
 
     async def test_legacy_public_cors(self):
         routes = hug.Group()
@@ -505,9 +472,7 @@ def sealed():
             calls.append("private")
             return "private"
 
-        with self.assertRaisesRegex(ValueError, "allowlist"), hug.TestClient(routes):
-            self.fail()
-        app = Application(routes, host="testserver", legacy_http=True)
+        app = Application(routes, host="testserver")
         await self.start(app)
         origin = (HOST, (b"origin", b"https://example.org"))
         success = await http(app, path="/shared", headers=origin)
@@ -532,7 +497,7 @@ def sealed():
 
         with (
             self.assertRaisesRegex(ValueError, "allowlist"),
-            hug.TestClient(protected, legacy_http=True),
+            hug.TestClient(protected),
         ):
             self.fail()
 

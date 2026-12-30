@@ -78,7 +78,7 @@ Try this in file.py:
   hug ui double
   hug web double
   hug serve double
-  hug serve app.py --port 8000  (or hug -f app.py -p 8000)
+  hug serve app.py --port 8000
   hug mcp double
 
 Explore Python without a project using hug ui stdlib, hug tui stdlib or hug web stdlib.
@@ -342,13 +342,6 @@ fn serve_file(
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
-    if matches!(action.as_str(), "-f" | "--file") {
-        let file = args
-            .next()
-            .filter(|f| f.ends_with(".py"))
-            .ok_or("Use hug -f FILE.py [-p PORT].")?;
-        return serve_file(&file, false, args);
-    }
     if matches!(action.as_str(), "dev" | "serve") {
         let mut words: Vec<_> = env::args().skip(2).collect();
         let position = usize::from(words.first().is_some_and(|word| !word.starts_with('-')));

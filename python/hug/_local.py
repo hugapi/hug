@@ -543,20 +543,11 @@ class Request:
     def __init__(self, path, headers, source=None):
         self.path = path
         self.context = source.context if source else {}
-        self._legacy = source._legacy if source else None
         self.env = source.env if source else {}
         self.headers = {key.lower(): value for key, value in headers}
 
     def get_header(self, name, default=None):
         return self.headers.get(name.lower(), default)
-
-
-class _LegacyState:
-    """Per-request metadata stays out of the application mapping."""
-
-    challenge = None
-    basic_verified = False
-    validation = None
 
 
 def http_context_owner(fn, binding, owner):
@@ -590,11 +581,11 @@ def guard(
     injections,
     *,
     owner=None,
-    legacy_http=False,
     codec_context=None,
 ):
     """Apply the same requirements before any provider or handler runs."""
-    from .authentication import _checks
+    from ._registry import _HTTP
+    from .authentication import _Challenge, _checks
 
     checks = tuple(_checks(fn, binding))
     module = sys.modules.get(fn.__module__)
@@ -602,14 +593,7 @@ def guard(
     http_hooks = context_module is not None
     if not http_hooks:
         context_module = module
-    raise_invalid = getattr(binding, "raise_on_invalid", False)
-    if (
-        not checks
-        and not injections
-        and not http_hooks
-        and codec_context is None
-        and not raise_invalid
-    ):
+    if not checks and not injections and not http_hooks and codec_context is None:
         return handler
     api_key = any(getattr(check, "scheme", None) == "api_key" for check in checks)
     if api_key and (
@@ -624,8 +608,13 @@ def guard(
             args = args[3:]
         else:
             request = None
-        with authorized(request) as context:
-            return execute(context, request, authorization, args, kwargs)
+        try:
+            with authorized(request) as context:
+                return execute(context, request, authorization, args, kwargs)
+        except _Challenge as error:
+            if not binding or binding.kind not in _HTTP:
+                raise
+            return error.response()
 
     def http_request(args):
         if len(args) != 3:
@@ -684,9 +673,6 @@ def guard(
                 raise CancelledError
 
     def require(context, request):
-        from .authentication import _Challenge
-
-        legacy = request is not None and request._legacy is not None
         check_active(request)
         for check in checks:
             try:
@@ -699,10 +685,6 @@ def guard(
                         "module": module,
                     },
                 )
-            except _Challenge as error:
-                if legacy:
-                    request._legacy.challenge = error.response()
-                raise
             except PermissionError:
                 raise
             except Exception:
@@ -711,14 +693,11 @@ def guard(
                 if request is None:
                     raise
                 raise RuntimeError("HTTP requirement failed.") from None
-            if legacy and getattr(check, "scheme", None) == "basic":
-                request._legacy.basic_verified = True
             if denied is False or (denied and denied is not True):
                 raise PermissionError
             check_active(request)
 
     def execute(context, request, authorization, args, kwargs):
-        legacy = request is not None and request._legacy is not None
         with ExitStack() as directives:
             for p in injections:
                 info = {
@@ -741,27 +720,19 @@ def guard(
                 check_active(request)
             if codec_context is not None:
                 directives.callback(codec_context.reset, codec_context.set(context))
-            if raise_invalid:
-                from ._errors import InputError
-                from ._projection import ProjectionError
-
-                if not legacy:
-                    raise PermissionError("Validation exceptions require hug.test.")
-                try:
-                    return handler(authorization, *args, **kwargs)
-                except (InputError, ProjectionError) as error:
-                    request._legacy.validation = getattr(error, "_hug_validation", None)
-                    raise
             return handler(authorization, *args, **kwargs)
 
-    if legacy_http and binding and binding.http and (checks or http_hooks):
+    if binding and binding.kind in _HTTP and (checks or http_hooks):
 
         def check_invalid(path, fields, context, issues):
             # Native field rejection must still pass the same requirements.
             # Never construct directives, providers or the handler for this path.
             request = http_request((path, fields, context))
-            with authorized(request, issues):
-                pass
+            try:
+                with authorized(request, issues):
+                    pass
+            except _Challenge as error:
+                return error.response()
 
         checked.__hug_check_invalid__ = check_invalid
     checked.__hug_request__ = True

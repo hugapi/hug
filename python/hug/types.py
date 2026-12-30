@@ -288,7 +288,7 @@ class JSON(Codec):
                 value = ",".join(value)
             if type(value) is str:
                 value = value.encode()
-            return _parse_document(value)[0] if type(value) is bytes else value
+            return _parse_document(value) if type(value) is bytes else value
         except (TypeError, ValueError):
             raise ValueError("Incorrectly formatted JSON provided") from None
 
@@ -401,7 +401,7 @@ class MarshmallowInputSchema(Codec):
 
         try:
             if isinstance(value, str):
-                value = _parse_document(value.encode())[0]
+                value = _parse_document(value.encode())
             return schema.load(value)
         except (ValidationError, ValueError) as exc:
             raise InvalidTypeData(

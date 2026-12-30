@@ -385,7 +385,7 @@ hug.mount(app)
                     ok.headers["access-control-allow-headers"], "authorization, x-trace"
                 )
                 files = {"file": ("demo.csv", b"7,2\n8,3", "text/csv")}
-                self.assertEqual(client.post(path, files=files).status_code, 403)
+                self.assertEqual(client.post(path, files=files).status_code, 401)
                 headers = {
                     "Origin": cors["Origin"],
                     "Authorization": "Bearer demo",

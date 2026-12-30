@@ -70,9 +70,8 @@ from a supplied object. Use `"embedded"` for omission of a named property.
   fields. Named bytes and lists of bytes
   also accept file parts. The special `body: bytes` stays raw.
 * Use `summary` and `description` for operation documentation. For a
-  Pydantic response_model, choose top-level public names with
-  `response_model_include` or `response_model_exclude`. Use
-  `response_model_exclude_unset=True` to omit unset fields.
+  Pydantic `response_model`, select the fields to publish with
+  `include=["name", "stock"]`. Use `exclude_unset=True` to omit unset fields.
 
 Test without a listening socket. For forms use `client.post(path, data=values)`
 and for multipart use `files={"file": ("example.txt", b"abc", "text/plain")}`.

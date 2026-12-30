@@ -465,7 +465,7 @@ class Inventory(unittest.TestCase):
 
         with self.assertRaises(use.ServiceError) as denied:
             Local(app).change()
-        self.assertEqual(denied.exception.response.status_code, 403)
+        self.assertEqual(denied.exception.response.status_code, 401)
         self.assertEqual(seen, [])
         client = Local(app, headers={"Authorization": "Bearer fixture"})
         self.assertFalse(client.change())
@@ -1562,7 +1562,7 @@ def order(items: list[Input]) -> list[Output]: ...
 
         with self.assertRaises(use.ServiceError) as err:
             Local(app).item(42)
-        self.assertEqual(err.exception.response.status_code, 403)
+        self.assertEqual(err.exception.response.status_code, 401)
         self.assertFalse(calls)
         self.assertEqual(
             Local(app, headers={"Authorization": "Bearer fixture"}).item(42), 42

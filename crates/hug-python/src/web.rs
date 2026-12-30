@@ -734,7 +734,7 @@ async fn invoke<T: Send + 'static>(
     .await
 }
 
-// Both normal calls and legacy checks on rejected inputs own one slot
+// Both normal calls and requirements on rejected inputs own one slot
 // through cleanup. The synchronous tester retains its thread-affinity option.
 async fn run_callback<T: Send + 'static>(
     site: &Shared,
@@ -1108,12 +1108,17 @@ async fn json_response(
                 let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
                 match run_callback(&site, method, move |py, _| {
                     let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
-                    check.call1(py, (path, headers, context.as_deref(), issues))?;
-                    Ok(errors)
+                    let reply = check.call1(py, (path, headers, context.as_deref(), issues))?;
+                    if reply.is_none(py) {
+                        Ok(Ok(errors))
+                    } else {
+                        Ok(Err(response::decode(reply.bind(py))?.0))
+                    }
                 })
                 .await
                 {
-                    Ok(errors) => errors,
+                    Ok(Ok(errors)) => errors,
+                    Ok(Err(challenge)) => return Ok(challenge.into_response()),
                     Err(status) => return callback_failure(status),
                 }
             } else {

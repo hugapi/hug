@@ -58,7 +58,7 @@ def infer_locations(fields, locations, path):
         locations[roots.pop()] = ("body", "")
 
 
-def _plan(signature, entry, bridge):
+def _plan(signature, entry):
     """Select the native wire parser before compiling the scalar field plan."""
     from types import UnionType
     from typing import Union, get_args, get_origin
@@ -88,15 +88,6 @@ def _plan(signature, entry, bridge):
         elif name == "body" and annotation is upload:
             mode = "mapping"
         elif name == "body" and entry.kind == "post" and annotation is param.empty:
-            if getattr(bridge, "legacy_http", False):
-                if "{" in entry.name or len(signature.parameters) != 1:
-                    raise ValueError(
-                        "Use a single untyped body on a fixed POST path or annotate hug.input_format.upload."
-                    )
-                bridge.documents.add(entry.name)
-                fields[name] = "legacy"
-                params.append(param.replace(annotation=_legacy_body))
-                continue
             mode = "document"
         else:
             params.append(param)
@@ -120,7 +111,7 @@ def _plan(signature, entry, bridge):
         params.append(param.replace(annotation=str | None if optional else str))
     if not fields:
         return signature, fields
-    whole = fields.get("body") in ("raw", "mapping", "legacy", "document")
+    whole = fields.get("body") in ("raw", "mapping", "document")
     for param in params:
         name = param.name
         if name.startswith("_") or "{" + name + "}" in entry.name:
@@ -214,7 +205,7 @@ def describe_body(op, entry, handler):
         op["responses"].pop("415", None)
         return
     content = request["content"]
-    if mode in ("mapping", "legacy", "document"):
+    if mode in ("mapping", "document"):
         schema = {
             "type": "object",
             "additionalProperties": True,
@@ -244,11 +235,9 @@ def describe_body(op, entry, handler):
                     node["minItems"] = 1
                 if node["maxItems"] < node.get("minItems", 0):
                     raise ValueError("Too many required multipart fields.")
-    if mode in ("legacy", "document"):
-        content["application/json"] = {"schema": {}}
-    else:
-        content.clear()
+    content.clear()
     if mode == "document":
+        content["application/json"] = {"schema": {}}
         content["application/x-www-form-urlencoded"] = {
             "schema": {
                 "type": "object",
@@ -320,20 +309,6 @@ def upload(value, *, context=None):
 upload.__hug_codec__ = True
 
 
-def _legacy_body(value, *, context=None):
-    """Unwrap a JSON document or decode the existing multipart representation."""
-    import json
-
-    if isinstance(value, dict):
-        return value
-    if value.startswith("json:"):
-        return json.loads(value[5:])
-    return upload(value)
-
-
-_legacy_body.__hug_codec__ = True
-
-
 def _parse_document(content):
     import json
 
@@ -367,39 +342,17 @@ def _parse_document(content):
         value = json.dumps(document, allow_nan=False, ensure_ascii=False)
         if len(value.encode()) > 65536:
             raise ValueError("Decoded body exceeds 64 KiB.")
-        return document, value
+        return document
     except RecursionError:
         raise ValueError("JSON nesting exceeds decoder limits.") from None
 
 
-def _document(content):
-    import json
-
-    _, value = _parse_document(content)
-    try:
-        encoded = json.dumps({"body": "json:" + value}, ensure_ascii=False).encode()
-    except RecursionError:
-        raise ValueError("JSON nesting exceeds decoder limits.") from None
-    if len(encoded) > 65536:
-        raise ValueError("Decoded body exceeds 64 KiB.")
-    return encoded
-
-
-def decode(content, pairs, app, method, path, *, documents=()):
+def decode(content, pairs, app):
     import json
 
     media = [v for k, v in pairs if k.lower() == "content-type"]
     if len(media) > 1:
         raise ValueError("Duplicate content type.")
-    if (
-        media
-        and method == "post"
-        and path in documents
-        and media[0].partition(";")[0].strip().lower() == "application/json"
-    ):
-        return _document(content), [
-            (k, v) for k, v in pairs if k.lower() != "content-length"
-        ]
     decoder = (
         vars(app).get("__hug_inputs__", {}).get(media[0].strip().lower())
         if media

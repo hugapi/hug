@@ -203,14 +203,6 @@ def redirect(location: str, *, status: int = 307, headers=None) -> Response[None
     return Response(status=status, headers={**(headers or {}), "Location": location})
 
 
-class Redirect(Exception):
-    pass
-
-
-def redirect_to(location, code=302):
-    raise Redirect(redirect(location, status=code))
-
-
 class FileResponse:
     """Download an application-selected regular file up to 16 MiB."""
 
@@ -533,9 +525,8 @@ def compile_response(annotation, include, ensure, binding, bridge=None, telemetr
             hint,
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
-            exclude_unset=getattr(binding, "response_model_exclude_unset", False),
-            local_datetime=(binding is not None and not command and not dynamic)
-            or (dynamic and getattr(bridge, "legacy_http", False)),
+            exclude_unset=getattr(binding, "exclude_unset", False),
+            local_datetime=(binding is not None and not command and not dynamic),
         )
     )
 

@@ -90,7 +90,7 @@ from ._registry import (
     ui,
     web,
 )
-from ._response import BackgroundTasks, FileResponse, Response, redirect, redirect_to
+from ._response import BackgroundTasks, FileResponse, Response, redirect
 from ._streams import ServerSentEvent
 from ._table_proof import preview_table
 from ._unique import Unique
@@ -99,12 +99,6 @@ from .extensions import progress as progress
 from .input_format import UploadFile
 from .surface import component
 from .types import create as type
-
-redirect.to = redirect_to
-redirect.permanent = lambda location: redirect_to(location, 301)
-redirect.found = lambda location: redirect_to(location, 302)
-redirect.see_other = lambda location: redirect_to(location, 303)
-redirect.temporary = lambda location: redirect_to(location, 307)
 
 __all__ = [
     "API",
@@ -229,16 +223,6 @@ if TYPE_CHECKING:
 else:
 
     def __getattr__(name: str):
-        if name == "falcon":
-            try:
-                import falcon
-            except ModuleNotFoundError as exc:
-                if exc.name != "falcon":
-                    raise
-                raise AttributeError(
-                    "Install Falcon for hug.falcon or use integer status= codes."
-                ) from None
-            return falcon
         if name == "provider":
             from ._providers import provider
 

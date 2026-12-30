@@ -68,7 +68,7 @@ class CORSMiddleware:
                     sorted(self.expose_headers)
                 )
             response.headers["vary"] = "Origin"
-            if getattr(request, "_legacy", None) is None or request.method == "OPTIONS":
+            if request.method == "OPTIONS":
                 response.headers["access-control-max-age"] = str(self.max_age)
 
 

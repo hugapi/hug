@@ -77,11 +77,11 @@ class Everyday(unittest.TestCase):
         app = hug.Group()
         calls = []
 
-        @app.post("/test", output=hug.output_format.json)
-        def post(body, response):
+        @app.post("/test")
+        def post(body):
             calls.append(body)
             if body == {}:
-                response.status = 400
+                return hug.Response(body, status=400)
             return body.get("nested", body)
 
         with hug.TestClient(app) as c:
@@ -135,7 +135,7 @@ class Everyday(unittest.TestCase):
 
         @app.get("/old")
         def old():
-            hug.redirect.to("/proxy")
+            return hug.redirect("/proxy", status=302)
 
         @app.get("/invalid")
         def invalid():
@@ -170,6 +170,31 @@ class Everyday(unittest.TestCase):
         self.assertEqual(hug.test.cli(add, numbers=[1, 2, 3], api=app), 6)
         self.assertIsInstance(hug.test.cli(named, 1, 2, 3, api=app), ValueError)
 
+    def test_native_challenge_before_field_errors(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "auth_demo.py").write_text(
+                """import hug
+@hug.get("/private", requires=hug.auth.bearer(lambda token: token=="fixture"))
+def private(count: int):
+    return count
+""",
+                encoding="utf8",
+            )
+            with server(root, "auth_demo.py", api=True) as host:
+                client = use.HTTP("http://" + host)
+                for fields in ({}, {"count": 3}):
+                    denial = client.get("private", **fields)
+                    self.assertEqual(denial.status_code, 401)
+                    self.assertEqual(denial.headers["www-authenticate"], "Bearer")
+                    self.assertNotIn("count", str(denial.data))
+                headers = {"Authorization": "Bearer fixture"}
+                self.assertEqual(
+                    client.get("private", headers=headers).status_code, 400
+                )
+                self.assertEqual(
+                    client.get("private", headers=headers, count=3).data, 3
+                )
+
     def test_launch_and_consume(self):
         with tempfile.TemporaryDirectory() as root:
             Path(root, "demo.py").write_text(
@@ -184,7 +209,7 @@ class Everyday(unittest.TestCase):
             ) as host:
                 self.assertEqual(host, "127.0.0.1:" + port)
                 busy = subprocess.run(
-                    [HUG, "-f", "demo.py", "-p", port],
+                    [HUG, "serve", "demo.py", "-p", port],
                     cwd=root,
                     check=False,
                     capture_output=True,
@@ -200,10 +225,13 @@ class Everyday(unittest.TestCase):
                 self.assertEqual(client.timeout, 5)
                 with self.assertRaises(ValueError):
                     client.post("echo", timeout=(1, 0))
-                query = use.HTTP("http://" + host, json_transport=False)
-                self.assertEqual(query.post("echo", name="Grace").data, "Grace")
+                self.assertEqual(
+                    client.post("echo", query_params={"name": "Grace"}).data, "Grace"
+                )
+                with self.assertRaisesRegex(ValueError, "once"):
+                    client.post("echo", name="A", query_params={"name": "B"})
             invalid = subprocess.run(
-                [HUG, "-f", "demo.py", "-p", "65536"],
+                [HUG, "serve", "demo.py", "-p", "65536"],
                 cwd=root,
                 check=False,
                 capture_output=True,

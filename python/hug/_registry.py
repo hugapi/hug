@@ -62,21 +62,17 @@ class _StreamOptions(TypedDict, total=False):
 
 class _Operation(_StreamOptions, total=False):
     args: Mapping[str, Any]
-    raise_on_invalid: bool
     output: Callable
     versions: int | str | range | tuple[int | str, ...] | list[int | str] | None
     examples: str
     deprecated: bool
     timeout_ms: int | None
     status: int
-    status_code: int | str
     responses: Mapping[int, Any]
     request_examples: Mapping[str, Any]
     response_examples: Mapping[str, Any]
     response_model: Any
-    response_model_include: set[str] | list[str] | tuple[str, ...]
-    response_model_exclude: set[str] | list[str] | tuple[str, ...]
-    response_model_exclude_unset: bool
+    exclude_unset: bool
     auto_head: bool
     response_headers: Mapping[str, str]
     media_type: str | None
@@ -117,7 +113,7 @@ class Registration:
     security: Mapping = field(default_factory=dict)
     group_checks: tuple[Callable, ...] = field(default=(), repr=False)
     response_model: Any = None
-    response_model_exclude_unset: bool = False
+    exclude_unset: bool = False
     max_body_size: int = 65536
     heartbeat: float | None = None
     auto_head: bool | None = None
@@ -137,7 +133,6 @@ class Registration:
     unversioned_only: bool = False
 
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
-    raise_on_invalid: bool = False
     command_version: str | None = None
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
@@ -361,7 +356,7 @@ def _register(
     responses=None,
     security=None,
     response_model=None,
-    response_model_exclude_unset=False,
+    exclude_unset=False,
     request_examples=None,
     response_examples=None,
     max_body_size=UNSET,
@@ -375,7 +370,6 @@ def _register(
     versions=None,
     command_version=None,
     args=None,
-    raise_on_invalid=False,
     examples=None,
     deprecated=False,
 ):
@@ -506,8 +500,6 @@ def _register(
 
     from ._local import hooks, raw
 
-    if type(raise_on_invalid) is not bool:
-        raise TypeError("Use a boolean for raise_on_invalid.")
     if args is not None and (
         not isinstance(args, Mapping)
         or len(args) > 513
@@ -617,7 +609,7 @@ def _register(
                 }
             ),
             response_model=response_model,
-            response_model_exclude_unset=response_model_exclude_unset,
+            exclude_unset=exclude_unset,
             request_examples=_public_metadata(request_examples),
             response_examples=_public_metadata(response_examples),
             max_body_size=max_body_size,
@@ -629,7 +621,6 @@ def _register(
             inputs=MappingProxyType(sources),
             stream_format=stream_format,
             args=annotations,
-            raise_on_invalid=raise_on_invalid,
             command_version=command_version,
             examples=examples,
             deprecated=deprecated,
@@ -711,37 +702,6 @@ def route(
     return _operation(None, method, path, include, options)
 
 
-def _status_code(status):
-    if type(status) is str:
-        from http import HTTPStatus
-
-        # RFC 9110 changed several reason phrases. Keep both spellings
-        # across Python releases and Falcon versions.
-        phrases = {
-            "413": (
-                "Request Entity Too Large",
-                "Payload Too Large",
-                "Content Too Large",
-            ),
-            "414": ("Request-URI Too Long", "URI Too Long"),
-            "416": ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
-            "418": ("I'm a Teapot", "I'm a teapot"),
-            "422": ("Unprocessable Entity", "Unprocessable Content"),
-        }
-        code, _, reason = status.partition(" ")
-        if (
-            len(code) != 3
-            or not code.isascii()
-            or not code.isdecimal()
-            or reason not in phrases.get(code, (HTTPStatus(int(code)).phrase,))
-        ):
-            raise ValueError(
-                "Use an integer or a standard HTTP status such as '201 Created'."
-            )
-        status = int(code)
-    return status
-
-
 def _operation(group, method, path, include, options):
     """Register one HTTP operation. Automatic HEAD requires opt-in."""
     kind = method.lower()
@@ -750,35 +710,15 @@ def _operation(group, method, path, include, options):
     for key in options:
         if key not in _Operation.__annotations__:
             raise TypeError(f"Unknown HTTP operation option {key!r}.")
-    keep = options.pop("response_model_include", None)
-    drop = options.pop("response_model_exclude", None)
-    unset = options.get("response_model_exclude_unset", False)
+    unset = options.get("exclude_unset", False)
     if type(unset) is not bool:
-        raise TypeError("Use response_model_exclude_unset=True or False.")
-    if keep is not None or drop is not None or unset:
-        from ._models import is_model, public_fields
+        raise TypeError("Use exclude_unset=True or False.")
+    if unset:
+        from ._models import is_model
 
         model = options.get("response_model")
         if not is_model(model) or not hasattr(model, "model_fields"):
-            raise ValueError(
-                "Choose a Pydantic response_model for response field options."
-            )
-        if include is not None or (drop is not None and keep is not None):
-            raise ValueError("Choose a single response field selection.")
-        selected = drop if drop is not None else keep
-        if selected is not None:
-            names = _selection(
-                sorted(selected) if isinstance(selected, set) else selected
-            )
-            public = public_fields(model)
-            if set(names) - public.keys():
-                raise ValueError("Choose public response fields.")
-            include = [key for key in public if (key in names) == (keep is not None)]
-    if "status_code" in options:
-        if "status" in options:
-            raise ValueError("Choose status or status_code.")
-        status = options.pop("status_code")
-        options["status"] = _status_code(status)
+            raise ValueError("Use a Pydantic response_model with exclude_unset.")
     return _register(kind, path, include=include, group=group, **options)
 
 

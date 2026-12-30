@@ -46,8 +46,6 @@ def _timeout(value):
 
 
 class Service:
-    json_transport = True
-
     def __init__(self, *, version=None, headers=None, raise_on=(500,), timeout=10):
         from ._registry import _version_number
 
@@ -67,6 +65,7 @@ class Service:
         *,
         timeout=None,
         fields=None,
+        query_params=None,
         **params,
     ):
         """Local calls accept the same timeout options but run synchronously."""
@@ -78,9 +77,28 @@ class Service:
             if params.keys() & fields.keys():
                 raise ValueError("Supply each field once.")
             params.update(fields)
-        return client._request(method, url, url_params, headers, params, self.version)
+        return client._request(
+            method,
+            url,
+            url_params,
+            headers,
+            params,
+            self.version,
+            query_params=query_params,
+        )
 
-    def _request(self, method, url, url_params, headers, params, version, whole=None):
+    def _request(
+        self,
+        method,
+        url,
+        url_params,
+        headers,
+        params,
+        version,
+        whole=None,
+        *,
+        query_params=None,
+    ):
         method = method.upper()
         path = "/" + url.lstrip("/")
         for key, value in (url_params or {}).items():
@@ -94,7 +112,13 @@ class Service:
             path = f"/v{version}" + path
         fields = {**self.headers, **(headers or {})}
         content = None
-        if method in ("POST", "PATCH", "PUT") and self.json_transport:
+        if query_params:
+            if method not in ("POST", "PATCH", "PUT"):
+                raise ValueError("Pass query fields directly on a bodyless request.")
+            if params.keys() & query_params.keys():
+                raise ValueError("Supply each field once.")
+            path += "?" + urlencode(list(_query(query_params)))
+        if method in ("POST", "PATCH", "PUT"):
             if whole is None or whole in params:
                 value = params if whole is None else params[whole]
                 content = json.dumps(value, allow_nan=False).encode()
@@ -120,8 +144,6 @@ class Service:
         return self._submit(op.method, op.path, values, whole)
 
     def _submit(self, method, route, values, whole=None):
-        if not self.json_transport and method.upper() in ("POST", "PUT", "PATCH"):
-            raise ValueError("Use JSON transport for operation bodies.")
         # This exact path was checked against the destination description.
         # Its version segment can follow one or more group prefixes.
         path = route
@@ -255,7 +277,10 @@ class Service:
                     del kwargs[key]
                     continue
                 kwargs[key] = _wire(
-                    sig.parameters[key].annotation, value, key, query=query
+                    sig.parameters[key].annotation,
+                    value,
+                    key,
+                    query=query,
                 )
                 choices = schema["properties"][key].get("enum")
                 if choices is not None and value not in choices:
@@ -335,7 +360,6 @@ class HTTP(Service):
         endpoint,
         *,
         timeout=10,
-        json_transport=True,
         interface=None,
         description="/openapi.json",
         **options,
@@ -352,8 +376,6 @@ class HTTP(Service):
             raise ValueError(
                 "Use an HTTP(S) base URL without credentials, query or fragment."
             )
-        self.endpoint = endpoint
-        self.json_transport = json_transport
         self.description = description
         install(self, interface, self.version, http=True)
 

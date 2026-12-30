@@ -3,14 +3,11 @@
 from http import HTTPStatus
 from urllib.parse import quote
 
-from ._client import TestClient, application, check_served_validation
-from ._registry import bindings
+from ._client import TestClient
 
 
 class Application:
     def __init__(self, app, *, host):
-        for entry in bindings(application(app)):
-            check_served_validation(entry)
         self.app = app
         self.host = host
 
@@ -48,7 +45,7 @@ class Application:
                 ]
             if media := environ.get("CONTENT_TYPE"):
                 headers.append(("content-type", media))
-            with TestClient(self.app, legacy_http=True) as client:
+            with TestClient(self.app) as client:
                 response = client.request(
                     environ["REQUEST_METHOD"], path, headers=headers, content=body
                 )

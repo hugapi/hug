@@ -133,7 +133,7 @@ hug.mount(app)
             seen.append(sku)
             return {"short": short, "color": color}
 
-        @app.post("/publish", status_code=201, inputs={"name": "query"})
+        @app.post("/publish", status=201, inputs={"name": "query"})
         def publish(name: str) -> str:
             return name
 
@@ -266,7 +266,7 @@ hug.mount(app)
                 db.execute("CREATE TABLE items(name TEXT)")
             headers = {"Authorization": "Bearer demo"}
             with hug.TestClient(app) as client:
-                self.assertEqual(client.post("/items?name=a").status_code, 403)
+                self.assertEqual(client.post("/items?name=a").status_code, 401)
                 self.assertFalse(opened)
                 self.assertEqual(
                     client.post("/items", headers=headers).status_code, 422
@@ -304,7 +304,7 @@ class Models(unittest.TestCase):
 
         app = hug.Group()
 
-        @app.get("/node", response_model=Node, response_model_exclude_unset=True)
+        @app.get("/node", response_model=Node, exclude_unset=True)
         def node():
             return Node(value=1, child=Node(value=2))
 
@@ -335,15 +335,15 @@ class Models(unittest.TestCase):
         def create(item: Item):
             return {"name": item.name}
 
-        @app.get("/short", response_model=Item, response_model_exclude_unset=True)
+        @app.get("/short", response_model=Item, exclude_unset=True)
         def short():
             return Item(name="a")
 
-        @app.get("/stock", response_model=Item, response_model_include={"stock"})
+        @app.get("/stock", response_model=Item, include=["stock"])
         def stock():
             return Item(name="a")
 
-        @app.get("/names", response_model=Item, response_model_exclude={"stock"})
+        @app.get("/names", response_model=Item, include=["name"])
         def names():
             return Item(name="a")
 

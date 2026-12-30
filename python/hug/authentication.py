@@ -44,8 +44,18 @@ class _Challenge(PermissionError):
             )
         else:
             title, description = "Authentication Error", self.reason
-        scheme = "Basic" if title == "Authentication Error" else self.scheme
-        return {"errors": {title: description}}, f'{scheme} realm="simple"'
+        scheme = {
+            "basic": "Basic",
+            "bearer": "Bearer",
+            "token": "Token",
+            "api_key": "ApiKey",
+        }[self.scheme]
+        return (
+            401,
+            [("content-type", "application/json"), ("www-authenticate", scheme)],
+            "json",
+            {"errors": {title: description}},
+        )
 
 
 def _credentials(scheme, request):
@@ -109,12 +119,6 @@ def _marked(check):
         and type(marker[0]) is weakref.ReferenceType
         and marker[0]() is check
     )
-
-
-def _first_scheme(fn, binding=None):
-    """Only a leading built-in requirement can challenge without app code."""
-    first = next(_checks(fn, binding), None)
-    return first.__hug_auth__[1] if _marked(first) else None
 
 
 def _security(entry):

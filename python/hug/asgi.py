@@ -9,7 +9,7 @@ from contextvars import copy_context
 from urllib.parse import quote, unquote
 
 from . import _native
-from ._client import TestClient, application, check_served_validation
+from ._client import TestClient, application
 from ._registry import _HTTP, bindings
 from .websockets import _COUNT, _open_session, _session_paths, _too_large
 
@@ -145,7 +145,6 @@ class Application:
         scheme="http",
         default_version=None,
         negotiation=None,
-        legacy_http=False,
         concurrency=1,
         body_timeout=10,
     ):
@@ -157,7 +156,6 @@ class Application:
         if type(concurrency) is not int or not 1 <= concurrency <= 8:
             raise ValueError("Choose ASGI concurrency from 1 to 8.")
         self._concurrency = concurrency
-        self._legacy_http = legacy_http
         self._negotiation = negotiation
         if prefix and not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", prefix):
             raise ValueError("Use an absolute mount prefix without a trailing slash.")
@@ -220,10 +218,6 @@ class Application:
         loop = asyncio.get_running_loop()
         self._streams = set()
         for route in bindings(self._app):
-            try:
-                check_served_validation(route)
-            except ValueError as exc:
-                raise _LifespanError(str(exc)) from None
             if route.streaming:
                 from .middleware import CORSMiddleware
 
@@ -258,7 +252,6 @@ class Application:
             self._app,
             default_version=self._default_version,
             negotiation=self._negotiation,
-            legacy_http=self._legacy_http,
             _docs_prefix=self._prefix,
             _external_host=self._host.decode("ascii"),
         )

@@ -154,7 +154,7 @@ printf '7,2\n8,4\n' | curl -i -H 'Authorization: Bearer demo' \
 ```
 
 Expect 204, then 200 with `X-Imported: 2`. Missing authorization returns
-403. An invalid CSV returns 400 without applying any rows. The entire
+401. An invalid CSV returns 400 without applying any rows. The entire
 multipart body must fit in 128 KiB. The token and process-local data are
 for this fictional example only.
 

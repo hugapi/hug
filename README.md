@@ -10,7 +10,7 @@ Try [managed effects](docs/managed-effects.md) with a fictional checkout, scoped
 
 Try [recursive discovery](docs/project-discovery.md) with the zero-Hug shop. Start with `hug inspect . --discovery`.
 
-Try [managed Python calls and Hug 2 migration](docs/hug2.md) or [switch an inventory service between destinations](docs/use.md).
+Try [managed Python calls and HTTP routes](docs/hug2.md) or [switch an inventory service between destinations](docs/use.md).
 
 ## One file, six interfaces
 

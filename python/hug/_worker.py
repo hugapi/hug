@@ -1429,63 +1429,8 @@ def _handler(
         composed = function
     if not binding or binding.kind not in _HTTP:
         require_shared_args(function, signature)
-    status_field = False
-    if getattr(binding, "raise_on_invalid", False) and (
-        not getattr(await_result, "raise_validation", False) or binding.provide
-    ):
-        raise ValueError(
-            "HTTP raise_on_invalid=True requires hug.test without providers. For serving, omit it and handle validation responses."
-        )
     if binding and binding.kind in _HTTP:
-        from .directives import Timer, _Status, api_version, request
-
-        params = tuple(signature.parameters.values())
-        if (
-            getattr(await_result, "legacy_http", False)
-            and binding.kind == "get"
-            and "{" not in binding.name
-            and len(params) == 1
-            and params[0].kind == inspect.Parameter.VAR_KEYWORD
-            and params[0].annotation is inspect.Parameter.empty
-        ):
-            # The native binder refuses every undeclared query argument.
-            signature = signature.replace(parameters=[])
-        response = signature.parameters.get("response")
-        if (
-            response
-            and response.annotation is response.empty
-            and response.default is response.empty
-            and response.name not in binding.inputs
-            and "{response}" not in binding.name
-            and response.name not in binding.provide
-        ):
-            from .output_format import json as json_output
-
-            if binding.output is json_output:
-                from dataclasses import replace
-
-                binding = replace(binding, output=None)
-            if (
-                response.kind
-                not in (response.POSITIONAL_OR_KEYWORD, response.KEYWORD_ONLY)
-                or binding.kind not in ("get", "post")
-                or binding.output
-                or binding.responses
-                or binding.status != 200
-                or binding.provide
-                or binding.media_type
-                or signature.return_annotation is not signature.empty
-            ):
-                raise ValueError(
-                    "Return hug.Response instead of injecting response on this operation."
-                )
-            status_field = True
-            signature = signature.replace(
-                parameters=[
-                    p.replace(annotation=_Status) if p is response else p
-                    for p in signature.parameters.values()
-                ]
-            )
+        from .directives import Timer, api_version, request
 
         def implicit(p):
             if (
@@ -1516,7 +1461,7 @@ def _handler(
 
         if any(p.annotation is cors for p in injections):
             if (
-                not getattr(await_result, "legacy_http", False)
+                not getattr(await_result, "in_process", False)
                 or not binding
                 or binding.kind != "get"
                 or "{" in binding.name
@@ -1612,7 +1557,7 @@ def _handler(
     if body_route:
         from . import input_format
 
-        signature, body_fields = input_format._plan(signature, binding, await_result)
+        signature, body_fields = input_format._plan(signature, binding)
         if binding.streaming and body_fields:
             raise ValueError("Use a JSON request body for a POST stream.")
     handler, name, doc, fields = _adapter(
@@ -1624,7 +1569,6 @@ def _handler(
         execute=composed,
         binary_body=bool(body_route and body_fields),
         codec_context=request_context,
-        status_field=status_field,
         scoped=bool(asynchronous),
         telemetry=telemetry,
         local_form=local_form,
@@ -1685,7 +1629,6 @@ def _handler(
         binding,
         injections,
         owner=getattr(await_result, "context_owner", None),
-        legacy_http=getattr(await_result, "legacy_http", False),
         codec_context=codec_context,
     )
     if respond:
@@ -1774,7 +1717,6 @@ def _adapter(
     scoped=False,
     telemetry=None,
     codec_context=None,
-    status_field=False,
     destinations=(),
     local_form=False,
 ):
@@ -2029,10 +1971,9 @@ def _adapter(
     )
 
     # Collect only independent wire conversions. Reference checks, providers,
-    # custom model loaders and explicit exception propagation still short circuit.
+    # and custom model loaders still short circuit.
     collect = (
         len(converters) > 1
-        and not getattr(binding, "raise_on_invalid", False)
         and not getattr(binding, "provide", None)
         and all(
             (
@@ -2161,70 +2102,12 @@ def _adapter(
             public = project(value)
             return ensure(public, args, named) if ensure else public
 
-    if status_field:
-        from ._response import FileResponse, Response
-
-        finish_response = finish
-
-        def finish(value, args, named):
-            if isinstance(value, (Response, FileResponse)):
-                raise ProjectionError(
-                    "Use either response.status or a response envelope."
-                )
-            return finish_response(
-                Response(value, status=named["response"]._code), args, named
-            )
-
-    if getattr(binding, "raise_on_invalid", False):
-        from ._marshmallow import is_schema
-        from .exceptions import InvalidTypeData
-
-        schema_result = is_schema(signature.return_annotation)
-        if not converters and not schema_result:
-            raise ValueError(
-                "Use raise_on_invalid=True with a Python input converter or Marshmallow result. Native binding errors return HTTP 400."
-            )
-        bind_values = arguments
-        project_result = finish
-
-        def arguments(kwargs):
-            # A caller may already be inside an except block. CPython chains
-            # that exception even when no converter actually raised it.
-            outer = sys.exception()
-            try:
-                return bind_values(kwargs)
-            except InputError as error:
-                cause = error.__context__
-                error._hug_validation = (
-                    cause if cause is not None and cause is not outer else error
-                )
-                raise
-
-        def finish(value, args, named):
-            try:
-                return project_result(value, args, named)
-            except ProjectionError as error:
-                if schema_result:
-                    error._hug_validation = InvalidTypeData(
-                        "Invalid schema result", [str(error)]
-                    )
-                raise
-
     # Classify only an explicit refusal from the operation. A provider,
     # converter, result projection or cleanup may fail after a write.
     def refuse(error):
         if type(error) is Busy and not error.args:
             raise _native._BusyRefusal() from None
         raise error
-
-    from ._response import Redirect
-
-    def moved(error):
-        if not binding or not binding.http:
-            raise error
-        return compile_response(inspect.Signature.empty, None, None, None)(
-            error.args[0], (), {}
-        )
 
     from contextlib import nullcontext
 
@@ -2242,8 +2125,6 @@ def _adapter(
                         value = await run_blocking(execute, *args, **named)
                         if inspect.isawaitable(value):
                             value = await value
-            except Redirect as redirect:
-                return moved(redirect)
             except Duplicate as error:
                 raise error.correction(records) from None
             except Busy as error:
@@ -2256,8 +2137,6 @@ def _adapter(
             try:
                 with telemetry.stage("hug.handler") if telemetry else untraced:
                     value = await_result(execute(*args, **named))
-            except Redirect as redirect:
-                return moved(redirect)
             except Duplicate as error:
                 raise error.correction(records) from None
             except ValueError as error:

@@ -11,7 +11,7 @@ from urllib.parse import unquote, unquote_plus
 
 from ._local import Request, call
 from ._projection import compile_result
-from ._registry import Group, _extend, _status_code, _versions, bindings
+from ._registry import Group, _extend, _versions, bindings
 from ._response import FileResponse, _download
 
 _starting = ContextVar("hug_starting", default=False)
@@ -473,7 +473,6 @@ def exception(
     errors = _exception_types(Exception if error is inspect.Parameter.empty else error)
     excluded = _exception_types(exclude, allow_empty=True)
     selected = _handler_versions(versions)
-    status = _status_code(status)
     if type(status) is not int or not 400 <= status <= 599:
         raise ValueError("Choose a failure status.")
     namespace = sys._getframe(1).f_globals

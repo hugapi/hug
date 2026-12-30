@@ -373,7 +373,7 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         ids.add(identifier)
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
-        if entry.response_model_exclude_unset and "required" in result:
+        if entry.exclude_unset and "required" in result:
             from ._models import wire_name
 
             model = entry.response_model

@@ -57,7 +57,7 @@ class Client:
     """Reuse a router and application lifespan inside a with block."""
 
     def __init__(self, api_or_module):
-        self.app = TestClient(api_or_module, legacy_http=True)
+        self.app = TestClient(api_or_module)
         self.app._caller_thread = True
         self._active = False
 

@@ -1,6 +1,6 @@
 # Implementation status
 
-**Ordinary inputs.** [Migration examples](docs/hug2.md) and [regression tests](tests/test_everyday.py) cover unannotated HTTP inputs, POST examples, binary responses, positional CLI lists, loopback port selection and per-request timeouts. Returned functions are never implicitly executed.
+**Ordinary inputs.** [HTTP examples](docs/hug2.md) and [regression tests](tests/test_everyday.py) cover unannotated HTTP inputs, POST examples, binary responses, positional CLI lists, loopback port selection and per-request timeouts. Returned functions are never implicitly executed.
 
 **HTTP inputs.** [Request binding](docs/http-inputs.md) gathers named query and body arguments together, rejects duplicates and binds a lone record to the whole document. Routes can restrict individual sources and groups can select 422 validation. Slash redirects and text boolean parsing apply to HTTP routes by default. Explicit whole JSON bodies and strict header and cookie models enforce their declared source even in ordinary groups. [Regression tests](tests/test_http_parity.py) cover native dispatch, ASGI, OpenAPI, client forms, response projection and SQLite resource ownership. Exact error payloads, full schema equivalence and universal code-size parity remain unverified.
 
@@ -261,8 +261,7 @@ historical builds. Use [Flutter installation](packaging/flutter.md) and
 application binding and image-mount checks remain independent of widgets.
 Project aliases retain their scoped catalog through the Flutter handoff.
 
-**Hug 2 ergonomics · partial, local review.** The [migration matrix](docs/hug2.md)
-tracks archived observations, supported spellings and gaps. The [service
+**Managed calls.** [HTTP routes](docs/hug2.md) use one request binder and response format. Invalid declarations fail during application planning. [Tests](tests/test_managed.py) exercise credential challenges, validation, middleware and cleanup. The [service
 guide](docs/use.md) exercises an external scalar contract across local,
 HTTP, Unix, MCP and an offline AWS adapter. Qualification requires installed
 wheel tests, explicit policy and projection, an import-free stub, static
@@ -270,8 +269,7 @@ negative calls, drift refusal before submission, no write replay and
 documented transport costs. Local, HTTP and named MCP also exercise closed
 TypedDict records against public dataclass projections. Explicit Path
 contracts round-trip native paths on these three transports. A description
-alone keeps plain text. Legacy requirements
-now gate native field errors, including the archived TinyDB challenge.
+alone keeps plain text. Route requirements gate native field errors.
 The installed managed-call tests cover bound method predicates in Python,
 CLI and HTTP, including denial before dispatch and a withheld result after
 one invocation. Local guarantees see the supplied positional and keyword
@@ -293,11 +291,8 @@ Two local oracle probes check ordinary contextual converters, Marshmallow
 loading, structured field errors, output transforms and cleanup. Installed
 tests exercise overlapping async calls, two threads validating a shared
 lazy schema, validator identity and nested HTTP validators.
-A credentialed versioned CORS preflight and GET match the pinned oracle.
-The unchanged example differs because credentials require explicit opt-in.
-Legacy request, response, class and generator hooks share native route
-metadata. A three-request differential keeps the private integer error
-difference visible. ASGI concurrency is opt-in and bounded to eight calls.
+CORS preflight responds with 204 for allowed requests. Credentials require
+explicit opt-in. ASGI concurrency is opt-in and bounded to eight calls.
 Version selection now covers bare-only routes, numeric zero, version
 injection and import-free path alias expansion. Eight additional calls
 match the frozen oracle. Wildcard version lists require migration.
@@ -311,11 +306,8 @@ Typed clients compare string Literal and Enum choices before submission.
 Local and HTTP accept explicit flat Pydantic inputs without dumping the
 model. MCP advertises the allowed return choices. Client stubs use Literal
 without importing the service. Model reconstruction remains unsupported.
-Reserved legacy routes with a leading built-in credential requirement
-challenge missing or malformed headers without invoking application code.
-The four SQLAlchemy creation denials now match, with no database writes.
-Complete version parity and full legacy coverage remain open. The differential suite runs 43 unchanged
-example files and the archived type tests. The work leaves the beta unchanged.
+Historical Hug 2 comparisons under `tools/hug2` describe an earlier revision.
+They are not an acceptance test for the current HTTP API.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
 
