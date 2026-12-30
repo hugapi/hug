@@ -227,6 +227,7 @@ class HTTPRouter(InternalValidation):
         response_headers=None,
         private=False,
         inputs=None,
+        allow_origins=(),
         **kwargs
     ):
         if defaults is None:
@@ -255,6 +256,8 @@ class HTTPRouter(InternalValidation):
             self.route["private"] = private
         if inputs:
             self.route["inputs"] = inputs
+        if allow_origins:
+            self.route["allow_origins"] = allow_origins
 
     def versions(self, supported, **overrides):
         """Sets the versions that this route should be compatiable with"""
@@ -318,16 +321,8 @@ class HTTPRouter(InternalValidation):
     ):
         """Convenience method for quickly allowing other resources to access this one"""
         response_headers = {}
-        if origins:
-
-            @hug.response_middleware(api=self.route.get("api", None))
-            def process_data(request, response, resource):
-                if "ORIGIN" in request.headers:
-                    origin = request.headers["ORIGIN"]
-                    if origin in origins:
-                        response.set_header("Access-Control-Allow-Origin", origin)
-
-        else:
+        if not origins or "*" in origins:
+            origins = ()
             response_headers["Access-Control-Allow-Origin"] = "*"
 
         if methods:
@@ -338,7 +333,7 @@ class HTTPRouter(InternalValidation):
             response_headers["Access-Control-Allow-Credentials"] = str(credentials).lower()
         if headers:
             response_headers["Access-Control-Allow-Headers"] = headers
-        return self.add_response_headers(response_headers, **overrides)
+        return self.add_response_headers(response_headers, allow_origins=origins, **overrides)
 
 
 class NotFoundRouter(HTTPRouter):

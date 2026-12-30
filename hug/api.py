@@ -405,6 +405,13 @@ class HTTPInterfaceAPI(InterfaceAPI):
             request, response, api_version=request_version, **kwargs
         )
 
+    @staticmethod
+    def answer_options(methods, origins, request, response, **kwargs):
+        """Answers an OPTIONS request as Falcon does, for a URL with routes that allow some origins"""
+        response.set_header("Allow", ", ".join(sorted(methods)))
+        response.set_header("Content-Length", "0")
+        hug.interface.set_allowed_origin(origins, request, response)
+
     def server(self, default_not_found=True, base_url=None):
         """Returns a WSGI compatible API server for the given Hug API module"""
         falcon_api = self.falcon = (falcon.App if hasattr(falcon, "App") else falcon.API)(middleware=self.middleware)
@@ -449,6 +456,15 @@ class HTTPInterfaceAPI(InterfaceAPI):
                         router[method_function] = partial(
                             self.version_router, versions=versions, not_found=not_found_handler
                         )
+
+                origins = {
+                    origin
+                    for versions in methods.values()
+                    for interface in versions.values()
+                    for origin in getattr(interface, "allow_origins", ())
+                }
+                if origins and "on_options" not in router:
+                    router["on_options"] = partial(self.answer_options, tuple(methods), origins)
 
                 router = namedtuple("Router", router.keys())(**router)
                 if not self.api.future:

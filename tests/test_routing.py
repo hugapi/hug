@@ -422,3 +422,35 @@ class TestURLRouter(TestHTTPRouter):
             hug.test.get(hug_api, "/my_endpoint", headers={"ORIGIN": "google.com"}).data
             == "Success"
         )
+
+    def test_allow_origins_only_for_route(self, hug_api):
+        """Test to ensure the allowed origins of a route are used, and only for that route"""
+        for router, used_api in ((URLRouter(), api), (URLRouter(api=hug_api), hug_api)):
+
+            @router.allow_origins("https://one.example", "https://two.example").get()
+            def for_some():
+                return "some"
+
+            @router.allow_origins("*")
+            def for_all():
+                return "all"
+
+            @router
+            def for_none():
+                return "none"
+
+            def allowed(name, origin):
+                response = hug.test.get(used_api, name, headers={"ORIGIN": origin})
+                return response.headers_dict.get("access-control-allow-origin")
+
+            assert allowed("for_some", "https://one.example") == "https://one.example"
+            assert allowed("for_some", "https://two.example") == "https://two.example"
+            assert allowed("for_some", "https://three.example") is None
+            assert allowed("for_all", "https://three.example") == "*"
+            assert allowed("for_none", "https://one.example") is None
+
+            response = hug.test.options(
+                used_api, "for_some", headers={"ORIGIN": "https://one.example"}
+            )
+            assert response.headers_dict["allow"] == "GET"
+            assert response.headers_dict["access-control-allow-origin"] == "https://one.example"
