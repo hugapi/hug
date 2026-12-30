@@ -532,3 +532,41 @@ def external(dry_run: bool=False):
             with self.assertRaisesRegex(TypeError, "Python function"):
                 group.cli("job", **settings)(Job())
             self.assertEqual(bindings(group), ())
+
+    def test_external_instance_policy_and_plain_import(self):
+        class Job:
+            def __call__(self, dry_run: bool = False):
+                return dry_run
+
+        def plain() -> bool:
+            return True
+
+        module = ModuleType("_imported_jobs")
+        module.job = Job()
+        module.plain = plain
+        exec(  # noqa: S102
+            "import hug\nhug.cli('purge', defaults={'dry_run':True})(job)\nhug.cli()(plain)",
+            vars(module),
+        )
+        group = hug.Group()
+        with self.assertRaisesRegex(ValueError, "Job: cannot recover"):
+            group.cli("purge")(module.job)
+        self.assertEqual(bindings(group), ())
+        group.cli(plain)
+        self.assertEqual(hug.CliRunner(group).invoke(["plain"]).stdout, "true\n")
+
+    def test_untrackable_policy_fails_before_registration(self):
+        class Job:
+            __slots__ = ()
+
+            def __call__(self, dry_run: bool = False):
+                return dry_run
+
+        module = ModuleType("_slotted_job")
+        module.job = Job()
+        with self.assertRaisesRegex(TypeError, "weak reference"):
+            exec(  # noqa: S102
+                "import hug\nhug.cli('purge', defaults={'dry_run':True})(job)",
+                vars(module),
+            )
+        self.assertEqual(bindings(module), ())

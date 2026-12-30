@@ -17,7 +17,7 @@ from typing import (
     get_args,
     get_origin,
 )
-from weakref import WeakValueDictionary
+from weakref import WeakValueDictionary, ref
 
 
 class _Unset:
@@ -362,7 +362,8 @@ def _declared_command(function, registration=None, *, rename=False):
     """Select the original CLI policy before applying any group defaults."""
     from ._surfaces import check_policy
 
-    module = sys.modules.get(function.__module__)
+    label = getattr(function, "__name__", type(function).__name__)
+    module = sys.modules.get(getattr(function, "__module__", None))
     matches = (
         [
             item
@@ -387,19 +388,17 @@ def _declared_command(function, registration=None, *, rename=False):
 
         if declared(inspect.unwrap(function, stop=declared)):
             raise ValueError(
-                f"{function.__name__}: cannot recover the declared CLI policy. "
+                f"{label}: cannot recover the declared CLI policy. "
                 "Apply @hug.cli outside the wrapper in the defining module "
                 "or include the declaring group."
             )
     if len(matches) > 1:
         raise ValueError(
-            f"Ambiguous CLI declarations for {function.__name__}. Use distinct functions."
+            f"Ambiguous CLI declarations for {label}. Use distinct functions."
         )
     if not matches:
         if registration is None:
-            raise ValueError(
-                f"Declare {function.__name__} with @hug.cli before including it."
-            )
+            raise ValueError(f"Declare {label} with @hug.cli before including it.")
         return registration
     original = matches[0]
     check_policy(module, function, original)
@@ -409,9 +408,7 @@ def _declared_command(function, registration=None, *, rename=False):
         original.provide[key] is not registration.provide[key]
         for key in original.provide.keys() & registration.provide.keys()
     ):
-        raise ValueError(
-            f"{function.__name__}: cannot replace a declared CLI provider."
-        )
+        raise ValueError(f"{label}: cannot replace a declared CLI provider.")
     override = (
         registration.output is not None or registration.command_result is not None
     )
@@ -826,15 +823,27 @@ def _register(
                 _check_status(
                     entry, shape(function).return_annotation, entry.result_origin
                 )
-            _extend(namespace, entries)
-            if kind == "cli" and (
-                inspect.isfunction(target) or hasattr(target, "__wrapped__")
-            ):
+            remember = kind == "cli" and (
+                overrides
+                or providers
+                or checks
+                or command_result
+                or callback is not None
+                or formatter is not None
+                or command_version
+                or aliases
+                or name is not None
+            )
+            if remember:
                 try:
-                    _declared_cli[id(target)] = target
+                    ref(target)
                 except TypeError:
-                    # Extension callables need not support weak references.
-                    pass
+                    raise TypeError(
+                        "Use a Python function for a CLI policy on a callable without weak reference support."
+                    ) from None
+            _extend(namespace, entries)
+            if remember:
+                _declared_cli[id(target)] = target
         else:
             group._add(entries)
             namespace.setdefault("__hug_group_entries__", []).extend(
