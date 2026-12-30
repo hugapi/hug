@@ -96,7 +96,7 @@ class Candidate(unittest.TestCase):
                     sys.executable,
                     "-IB",
                     DRIVER.with_name("check_upgrade.py"),
-                    "--protocol-upgrade",
+                    getattr(self, "upgrade_mode", "--protocol-upgrade"),
                     self.previous,
                     self.core,
                 ],
@@ -112,6 +112,15 @@ class Candidate(unittest.TestCase):
         self.assertIn(message, error.getvalue())
         self.assertFalse(self.output.exists())
 
+    def test_new_release_requires_rollback(self):
+        self.upgrade_mode = "--release-rollback"
+        self.main([*self.args, "--release-upgrade"])
+        self.assertEqual(json.loads(self.output.read_text())["upgrade_mode"], "release")
+        self.assertEqual(
+            json.loads(self.output.read_text())["protocol_upgrade_and_rollback"],
+            "passed",
+        )
+
     def test_exact_candidate_used_everywhere_and_only_explicit_provenance(self):
         self.main([*self.args, "--studio-commit", "a" * 40])
         self.assertEqual(self.run_check.call_count, 2)
@@ -122,6 +131,7 @@ class Candidate(unittest.TestCase):
         self.assertNotIn(self.root.name, text)
         result = json.loads(text)
         self.assertEqual(result["declared_commits"], {"studio": "a" * 40})
+        self.assertEqual(result["upgrade_mode"], "protocol")
         self.assertEqual(result["candidate"], self.receipt)
         self.assertEqual(result["previews"], self.pair.return_value)
         self.assertNotEqual(

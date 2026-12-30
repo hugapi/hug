@@ -9,20 +9,6 @@ from typing import TYPE_CHECKING
 
 from . import authentication, directives, types
 from . import authentication as auth
-from ._compat import (
-    add_middleware,
-    default_input_format,
-    default_output_format,
-    exception,
-    extend_api,
-    middleware_class,
-    not_found,
-    reqresp_middleware,
-    request_middleware,
-    response_middleware,
-    sink,
-    static,
-)
 from ._components import (
     Email,
     File,
@@ -40,7 +26,6 @@ from ._components import (
     text,
 )
 from ._composition import bind, inject
-from ._content import Post, collection, markdown
 from ._effects import (
     EffectError,
     effect,
@@ -52,7 +37,6 @@ from ._effects import (
 )
 from ._errors import Busy, InputError
 from ._examples import example
-from ._image_proof import preview_image
 from ._invariants import (
     Duration,
     Length,
@@ -64,7 +48,6 @@ from ._invariants import (
 )
 from ._lifespan import lifespan, startup
 from ._local import call, context_factory, delete_context, local
-from ._pages import HTML as html
 from ._postconditions import ensure
 from ._references import Reference
 from ._registry import (
@@ -90,14 +73,7 @@ from ._registry import (
     web,
 )
 from ._response import BackgroundTasks, FileResponse, Response, redirect
-from ._streams import ServerSentEvent
-from ._table_proof import preview_table
 from ._unique import Unique
-from .directives import directive
-from .extensions import progress as progress
-from .input_format import UploadFile
-from .surface import component
-from .types import create as type
 
 __all__ = [
     "UNSET",
@@ -207,6 +183,34 @@ __all__ = [
     "web",
 ]
 
+# Keep optional adapters off the ordinary worker import path.
+_LAZY = {
+    "add_middleware": ("_compat", "add_middleware"),
+    "default_input_format": ("_compat", "default_input_format"),
+    "default_output_format": ("_compat", "default_output_format"),
+    "exception": ("_compat", "exception"),
+    "extend_api": ("_compat", "extend_api"),
+    "middleware_class": ("_compat", "middleware_class"),
+    "not_found": ("_compat", "not_found"),
+    "reqresp_middleware": ("_compat", "reqresp_middleware"),
+    "request_middleware": ("_compat", "request_middleware"),
+    "response_middleware": ("_compat", "response_middleware"),
+    "sink": ("_compat", "sink"),
+    "static": ("_compat", "static"),
+    "Post": ("_content", "Post"),
+    "collection": ("_content", "collection"),
+    "markdown": ("_content", "markdown"),
+    "preview_image": ("_image_proof", "preview_image"),
+    "html": ("_pages", "HTML"),
+    "ServerSentEvent": ("_streams", "ServerSentEvent"),
+    "preview_table": ("_table_proof", "preview_table"),
+    "directive": ("directives", "directive"),
+    "progress": ("extensions", "progress"),
+    "UploadFile": ("input_format", "UploadFile"),
+    "component": ("surface", "component"),
+    "type": ("types", "create"),
+}
+
 if TYPE_CHECKING:
     from . import console as console
     from . import docs as docs
@@ -217,21 +221,55 @@ if TYPE_CHECKING:
     from ._commands import Argument as Argument
     from ._commands import CliRunner as CliRunner
     from ._commands import Option as Option
+    from ._compat import (
+        add_middleware,
+        default_input_format,
+        default_output_format,
+        exception,
+        extend_api,
+        middleware_class,
+        not_found,
+        reqresp_middleware,
+        request_middleware,
+        response_middleware,
+        sink,
+        static,
+    )
+    from ._content import Post, collection, markdown
+    from ._image_proof import preview_image
     from ._openapi import openapi as openapi
     from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff
+    from ._pages import HTML as html
     from ._providers import provider as provider
     from ._registry import tui as tui
     from .console import CommandError as CommandError
     from .console import Exit as Exit
+    from ._streams import ServerSentEvent
+    from ._table_proof import preview_table
+    from .directives import directive
+    from .extensions import progress as progress
+    from .input_format import UploadFile
+    from .surface import component
+    from .types import create as type
 else:
 
     def __getattr__(name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
         if name in ("CommandError", "Exit", "console"):
             from importlib import import_module
 
             module = import_module(".console", __name__)
             return module if name == "console" else getattr(module, name)
+        if name in _LAZY:
+            from importlib import import_module
+
+            module, attribute = _LAZY[name]
+            loaded = import_module("." + module, __name__)
+            value = getattr(loaded, attribute)
+            globals()[name] = value
+            return value
         if name == "provider":
             from ._providers import provider
 
@@ -257,6 +295,8 @@ else:
 
             return openapi
         if name in (
+            "extensions",
+            "surface",
             "test",
             "use",
             "output_format",
@@ -281,6 +321,16 @@ def __dir__() -> list[str]:
 
     return sorted(
         set(globals())
-        | {"docs", "library", "schedule", "store", "tui"}
+        | set(__all__)
+        | {
+            "extensions",
+            "input_format",
+            "docs",
+            "library",
+            "schedule",
+            "store",
+            "surface",
+            "tui",
+        }
         | set(aliases())
     )

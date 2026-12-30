@@ -141,6 +141,11 @@ def _secret(): raise AssertionError
             Path(__file__).resolve().parents[1] / "flutter/mobile/build_offline.py"
         )
         package = run_path(str(builder))["package"]
+        # Source archives can normalize file timestamps to the Unix epoch.
+        module = self.root / "lib/python3.15/epoch.py"
+        module.parent.mkdir(parents=True)
+        module.write_bytes(b"value = 1")
+        os.utime(module, (0, 0))
         for header in (b"\xef\xbb\xbf", b"# coding: latin-1\n# caf\xe9\n"):
             with self.subTest(header=header):
                 source = header + b"def times(value: int): return value * 7\n"
@@ -149,6 +154,7 @@ def _secret(): raise AssertionError
                 self.file.write_text("raise AssertionError('changed file imported')")
                 with ZipFile("runtime.zip", "w") as archive:
                     package(archive, self.root, app=(snapshot, names))
+                    self.assertEqual(archive.read("epoch.py"), module.read_bytes())
                     self.assertEqual(archive.read("workshop.py"), source)
                 script = """
 import sys, json, hug._native

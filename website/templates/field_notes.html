@@ -1,0 +1,30 @@
+<pre><code>&quot;&quot;&quot;A small, finite notebook.&quot;&quot;&quot;
+
+from pathlib import Path
+
+import hug
+
+hug.assets(&quot;/assets&quot;, directory=&quot;assets&quot;)
+
+notes = {post.slug: post for post in hug.collection(Path(__file__).parent / &quot;content&quot;)}
+
+
+def posts():
+    return notes.keys()
+
+
+@hug.page(&quot;/&quot;, static=True)
+def home():
+    &quot;&quot;&quot;Field notes.&quot;&quot;&quot;
+    return hug.column(
+        hug.heading(&quot;Field notes&quot;),
+        *(hug.link(post.title, detail, slug=post.slug) for post in notes.values()),
+    )
+
+
+@hug.page(&quot;/posts/{slug}&quot;, generate=posts)
+def detail(slug: str):
+    &quot;&quot;&quot;From the shore · Field notes.&quot;&quot;&quot;
+    post = notes[slug]
+    return hug.markdown(f&quot;# {post.title}\n\n{post.body}\n\n[All notes](/)&quot;)
+</code></pre>

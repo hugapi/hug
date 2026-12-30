@@ -17,7 +17,7 @@ if importlib.util.find_spec('hug_flutter') is None:
     alternative = 'hug tui stdlib' if target == 'stdlib' else 'hug web --html ' + target
     refuse(f'Flutter client missing. Try {alternative} with the base wheel.\n'
            'With matching hug and hug-flutter wheels in wheelhouse, run\n'
-           'python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app]==3.0.0a2"')
+           'python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app]==3.0.0a3"')
 import hug_flutter
 if getattr(hug_flutter, 'PROTOCOL_TAG', None) != tag:
     refuse('Incompatible Flutter client. Reinstall matching hug and hug-flutter wheels.')

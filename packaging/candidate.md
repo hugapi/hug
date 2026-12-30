@@ -2,7 +2,7 @@
 
 Use [check_candidate.py](../tools/check_candidate.py) from a trusted checkout
 on each target OS, architecture and Python. It combines the existing
-[installed wheel receipt](README.md), [same-release protocol upgrade](../.github/workflows/protocol-upgrade.yml)
+[installed wheel receipt](README.md), [upgrade and rollback](../.github/workflows/protocol-upgrade.yml)
 and [paired previews](../tools/verify_pair.py) using one exact core wheel.
 It does not publish anything. Only run it with trusted inputs. It installs
 native code, starts loopback services and exercises Flutter on an isolated Linux display.
@@ -11,12 +11,19 @@ native code, starts loopback services and exercises Flutter on an isolated Linux
 
 Use CPython 3.11 or later with pip supporting `--python` and `packaging`.
 Supply the platform's core wheel and matching source archive in one directory,
-a lower-protocol wheel of the same package version in a separate directory,
+an older wheel in a separate directory,
 and compatible local wheels for Flutter Studio and hug-flutter.
 Use a host with the Flutter Linux runtime libraries. The command needs no
 compiler or package index.
 
-For protocol 27, use the previous protocol 26 core built at
+For the local 3.0.0a3 candidate, pass `--release-upgrade` with the verified
+3.0.0a2 protocol 28 wheel. Check the report's `upgrade_mode` is `release`.
+The older launcher field `protocol_upgrade_and_rollback` records that
+crossed CLI checks and rollback passed. This pair has the same protocol
+number and different release tags. Omitting the flag instead requires a
+same-release pair with an increasing protocol number.
+
+For historical protocol 27, use the previous protocol 26 core built at
 `70157f9e8bf908bcd3c269dd57e47e44a82a3684` and a protocol 27 editor.
 The [upgrade workflow](../.github/workflows/protocol-upgrade.yml) checks the
 core pair independently of Studio. Verify the editor separately with

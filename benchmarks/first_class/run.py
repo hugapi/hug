@@ -53,7 +53,7 @@ def install(stack, directory, wheel):
         for line in (ROOT / "requirements.txt").read_text().splitlines()
     )
     if stack == "native":
-        pins = {"hug": "3.0.0a2", "idna": pins["idna"]}
+        pins = {"hug": "3.0.0a3", "idna": pins["idna"]}
         packages = [str(wheel), f"idna=={pins['idna']}"]
     else:
         tests = ROOT / "requirements-test.txt"

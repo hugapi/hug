@@ -3050,7 +3050,7 @@ def main(*, terminal=None, project=None):
         parser.error("Page selection and sign-in need a local application.")
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
-    rendering.handshake("3.0.0-alpha.2+protocol.28")
+    rendering.handshake("3.0.0-alpha.3+protocol.28")
     if terminal is not None:
         if remote or library or args.web or args.browse_library is not None:
             raise Unsupported("Choose a local Python function or page.")

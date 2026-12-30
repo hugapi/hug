@@ -36,8 +36,8 @@ The guide works offline. Open **Keyboard shortcuts** beside it to find
 commands for moving, copying and reviewing changes.
 
 In the native or web editor, press **F8** for **Extension panels**.
-Choose an installed panel with the arrow keys. Tab into its documentation
-to scroll and press Escape to return. Panels show text and related public
+The Flutter dialog lists all installed panels together. Scroll to read
+their documentation and press Escape to return. Panels show text and related public
 operations. For example, the task panel describes how to review a project
 plan without submitting jobs. Reopen the browser editor after installing,
 disabling or removing an extension. Use `hug extensions check` if a panel

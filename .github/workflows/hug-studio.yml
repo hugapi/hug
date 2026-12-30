@@ -3,7 +3,7 @@ name: hug studio
 on:
   workflow_dispatch:
   pull_request:
-    branches: [codex/hug-3]
+    branches: [hug3, codex/hug-3]
     types: [opened, reopened, synchronize, converted_to_draft]
     paths:
       - .github/workflows/hug-studio.yml

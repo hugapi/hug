@@ -33,9 +33,21 @@ def proof(colors: list[str]):
     from PIL import Image, ImageColor
 
     if not 1 <= len(colors) <= 12:
-        raise ValueError("Choose between one and twelve colors.")
+        raise hug.InputError("colors", "Choose between one and twelve colors.")
     strip = Image.new("RGB", (len(colors), 1))
-    strip.putdata([ImageColor.getcolor(color, "RGB") for color in colors])
+    pixels = []
+    for index, color in enumerate(colors, 1):
+        try:
+            pixel = ImageColor.getcolor(color, "RGB")
+            if any(channel < 0 or channel > 255 for channel in pixel):
+                raise ValueError
+        except (ValueError, OverflowError):
+            raise hug.InputError(
+                "colors",
+                f"Check color {index}. Try a name like blue or a hex code like #0000ff.",
+            ) from None
+        pixels.append(pixel)
+    strip.putdata(pixels)
     flipped = strip.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     gray = flipped.convert("L")
     return {

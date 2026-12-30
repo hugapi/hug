@@ -23,13 +23,15 @@ commands use the existing Python functions directly. Runtime option maps
 are for trusted command execution and live help. Static inspection does
 not evaluate them. No change to the active beta.
 
+**Local alpha integration.** The [qualification scope](docs/alpha.md) includes the shipping change. The source archive now supplies the Android runner, Dart sources, site fonts and shipping example. The human-first amendment remains a draft. Earlier receipts apply only to their recorded builds.
+
 **Offline Python apps.** [Android setup and device results](research/mobile-offline.md)
 cover ordinary files, selected tools, validation, exception recovery and
 cold launch on AOSP 35 x86-64. [Selection tests](tests/test_mobile_build.py)
 use the installed UI reader. The Python resource and embedded bridge have
 Linux host coverage. No physical device, ARM or iOS binary was verified.
 
-**Release qualification.** The [mixed project regression](tests/test_project_discovery.py) checks raw text, stub precedence, async calls, invalid input and recovery through an installed MCP client. The [proposal inventory](tools/hope/inventory.json) pins the reunited corpus. Older results below describe their own revisions.
+**Release qualification.** See the [proposed release boundaries](docs/hope-reconciliation.md#proposed-release-boundaries) for the shipping scope and open draft work. The [mixed project regression](tests/test_project_discovery.py) checks raw text, stub precedence, async calls, invalid input and recovery through an installed MCP client. The [proposal inventory](tools/hope/inventory.json) pins the reunited corpus. Older results below describe their own revisions.
 
 **Native HTTP contracts.** [Regression tests](tests/test_native_http.py) cover
 inherited group settings, guarded source failures, mixed service requests,
@@ -2200,3 +2202,20 @@ Verify mappings with `python tools/hope_status.py --hope 301 --hope managed-effe
 The remaining human walkthrough, real financial settlement, multi-process
 authorization and durable recovery are outside this evidence. No remote
 service, real message delivery or beta activation is required.
+
+## Fresh-start agent trials
+
+[Maintenance results](ai/ribbon/MAINTENANCE.md) separate generation,
+recovery and edits from passing snapshots on the merged development wheel.
+One of 120 whole-file edits and none of 120 line-tool edits passed the
+hidden arithmetic checks. Both numerically passing files across all phases
+added a needless file read. No time or token saving is established.
+
+## Ribbon World · historical campaign, 30 December 2026
+
+[Site and verification](website/README.md) use site base 20e7dac9 and a
+separately installed 938e8843 wheel. [Film sources](website/film/README.md)
+describe offline assembly. The [draft amendment](../HOPE/drafts/HOPE-9999--Human-First-AI-Assisted-Development.md)
+is at HOPE 19b84c2. [The separate study](ai/ribbon/RESULTS.md) retained
+all nine pilot and 132 broader completions. No arm passed any maintenance
+edit. No human outcome was measured. No runtime or beta change is proposed.

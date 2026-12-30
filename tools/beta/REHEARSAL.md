@@ -90,3 +90,21 @@ Flutter wheel digest beginning `99b92827`. The rehearsal upgraded from
 protocol receipt and recovered the candidate. Both pinned Python processes
 and the edited shipping file survived. This candidate used refresh on
 return. The test used a QuickPython stand-in and disposable local data.
+
+For a release change, select `--release-upgrade` in tools/check_candidate.py.
+The previous release must be older. The driver writes a new SQLite rate
+under the candidate, reads it under the previous release, restores the
+original database and reinstalls the candidate. The same-version protocol
+gate still requires a strictly newer protocol. A rebuilt wheel with an
+unchanged protocol needs a separate byte comparison and force reinstall.
+Existing private installations must retain a smoke checker that understands
+both slots before switching. Staging a report does not replace that script.
+
+For an existing Flutter home, first copy its launcher, shell and smoke checker
+into an isolated rehearsal home. Recreate the old slot there. Save the old
+checker outside the home, stage the reviewed tools/beta/smoke.py beside it
+and replace smoke.py by atomic rename. Run update, rollback and update again
+there before making the same backed-up replacement in the live home. Refuse
+a changed launcher or receipt. Restore the saved checker if abandoning the
+upgrade after rollback. These checks cover the disposable application table
+and developer slots. They do not certify Studio history or task store migration.

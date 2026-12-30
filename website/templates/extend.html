@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block look %}page orange{% endblock %}
+{% block content %}
+<div class="mast first"><canvas class="silk" data-figure="extend" aria-hidden="true"></canvas><div class="lead">
+<h1>What would you plug in?</h1>
+<p>Imagine a parcel scale with a one-line display. It sends a weight and expects a line like <code>QUOTE 5.00</code>. Let’s build that exchange as a local protocol. A real hardware driver could write the same line to the display.</p>
+</div>
+<div class="blank"><span>@hug.</span><input id="own" aria-label="Name your interface" value="scale" size="5" maxlength="12" spellcheck="false" autocomplete="off" autocapitalize="off"><span>()</span></div>
+</div>
+<article class="words plug">
+<section style="--step:1">
+<h2>Create a wheel</h2>
+<p>Start in an empty folder with <a href="/start#install">Hug 3.0.0a3</a>, build, setuptools 77 or later and wheel installed in a disposable environment.</p>
+<pre><code>hug extensions new parcel_line</code></pre>
+<p>The generated pyproject.toml connects the <code>parcel-line</code> distribution to the <code>parcel_line</code> package through <code>hug.extensions</code>. Replace <code>parcel_line/parcel_line/hug-extension.json</code>. The manifest lets Hug list hooks and detect alias conflicts without importing the package.</p>
+<pre class="file" data-name="hug-extension.json"><code>{
+  "api": [1, 1],
+  "hooks": [
+    {"kind":"protocol","name":"scale","target":"parcel_line:serve"},
+    {"kind":"group","name":"scale","target":"parcel_line:serve"},
+    {"kind":"decorator","name":"scale","target":"parcel_line:scale"}
+  ]
+}</code></pre>
+</section>
+<section style="--step:2">
+<h2>Adapt a trusted function</h2>
+<p>Replace <code>parcel_line/parcel_line/__init__.py</code>. The marker opts a function in. This little protocol accepts only one named operation, a finite nonnegative number and one local file chosen by the operator. Never let incoming device data choose a Python file.</p>
+<pre class="file" data-name="__init__.py"><code>import asyncio
+import math
+from hug import extensions
+
+def scale():
+    def register(fn):
+        fn.for_scale = True
+        return fn
+    return register
+
+def serve(args, mode="scale"):
+    path, operation, raw = args
+    if operation != "shipping":
+        raise ValueError("Unknown operation")
+    weight = float(raw)
+    if not math.isfinite(weight) or weight &lt; 0:
+        raise ValueError("Invalid weight")
+    source, = extensions.application_sources(path)
+    _, _, load = source
+    fn = vars(load()).get(operation)
+    if not getattr(fn, "for_scale", False):
+        raise ValueError("Not registered for this scale")
+
+    async def respond():
+        values = {"weight": weight}
+        async with extensions.invocation(fn, values) as cost:
+            print(f"QUOTE {cost:.2f}")
+
+    asyncio.run(respond())</code></pre>
+</section>
+<section style="--step:3">
+<h2>Install outside the application</h2>
+<pre><code>python -m build --no-isolation parcel_line
+python -m pip install --no-index parcel_line/dist/parcel_line-0.1.0-py3-none-any.whl
+mkdir station
+cd station
+hug extensions check</code></pre>
+<p>Save the following as <code>station/app.py</code> from the parent folder, or simply <code>app.py</code> inside station. The arithmetic stays the same.</p>
+<pre class="file" data-name="app.py"><code>import hug
+
+@hug.scale()
+def shipping(weight: float):
+    return weight * 1.25</code></pre>
+<p>In station, create <code>pyproject.toml</code> to authorize this reviewed extension for this project. Discovery alone does not enable execution.</p>
+<pre class="file" data-name="pyproject.toml"><code>[tool.hug.extensions]
+enabled = ["parcel-line"]</code></pre>
+</section>
+<section style="--step:4">
+<h2>Check discovery, then run</h2>
+<pre><code>hug scale app.py --preview
+hug serve --interface scale app.py shipping 4</code></pre>
+<p>Preview should list shipping. The second command imports trusted code and prints <strong>QUOTE 5.00</strong>. Try a negative weight, an unknown operation and an undecorated copy. Each must fail without a quote. This one-shot adapter has no network listener, identity checks or write permissions. Keep it local.</p>
+<p>For a second interface, change the alias and replace the line encoder with your own output format. Check aliases before loading code, keep inputs explicit and test denial as carefully as success.</p>
+<a href="/manual/docs/extensions">Extension manifest and transport hooks →</a>
+</section>
+<p><a href="/change?view=cli&amp;kg=4">Review express delivery before changing the scale →</a></p>
+</article>
+{% endblock %}

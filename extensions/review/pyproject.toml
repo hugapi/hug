@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hug-review"
-version = "0.1.0a1"
+version = "0.1.0a2"
 requires-python = ">=3.11"
-dependencies = ["hug>=3.0.0a2,<4"]
+dependencies = ["hug>=3.0.0a3,<4"]
 readme = "README.md"
 
 [project.entry-points."hug.extensions"]

@@ -44,6 +44,9 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.f8);
       await t.pumpAndSettle();
       expect(find.text(text), findsOneWidget);
+      if (reads == 2) {
+        expect(find.bySemanticsLabel(text), findsOneWidget);
+      }
       expect(find.textContaining('private detail'), findsNothing);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();

@@ -51,13 +51,13 @@ def package(archive, prefix, example="journal", *, app=None):
                 continue
             if source.is_symlink() or not source.resolve().is_relative_to(parent):
                 raise ValueError("Refusing a linked Python source.")
-            archive.write(source, folder + relative.as_posix())
+            archive.writestr(folder + relative.as_posix(), source.read_bytes())
     archive.writestr("workshop.py", payload)
     archive.writestr(
         "mobile_selection.py", f"names = {names!r}\nreview = {app is not None}\n"
     )
-    archive.write(ROOT / "flutter/runtime.py", "renderer.py")
-    archive.write(HERE / "mobile_entry.py", "mobile_entry.py")
+    archive.writestr("renderer.py", (ROOT / "flutter/runtime.py").read_bytes())
+    archive.writestr("mobile_entry.py", (HERE / "mobile_entry.py").read_bytes())
 
 
 def compile_native(prefix, destination, target, triple=TARGET):

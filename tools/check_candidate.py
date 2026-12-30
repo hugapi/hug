@@ -119,7 +119,7 @@ def check(options):
             sys.executable,
             "-IB",
             TOOLS / "check_upgrade.py",
-            "--protocol-upgrade",
+            "--release-rollback" if options.release_upgrade else "--protocol-upgrade",
             previous,
             core,
         ],
@@ -153,7 +153,9 @@ def check(options):
         },
         "candidate": receipt,
         "previous": baseline,
+        # Keep the legacy launcher field for existing beta homes.
         "protocol_upgrade_and_rollback": "passed",
+        "upgrade_mode": "release" if options.release_upgrade else "protocol",
         "previews": pair,
     }
     if compared:
@@ -180,7 +182,12 @@ def main(argv=None):
         "--previous",
         type=Path,
         required=True,
-        help="Older protocol wheel of the same release",
+        help="Previous wheel of this release or an older release with --release-upgrade",
+    )
+    parser.add_argument(
+        "--release-upgrade",
+        action="store_true",
+        help="Verify an earlier release and rollback instead of a protocol-only change.",
     )
     parser.add_argument("--studio", type=Path, required=True)
     parser.add_argument(

@@ -36,7 +36,7 @@ def build():
     from hug import _worker
     from hug._async import AsyncBridge
 
-    _worker._handshake("3.0.0-alpha.2+protocol.28")
+    _worker._handshake("3.0.0-alpha.3+protocol.28")
     session = renderer.Session()
     path = Path(workshop.__file__)
     presentation = {}

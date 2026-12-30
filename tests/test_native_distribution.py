@@ -49,12 +49,12 @@ class NativeDistribution(unittest.TestCase):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         expected = {
-            "graphql": "hug-graphql==0.1.0a1",
-            "tasks": "hug-tasks==0.1.0a1",
-            "app": "hug-flutter==0.1.0a1",
+            "graphql": "hug-graphql==0.1.0a2",
+            "tasks": "hug-tasks==0.1.0a2",
+            "app": "hug-flutter==0.1.0a2",
             "aws": "boto3[crt]<2,>=1.41",
             "mcp": "mcp<2,>=1.30",
-            "studio": "hug-studio==0.1.0a1",
+            "studio": "hug-studio==0.1.0a2",
             "scripts": "packaging>=24.2",
             "templates": "Jinja2>=3.1.6",
             "sites": (
@@ -122,6 +122,31 @@ def quote(weight: float):
         self.assertEqual(result.returncode, code, result)
         self.assertNotIn("Traceback", result.stderr)
         return result
+
+    def test_worker_defers_extension_discovery_and_preserves_public_exports(self):
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                """
+import sys
+import hug._worker
+assert "hug.extensions" not in sys.modules
+assert "hug._compat" not in sys.modules
+assert "surface" in dir(hug)
+assert hug.surface.bounds("int", ge=1, le=200)
+from hug import progress, component, add_middleware
+from hug import extensions, surface, _compat
+assert progress is extensions.progress
+assert component is surface.component
+assert add_middleware is _compat.add_middleware
+assert set(hug.__all__) <= set(dir(hug))
+""",
+            ],
+            check=True,
+            cwd=self.root,
+        )
 
     def test_plain_command_never_loads_the_optional_interfaces(self):
         result = self.launch("run", "quote", "10", code=0)

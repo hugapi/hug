@@ -14,7 +14,7 @@ its dependencies. See [installation](installation.md) for individual extras.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio,mcp]==3.0.0a2" Pillow
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio,mcp]==3.0.0a3" Pillow
 python -m pip check
 mkdir workshop
 cd workshop

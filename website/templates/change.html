@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set locale_switch = "/change" if spanish|default(false) else "/es/change" %}
+{% from "views.html" import interfaces %}
+{% block head %}<link rel="stylesheet" href="/assets/review.css"><script src="/assets/changes.js" defer></script><script src="/assets/review.js" defer></script>{% endblock %}
+{% block look %}page all{% endblock %}
+{% block content %}
+{% macro say(en, sp) %}{{ sp if spanish else en }}{% endmacro %}
+<div class="review">
+<section class="intro">
+<img src="/assets/logo.png" width="178" height="178" alt="">
+<a id="back" href="{{ say('/', '/es') }}">← {{ say('Shipping playground','Calculadora de envíos') }}</a>
+<h1>{{ say('Ask for a change.','Pide un cambio.') }}</h1>
+<p>{{ say('AI can write more code. Can we use it to make software simpler? Read what the agent proposes and decide for yourself.', 'La IA puede escribir más código. ¿Podemos usarla para simplificar el software? Lee la propuesta del agente y decide.') }}</p>
+</section>
+<noscript><section><h2>{{ say('Add express for $10','Añade envío exprés por $10') }}</h2><pre>def shipping(weight: float, express: bool = False):
+    return weight * 1.25 + (10 if express else 0)</pre>
+<p>{{ say('At 4 kg the old call still returns 5.0. With --express it returns 15.0. Neither buys postage. Enable JavaScript to explore recorded runs.', 'Con 4 kg la llamada anterior devuelve 5.0 y con --express devuelve 15.0. Ninguna compra el envío. Activa JavaScript para ver las pruebas grabadas.') }}</p></section></noscript>
+<div id="work" hidden>
+<div class="requests">
+<label>{{ say('You','Tú') }}
+<select id="request">
+<option value="express">{{ say('Add express for $10','Añade envío exprés por $10') }}</option>
+<option value="international">{{ say('Add $18 for overseas delivery','Suma $18 por envío internacional') }}</option>
+<option value="limit">{{ say('Stop quoting above 15 kg','No cotices más de 15 kg') }}</option>
+<option value="buy">{{ say('Buy postage on every quote','Compra el envío con cada consulta') }}</option>
+</select></label>
+<label>kg <select id="mass">{% for kg in range(1,21) %}<option>{{ kg }}</option>{% endfor %}</select></label>
+<button id="share">{{ say('Copy link','Copiar enlace') }}</button>
+<button id="reset">{{ say('Reset','Reiniciar') }}</button>
+</div>
+<div class="desk">
+<section class="patch">
+<h2>{{ say('Agent','Agente') }} <small>{{ say('Scripted proposal · recorded results','Propuesta escrita · resultados grabados') }} · app.py</small></h2>
+<pre id="diff"></pre>
+<p id="why"></p>
+<div id="predict"><label for="guess" id="question"></label>
+<select id="guess"><option value="">{{ say('Make a prediction…','Haz una predicción…') }}</option><option value="same">{{ say('Same price','Mismo precio') }}</option><option value="higher">{{ say('Costs more','Cuesta más') }}</option><option value="stop">{{ say('No quote','Sin precio') }}</option></select>
+<button id="inspect">{{ say('Check prediction','Comprobar') }}</button></div>
+<p id="feedback" role="status"></p>
+<div class="actions"><button id="approve">{{ say('Approve preview','Aprobar vista previa') }}</button><button id="decline">{{ say('Decline','Rechazar') }}</button><button id="undo">{{ say('Undo','Deshacer') }}</button></div>
+</section>
+<section class="trace">
+<div class="strands">
+{% for name,path in interfaces %}<button data-view="{{ name|lower }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ path }}"/></svg>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</button>{% endfor %}
+<a href="/extend">+ {{ say('Your own','La tuya') }}</a></div>
+<div class="receipt">
+<h2 id="amount"></h2>
+<label id="extra"><input type="checkbox" id="toggle"> <span></span></label>
+<p id="note"></p>
+<pre id="line"></pre>
+<details id="schema"><summary>{{ say('Inspect MCP schema','Ver esquema MCP') }}</summary><pre></pre></details>
+</div>
+</section>
+</div>
+<p role="status" id="decision"></p>
+<p>{{ say('Each request starts from the original function. Approval changes this local replay only. No model runs here and no one gets permission to spend money.', 'Cada petición parte de la función original. Solo apruebas esta simulación local. No se ejecuta un modelo ni se autoriza ningún pago.') }}</p>
+</div>
+<p class="further"><a href="/film">{{ say('Watch the film','Ver el corto (EN)') }}</a> · <a href="/evidence">{{ say('Read the study','Leer el estudio (EN)') }}</a> · <a href="/mcp">MCP</a> · <a href="/handbook">Manual</a> · <a href="/built#changes">{{ say('How we recorded it','Cómo lo grabamos (EN)') }}</a></p>
+</div>
+{% endblock %}

@@ -147,6 +147,50 @@ class LibraryService(unittest.TestCase):
 
         asyncio.run(exercise())
 
+    @unittest.skipUnless(importlib.util.find_spec("pint"), "needs pint")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    def test_quantity_refusal_and_correction(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        target = "pint.Quantity"
+        flags = ["--expose-library", "--trust-library"]
+        self.assertIn("--trust-library", self.cli("serve", target, "--expose-library"))
+        with server(self.root, target, api=True, api_options=flags) as host:
+            for payload in (
+                {"value": "2 meter/second"},
+                {"value": "2", "units": "meter/second"},
+            ):
+                code, body = api_request(host, "/Quantity", json.dumps(payload))
+                self.assertEqual(code, 500)
+                self.assert_incomplete(json.loads(body))
+            self.assertEqual(
+                api_request(host, "/Quantity", '{"value":"2 meter"}'),
+                (200, b'"2 meter"'),
+            )
+
+        async def exercise():
+            params = StdioServerParameters(
+                command=str(HUG),
+                args=["mcp", target, *flags],
+                cwd=self.root,
+                env={"HUG_PYTHON": sys.executable},
+            )
+            async with (
+                asyncio.timeout(30),
+                stdio_client(params) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                reply = await client.call_tool("Quantity", {"value": "2 meter/second"})
+                self.assertTrue(reply.isError)
+                self.assert_incomplete(reply.structuredContent)
+                reply = await client.call_tool("Quantity", {"value": "2 meter"})
+                self.assertFalse(reply.isError)
+                self.assertEqual(reply.structuredContent["result"], "2 meter")
+
+        asyncio.run(exercise())
+
     def test_ordinary_text_stays_text(self):
         (self.root / "file.py").write_text("def echo(data: str): return data\n")
         with server(self.root, "file.py:echo", api=True) as host:

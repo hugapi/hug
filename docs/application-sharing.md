@@ -40,7 +40,7 @@ Select the Python file directly to build its inferred forms instead.
 
 ### One-time setup on Linux
 
-Use a clean trusted checkout of the same revision as the core wheel. Set
+Use the unpacked source archive or a clean trusted checkout of the same revision as the core wheel. Set
 `HUG_MOBILE_SDK` to its absolute path. The builder runs framework code from
 this directory. Never set it to an untrusted app. You need Flutter, JDK 21,
 the Android SDK with platform 36 and build-tools 36.0.0, NDK 28.2 and Rust.

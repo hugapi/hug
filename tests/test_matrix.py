@@ -43,7 +43,7 @@ class PlatformMatrix(unittest.TestCase):
                     "sha256": f"{index + 6:x}" * 64,
                 },
                 "manual": {"files": 78, "sha256": "c" * 64},
-                "protocol": "3.0.0-alpha.2+protocol.28",
+                "protocol": "3.0.0-alpha.3+protocol.28",
             }
             path.write_text(json.dumps(receipt))
         self.windows = self.paths["windows-latest-3.12"]

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block look %}page sky-blue find{% endblock %}
+{% block content %}
+<div class="mast"><canvas class="silk" data-figure="handbook" aria-hidden="true"></canvas><div class="lead">
+<h1>Find a guide. Try the code.</h1>
+<p>Search the installed manual offline or <a id="contents" href="/manual">browse all chapters</a>.</p>
+<label hidden id="lookup"><span>Search guides and reference</span>
+<input type="search" placeholder="Try shipping" autocomplete="off">
+</label>
+</div>
+</div>
+<div class="found"><p role="status" id="count"></p>
+<ul id="matches"></ul></div>
+<article class="handbook words">
+<h2>Run a small example</h2>
+<p>These two examples calculate locally in JavaScript. They mirror the Python below for whole numbers from 1 to 100. Copy the function into <code>app.py</code> and use the command to run it with <a href="/start#install">Hug</a>.</p>
+<section id="shipping">
+<h3>Shipping with a flag</h3>
+<p>Turn on international shipping and watch the command gain an option.</p>
+<pre class="file" data-name="app.py"><code>def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package."""
+    return weight * (4.50 if international else 1.25)</code></pre>
+<form hidden>
+<label>Weight (kg) <input name="weight" type="number" required min="1" max="100" value="10"></label>
+<label><input name="international" type="checkbox"> International</label>
+<button>Calculate</button>
+</form>
+<pre><code>hug run app.py calculate_shipping 10</code></pre>
+<output aria-live="polite">12.5</output>
+<a href="/manual/docs/1.-first-steps">Learn how options work →</a>
+</section>
+<section id="calculator">
+<h3>One file, two commands</h3>
+<p>Change the operation without touching either function.</p>
+<pre class="file" data-name="app.py"><code>def add(a: int, b: int) -> int:
+    return a + b
+
+
+def subtract(a: int, b: int) -> int:
+    return a - b</code></pre>
+<form hidden>
+<label>First <input type="number" name="a" required min="1" max="100" value="9"></label>
+<label>Operation <select name="op"><option>add</option><option>subtract</option></select></label>
+<label>Second <input type="number" name="b" required min="1" max="100" value="2"></label>
+<button>Run</button>
+</form>
+<pre><code>hug run app.py add 9 2</code></pre>
+<output aria-live="polite">11</output>
+<a href="/manual/docs/six-interfaces">Choose which operations to expose →</a>
+</section>
+<p><a href="/change?view=http&amp;kg=4">Predict an HTTP change →</a></p>
+</article>
+<script defer src="/manual/_hug/index.js"></script>
+<script defer src="/assets/handbook.js"></script>
+{% endblock %}

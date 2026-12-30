@@ -57,7 +57,7 @@ class DesktopLaunch(unittest.TestCase):
         catalog = self.refuse("stdlib")
         self.assertIn("hug tui stdlib", catalog)
         self.assertNotIn("--html", catalog)
-        self.assertIn('--only-binary=:all: "hug[app]==3.0.0a2"', catalog)
+        self.assertIn('--only-binary=:all: "hug[app]==3.0.0a3"', catalog)
         self.assertNotIn(
             "private-canary", self.refuse("--page", "/private-canary", "app.py")
         )

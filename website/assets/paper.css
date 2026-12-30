@@ -1,31 +1,1427 @@
-:root { color: #123d38; background: #faf8f0; font: 1.18rem/1.55 system-ui, sans-serif; }
-body { margin: auto; max-width: 62rem; padding: 0 6vw; }
-header, nav, .hero { display: flex; align-items: center; justify-content: space-between; gap: 2rem; }
-header, footer { padding: 1.4rem 0; }
-header { border-bottom: 1px solid #bfcbc0; }
-a { color: inherit; text-underline-offset: .23em; }
-a:hover { color: #a23921; }
-:focus-visible { outline: 3px solid #cf4c2c; outline-offset: 5px; }
-.skip { position: absolute; top: -5rem; }
-.skip:focus { top: 1rem; background: white; padding: .5rem; }
-.brand { font: 900 2rem/1 system-ui; letter-spacing: -.08em; text-decoration: none; }
-.brand span { font-size: .55em; vertical-align: top; color: #a23921; margin-left: .16em; }
-nav, footer { font-size: .87rem; font-weight: 600; }
-.hero { padding: clamp(2rem, 7vw, 6rem) 0; }
-.hero img { width: 36%; height: auto; }
-h1, h2 { font-family: Georgia, serif; letter-spacing: -.055em; line-height: .99; font-weight: 500; }
-h1 { font-size: clamp(2.6rem, 7.8vw, 5.8rem); margin: .27em 0; }
-h2 { font-size: clamp(2rem, 5vw, 3.7rem); margin-top: 0; }
-p { max-width: 35em; }
-.eyebrow { color: #964128; font: bold .76rem monospace; letter-spacing: .09em; }
-.button { background: #135d50; color: white; padding: .85rem 1.2rem; border-radius: 2rem; text-decoration: none; display: inline-block; margin-top: .6rem; }
-.button:hover { background: #103f39; color: white; }
-section, article { border-top: 1px solid #bfcbc0; padding: 3rem 0; }
-pre { background: #123d38; color: #fff8df; padding: 1.4rem; overflow: auto; border-radius: .85rem; font-size: .86rem; position: relative; }
-button { background: #ddedcf; border: 0; color: #123d38; border-radius: .4rem; padding: .6rem; position: absolute; right: .8rem; top: .8rem; cursor: pointer; }
-@media (max-width: 680px) {
-  .hero { flex-direction: column-reverse; align-items: start; gap: .7rem; }
-  .hero img { width: 7rem; }
-  header, nav { gap: .8rem; }
-  pre { padding: 3.4rem 1rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Red Hat Display, Text and Mono are bundled for offline use. The licence is
+   at the end of this file. */
+@font-face {
+  font-family: Display;
+  src: url(display.woff2);
+  font-weight: 300 900;
+  font-display: swap;
 }
+@font-face {
+  font-family: Text;
+  src: url(text.woff2);
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Mono;
+  src: url(mono.woff2);
+  font-weight: 300 700;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #191b35;
+  --blue: #235484;
+  --tone: #ffdb4b;
+  --accent: var(--tone);
+  --nav: 72px;
+  --mono: Mono, ui-monospace, monospace;
+  --stripes: linear-gradient(
+    to right,
+    #ff806f 12.5%,
+    #ffdb4b 0 25%,
+    #b2ec50 0 37.5%,
+    #53e4cb 0 50%,
+    #6fd0ff 0 62.5%,
+    #bc9aff 0 75%,
+    #ff75bd 0 87.5%,
+    #ffae61 0
+  );
+  --sky: radial-gradient(ellipse at 50% 70%, #3077b1, #2a6aa3 45%, #235484);
+}
+html,
+body {
+  overflow-x: clip;
+}
+body {
+  margin: 0;
+  background: white;
+  color: var(--ink);
+  font:
+    450 18px/1.6 Text,
+    system-ui,
+    sans-serif;
+}
+h1,
+h2,
+h3 {
+  font-family: Display, system-ui;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  margin: 0;
+}
+a {
+  color: inherit;
+  font-weight: 650;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+  font-feature-settings: "zero";
+}
+svg {
+  width: 23px;
+  height: 23px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  vertical-align: middle;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-weight: 700;
+}
+button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px white;
+}
+[hidden] {
+  display: none !important;
+}
+[aria-invalid="true"] {
+  outline: 3px solid #b3122a;
+  outline-offset: 2px;
+}
+[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+main:focus {
+  outline: none;
+}
+.skip {
+  position: absolute;
+  top: -200px;
+  background: white;
+  padding: 12px;
+  z-index: 9;
+}
+.skip:focus {
+  top: 0;
+}
+
+header {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  margin: auto;
+  width: min(1240px, 88%);
+  height: var(--nav);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand {
+  font: 800 42px/1 Display;
+  letter-spacing: -2px;
+  text-decoration: none;
+}
+sup {
+  display: inline-block;
+  vertical-align: top;
+  font-size: 20px;
+  line-height: 1;
+  margin: 4px 0 0 4px;
+  padding: 3px 6px 4px;
+  background: var(--ink);
+  color: white;
+  letter-spacing: 0;
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.9vw, 38px);
+}
+nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 17px;
+  text-decoration: none;
+}
+nav a:hover {
+  text-decoration: underline;
+}
+#language {
+  min-width: 30px;
+  justify-content: center;
+}
+
+/* A page is one of the eight stripes, pulled wide. Its neighbors stay visible,
+   squeezed against both edges in their usual order. */
+.coral {
+  --tone: #ff806f;
+  --place: 0;
+}
+.yellow {
+  --tone: #ffdb4b;
+  --place: 1;
+}
+.lime {
+  --tone: #b2ec50;
+  --place: 2;
+}
+.teal {
+  --tone: #53e4cb;
+  --place: 3;
+}
+.sky-blue {
+  --tone: #6fd0ff;
+  --place: 4;
+}
+.violet {
+  --tone: #bc9aff;
+  --place: 5;
+}
+.pink {
+  --tone: #ff75bd;
+  --place: 6;
+}
+.orange {
+  --tone: #ffae61;
+  --place: 7;
+}
+.all {
+  --tone: #6fd0ff;
+  --place: 4;
+  --after: 4;
+}
+.page {
+  --sliver: clamp(3px, 0.45vw, 7px);
+  --after: calc(7 - var(--place));
+  --pale: color-mix(in srgb, var(--tone) 15%, white);
+}
+.page.all {
+  --after: 4;
+}
+.page::before,
+.page::after {
+  content: "";
+  position: fixed;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  background: var(--stripes) 0 0 / calc(8 * var(--sliver)) 100% no-repeat;
+}
+.page::before {
+  left: 0;
+  width: calc(var(--place) * var(--sliver));
+}
+.page::after {
+  right: 0;
+  width: calc(var(--after) * var(--sliver));
+  background-position: 100% 0;
+}
+
+.mast {
+  position: relative;
+  min-height: min(560px, 74vh);
+  padding: calc(var(--nav) + 46px) 6% 60px;
+  display: grid;
+  align-items: center;
+  background:
+    linear-gradient(var(--tone), var(--tone)) top / 100% var(--nav) no-repeat,
+    var(--sky);
+  color: white;
+  --edge: max(6%, 50% - 620px);
+  padding-inline: var(--edge);
+}
+.all .mast {
+  background:
+    var(--stripes) top / 100% var(--nav) no-repeat,
+    var(--sky);
+}
+.mast .silk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+.lead {
+  position: relative;
+  z-index: 1;
+  width: min(560px, 46%);
+}
+.lead h1 {
+  font-size: clamp(42px, 5.4vw, 78px);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.98;
+}
+.lead p {
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.5;
+  margin: 22px 0 0;
+  text-wrap: pretty;
+}
+
+/* Reading stays on a quiet white column. Commands are ribbons that come in
+   from the edge of the page. Files are plain sheets. */
+.words {
+  --gutter: max(6vw, 50vw - 620px);
+  display: grid;
+  grid-template-columns:
+    [full-start] minmax(var(--gutter), 1fr)
+    [text-start] minmax(0, 41rem) [text-end] minmax(0, 17rem)
+    [wide-end] minmax(0, 1fr) [full-end];
+  margin-block: 0 90px;
+  overflow-wrap: break-word;
+}
+.words > *,
+.words > section > * {
+  grid-column: text;
+  min-width: 0;
+}
+.words > section {
+  grid-column: full;
+  display: grid;
+  grid-template-columns: subgrid;
+  position: relative;
+}
+.words h2 {
+  font-size: clamp(30px, 3.6vw, 48px);
+  font-weight: 800;
+  margin: 72px 0 10px;
+}
+.words p {
+  margin: 14px 0;
+}
+.words p code {
+  background: var(--pale);
+  padding: 1px 5px;
+  font-size: 0.93em;
+  font-weight: 500;
+}
+.words a {
+  text-decoration-color: color-mix(in srgb, var(--tone) 70%, var(--ink));
+}
+.words a:hover {
+  background: var(--tone);
+}
+pre {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+.words pre {
+  grid-column: full-start / wide-end;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+  position: relative;
+  margin: 18px 0;
+  padding: 20px 0;
+  background: var(--tone);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 50%, 100% 100%, 0 100%);
+}
+.words pre code {
+  grid-row: 1;
+  grid-column: text-start / wide-end;
+  padding-right: 120px;
+}
+.words pre button {
+  position: absolute;
+  right: 44px;
+  top: 15px;
+}
+.words pre.file {
+  background: var(--pale);
+  clip-path: none;
+  padding: 48px 0 26px;
+}
+.words pre.file::before {
+  content: attr(data-name);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: var(--tone);
+  color: transparent;
+}
+.words pre.file::after {
+  content: attr(data-name);
+  grid-row: 1;
+  grid-column: text;
+  align-self: start;
+  margin-top: -34px;
+  font: 700 15px Text;
+}
+pre button {
+  font: 700 15px/1.3 Text;
+  padding: 6px 4px;
+  min-height: 32px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+footer {
+  position: relative;
+  margin-top: 170px;
+  background: var(--blue);
+  color: white;
+  padding: 40px max(6%, 50% - 620px) 44px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 34px;
+  font-size: 17px;
+  border-top: 0;
+}
+footer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 12px;
+  background: var(--stripes);
+}
+footer .peek {
+  position: absolute;
+  right: max(6%, 50% - 620px);
+  bottom: 100%;
+  width: 210px;
+  height: 118px;
+  object-fit: cover;
+  object-position: 50% 0;
+}
+footer :focus-visible {
+  outline-color: white;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+@media (max-width: 850px) {
+  :root {
+    --nav: 56px;
+  }
+  body {
+    font-size: 17px;
+  }
+  .wide {
+    display: none;
+  }
+  .brand {
+    font-size: 30px;
+  }
+  sup {
+    font-size: 15px;
+    margin-top: 2px;
+  }
+  .mast {
+    --edge: 7vw;
+    display: block;
+    min-height: 0;
+    padding-block: calc(var(--nav) + 28px) 0;
+  }
+  .lead {
+    width: auto;
+  }
+  .lead p {
+    margin-top: 14px;
+  }
+  .mast::after {
+    content: "";
+    display: block;
+    height: var(--room, 76vw);
+  }
+  .words {
+    --gutter: 7vw;
+  }
+  .words h2 {
+    margin-top: 52px;
+  }
+  .words {
+    grid-template-columns:
+      [full-start] 7vw [text-start] minmax(0, 1fr)
+      [text-end] 0 [wide-end] 7vw [full-end];
+  }
+  .words pre {
+    grid-column: full;
+    font-size: 14.5px;
+    padding-block: 16px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%);
+    padding-top: 44px;
+  }
+  .words pre code {
+    padding-right: 0;
+  }
+  .words pre button {
+    top: 8px;
+    right: 7vw;
+  }
+  .words pre.file {
+    padding-top: 50px;
+  }
+  footer {
+    margin-top: 130px;
+  }
+  footer .peek {
+    width: 160px;
+    height: 90px;
+  }
+}
+@media (max-width: 380px) {
+  nav {
+    gap: 9px;
+  }
+  nav a {
+    font-size: 15px;
+  }
+}
+html[lang="es"] nav a {
+  font-size: clamp(12.5px, 3.3vw, 17px);
+}
+
+/* A stripe chosen at the end of the home page opens into the page it names. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  .mast {
+    view-transition-name: chosen;
+  }
+  .silk.on ~ .blank {
+    animation: arrive 0.3s 0.55s backwards;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  ::view-transition-group(chosen) {
+    animation-duration: 0.5s;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1);
+  }
+  ::view-transition-old(chosen),
+  ::view-transition-new(chosen) {
+    height: 100%;
+    width: 100%;
+  }
+}
+/* Start: the ribbon widens with the application. Commands branch off it. */
+.steps > section {
+  --wide: calc(var(--step) * var(--step) * 0.04 * var(--gutter) + 5px);
+  padding-bottom: 34px;
+}
+.steps > section::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--wide);
+  z-index: 1;
+  background: var(--tone);
+}
+.steps > section::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  z-index: 1;
+  height: 90px;
+  width: calc(var(--wide) + (var(--step) * 2 + 1) * 0.04 * var(--gutter));
+  background: var(--tone);
+  clip-path: polygon(0 0, var(--wide) 0, 100% 100%, 0 100%);
+}
+.steps > section:last-of-type::after {
+  content: none;
+}
+.steps > section:last-of-type {
+  background: var(--tone);
+  padding-bottom: 0;
+}
+.steps > section:last-of-type a:hover {
+  background: none;
+}
+.steps > section:last-of-type code {
+  background: color-mix(in srgb, var(--tone) 50%, white);
+}
+.steps .choose {
+  position: relative;
+  z-index: 1;
+  grid-column: full;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  margin-top: 40px;
+}
+.choose a {
+  min-height: 190px;
+  padding: 18px 8px;
+  text-align: center;
+  font: 700 20px Display;
+  text-decoration: none;
+  background: var(--c);
+}
+.choose a:hover {
+  background: var(--c);
+  text-decoration: underline;
+  padding-top: 34px;
+}
+.steps:has(.choose) {
+  margin-bottom: 0;
+}
+.steps h2 span {
+  display: block;
+  font-size: 2.6em;
+  line-height: 0.8;
+  color: var(--tone);
+  -webkit-text-stroke: 2px var(--ink);
+}
+@media (max-width: 850px) {
+  .steps .choose {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .choose a {
+    min-height: 110px;
+    font-size: 17px;
+  }
+}
+
+/* Showcase: the picture peels back from its own source. */
+.gift {
+  position: relative;
+  justify-self: end;
+  width: min(100%, 520px, 74vh);
+  height: auto;
+  grid-column: 2;
+}
+.mast:has(.gift, .sum, .pocket, .blank, .ask) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 6%;
+}
+.mast:has(.gift, .sum, .pocket, .blank, .ask) .lead {
+  width: auto;
+}
+.look {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 11fr);
+  gap: 0 5%;
+  padding: 90px max(6%, 50% - 620px) 0;
+  align-items: center;
+  position: relative;
+}
+.look h2 {
+  font-size: clamp(44px, 6vw, 84px);
+  font-weight: 800;
+}
+.look .about p {
+  margin: 18px 0 26px;
+}
+.look label {
+  display: block;
+  font-weight: 700;
+}
+.look input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--ink);
+}
+.peel {
+  position: relative;
+}
+.peel img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.under-page {
+  background: var(--pale);
+  padding: 22px 26px;
+}
+.peel.live {
+  overflow: hidden;
+}
+.peel.live .under-page {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+.peel.live img {
+  position: relative;
+  z-index: 1;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.under-page pre {
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.under-page pre button {
+  position: absolute;
+  right: 16px;
+  top: 12px;
+  background: var(--tone);
+  padding: 6px 12px;
+}
+.flap {
+  display: none;
+}
+.live .flap {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: grab;
+  touch-action: pan-y;
+  background: linear-gradient(
+    135deg,
+    #ffefae calc(var(--k) - 26%),
+    #ffdb4b calc(var(--k) - 9%),
+    #fff3c4 calc(var(--k) - 4%),
+    #c99a13 var(--k)
+  );
+}
+.look .run {
+  grid-column: 1 / -1;
+  margin: 28px calc(-1 * max(6vw, 50vw - 620px)) 0;
+  padding: 18px max(6vw, 50vw - 620px);
+  background: var(--tone);
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  white-space: pre-wrap;
+  font-size: 18px;
+}
+.look:nth-of-type(even) .about {
+  order: 2;
+}
+.look:nth-of-type(even) {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 5fr);
+}
+.look:nth-of-type(even) .run {
+  order: 3;
+}
+.onward {
+  padding: 60px max(6%, 50% - 620px) 0;
+  margin: 0;
+  font-size: 21px;
+}
+
+/* Standard library: every row is an expression you can change. */
+.sum {
+  position: relative;
+  margin: 0;
+  justify-self: end;
+  text-align: right;
+  font: 800 clamp(88px, 13vw, 196px)/1 Display;
+  letter-spacing: -0.06em;
+}
+.sum span {
+  display: block;
+  width: fit-content;
+  margin-left: auto;
+}
+.sum span + span {
+  font-size: 0.42em;
+  letter-spacing: -0.04em;
+  margin-top: 18px;
+}
+.library {
+  padding: 60px max(6%, 50% - 620px) 0;
+}
+.filter {
+  display: block;
+  font-weight: 700;
+}
+.filter input {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 5px solid var(--tone);
+  background: none;
+  padding: 8px 0;
+  font: 700 clamp(24px, 3vw, 38px) Display;
+  border-radius: 0;
+}
+.filter input::placeholder {
+  color: #5f6378;
+  opacity: 1;
+}
+.index {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+}
+.library li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 30px;
+  padding: 26px 0 22px;
+  border-bottom: 2px solid var(--ink);
+}
+.library li::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -100vw;
+  background: var(--tone);
+  transform: scaleX(0);
+  transform-origin: 0 0;
+}
+.library li:is(:hover, :focus-within)::before {
+  transform: none;
+}
+.library :is(h2, .trial) {
+  font: 600 clamp(21px, 2.9vw, 39px)/1.3 var(--mono);
+  letter-spacing: -0.04em;
+}
+.library li {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.trial {
+  display: flex;
+  align-items: center;
+  grid-column: 2 / 4;
+  margin-left: -30px;
+}
+.trial select,
+.trial noscript {
+  border: 0;
+  background: var(--pale);
+  padding: 2px 6px;
+  font: inherit;
+  cursor: pointer;
+  max-width: 100%;
+  height: 1.5em;
+}
+.trial output {
+  margin-left: auto;
+  font-weight: 700;
+}
+.library li p {
+  margin: 0;
+  grid-column: 1 / 3;
+}
+.library li pre {
+  font-size: 15px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+/* MCP: two voices folded into one ribbon. */
+.talk {
+  padding-top: 70px;
+}
+.talk h2,
+.talk > p {
+  padding-inline: max(6%, 50% - 620px);
+  font-size: clamp(30px, 3.6vw, 48px);
+}
+.talk > p {
+  font-size: 18px;
+  margin: 22px 0 0;
+}
+.talk ol {
+  list-style: none;
+  margin: 34px 0 0;
+  padding: 0;
+}
+.talk li {
+  position: relative;
+  width: 74%;
+  min-height: 104px;
+  padding: 18px 70px 18px max(6vw, 50vw - 620px);
+  background: var(--tone);
+  display: grid;
+  align-content: center;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 52px) 100%, 0 100%);
+}
+.talk li:nth-child(even) {
+  margin-left: auto;
+  background: var(--ink);
+  color: white;
+  padding: 18px max(6vw, 50vw - 620px) 18px 100px;
+  clip-path: polygon(52px 0, 100% 0, 100% 100%, 0 100%);
+}
+.talk code {
+  font-size: clamp(17px, 2vw, 27px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+/* Phone: the outline is the ribbon, the sum inside it works. */
+.pocket {
+  position: relative;
+  z-index: 3;
+  justify-self: center;
+  width: 232px;
+  height: 400px;
+  background: white;
+  color: var(--ink);
+  padding: 34px 22px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 26px;
+}
+.pocket strong {
+  font: 800 27px Display;
+  margin-bottom: auto;
+}
+.pocket label {
+  font-weight: 600;
+}
+.pocket input {
+  width: 100%;
+  height: 48px;
+  accent-color: #006454;
+}
+.pocket output {
+  font: 800 76px/1 Display;
+  letter-spacing: -0.05em;
+  margin-top: auto;
+}
+.mast .aside {
+  grid-column: 2;
+  justify-self: center;
+  margin: 92px 0 0;
+  font-size: 16px;
+  text-align: center;
+  position: relative;
+}
+
+/* Extend: write on the blank ribbon. */
+.blank {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  font: 600 clamp(24px, 3.1vw, 44px)/1 var(--mono);
+  height: 92px;
+  letter-spacing: -0.05em;
+  justify-self: center;
+}
+.blank input {
+  field-sizing: content;
+  min-width: 2ch;
+  max-width: 13ch;
+  border: 0;
+  border-bottom: 4px dashed;
+  background: none;
+  padding: 6px 2px;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.plug > section::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 74px;
+  height: 34px;
+  width: calc(var(--gutter) * 0.9 * var(--step) / 4);
+  background: var(--tone);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%);
+}
+
+/* Without WebGL the subject still reads. */
+.silk:not(.on) ~ .blank {
+  background: var(--tone);
+  padding-inline: 24px;
+}
+.silk:not(.on) ~ .sum .radicand::before {
+  content: "√";
+}
+
+/* Migration: one more strand has crossed in every section. */
+.moved > section::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--gutter) * 0.75);
+  background:
+    repeating-linear-gradient(to right, transparent 0 6%, white 0 25%) 0 0 /
+      100%,
+    linear-gradient(to right, var(--tone) calc(var(--step) * 25%), #d5e0ea 0);
+  background:
+    linear-gradient(to right, white 3px, transparent 0) 0 0 / 25% 100%,
+    linear-gradient(to right, var(--tone) calc(var(--step) * 25%), #d5e0ea 0);
+}
+
+/* Roadmap: what is accepted is set tight, what is a draft hangs loose. */
+.proposals {
+  padding: 0 max(6%, 50% - 620px);
+}
+.proposals .index {
+  columns: 3 290px;
+  column-gap: 40px;
+  margin-top: 30px;
+}
+.proposals li {
+  break-inside: avoid;
+  border-top: 3px solid var(--ink);
+}
+.proposals li a {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: baseline;
+  padding: 9px 0;
+  text-decoration: none;
+  line-height: 1.3;
+}
+.proposals li a:hover {
+  background: var(--tone);
+}
+.proposals b {
+  font: 700 25px var(--mono);
+  letter-spacing: -0.05em;
+}
+.proposals .draft {
+  border-top-style: dashed;
+  padding: 9px 0 14px;
+}
+.draft b {
+  font-size: 18px;
+  margin-right: 6px;
+}
+.draft p {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+/* Built: the button is real, the server is not. */
+.ask {
+  position: relative;
+  z-index: 3;
+  justify-self: center;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+}
+#ask {
+  background: white;
+  color: var(--ink);
+  font: 600 clamp(22px, 2.6vw, 38px)/1 var(--mono);
+  padding: 34px 0;
+  width: min(430px, 80vw);
+  letter-spacing: -0.04em;
+}
+.ask output {
+  font: 800 clamp(64px, 8vw, 116px)/1 Display;
+  letter-spacing: -0.05em;
+  margin-top: 40px;
+  text-shadow: 0 0 24px #235484;
+}
+.ask p {
+  margin: 8px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  background: var(--blue);
+  padding: 2px 10px;
+}
+.capture {
+  width: 100%;
+  height: auto;
+  margin: 14px 0;
+}
+
+/* Handbook: one large field, wound with ribbon. */
+.find .lead {
+  width: 100%;
+}
+.find .lead h1 {
+  max-width: 900px;
+}
+#lookup {
+  display: block;
+  width: min(1000px, 88%);
+  margin-top: 58px;
+  position: relative;
+}
+#lookup span {
+  position: absolute;
+  top: -34px;
+  left: 0;
+  font-weight: 700;
+}
+#lookup input {
+  display: block;
+  width: 100%;
+  height: clamp(64px, 8vw, 100px);
+  border: 0;
+  background: white;
+  color: var(--ink);
+  padding: 0 32% 0 26px;
+  font: 700 clamp(19px, 2.7vw, 36px) Display;
+  letter-spacing: -0.03em;
+}
+#lookup input::placeholder {
+  color: #5a5f78;
+  opacity: 1;
+}
+#lookup input:focus-visible {
+  outline: 5px solid var(--ink);
+  outline-offset: 0;
+  box-shadow: none;
+}
+.found {
+  padding: 26px max(6%, 50% - 620px) 0;
+}
+#count {
+  margin: 0;
+  font-weight: 700;
+}
+#matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 2 340px;
+  column-gap: 50px;
+}
+#matches li {
+  break-inside: avoid;
+  padding: 12px 0;
+  border-top: 3px solid var(--tone);
+}
+#matches a {
+  font: 700 21px/1.25 Display;
+}
+#matches p {
+  margin: 3px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.handbook h3 {
+  font-size: 30px;
+  margin-top: 46px;
+}
+.handbook form {
+  grid-column: full;
+  display: grid;
+  grid-template-columns: subgrid;
+  background: var(--tone);
+  padding: 26px 0;
+  margin-top: 10px;
+}
+.handbook form > * {
+  grid-column: text;
+}
+.handbook form label {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.handbook form :is(input:not([type="checkbox"]), select) {
+  background: white;
+  border: 0;
+  height: 48px;
+  padding: 0 12px;
+  width: 150px;
+  font: 600 20px var(--mono);
+}
+.handbook [type="checkbox"] {
+  width: 26px;
+  height: 26px;
+  accent-color: var(--ink);
+}
+.handbook form button {
+  background: var(--ink);
+  color: white;
+  min-height: 48px;
+  justify-self: start;
+  padding: 0 26px;
+}
+.handbook output.ready {
+  font: 600 18px/1.4 Text;
+  letter-spacing: 0;
+}
+.handbook output:not(.ready) {
+  font: 800 clamp(40px, 5vw, 68px)/1.1 Display;
+  letter-spacing: -0.04em;
+  margin: 10px 0;
+}
+@media (max-width: 850px) {
+  /* Where ribbons fall from the menu, the picture comes before the words. */
+  .mast.first {
+    padding-bottom: 50px;
+    display: flex !important;
+    flex-direction: column;
+  }
+  .first .lead {
+    order: 1;
+  }
+  .mast.first::after {
+    content: none;
+  }
+  .first:not(:has(.blank, .ask)) .lead {
+    margin-top: 82vw;
+  }
+  .first .blank {
+    margin: 112px 0 130px !important;
+    align-self: center;
+  }
+  .first .ask {
+    margin: 90px auto 60px !important;
+  }
+}
+@media (max-width: 850px) {
+  .mast:has(.gift, .sum, .pocket, .blank, .ask, #lookup) {
+    display: block;
+    padding-bottom: 50px;
+  }
+  .mast:has(.gift, .sum, .pocket, .blank, .ask, #lookup)::after {
+    content: none;
+  }
+  .gift {
+    display: block;
+    width: 86%;
+    margin: 70px auto 20px;
+  }
+  .look,
+  .look:nth-of-type(even) {
+    display: block;
+    padding: 60px 7vw 0;
+  }
+  .look .about p {
+    margin: 10px 0;
+  }
+  .look .run {
+    margin: 18px -7vw 0;
+    padding: 14px 7vw;
+    font-size: 15px;
+  }
+  .under-page {
+    padding: 14px 16px;
+  }
+  .under-page pre {
+    font-size: 13px;
+  }
+  .sum {
+    margin: 40px 0 0;
+    font-size: 26vw;
+  }
+  .library {
+    padding-top: 40px;
+  }
+  .library li {
+    padding: 18px 0 14px;
+  }
+  .library :is(h2, .trial) {
+    font-size: clamp(17px, 5vw, 32px);
+  }
+  .library li {
+    gap: 2px 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .library li :is(p, pre) {
+    flex: 1 0 100%;
+  }
+  .library li code {
+    white-space: pre-wrap;
+    font-size: 14px;
+  }
+  .library li pre button {
+    flex: none;
+  }
+  .trial {
+    margin: 0;
+    flex: 1 0 auto;
+  }
+
+  .library li pre {
+    margin-top: 6px;
+    justify-content: space-between;
+  }
+  .talk li,
+  .talk li:nth-child(even) {
+    width: 88%;
+    min-height: 84px;
+  }
+  .talk li {
+    padding: 12px 40px 12px 7vw;
+  }
+  .talk li:nth-child(even) {
+    padding: 12px 7vw 12px 52px;
+  }
+  .pocket {
+    margin: 50px auto 0;
+    height: 340px;
+  }
+  .mast .aside {
+    margin-top: 88px;
+  }
+  .blank {
+    justify-content: center;
+    margin: 130px 0 110px;
+    font-size: 8vw;
+    height: 76px;
+  }
+  .plug > section::before {
+    height: 8px;
+    top: 36px;
+    width: calc(100% * var(--step) / 4);
+    clip-path: none;
+  }
+  .moved > section::before {
+    width: 4vw;
+  }
+  .ask {
+    margin: 90px auto 20px;
+  }
+  #lookup {
+    width: 100%;
+    margin-top: 72px;
+  }
+  #lookup span {
+    top: -46px;
+  }
+  #lookup input {
+    padding: 0 45% 0 14px;
+  }
+}
+
+/*! Red Hat Text and Red Hat Mono, in assets/text.woff2 and assets/mono.woff2:
+Copyright 2024 The Red Hat Project Authors
+(https://github.com/RedHatOfficial/RedHatFont)
+Both files are subsets. The licence below covers all three fonts.
+
+Red Hat Display, in assets/display.woff2:
+Copyright 2021 Red Hat, Inc.,
+with Reserved Font Name Red Hat.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+*/

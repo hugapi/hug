@@ -29,6 +29,12 @@ def save_rate():
     return 1
 
 
+def change_rate(rate: float):
+    with sqlite3.connect("rates.db") as db:
+        db.execute("UPDATE shipping SET rate = ?", (rate,))
+    return rate
+
+
 def calculate_shipping(weight: float):
     with sqlite3.connect("rates.db") as db:
         rate, = db.execute("SELECT rate FROM shipping").fetchone()
@@ -88,9 +94,10 @@ def verify_refusal(result, marker, expected, actual):
         raise RuntimeError(f"Expected a pre-import version refusal: {result.stderr}")
 
 
-def check(previous, following, *, protocol_upgrade=False):
+def check(previous, following, *, protocol_upgrade=False, release_rollback=False):
     from packaging.version import Version
 
+    rollback = protocol_upgrade or release_rollback
     old, new = release(previous), release(following)
     if protocol_upgrade and new != old:
         raise ValueError("A protocol-only upgrade requires the same release version.")
@@ -110,7 +117,7 @@ def check(previous, following, *, protocol_upgrade=False):
         env = clean_environment(directory, scripts)
         # A retained CLI has no adjacent interpreter. Do not let activation
         # mask a failure to respect the explicit cross-version selection.
-        if protocol_upgrade:
+        if rollback:
             env.pop("VIRTUAL_ENV")
         env["HUG_PYTHON"] = str(python)
         initial = inventory(directory)
@@ -178,7 +185,7 @@ def check(previous, following, *, protocol_upgrade=False):
                 f"{wheel.name} sha256={hashlib.sha256(wheel.read_bytes()).hexdigest()} protocol={protocol}"
             )
             # The historical release baseline predates the CLI flag.
-            if protocol_upgrade and (
+            if rollback and (
                 not protocol.isascii()
                 or not protocol.isdecimal()
                 or run(hug, "--protocol").stdout.strip()
@@ -194,18 +201,18 @@ def check(previous, following, *, protocol_upgrade=False):
         marker.unlink()
         target = "app.py:calculate_shipping"
 
-        def quote():
+        def quote(expected="45.0"):
             if (
-                run(hug, "run", target, "10").stdout.strip() != "45.0"
+                run(hug, "run", target, "10").stdout.strip() != expected
                 or not marker.exists()
             ):
                 raise RuntimeError("Installed CLI failed to read the original rate.")
             marker.unlink()
 
-        if protocol_upgrade:
+        if rollback:
             quote()
             current, protocol = install(following, new, "--force-reinstall")
-            if protocol <= prior_protocol:
+            if protocol_upgrade and protocol <= prior_protocol:
                 raise ValueError("The second wheel must have a newer protocol.")
         else:
             current, _ = install(following, new, "--upgrade")
@@ -222,7 +229,13 @@ def check(previous, following, *, protocol_upgrade=False):
                 "Expected source-only inspection without project import."
             )
         quote()
-        if protocol_upgrade:
+        if rollback:
+            database = project / "rates.db"
+            backup = database.read_bytes()
+            if run(hug, "run", "app.py:change_rate", "1.25").stdout.strip() != "1.25":
+                raise RuntimeError("Candidate did not write the disposable rate.")
+            marker.unlink()
+            quote("12.5")
             retained = Path(work) / ("new-" + hug.name)
             shutil.copy2(hug, retained)
             restored, _ = install(previous, old, "--force-reinstall")
@@ -231,10 +244,16 @@ def check(previous, following, *, protocol_upgrade=False):
             verify_refusal(
                 run(retained, "run", target, "10", code=1), marker, current, former
             )
+            quote("12.5")
+            database.write_bytes(backup)
+            quote()
+            if install(following, new, "--force-reinstall")[0] != current:
+                raise RuntimeError("Reactivation did not restore the candidate.")
             quote()
             print(
-                "Verified protocol rollback and pre-import refusal in both directions."
+                "Candidate write, older reader, database restore and reactivation passed."
             )
+            print("Verified rollback and pre-import refusal in both directions.")
         run(*pip, "uninstall", "-y", "hug")
         final = inventory(directory)
         if final != initial:
@@ -256,7 +275,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("previous", type=Path)
     parser.add_argument("following", type=Path)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--release-rollback",
+        action="store_true",
+        help="Require a newer release, then restore the earlier wheel and check its data.",
+    )
+    mode.add_argument(
         "--protocol-upgrade",
         action="store_true",
         help="Exercise a newer worker protocol at the same package version, then roll back.",
@@ -267,6 +292,7 @@ if __name__ == "__main__":
             args.previous.resolve(strict=True),
             args.following.resolve(strict=True),
             protocol_upgrade=args.protocol_upgrade,
+            release_rollback=args.release_rollback,
         )
     except (ValueError, FileNotFoundError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))

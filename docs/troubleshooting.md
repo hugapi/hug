@@ -142,8 +142,8 @@ python -I -c "import sys, importlib.metadata as m; print(sys.executable, m.versi
 
 If `HUG_PYTHON` points elsewhere, clear it or set it to the full path
 printed above. Install the matching wheel in the chosen environment.
-The Python package version may spell a prerelease like `3.0.0a2` while
-the executable uses `3.0.0-alpha.2`.
+The Python package version may spell a prerelease like `3.0.0a3` while
+the executable uses `3.0.0-alpha.3`.
 
 For a script with inline requirements, inspect the script metadata with
 `hug inspect file.py:calculate_shipping`. Check the selected Python version

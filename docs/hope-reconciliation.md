@@ -1,6 +1,6 @@
 # Hug 3 proposal reconciliation
 
-The current inventory pins `c090a50f366d779f683107d43a85e873ba927883`. It brings 51 accepted proposals and 18 drafts together, including explicit API and command groups. The HOPE repository’s `RELEASE_REVIEW.md` records proposed clarifications for public selection and text inputs. No draft gained approval. The historical review below explains the earlier sources.
+The current inventory pins `30f647bc0900151280c68d9b8e948288a4c37ade`. It brings 51 accepted proposals and 18 drafts together, including explicit API and command groups. The HOPE repository’s `RELEASE_REVIEW.md` records proposed clarifications for public selection and text inputs. No draft gained approval. The historical review below explains the earlier sources.
 
 The provider mapping follows the removal of legacy HTTP emulation in `907e9bde`. The three retired tests are replaced by startup refusals in both HTTP hosts and live credential challenges. The mixed directory checks exercise SDK listing, failures and recovery alongside adjacent stubs.
 
@@ -8,6 +8,23 @@ Use the [verification workflow](hope-verification.md) to inspect evidence
 by requirement. This review concerns the architecture of the local workspace.
 The inventory includes ongoing governance and earlier decisions. It does
 not certify complete implementation of any proposal.
+
+## Proposed release boundaries
+
+These are recommendations for the current development line. They leave
+proposal status, acceptance criteria and verification counts unchanged.
+
+| Disposition | Scope | Evidence still needed |
+| --- | --- | --- |
+| Proposed for shipping | Ordinary Python functions, explicit per-interface registration, static inspection and previews, local CLI, Linux terminal UI, HTTP, core semantic HTML, single-user stdio MCP, paired Linux Flutter clients | Recheck the exact distribution, installation, access controls, keyboard recovery and startup for each advertised platform. Record human usability separately. |
+| Optional for shipping | Authored Jinja templates with the templates extra | Check escaping and missing dependencies with the installed template engine. |
+| Experimental | Studio, tasks and GraphQL extensions, HOPE 324 navigation with the experimental LSP build, bespoke applications and non-reference renderer targets | Exercise the actual packaged client on its target. A feature build cannot satisfy the default wheel's navigation check. |
+| Deferred draft work | Multi-user stdio grants and revocation, independent recipient application distribution and rollback | Demonstrate actor identity and revocation per operation, and a verified recipient upgrade followed by safe restoration of application and data. HTTP revocation and switching the paired developer beta cover different operations. |
+| Unsupported in the proposed scope | Sharing a trusted local stdio process between mutually untrusted users, automatic retries after an uncertain outcome, exposing arbitrary library objects and assuming every desktop, phone or cloud environment works | Use separate trusted processes, reconcile effects before another call, and explicitly select public values in a reviewed wrapper. Qualify each host before advertising it. |
+
+Track [terminal acceptance](terminal-acceptance.md) and the
+[installed first run](first-minutes.md) separately from simulated adapter
+checks. A local offline installation on Linux cannot certify macOS or Windows.
 
 ## Which text governs
 

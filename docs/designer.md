@@ -72,7 +72,7 @@ dependencies in `wheelhouse`. The `studio` extra requests the separate
 `hug-studio` distribution. The base install does not pull in the editor.
 
 ```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse "hug[studio]==3.0.0a2"
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse "hug[studio]==3.0.0a3"
 hug design --web --no-open .
 ```
 
@@ -92,7 +92,7 @@ command. Check `HUG_PYTHON` and reinstall matching wheels together in
 the selected environment. Use the filenames from your own wheelhouse.
 
 ```sh
-python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --force-reinstall "hug[studio]==3.0.0a2"
+python -m pip install --no-index --only-binary=:all: --find-links=wheelhouse --force-reinstall "hug[studio]==3.0.0a3"
 ```
 
 A matching tag checks interface compatibility. It cannot authenticate a

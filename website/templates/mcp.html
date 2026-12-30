@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block look %}page pink{% endblock %}
+{% block content %}
+<div class="mast"><canvas class="silk" data-figure="mcp" aria-hidden="true"></canvas><div class="lead">
+<h1>Let an agent ask for a quote.</h1>
+<p>An MCP client can discover a tool, learn its inputs and ask for a result. Here you’ll play the client yourself. No model account or network listener is needed.</p>
+</div>
+</div>
+<section class="talk" aria-labelledby="said">
+<h2 id="said">The whole conversation</h2>
+<ol>
+<li><strong>Agent</strong> <code>tools/list</code></li>
+<li><strong>Hug</strong> <code>shipping, weight: a required number</code></li>
+<li><strong>Agent</strong> <code>tools/call shipping {"weight": 4}</code></li>
+<li><strong>Hug</strong> <code>{"result": 5.0}</code></li>
+</ol>
+<p>From a recorded run with Hug 3.0.0a3. <a href="/?view=mcp&amp;kg=8">Try the recorded exchange →</a></p>
+</section>
+<article class="words">
+<h2>Give the client one tool</h2>
+<p>Use the <a href="/start#install">fresh environment</a> with a wheelhouse that includes the MCP SDK. Install from the parent directory.</p>
+<pre><code>python -m pip install --no-index --find-links=wheelhouse "hug[mcp]==3.0.0a3"</code></pre>
+<p>Save as app.py in a new folder. Register explicitly so adding a public helper won’t expand the tool list. This example only calculates. It cannot buy postage.</p>
+<pre class="file" data-name="app.py"><code>import hug
+
+@hug.mcp("shipping")
+def shipping(weight: float):
+    """Return a domestic shipping estimate in dollars."""
+    if weight &lt; 0:
+        raise ValueError("Negative weight")
+    return weight * 1.25</code></pre>
+<pre><code>hug inspect app.py:shipping
+hug mcp app.py --explicit --tool shipping --preview</code></pre>
+<p>Look for shipping alone. Replace the tool name in the command with purchase and verify selection fails. Preview never needs to run the handler. Review imports and module hooks before connecting.</p>
+<h2>Make the round trip</h2>
+<p>Save as <code>client.py</code> beside app.py. Run <code>python client.py</code> in that directory. The SDK launches Hug as a child process and exchanges messages over pipes.</p>
+<pre class="file" data-name="client.py"><code>import asyncio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main():
+    server = StdioServerParameters(
+        command="hug",
+        args=["mcp", "app.py", "--explicit", "--tool", "shipping"],
+    )
+    async with stdio_client(server) as pipes:
+        async with ClientSession(*pipes) as client:
+            await client.initialize()
+            tool, = (await client.list_tools()).tools
+            print(tool.name, tool.inputSchema)
+            for weight in (4, -1, 8):
+                result = await client.call_tool(
+                    tool.name, {"weight": weight}
+                )
+                print(result.isError, result.content[0].text)
+
+asyncio.run(main())</code></pre>
+<h2>Read the boundary</h2>
+<p><code>tools/list</code> describes a required numeric weight. It cannot infer the negative-weight rule from the body. <code>tools/call</code> returns <code>{"result": 5.0}</code>, an error, then <code>{"result": 10.0}</code>. Check <code>isError</code> before reading the payload.</p>
+<p>Running the server by hand looks idle because it waits for a client. In an agent, use absolute paths to the environment’s Hug command and app.py. Set <code>HUG_PYTHON</code> to its interpreter. Keep stdout available for the protocol.</p>
+<p>A tool name grants no authority. Before adding writes, authenticate the caller, check permissions inside the application and design for interrupted calls. A timeout does not tell you whether a purchase went through.</p>
+<a href="/manual/docs/mcp">Client configuration and transport details →</a>
+<p><a href="/change?view=mcp&amp;kg=4">Review a change to the tool schema →</a></p>
+</article>
+{% endblock %}

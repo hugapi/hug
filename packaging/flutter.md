@@ -2,7 +2,7 @@
 
 The optional `hug-flutter` distribution contains the application runtime,
 Linux x86-64 executable and engine, and a browser client with local CanvasKit.
-Its sole Python dependency is `hug==3.0.0a2`. Both clients use the installed
+Its sole Python dependency is `hug==3.0.0a3`. Both clients use the installed
 Python environment and the same authored application. hug studio has its
 own distribution. The wheel needs no Qt, Dart or Flutter installation.
 
@@ -25,7 +25,7 @@ trial/bin/hug --protocol
 trial/bin/python -I -c 'import hug_flutter; print(hug_flutter.PROTOCOL_TAG)'
 ```
 
-Both tags should read `3.0.0-alpha.2+protocol.28`. Matching tags alone do
+Both tags should read `3.0.0-alpha.3+protocol.28`. Matching tags alone do
 not identify a particular revision. Run `hug ui calculate_shipping` and
 `hug web --no-open calculate_shipping` from a trusted copy of
 `examples/shipping` using the new environment's Flutter-enabled CLI.

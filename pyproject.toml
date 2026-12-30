@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hug"
-version = "3.0.0a2"
+version = "3.0.0a3"
 description = "Turn ordinary Python functions into commands, web forms and APIs."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,11 +20,11 @@ classifiers = [
 dynamic = ["optional-dependencies"]
 
 [tool.hug.extras]
-graphql = ["hug-graphql==0.1.0a1"]
-tasks = ["hug-tasks==0.1.0a1"]
-app = ["hug-flutter==0.1.0a1"]
+graphql = ["hug-graphql==0.1.0a2"]
+tasks = ["hug-tasks==0.1.0a2"]
+app = ["hug-flutter==0.1.0a2"]
 aws = ["boto3[crt]>=1.41,<2"]
-studio = ["hug-studio==0.1.0a1"]
+studio = ["hug-studio==0.1.0a2"]
 scripts = ["packaging>=24.2"]
 sites = ["Jinja2>=3.1.6", "Markdown>=3.6", "Pygments>=2.17", "beautifulsoup4>=4.12", "Pillow>=11", "PyYAML>=6"]
 templates = ["Jinja2>=3.1.6"]

@@ -212,6 +212,7 @@ def owner_kit(output, core, studio, report):
             "3.0.0-alpha.2+protocol.26",
             "3.0.0-alpha.2+protocol.27",
             "3.0.0-alpha.2+protocol.28",
+            "3.0.0-alpha.3+protocol.28",
         }
         or report["native"] != "ready"
         or report["web"] != "ready"
@@ -225,7 +226,9 @@ def owner_kit(output, core, studio, report):
         _, instructions, _ = guide.split(b"<!-- owner-guide -->")
     else:
         instructions = (ROOT / "packaging/owner-guide.md").read_bytes()
+        version = protocol.split("+", 1)[0].replace("-alpha.", "a")
         instructions = instructions.replace(b"{{protocol}}", protocol.encode())
+        instructions = instructions.replace(b"{{version}}", version.encode())
     if protocol.endswith(".28"):
         instructions += (
             b"\n## Compare four shipping examples\n\n"

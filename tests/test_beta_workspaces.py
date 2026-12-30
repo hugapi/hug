@@ -26,12 +26,12 @@ class Workspaces(unittest.TestCase):
         artifacts = self.root / revision
         report = receipt(artifacts, revision)
         wheels = artifacts / "apps"
-        flutter = "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl"
+        flutter = "hug_flutter-0.1.0a2-py3-none-linux_x86_64.whl"
         (wheels / flutter).write_bytes(b"flutter")
         for name in WHEELS[2:]:
             del report["previews"]["wheels"][name]
         report["previews"]["wheels"][flutter] = hashlib.sha256(b"flutter").hexdigest()
-        archive = (artifacts if initial else wheels) / "hug-3.0.0a2.tar.gz"
+        archive = (artifacts if initial else wheels) / "hug-3.0.0a3.tar.gz"
         if samples:
             with tarfile.open(archive, "w:gz") as tar:
                 for path in [
@@ -44,7 +44,7 @@ class Workspaces(unittest.TestCase):
                     "workshop_team/.env",
                     "../escape",
                 ]:
-                    entry = tarfile.TarInfo("hug-3.0.0a2/examples/" + path)
+                    entry = tarfile.TarInfo("hug-3.0.0a3/examples/" + path)
                     data = f'raise AssertionError("{revision}/{path}")'.encode()
                     entry.size = len(data)
                     tar.addfile(entry, io.BytesIO(data))
