@@ -24,6 +24,19 @@ class Postcards(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
+    def test_color_correction_names_the_position_without_echoing_the_value(self):
+        import hug
+
+        proof = runpy.run_path(str(SHOP / "cards.py"))["proof"]
+        for color in ("private", "rgb(999,0,0)", "rgb(9999999999999999999999,0,0)"):
+            with self.subTest(color=color), self.assertRaises(hug.InputError) as caught:
+                proof(["red", color])
+            self.assertEqual(caught.exception.field, "colors")
+            self.assertIn("Check color 2.", caught.exception.message)
+            self.assertNotIn(color, caught.exception.message)
+        self.assertEqual(proof(["red", "blue"])["swatches"][0]["level"], 29)
+
     def test_reject_invalid_strip_before_import(self):
         script = self.folder / "cards.py"
         marker = self.folder / "imported"

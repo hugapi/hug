@@ -675,8 +675,8 @@ Look for `code` equal to `incomplete_library_result`, `executed: true`
 and `retryable: false`. The `error` message contains no partial result
 or exception details. **Do not retry.** Check for effects from the call.
 
-For Pint quantities, a bounded number with one simple unit such as `2 meter`
-can cross this boundary as text. Hug uses the stored unit name even if your
+For Pint quantities, a bounded plain `int` or finite `float` with one simple
+unit can cross this boundary as text, for example `2 meter`. Hug uses the stored unit name even if your
 local formatter displays `2 m`. Use a wrapper for arrays, dimensionless
 values, compound units or custom formatting.
 

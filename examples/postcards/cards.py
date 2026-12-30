@@ -38,12 +38,15 @@ def proof(colors: list[str]):
     pixels = []
     for index, color in enumerate(colors, 1):
         try:
-            pixels.append(ImageColor.getcolor(color, "RGB"))
-        except ValueError:
+            pixel = ImageColor.getcolor(color, "RGB")
+            if any(channel < 0 or channel > 255 for channel in pixel):
+                raise ValueError
+        except (ValueError, OverflowError):
             raise hug.InputError(
                 "colors",
                 f"Check color {index}. Try a name like blue or a hex code like #0000ff.",
             ) from None
+        pixels.append(pixel)
     strip.putdata(pixels)
     flipped = strip.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     gray = flipped.convert("L")

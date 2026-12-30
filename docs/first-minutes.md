@@ -1,8 +1,8 @@
 # Your first fifteen minutes with Hug
 
-Start beside a trusted [offline wheelhouse](installation.md). The first
-three commands after you write the function need only the core wheel.
-On Linux with CPython 3.12, use a new folder and run
+Start in a folder containing a trusted [wheelhouse](installation.md)
+named `wheelhouse`. The first three commands after you write the function
+need only the core wheel. On Linux with CPython 3.12, run
 
 ```sh
 python3.12 -m venv .venv
