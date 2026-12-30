@@ -58,8 +58,27 @@ class Service:
         self.headers = dict(headers or {})
         self.raise_on = (raise_on,) if type(raise_on) is int else tuple(raise_on)
 
-    def request(self, method, url, url_params=None, headers=None, **params):
-        return self._request(method, url, url_params, headers, params, self.version)
+    def request(
+        self,
+        method,
+        url,
+        url_params=None,
+        headers=None,
+        *,
+        timeout=None,
+        fields=None,
+        **params,
+    ):
+        """Local calls accept the same timeout options but run synchronously."""
+        client = self
+        if timeout is not None:
+            client = copy(self)
+            client.timeout = _timeout(timeout)
+        if fields is not None:
+            if params.keys() & fields.keys():
+                raise ValueError("Supply each field once.")
+            params.update(fields)
+        return client._request(method, url, url_params, headers, params, self.version)
 
     def _request(self, method, url, url_params, headers, params, version, whole=None):
         method = method.upper()
@@ -337,15 +356,6 @@ class HTTP(Service):
         self.json_transport = json_transport
         self.description = description
         install(self, interface, self.version, http=True)
-
-    def request(
-        self, method, url, url_params=None, headers=None, *, timeout=None, **params
-    ):
-        client = self
-        if timeout is not None:
-            client = copy(self)
-            client.timeout = _timeout(timeout)
-        return Service.request(client, method, url, url_params, headers, **params)
 
     def _describe(self):
         if isinstance(self.description, dict):

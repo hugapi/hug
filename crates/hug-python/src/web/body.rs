@@ -23,6 +23,7 @@ pub(crate) struct File {
 pub(crate) enum Payload {
     Standalone(Upload),
     Raw(Bytes),
+    Document(serde_json::Value),
     Mapping(BTreeMap<String, Bytes>, Inputs),
     Files(BTreeMap<String, Vec<File>>),
 }
@@ -34,6 +35,7 @@ impl Payload {
         let py = kwargs.py();
         match self {
             Self::Standalone(file) => kwargs.set_item(file.name, PyBytes::new(py, &file.bytes)),
+            Self::Document(value) => kwargs.set_item("body", crate::desktop::output(py, value)?),
             Self::Raw(bytes) => kwargs.set_item("body", PyBytes::new(py, &bytes)),
             Self::Mapping(files, text) => {
                 let body = App::kwargs(py, text)?;
@@ -72,7 +74,7 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
         && (locations.bodyless
             || !matches!(
                 locations.body_fields.get("body").map(String::as_str),
-                Some("raw" | "mapping" | "legacy")
+                Some("raw" | "mapping" | "legacy" | "document")
             ))
     {
         return Ok((Inputs::new(), Source::Json, None));
@@ -88,12 +90,12 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             .map_err(IntoResponse::into_response)?;
         return Ok(parsed);
     }
-    if !locations.body_fields.is_empty() && mode != Some("legacy") {
+    if !locations.body_fields.is_empty() && !matches!(mode, Some("legacy" | "document")) {
         return Err(UNSUPPORTED.into_response());
     }
     if media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
         && locations.max_body_size.is_some()
-        && locations.body_fields.is_empty()
+        && (locations.body_fields.is_empty() || mode == Some("document"))
         && (locations.form_model.is_some() || (locations.body.is_none() && app.operands.is_empty()))
     {
         let text = std::str::from_utf8(&body).map_err(|_| BAD.into_response())?;
@@ -109,6 +111,12 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             return Err(BAD.into_response());
         }
         let mut values = fields::decode(text).map_err(IntoResponse::into_response)?;
+        if mode == Some("document") {
+            if values.values().any(|v| !v.is_string()) {
+                return Err(BAD.into_response());
+            }
+            return Ok(whole(Payload::Mapping(BTreeMap::new(), values)));
+        }
         if !locations.allows_form(&values) {
             return Err(UNSUPPORTED.into_response());
         }
@@ -153,6 +161,10 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
     if locations.form_only || !json {
         return Err(UNSUPPORTED.into_response());
     }
+    if mode == Some("document") {
+        let document = hug_core::unique_json(&body).map_err(|_| BAD.into_response())?;
+        return Ok(whole(Payload::Document(document)));
+    }
     locations.parse_body(&body)
         .map(|input| (input, Source::Json, None))
         .map_err(|_| {
@@ -185,7 +197,7 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
     let mut parts = multer::Multipart::new(Body::from(body).into_data_stream(), boundary);
     let mapping = matches!(
         locations.body_fields.get("body").map(String::as_str),
-        Some("mapping" | "legacy")
+        Some("mapping" | "legacy" | "document")
     );
     let mut values = Inputs::new();
     let mut files: BTreeMap<String, Vec<File>> = BTreeMap::new();

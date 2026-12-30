@@ -5,6 +5,9 @@
 Save this as `demo.py` and run `hug serve demo.py --port 8000` or
 `hug -f demo.py -p 8000`. Both listen on loopback. Omit the port for an
 available port. Open the printed URL for the interactive documentation.
+If a file has no HTTP registrations, Hug can infer POST routes from its
+public functions. Review them with `--preview` or require registrations
+with `--explicit`.
 
 ```python
 import hug
@@ -20,7 +23,12 @@ def echo(name, count: int = 1):
 
 Try `/hello/hug?name=Ada` or POST `{"name":"Ada"}` to `/echo`.
 Required public HTTP arguments without annotations default to text.
-Use annotations for numbers and structured inputs. Documentation examples
+Use annotations for numbers and structured inputs. On POST, a bare
+`body` receives the whole JSON value, form fields or multipart mapping.
+`request` supplies request metadata and `response` allows a plain GET or
+POST handler to set an error status. Hug reserves untyped `hug_*` and
+`api_version` arguments for directives. Use a provider for identity.
+Ordinary names such as `user` and `session` are public inputs. Documentation examples
 do not alter binding. Use `request_examples=` for nested JSON documents.
 Supply each argument once. Conflicting path, query and body values,
 repeated scalars and undeclared fields are rejected.
@@ -38,7 +46,10 @@ For direct calls, `hug.use.HTTP(url, timeout=5).get("items", timeout=(1, 3))`
 sets connect and read timeouts for one request. Each limit is in seconds,
 above zero and at most 300. Use `json_transport=False` only for direct
 requests that intentionally send parameters in the URL. URLs can appear in
-logs. Contract-bound operations with bodies require JSON.
+logs. Contract-bound operations with bodies require JSON. Local calls accept
+the timeout options for interchangeability and run synchronously without a
+network deadline. Pass `fields={"timeout": 1}` to send an application field
+named `timeout`.
 
 ## Add a managed Python call
 

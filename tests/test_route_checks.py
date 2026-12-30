@@ -50,6 +50,19 @@ class RouteChecks(unittest.TestCase):
         self.assertEqual(result.stderr, b"")
         return json.loads(result.stdout)["diagnostics"]
 
+    def test_reserved_arguments(self):
+        for path, name in [
+            ("/id", "hug_user"),
+            ("/id", "hug_session"),
+            ("/{request}", "request"),
+            ("/{response}", "response"),
+        ]:
+            source = f'@hug.get("{path}")\ndef show({name}): pass'
+            self.assertEqual(self.check(source, 1)[0]["code"], "HUG-ROUTE-004")
+            self.assertEqual(
+                self.check(source.replace(f"({name})", f"({name}: str)")), []
+            )
+
     def test_page_reserves_both_methods_for_imported_and_decorated_functions(self):
         get, private, post, invalid = self.check(BOARD, 1)
         human = self.cli("check", "--stdin", "board.py", data=BOARD.encode(), status=1)

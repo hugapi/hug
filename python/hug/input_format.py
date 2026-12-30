@@ -97,7 +97,7 @@ def _plan(signature, entry, bridge):
                 fields[name] = "legacy"
                 params.append(param.replace(annotation=_legacy_body))
                 continue
-            mode = "mapping"
+            mode = "document"
         else:
             params.append(param)
             continue
@@ -120,7 +120,7 @@ def _plan(signature, entry, bridge):
         params.append(param.replace(annotation=str | None if optional else str))
     if not fields:
         return signature, fields
-    whole = fields.get("body") in ("raw", "mapping", "legacy")
+    whole = fields.get("body") in ("raw", "mapping", "legacy", "document")
     for param in params:
         name = param.name
         if name.startswith("_") or "{" + name + "}" in entry.name:
@@ -214,7 +214,7 @@ def describe_body(op, entry, handler):
         op["responses"].pop("415", None)
         return
     content = request["content"]
-    if mode in ("mapping", "legacy"):
+    if mode in ("mapping", "legacy", "document"):
         schema = {
             "type": "object",
             "additionalProperties": True,
@@ -244,10 +244,18 @@ def describe_body(op, entry, handler):
                     node["minItems"] = 1
                 if node["maxItems"] < node.get("minItems", 0):
                     raise ValueError("Too many required multipart fields.")
-    if mode == "legacy":
+    if mode in ("legacy", "document"):
         content["application/json"] = {"schema": {}}
     else:
         content.clear()
+    if mode == "document":
+        content["application/x-www-form-urlencoded"] = {
+            "schema": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "maxProperties": 64,
+            }
+        }
     content["multipart/form-data"] = {"schema": schema}
     op["responses"]["415"] = {"description": "Unsupported request content type."}
     op["responses"]["400"]["description"] = "Invalid request body or arguments."

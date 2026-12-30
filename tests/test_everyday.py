@@ -48,6 +48,75 @@ class Everyday(unittest.TestCase):
         )
         self.assertEqual(calls, ["Ada", "Grace"])
 
+    def test_reserved_inputs(self):
+        app = hug.Group()
+
+        @app.get("/identity")
+        def identity(hug_user):
+            return hug_user
+
+        for client in (hug.TestClient, hug.test.Client):
+            with self.assertRaisesRegex(ValueError, "hug_user"), client(app):
+                self.fail("Reserved parameter exposed")
+
+    def test_local_timeout_and_public_field(self):
+        app = hug.Group()
+
+        @app.get("/status")
+        def status(timeout: int, request):
+            return [request.path, timeout]
+
+        client = use.Local(app)
+        self.assertEqual(
+            client.get("status", timeout=2, fields={"timeout": 3}).data, ["/status", 3]
+        )
+        with self.assertRaises(ValueError):
+            client.get("status", timeout=0, fields={"timeout": 3})
+
+    def test_document_and_status(self):
+        app = hug.Group()
+        calls = []
+
+        @app.post("/test", output=hug.output_format.json)
+        def post(body, response):
+            calls.append(body)
+            if body == {}:
+                response.status = 400
+            return body.get("nested", body)
+
+        with hug.TestClient(app) as c:
+            value = {"nested": [1, None, {"ok": True}], "id": 2**63 + 1}
+            self.assertEqual(c.post("/test", json=value).json(), value["nested"])
+            self.assertEqual(c.post("/test", data={"x": "abc"}).json(), {"x": "abc"})
+            self.assertEqual(c.post("/test", json={}).status_code, 400)
+            for media, data in [
+                ("application/json", b'{"x":1,"x":2}'),
+                ("application/x-www-form-urlencoded", b"x=a&x=b"),
+            ]:
+                self.assertEqual(
+                    c.post(
+                        "/test", content=data, headers={"content-type": media}
+                    ).status_code,
+                    400,
+                )
+            self.assertEqual(c.post("/test?response=ok", json=value).status_code, 400)
+            self.assertEqual(c.post("/test?body=ok", json=value).status_code, 400)
+        self.assertEqual(calls, [value, {"x": "abc"}, {}])
+
+    def test_explicit_examples_win(self):
+        app = hug.Group()
+
+        @app.post(
+            "/one",
+            examples="name=short",
+            request_examples={"full": {"name": "explicit"}},
+        )
+        def one(name):
+            return name
+
+        content = app.openapi()["paths"]["/one"]["post"]["requestBody"]["content"]
+        self.assertEqual(list(content["application/json"]["examples"]), ["full"])
+
     def test_raw_bytes_and_redirects(self):
         app = hug.Group()
         called = []
@@ -110,6 +179,16 @@ class Everyday(unittest.TestCase):
                 root, "demo.py", api=True, api_options=["--port", port]
             ) as host:
                 self.assertEqual(host, "127.0.0.1:" + port)
+                busy = subprocess.run(
+                    [HUG, "-f", "demo.py", "-p", port],
+                    cwd=root,
+                    check=False,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertNotEqual(busy.returncode, 0)
+                self.assertIn(host.encode(), busy.stderr)
+                self.assertNotIn(b"Traceback", busy.stderr)
                 client = use.HTTP("http://" + host, timeout=5)
                 self.assertEqual(
                     client.post("echo", name="Ada", timeout=(1, 3)).data, "Ada"

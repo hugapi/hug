@@ -356,7 +356,7 @@ impl<'a> Checks<'a> {
                 "Use up to 100 literal version numbers, False or a bounded integer range.",
             );
         };
-        let implicit_string = Some(http);
+
         let default_path;
         let paths: Vec<(&str, TextRange)> = match (path, target) {
             (None, Some(function)) if matches!(kind, "get" | "post") => {
@@ -413,6 +413,33 @@ impl<'a> Checks<'a> {
             .find_keyword("args")
             .filter(|_| http)
             .map(|kw| &kw.value);
+        if let Some(function) = target.filter(|_| {
+            http && converters.is_none() && call.arguments.find_keyword("provide").is_none()
+        }) {
+            let params = &function.parameters;
+            for arg in params
+                .posonlyargs
+                .iter()
+                .chain(&params.args)
+                .chain(&params.kwonlyargs)
+            {
+                let name = arg.parameter.name.as_str();
+                if arg.parameter.annotation().is_none()
+                    && (name.starts_with("hug_") || name == "api_version")
+                    && !(version.is_some() && matches!(name, "api_version" | "hug_api_version"))
+                    && !matches!(name, "hug_timer" | "hug_api_version")
+                {
+                    self.report(
+                        "HUG-ROUTE-004",
+                        "error",
+                        range,
+                        None,
+                        format!("{name} is reserved for a directive."),
+                        "Use an explicit directive or provider, or annotate a public input.",
+                    );
+                }
+            }
+        }
         for (label, span) in paths {
             let patterned = !matches!(kind, "ui" | "assets");
             let names = route::parameters(label).ok().filter(|names| {
@@ -442,7 +469,7 @@ impl<'a> Checks<'a> {
             };
             let dynamic = !names.is_empty();
             if dynamic {
-                self.route_inputs(target, &names, span, converters, implicit_string);
+                self.route_inputs(target, &names, span, converters, http);
             }
             for prefix in &prefixes {
                 if prefix.len() + label.len() > self.remaining_bytes {
@@ -471,7 +498,7 @@ impl<'a> Checks<'a> {
         names: &[&str],
         span: TextRange,
         converters: Option<&Expr>,
-        implicit_string: Option<bool>,
+        http: bool,
     ) {
         let Some(function) = target else {
             self.report(
@@ -543,7 +570,15 @@ impl<'a> Checks<'a> {
                         }
                         _ => return None,
                     }
-                    hint.map_or(implicit_string, |value| self.path_scalar(value))
+                    hint.map_or_else(
+                        || {
+                            Some(
+                                http && !name.starts_with("hug_")
+                                    && !matches!(*name, "api_version" | "request" | "response"),
+                            )
+                        },
+                        |value| self.path_scalar(value),
+                    )
                 })
             };
             if supported != Some(true) {

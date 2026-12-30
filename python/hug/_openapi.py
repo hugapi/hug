@@ -124,7 +124,7 @@ def _inputs(entry, plan, result):
             samples[f"case{i}"] = {"value": value}
         if samples:
             media["examples"] = samples
-    if body and whole is None and query_examples:
+    if body and whole is None and query_examples and not entry.request_examples:
         media = op["requestBody"]["content"][_JSON]
         sample = {}
         for name, schema in media["schema"].get("properties", {}).items():

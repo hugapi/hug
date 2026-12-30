@@ -707,7 +707,7 @@ fn dev(
             ));
         }
     }
-    Ok(py.detach(move || {
+    py.detach(move || {
         web::listen(
             routes,
             false,
@@ -717,7 +717,22 @@ fn dev(
             marker,
             Default::default(),
         )
-    })?)
+    })
+    .map_err(|err| {
+        use std::io::ErrorKind;
+        if port != 0
+            && matches!(
+                err.kind(),
+                ErrorKind::AddrInUse | ErrorKind::PermissionDenied
+            )
+        {
+            PlanError::new_err(format!(
+                "Cannot listen on 127.0.0.1:{port}. Choose another port or omit --port."
+            ))
+        } else {
+            err.into()
+        }
+    })
 }
 
 #[pyfunction]

@@ -1060,7 +1060,7 @@ def _application(
                     ),
                     marker,
                     vars(target).get("__hug_pwa__"),
-                    listen_port,
+                    **({"port": listen_port} if listen_port else {}),
                 )
             return 0
         binding, plan = plans[0]
@@ -1436,12 +1436,13 @@ def _handler(
         raise ValueError(
             "HTTP raise_on_invalid=True requires hug.test without providers. For serving, omit it and handle validation responses."
         )
-    if binding and binding.http and getattr(await_result, "legacy_http", False):
+    if binding and binding.kind in _HTTP:
         from .directives import Timer, _Status, api_version, request
 
         params = tuple(signature.parameters.values())
         if (
-            binding.kind == "get"
+            getattr(await_result, "legacy_http", False)
+            and binding.kind == "get"
             and "{" not in binding.name
             and len(params) == 1
             and params[0].kind == inspect.Parameter.VAR_KEYWORD
@@ -1454,7 +1455,16 @@ def _handler(
             response
             and response.annotation is response.empty
             and response.default is response.empty
+            and response.name not in binding.inputs
+            and "{response}" not in binding.name
+            and response.name not in binding.provide
         ):
+            from .output_format import json as json_output
+
+            if binding.output is json_output:
+                from dataclasses import replace
+
+                binding = replace(binding, output=None)
             if (
                 response.kind
                 not in (response.POSITIONAL_OR_KEYWORD, response.KEYWORD_ONLY)
@@ -1477,25 +1487,24 @@ def _handler(
                 ]
             )
 
+        def implicit(p):
+            if (
+                p.annotation is not p.empty
+                or p.name in binding.provide
+                or p.name in binding.inputs
+                or "{" + p.name + "}" in binding.name.split("/")
+            ):
+                return p
+            if p.name == "hug_timer":
+                return p.replace(annotation=Timer)
+            if p.name == "hug_api_version":
+                return p.replace(annotation=api_version)
+            if p.name == "request" and p.default is p.empty:
+                return p.replace(annotation=request)
+            return p
+
         signature = signature.replace(
-            parameters=[
-                p.replace(annotation=api_version)
-                if p.name == "hug_api_version"
-                and p.annotation is p.empty
-                and p.name not in binding.inputs
-                and "{" + p.name + "}" not in binding.name.split("/")
-                else p.replace(annotation=Timer)
-                if p.name == "hug_timer"
-                and p.annotation is p.empty
-                and p.name not in binding.provide
-                else p.replace(annotation=request)
-                if p.name == "request"
-                and p.annotation is p.empty
-                and p.default is p.empty
-                and p.name not in binding.provide
-                else p
-                for p in signature.parameters.values()
-            ]
+            parameters=[implicit(p) for p in signature.parameters.values()]
         )
     injections = [
         p
@@ -1773,6 +1782,13 @@ def _adapter(
 
     execute = execute or function
     if binding and binding.kind in _HTTP:
+        for p in signature.parameters.values():
+            if p.annotation is p.empty and (
+                p.name.startswith("hug_") or p.name == "api_version"
+            ):
+                raise ValueError(
+                    f"{p.name}: use an explicit directive or provider, or annotate a public input."
+                )
         signature = signature.replace(
             parameters=[
                 p.replace(annotation=str)
@@ -1780,8 +1796,7 @@ def _adapter(
                 and p.default is p.empty
                 and not p.name.startswith("_")
                 and p.name not in binding.provide
-                and p.name
-                not in ("request", "response", "hug_timer", "hug_api_version")
+                and p.name not in ("request", "response")
                 else p
                 for p in signature.parameters.values()
             ]

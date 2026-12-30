@@ -78,6 +78,7 @@ Try this in file.py:
   hug ui double
   hug web double
   hug serve double
+  hug serve app.py --port 8000  (or hug -f app.py -p 8000)
   hug mcp double
 
 Explore Python without a project using hug ui stdlib, hug tui stdlib or hug web stdlib.
@@ -309,17 +310,22 @@ fn serve_file(
     args: impl Iterator<Item = String>,
 ) -> Result<u8, String> {
     let mut args = args;
-    let port = match args.next().as_deref() {
+    let port = match args.next() {
         None => None,
-        Some("-p" | "--port") => {
-            let port = args
-                .next()
+        Some(flag) => {
+            let value = match flag.as_str() {
+                "-p" | "--port" => args.next(),
+                other => other.strip_prefix("--port=").map(str::to_owned),
+            };
+            let port = value
                 .and_then(|s| s.parse::<u16>().ok())
-                .filter(|p| *p != 0 && args.next().is_none())
+                .filter(|p| *p != 0)
                 .ok_or("Choose one port from 1 to 65535.")?;
+            if args.next().is_some() {
+                return Err("Use hug serve FILE.py [--explicit] [--port PORT].".into());
+            }
             Some(port.to_string())
         }
-        _ => return Err("Use hug serve FILE.py [--port PORT].".into()),
     };
     let path = Path::new(file)
         .canonicalize()
@@ -493,9 +499,9 @@ fn dispatch() -> Result<u8, String> {
             }
             if !preview
                 && action == "serve"
-                && words
-                    .peek()
-                    .is_none_or(|w| matches!(w.as_str(), "-p" | "--port"))
+                && words.peek().is_none_or(|w| {
+                    matches!(w.as_str(), "-p" | "--port") || w.starts_with("--port=")
+                })
             {
                 return serve_file(&file, explicit, words);
             }

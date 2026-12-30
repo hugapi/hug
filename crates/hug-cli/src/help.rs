@@ -201,7 +201,8 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         "serve" => {
             "Usage: hug serve TARGET [--example NAME_OR_ID]
        hug serve DIRECTORY [--watch] [--exclude GLOB] [--depth N | --no-recursive] [--explicit] [--preview]
-       hug serve FILE.py [--preview] [--explicit]
+       hug serve FILE.py [--preview] [--explicit] [--port PORT]
+       hug -f FILE.py [-p PORT]
        hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
 FILE.py serves registered HTTP routes or infers POST /NAME for public functions.
 Review with --preview. Pin registrations with --explicit to avoid exposing new helpers.
