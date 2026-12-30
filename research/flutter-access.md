@@ -73,9 +73,14 @@ def review(*, _actor: str):
     editor = hug.form(revise, button="Save status")
     return hug.column(
         hug.heading("Review issues"),
-        hug.table(my_issues, columns=["issue_id", "revision", "title", "status"],
-                  refresh_on=editor.success, edit=editor.from_row(
-                      identity="issue_id", revision="revision", fields={"status": "status"})),
+        hug.table(
+            my_issues,
+            columns=["issue_id", "revision", "title", "status"],
+            refresh_on=editor.success,
+            edit=editor.from_row(
+                identity="issue_id", revision="revision", fields={"status": "status"}
+            ),
+        ),
         editor,
     )
 ```

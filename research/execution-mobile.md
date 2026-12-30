@@ -22,7 +22,8 @@ hug serve quote_shipping --socket "$SOCKET"
 For call counts, the test copy added one line immediately before the return.
 
 ```python
-    with open("calls", "a") as log: print(weight, international, file=log)
+with open("calls", "a") as log:
+    print(weight, international, file=log)
 ```
 
 Start the bridge from an empty directory.
