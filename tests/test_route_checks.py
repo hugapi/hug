@@ -117,7 +117,7 @@ def numbered(): pass
 def read(i):return i"""),
             [],
         )
-        for option in ("versions=1", "versions=False", "examples='i=abc'"):
+        for option in ("", "versions=1", "versions=False", "examples='i=abc'"):
             self.assertEqual(
                 self.check(f"@hug.get('/u/{{i}}', {option})\ndef read(i):return i"),
                 [],
@@ -127,7 +127,7 @@ def read(i):return i"""),
         )
         self.assertEqual(
             [(d["code"], d["severity"]) for d in dynamic],
-            [("HUG-ROUTE-002", "unresolved"), ("HUG-ROUTE-004", "unresolved")],
+            [("HUG-ROUTE-002", "unresolved")],
         )
         for bad, code in (
             ("bad//path", "HUG-ROUTE-003"),
@@ -158,7 +158,6 @@ def changes(n: Annotated[int, "number"]): pass
         )
         for signature in (
             "",
-            "item",
             "other: int",
             "item: int = 1",
             "item: str | None",

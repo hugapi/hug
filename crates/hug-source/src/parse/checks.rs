@@ -356,24 +356,10 @@ impl<'a> Checks<'a> {
                 "Use up to 100 literal version numbers, False or a bounded integer range.",
             );
         };
-        // Match the HTTP worker's str fallback for required legacy inputs.
-        // Compute this before the expansion budget can discard route claims.
-        let examples = call
-            .arguments
-            .find_keyword("examples")
-            .filter(|_| matches!(kind, "get" | "route"));
-        let implicit_string = match (version.map(|kw| &kw.value), examples.map(|kw| &kw.value)) {
-            (_, Some(Expr::StringLiteral(s))) if !s.value.to_str().is_empty() => Some(true),
-            (
-                None | Some(Expr::NoneLiteral(_)),
-                None | Some(Expr::NoneLiteral(_) | Expr::StringLiteral(_)),
-            ) => Some(false),
-            (None | Some(Expr::NoneLiteral(_)), _) => None,
-            _ => (!prefixes.is_empty()).then_some(true),
-        };
+        let implicit_string = Some(http);
         let default_path;
         let paths: Vec<(&str, TextRange)> = match (path, target) {
-            (None, Some(function)) if kind == "get" => {
+            (None, Some(function)) if matches!(kind, "get" | "post") => {
                 default_path = format!("/{}", function.name);
                 vec![(&default_path, range)]
             }

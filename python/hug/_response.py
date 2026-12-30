@@ -578,6 +578,10 @@ def compile_response(annotation, include, ensure, binding, bridge=None, telemetr
                     _pretty_bytes(body),
                 )
             return envelope
+        if dynamic and inspect.isfunction(value) and binding and binding.http:
+            raise ProjectionError(
+                "Call the function explicitly and return its result, or use hug.redirect(location)."
+            )
         download = type(value) is FileResponse
         if download:
             if command:
@@ -587,7 +591,19 @@ def compile_response(annotation, include, ensure, binding, bridge=None, telemetr
             response = _download(value, default)
         elif type(value) is Response:
             response = value
-        elif default != 200 or declared_media is not None:
+        elif (
+            (
+                type(value) is bytes
+                and binding
+                and binding.http
+                and (
+                    binary
+                    or (dynamic and include is None and binding.response_model is None)
+                )
+            )
+            or default != 200
+            or declared_media is not None
+        ):
             response = Response(value, status=default)
         else:
             if binary:

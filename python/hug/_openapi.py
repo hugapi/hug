@@ -1,6 +1,7 @@
 """Describe explicitly registered HTTP operations without invoking callbacks."""
 
 import json
+import math
 import re
 from copy import deepcopy
 from http import HTTPStatus
@@ -123,6 +124,32 @@ def _inputs(entry, plan, result):
             samples[f"case{i}"] = {"value": value}
         if samples:
             media["examples"] = samples
+    if body and whole is None and query_examples:
+        media = op["requestBody"]["content"][_JSON]
+        sample = {}
+        for name, schema in media["schema"].get("properties", {}).items():
+            if name not in query_examples or schema.get("writeOnly"):
+                continue
+            raw = query_examples[name][0]
+            kind = schema.get("type")
+            if kind == "string":
+                sample[name] = raw
+            elif kind in ("number", "integer", "boolean"):
+                try:
+                    value = json.loads(raw)
+                except (ValueError, RecursionError):
+                    continue
+                allowed = {
+                    "number": (float, int),
+                    "integer": (int,),
+                    "boolean": (bool,),
+                }
+                if type(value) in allowed[kind] and (
+                    type(value) is not float or math.isfinite(value)
+                ):
+                    sample[name] = value
+        if sample and "examples" not in media:
+            media["examples"] = {"example": {"value": sample}}
     if body:
         from .input_format import describe_body
 

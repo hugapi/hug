@@ -1,5 +1,7 @@
 # Implementation status
 
+**Ordinary inputs.** [Migration examples](docs/hug2.md) and [regression tests](tests/test_everyday.py) cover unannotated HTTP inputs, POST examples, binary responses, positional CLI lists, loopback port selection and per-request timeouts. Returned functions are never implicitly executed.
+
 **HTTP inputs.** [Request binding](docs/http-inputs.md) gathers named query and body arguments together, rejects duplicates and binds a lone record to the whole document. Routes can restrict individual sources and groups can select 422 validation. Slash redirects and text boolean parsing apply to HTTP routes by default. Explicit whole JSON bodies and strict header and cookie models enforce their declared source even in ordinary groups. [Regression tests](tests/test_http_parity.py) cover native dispatch, ASGI, OpenAPI, client forms, response projection and SQLite resource ownership. Exact error payloads, full schema equivalence and universal code-size parity remain unverified.
 
 **Documentation visibility change.** When a module only mounts groups with

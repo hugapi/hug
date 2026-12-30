@@ -737,6 +737,9 @@ def _application(
     *,
     project=None,
 ):
+    listen_port = (
+        int(args[0]) if action in ("file-serve", "explicit-serve") and args else 0
+    )
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
     if action in (
@@ -1057,6 +1060,7 @@ def _application(
                     ),
                     marker,
                     vars(target).get("__hug_pwa__"),
+                    listen_port,
                 )
             return 0
         binding, plan = plans[0]
@@ -1445,25 +1449,6 @@ def _handler(
         ):
             # The native binder refuses every undeclared query argument.
             signature = signature.replace(parameters=[])
-        # A path parameter can also be a query field on a fixed GET alias.
-        # Infer text only for the same registered path parameter.
-        if binding.kind == "get" and getattr(binding, "path_aliases", ()):
-            signature = signature.replace(
-                parameters=[
-                    p.replace(annotation=str)
-                    if p.annotation is p.empty
-                    and p.default is p.empty
-                    and p.name not in ("request", "response", "hug_timer")
-                    and p.name not in binding.provide
-                    and not p.name.startswith("_")
-                    and any(
-                        "{" + p.name + "}" in path.split("/")
-                        for path in binding.path_aliases
-                    )
-                    else p
-                    for p in signature.parameters.values()
-                ]
-            )
         response = signature.parameters.get("response")
         if (
             response
@@ -1784,18 +1769,19 @@ def _adapter(
     destinations=(),
     local_form=False,
 ):
+    from ._registry import _HTTP
+
     execute = execute or function
-    if (
-        binding
-        and binding.kind in ("get", "post", "put", "patch", "delete", "head", "options")
-        and (
-            binding.examples or binding.version is not None or binding.unversioned_only
-        )
-    ):
+    if binding and binding.kind in _HTTP:
         signature = signature.replace(
             parameters=[
                 p.replace(annotation=str)
-                if p.annotation is p.empty and p.default is p.empty
+                if p.annotation is p.empty
+                and p.default is p.empty
+                and not p.name.startswith("_")
+                and p.name not in binding.provide
+                and p.name
+                not in ("request", "response", "hug_timer", "hug_api_version")
                 else p
                 for p in signature.parameters.values()
             ]

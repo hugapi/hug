@@ -806,7 +806,7 @@ pub fn serve(app: App, api: bool, open: bool, marker: Option<&str>) -> io::Resul
     listen(
         vec![(kind.into(), path, app)],
         api,
-        (open, "/".into()),
+        (open, "/".into(), 0),
         vec![],
         None,
         marker,
@@ -817,7 +817,7 @@ pub fn serve(app: App, api: bool, open: bool, marker: Option<&str>) -> io::Resul
 pub fn listen(
     routes: Vec<(String, String, App)>,
     api: bool,
-    (open, path): (bool, String),
+    (open, path, listen_port): (bool, String, u16),
     mounts: Vec<(String, std::path::PathBuf)>,
     profile: Option<profile::Output>,
     marker: Option<&str>,
@@ -835,10 +835,13 @@ pub fn listen(
             #[cfg(unix)]
             let (listener, channel) = match control::take(port)? {
                 Some((listener, channel)) => (listener, Some(channel)),
-                None => (tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?, None),
+                None => (
+                    tokio::net::TcpListener::bind(("127.0.0.1", listen_port)).await?,
+                    None,
+                ),
             };
             #[cfg(windows)]
-            let (listener, channel) = control::take(port).await?;
+            let (listener, channel) = control::take(port, listen_port).await?;
             let host = listener.local_addr()?.to_string();
             if !hug_core::route::parameters(&path).is_ok_and(|args| args.is_empty()) {
                 return Err(io::Error::new(

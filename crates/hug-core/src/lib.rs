@@ -440,6 +440,15 @@ impl Plan {
     pub fn command(&self, tokens: &[String]) -> Result<Inputs, String> {
         let mut iter = tokens.iter();
         let mut positional = self.fields.iter().filter(|f| !f.named());
+        let rest = match self.fields.as_slice() {
+            [field]
+                if !field.keyword_only
+                    && matches!(field.kind, Kind::Strings | Kind::ScalarList(_)) =>
+            {
+                Some(field)
+            }
+            _ => None,
+        };
         let mut input = Inputs::new();
         let mut options = true;
         while let Some(arg) = iter.next() {
@@ -515,7 +524,10 @@ impl Plan {
                 (f, v)
             } else {
                 (
-                    positional.next().ok_or("Too many positional arguments")?,
+                    positional
+                        .next()
+                        .or(rest)
+                        .ok_or("Too many positional arguments")?,
                     Value::String(arg.clone()),
                 )
             };

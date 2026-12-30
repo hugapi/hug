@@ -1,0 +1,130 @@
+"""Ordinary applications from the Hug 2 migration audit."""
+
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import hug
+from hug import use
+from test_runtime import HUG, server
+
+
+class Everyday(unittest.TestCase):
+    def test_public_text_inputs(self):
+        app = hug.Group()
+        calls = []
+
+        @app.get("/hello/{team}")
+        def hello(team, name):
+            return [team, name]
+
+        @app.post("/hello", examples="name=Ada&count=2&unknown=secret")
+        def repeat(name, count: int = 1):
+            calls.append(name)
+            return name * count
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(client.get("/hello/hug?name=007").json(), ["hug", "007"])
+            self.assertEqual(
+                client.post("/hello", json={"name": "Ada", "count": 2}).json(), "AdaAda"
+            )
+            self.assertEqual(
+                client.post("/hello", data={"name": "Grace"}).json(), "Grace"
+            )
+            self.assertEqual(
+                client.post("/hello?name=foo", json={"name": "bar"}).status_code, 400
+            )
+            self.assertEqual(
+                client.get("/hello/hug?team=no&name=test").status_code, 400
+            )
+            self.assertEqual(client.get("/hello/hug").status_code, 400)
+        media = app.openapi()["paths"]["/hello"]["post"]["requestBody"]["content"][
+            "application/json"
+        ]
+        self.assertEqual(
+            media["examples"]["example"]["value"], {"name": "Ada", "count": 2}
+        )
+        self.assertEqual(calls, ["Ada", "Grace"])
+
+    def test_raw_bytes_and_redirects(self):
+        app = hug.Group()
+        called = []
+
+        @app.get("/download")
+        def download() -> bytes:
+            return b"\xff\x00"
+
+        @app.get("/proxy")
+        def proxy():
+            return b"abc"
+
+        @app.get("/old")
+        def old():
+            hug.redirect.to("/proxy")
+
+        @app.get("/invalid")
+        def invalid():
+            return lambda: called.append(True)
+
+        with hug.TestClient(app) as client:
+            for path, body in [("/proxy", b"abc"), ("/download", b"\xff\x00")]:
+                result = client.get(path)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.content, body)
+                self.assertEqual(
+                    result.headers["content-type"], "application/octet-stream"
+                )
+            self.assertEqual(client.get("/invalid").status_code, 500)
+        self.assertFalse(called)
+        result = hug.test.get(app, "/old")
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(result.headers_dict["location"], "/proxy")
+
+    def test_repeated_arguments(self):
+        app = hug.Group()
+
+        @app.cli()
+        def add(numbers: list = None):  # noqa: RUF013 - unchanged Hug 2 example
+            return sum(int(number) for number in numbers)
+
+        @app.cli()
+        def named(*, numbers: list[int]):
+            return sum(numbers)
+
+        self.assertEqual(hug.test.cli(add, 1, 2, 3, api=app), 6)
+        self.assertEqual(hug.test.cli(add, numbers=[1, 2, 3], api=app), 6)
+        self.assertIsInstance(hug.test.cli(named, 1, 2, 3, api=app), ValueError)
+
+    def test_launch_and_consume(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "demo.py").write_text(
+                "import hug\n@hug.post()\ndef echo(name): return name\n",
+                encoding="utf8",
+            )
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = str(sock.getsockname()[1])
+            with server(
+                root, "demo.py", api=True, api_options=["--port", port]
+            ) as host:
+                self.assertEqual(host, "127.0.0.1:" + port)
+                client = use.HTTP("http://" + host, timeout=5)
+                self.assertEqual(
+                    client.post("echo", name="Ada", timeout=(1, 3)).data, "Ada"
+                )
+                self.assertEqual(client.timeout, 5)
+                with self.assertRaises(ValueError):
+                    client.post("echo", timeout=(1, 0))
+                query = use.HTTP("http://" + host, json_transport=False)
+                self.assertEqual(query.post("echo", name="Grace").data, "Grace")
+            invalid = subprocess.run(
+                [HUG, "-f", "demo.py", "-p", "65536"],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn(b"65535", invalid.stderr)

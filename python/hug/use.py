@@ -4,6 +4,7 @@ import inspect
 import json
 import socket
 import sys
+from copy import copy
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from io import BytesIO
 from pathlib import Path
@@ -33,13 +34,27 @@ class ServiceError(Exception):
         self.response = response
 
 
+def _timeout(value):
+    limits = value if isinstance(value, tuple) else (value, value)
+    if len(limits) != 2 or any(
+        type(t) not in (int, float) or not 0 < t <= 300 for t in limits
+    ):
+        raise ValueError(
+            "Select a timeout up to 300 seconds or a (connect, read) pair."
+        )
+    return value
+
+
 class Service:
-    def __init__(self, *, version=None, headers=None, raise_on=(500,)):
+    json_transport = True
+
+    def __init__(self, *, version=None, headers=None, raise_on=(500,), timeout=10):
         from ._registry import _version_number
 
         if version is not None and not isinstance(version, int):
             raise ValueError("Choose a nonnegative integer version.")
         self.version = None if version is None else _version_number(version)
+        self.timeout = _timeout(timeout)
         self.headers = dict(headers or {})
         self.raise_on = (raise_on,) if type(raise_on) is int else tuple(raise_on)
 
@@ -60,7 +75,7 @@ class Service:
             path = f"/v{version}" + path
         fields = {**self.headers, **(headers or {})}
         content = None
-        if method in ("POST", "PATCH", "PUT"):
+        if method in ("POST", "PATCH", "PUT") and self.json_transport:
             if whole is None or whole in params:
                 value = params if whole is None else params[whole]
                 content = json.dumps(value, allow_nan=False).encode()
@@ -78,11 +93,16 @@ class Service:
             raise ServiceError(response)
         return response
 
+    def _send(self, method, path, headers, content):
+        raise NotImplementedError
+
     def _invoke(self, op, values):
         whole = op.verify_http(self._describe())
         return self._submit(op.method, op.path, values, whole)
 
     def _submit(self, method, route, values, whole=None):
+        if not self.json_transport and method.upper() in ("POST", "PUT", "PATCH"):
+            raise ValueError("Use JSON transport for operation bodies.")
         # This exact path was checked against the destination description.
         # Its version segment can follow one or more group prefixes.
         path = route
@@ -115,6 +135,12 @@ class Service:
 
     def delete(self, url, **kwargs):
         return self.request("DELETE", url, **kwargs)
+
+    def head(self, url, **kwargs):
+        return self.request("HEAD", url, **kwargs)
+
+    def options(self, url, **kwargs):
+        return self.request("OPTIONS", url, **kwargs)
 
     def operation(self, description, name):
         """Compile one operation from a trusted Hug OpenAPI description."""
@@ -233,6 +259,8 @@ class Local(Service):
         from threading import RLock
 
         self._lock = RLock()
+        if isinstance(api, str):
+            api = sys.modules[api]
         self.client = TestClient(api)
         self._discover = interface is None
         install(self, interface, self.version, http=True)
@@ -288,11 +316,12 @@ class HTTP(Service):
         endpoint,
         *,
         timeout=10,
+        json_transport=True,
         interface=None,
         description="/openapi.json",
         **options,
     ):
-        super().__init__(**options)
+        super().__init__(timeout=timeout, **options)
         self.url = urlsplit(endpoint)
         if (
             self.url.scheme not in ("http", "https")
@@ -304,11 +333,19 @@ class HTTP(Service):
             raise ValueError(
                 "Use an HTTP(S) base URL without credentials, query or fragment."
             )
-        if type(timeout) not in (int, float) or not 0 < timeout <= 300:
-            raise ValueError("Select a timeout up to 300 seconds.")
-        self.timeout = timeout
+        self.endpoint = endpoint
+        self.json_transport = json_transport
         self.description = description
         install(self, interface, self.version, http=True)
+
+    def request(
+        self, method, url, url_params=None, headers=None, *, timeout=None, **params
+    ):
+        client = self
+        if timeout is not None:
+            client = copy(self)
+            client.timeout = _timeout(timeout)
+        return Service.request(client, method, url, url_params, headers, **params)
 
     def _describe(self):
         if isinstance(self.description, dict):
@@ -323,13 +360,20 @@ class HTTP(Service):
         return json.loads(body)
 
     def _send(self, method, path, headers, content):
+        connect, read = (
+            self.timeout
+            if isinstance(self.timeout, tuple)
+            else (self.timeout, self.timeout)
+        )
         connection = (
             HTTPSConnection if self.url.scheme == "https" else HTTPConnection
-        )(self.url.hostname, self.url.port, timeout=self.timeout)
+        )(self.url.hostname, self.url.port, timeout=connect)
         try:
             connection.request(
                 method, self.url.path.rstrip("/") + path, body=content, headers=headers
             )
+            if connect != read and connection.sock is not None:
+                connection.sock.settimeout(read)
             r = connection.getresponse()
             data = r.read(_LIMIT + 1)
             if len(data) > _LIMIT:

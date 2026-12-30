@@ -34,10 +34,13 @@ pub(crate) fn prepare_dev(port: u16) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) async fn take(port: Option<u16>) -> io::Result<(TcpListener, Option<File>)> {
+pub(super) async fn take(
+    port: Option<u16>,
+    listen_port: u16,
+) -> io::Result<(TcpListener, Option<File>)> {
     let pending = PENDING.lock().map_err(|_| invalid())?.take();
     let (port, channel) = match (pending, port) {
-        (None, None) => (0, None),
+        (None, None) => (listen_port, None),
         (Some((expected, mut channel)), Some(port)) if expected == port => {
             // Signal only after import. The supervisor rechecks source and
             // recovery markers before granting this launch permission to bind.

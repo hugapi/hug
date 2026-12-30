@@ -236,7 +236,7 @@ fn path_aliases_use_literal_converter_evidence() {
 }
 
 #[test]
-fn required_legacy_captures_default_to_strings_only_with_evidence() {
+fn required_http_captures_default_to_strings_regardless_of_examples() {
     for option in [
         "versions=0",
         "versions=False",
@@ -247,10 +247,6 @@ fn required_legacy_captures_default_to_strings_only_with_evidence() {
         assert!(codes(&text).is_empty());
     }
     for (option, severity) in [
-        ("versions=V", "unresolved"),
-        ("examples=query", "unresolved"),
-        ("examples=''", "error"),
-        ("versions=None", "error"),
         ("args={'i':'int'}", "error"),
         ("versions=1, args={'i':list[str]}", "error"),
     ] {
@@ -263,7 +259,15 @@ fn required_legacy_captures_default_to_strings_only_with_evidence() {
             "{option}"
         );
     }
-    for option in ["args={'i':int}", "versions=1"] {
+    for option in [
+        "",
+        "versions=V",
+        "examples=query",
+        "examples=''",
+        "versions=None",
+        "args={'i':int}",
+        "versions=1",
+    ] {
         let text = format!("@hug.route(M, '/u/{{i}}', {option})\ndef show(i):pass");
         assert!(!codes(&text).contains(&"HUG-ROUTE-004"));
     }

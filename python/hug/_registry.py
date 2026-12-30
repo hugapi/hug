@@ -526,9 +526,9 @@ def _register(
         raise ValueError(
             "Choose distinct operation IDs or omit operation_id for multiple versions."
         )
-    if examples is not None and (kind != "get" or not isinstance(examples, str)):
+    if examples is not None and (kind not in _HTTP or not isinstance(examples, str)):
         raise ValueError(
-            "Use one GET query string for examples= or @hug.example for other methods."
+            "Use a URL-encoded string for HTTP examples= or @hug.example for typed cases."
         )
 
     def attach(function: _F) -> _F:

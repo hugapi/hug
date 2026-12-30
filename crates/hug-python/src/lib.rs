@@ -609,7 +609,7 @@ fn serve_websockets(
         web::listen(
             routes,
             false,
-            (false, "/".into()),
+            (false, "/".into(), 0),
             vec![],
             None,
             None,
@@ -656,7 +656,7 @@ fn fixture_routes(
 }
 
 #[pyfunction]
-#[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None,pwa=None))]
+#[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None,pwa=None,port=0))]
 #[allow(clippy::too_many_arguments)]
 fn dev(
     py: Python<'_>,
@@ -668,6 +668,7 @@ fn dev(
     browser: (bool, String),
     marker: Option<&str>,
     pwa: Option<(String, String, String, bool)>,
+    port: u16,
 ) -> PyResult<()> {
     let install = pwa
         .map(web::pwa::Install::new)
@@ -710,7 +711,7 @@ fn dev(
         web::listen(
             routes,
             false,
-            browser,
+            (browser.0, browser.1, port),
             assets,
             profile,
             marker,

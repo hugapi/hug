@@ -1,5 +1,45 @@
 # Everything Hug 2 made easy
 
+## Start with ordinary inputs
+
+Save this as `demo.py` and run `hug serve demo.py --port 8000` or
+`hug -f demo.py -p 8000`. Both listen on loopback. Omit the port for an
+available port. Open the printed URL for the interactive documentation.
+
+```python
+import hug
+
+@hug.get("/hello/{team}")
+def hello(team, name):
+    return f"Hello {name} from {team}"
+
+@hug.post(examples="name=Ada&count=2")
+def echo(name, count: int = 1):
+    return name * count
+```
+
+Try `/hello/hug?name=Ada` or POST `{"name":"Ada"}` to `/echo`.
+Required public HTTP arguments without annotations default to text.
+Use annotations for numbers and structured inputs. Documentation examples
+do not alter binding. Use `request_examples=` for nested JSON documents.
+Supply each argument once. Conflicting path, query and body values,
+repeated scalars and undeclared fields are rejected.
+
+Return bytes directly for a binary response. Annotate the return as
+`bytes` to document it. Decode text explicitly if it belongs in JSON.
+To reuse a calculation, call a shared function and return its result.
+Returning a function object never dispatches a second request.
+
+A command with one positional list accepts both `add 1 2 3` and
+`add --numbers 1 --numbers 2 --numbers 3`. Keyword-only lists and
+commands with multiple inputs use named options.
+
+For direct calls, `hug.use.HTTP(url, timeout=5).get("items", timeout=(1, 3))`
+sets connect and read timeouts for one request. Each limit is in seconds,
+above zero and at most 300. Use `json_transport=False` only for direct
+requests that intentionally send parameters in the URL. URLs can appear in
+logs. Contract-bound operations with bodies require JSON.
+
 ## Add a managed Python call
 
 Start with a function, then choose its interfaces independently. Save this in `demo.py`.
@@ -243,9 +283,6 @@ Choose one of `status=` and `status_code=`. Accessing `hug.falcon` imports
 the optional installed Falcon package. A tuple of up to 64 distinct paths
 registers aliases with the same requirements, versions and provider bindings.
 For example, use `@hug.get(("/jobs", "/jobs/{job}"))` with `job: str`.
-Legacy HTTP also infers text for an unannotated required GET parameter
-that appears as a path segment on an alias. Use explicit types and individual
-decorators for import-free tools that cannot resolve tuple declarations.
 
 ## Choose authority once
 
@@ -443,10 +480,7 @@ cannot enforce query and header selection and refuses them. OpenAPI marks
 the bare path with `x-hug-unversioned-only`. Import-free file inspection
 expands literal path tuples and version ranges in registration order.
 The CLI and editor check those published paths for duplicate declarations.
-Required path parameters without annotations default to strings on versioned
-routes, bare-only routes and GET routes with a nonempty `examples=` string.
-Explicit converters take precedence. When this default depends on a computed
-version or example, use `hug check --runtime` in a trusted project to resolve it.
+Required HTTP path arguments default to text. Explicit converters take precedence.
 
 On explicitly versioned routes, the unannotated names `api_version` and
 `hug_api_version` receive the selected version unless explicitly bound

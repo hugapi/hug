@@ -303,9 +303,46 @@ fn describe_file(surface: &str, file: &str, explicit: bool) -> Result<u8, String
     launch(cmd, std::iter::empty())
 }
 
+fn serve_file(
+    file: &str,
+    explicit: bool,
+    args: impl Iterator<Item = String>,
+) -> Result<u8, String> {
+    let mut args = args;
+    let port = match args.next().as_deref() {
+        None => None,
+        Some("-p" | "--port") => {
+            let port = args
+                .next()
+                .and_then(|s| s.parse::<u16>().ok())
+                .filter(|p| *p != 0 && args.next().is_none())
+                .ok_or("Choose one port from 1 to 65535.")?;
+            Some(port.to_string())
+        }
+        _ => return Err("Use hug serve FILE.py [--port PORT].".into()),
+    };
+    let path = Path::new(file)
+        .canonicalize()
+        .map_err(|e| format!("{file}: {e}"))?;
+    let metadata = source::script_metadata(&path)?;
+    let mode = if explicit {
+        "explicit-serve"
+    } else {
+        "file-serve"
+    };
+    worker(mode, &path, "", metadata.as_ref(), port.into_iter())
+}
+
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "-f" | "--file") {
+        let file = args
+            .next()
+            .filter(|f| f.ends_with(".py"))
+            .ok_or("Use hug -f FILE.py [-p PORT].")?;
+        return serve_file(&file, false, args);
+    }
     if matches!(action.as_str(), "dev" | "serve") {
         let mut words: Vec<_> = env::args().skip(2).collect();
         let position = usize::from(words.first().is_some_and(|word| !word.starts_with('-')));
@@ -454,17 +491,13 @@ fn dispatch() -> Result<u8, String> {
             {
                 return flutter::launch(action == "web", args);
             }
-            if !preview && action == "serve" && words.peek().is_none() {
-                let path = Path::new(&file)
-                    .canonicalize()
-                    .map_err(|e| format!("{file}: {e}"))?;
-                let metadata = source::script_metadata(&path)?;
-                let mode = if explicit {
-                    "explicit-serve"
-                } else {
-                    "file-serve"
-                };
-                return worker(mode, &path, "", metadata.as_ref(), words);
+            if !preview
+                && action == "serve"
+                && words
+                    .peek()
+                    .is_none_or(|w| matches!(w.as_str(), "-p" | "--port"))
+            {
+                return serve_file(&file, explicit, words);
             }
         }
     }
