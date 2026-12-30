@@ -198,9 +198,10 @@ Local, HTTP and named MCP accept `T | None` or `Optional[T]` imported from
 `typing` for scalar fields and lists of scalars in JSON bodies. Keep
 input dataclasses and lists of records non-null. A result can also be
 a nullable record or a nullable list of records. A nullable list still
-requires valid items. For a defaulted
-query parameter, omit the key in a described call. Query parameters
-and path segments cannot carry JSON null.
+requires valid items. For optional HTTP queries, declare `page: int | None = None`.
+Passing `None` omits that query key. A repeated query needs at least one
+item when supplied. An empty list raises `ValueError` before dispatch.
+Query parameters and path segments cannot carry JSON null.
 
 Use public fields, exact dictionaries and named JSON body arguments. Results can also be
 records or lists of records. Closed schemas must agree on required keys,

@@ -698,7 +698,7 @@ def cli(
 
 def route(
     method: str,
-    path: str | tuple[str, ...],
+    path: str | tuple[str, ...] | None = None,
     include: _Include | None = None,
     **options: Unpack[_Operation],
 ) -> Callable[[_F], _F]:

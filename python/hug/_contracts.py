@@ -417,6 +417,8 @@ def _value(kind, value, name, *, result=False, budget=None):
 
 
 def _wire(kind, value, name, *, query=False):
+    if query and (inner := _nullable(kind)) is not None:
+        return None if value is None else _wire(inner, value, name, query=True)
     if _model(kind):
         if type(value) is not kind or value.__pydantic_extra__:
             raise TypeError(f"{name}: expected the declared model without extras")
@@ -499,7 +501,7 @@ def _matches(kind, spec, *, result=False, query=False):
         expected = _SCALARS[kind] if result else _calendar_input(kind)
         return all(spec.get(k) == v for k, v in expected.items()) and not set(
             spec
-        ) - expected.keys() - {"title", "examples", "default"}
+        ) - expected.keys() - {"title", "description", "examples", "default"}
     if spec.get("type") != _JSON[kind]:
         return False
     if kind in _FORMATS or kind is str:
@@ -518,6 +520,11 @@ class Operation:
     status: int = 200
     query_fields: tuple[str, ...] = ()
 
+    def is_query(self, key):
+        return key in self.query_fields or (
+            self.method in ("get", "delete") and "{" + key + "}" not in self.path
+        )
+
     def bind(self, args, kwargs):
         bound = self.sig.bind(*args, **kwargs)
         bound.apply_defaults()
@@ -526,7 +533,7 @@ class Operation:
                 self.sig.parameters[key].annotation,
                 value,
                 key,
-                query=self.method in ("get", "delete") or key in self.query_fields,
+                query=self.is_query(key),
             )
             for key, value in bound.arguments.items()
             if not (
@@ -549,7 +556,7 @@ class Operation:
             # An omitted PATCH key is never a wire value, even for a
             # nullable field. A change to a JSON default is contract drift.
             unset = self.method == "patch" and p.default is UNSET
-            query = self.method in ("get", "delete") or key in self.query_fields
+            query = self.is_query(key)
             optional_query = (
                 query and p.default is None and _nullable(p.annotation) is not None
             )
@@ -1054,8 +1061,9 @@ def install(client, interface, version=None, *, http=False, requested=None):
                 or (
                     inner is not None
                     and (
-                        op.method not in ("post", "put", "patch")
-                        or "{" + k + "}" in op.path
+                        "{" + k + "}" in op.path
+                        or (op.is_query(k) and p.default is not None)
+                        or op.method not in ("get", "delete", "post", "put", "patch")
                     )
                 )
                 or (
@@ -1064,6 +1072,7 @@ def install(client, interface, version=None, *, http=False, requested=None):
                     and kind not in _ARRAYS
                     and not (
                         op.method in ("post", "put", "patch")
+                        and not op.is_query(k)
                         and (_record(kind) or _model(kind))
                     )
                 )

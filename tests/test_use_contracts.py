@@ -922,14 +922,14 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         def lookup(value: int | None = None) -> int:
             return value or 0
 
-        with self.assertRaises(TypeError):
-            Local(app, interface=app)
+        typed = Local(app, interface=app)
+        self.assertEqual(typed.lookup(), 0)
+        self.assertEqual(typed.lookup(3), 3)
         doc = hug.openapi(app)
         read = Local(app).operation(doc, "get_lookup")
         self.assertEqual(read().data, 0)
         self.assertEqual(read(value=3).data, 3)
-        with self.assertRaises(TypeError):
-            read(value=None)
+        self.assertEqual(read(value=None).data, 0)
         doc["paths"]["/lookup"]["get"]["parameters"][0]["schema"]["type"] = [
             "integer",
             "null",

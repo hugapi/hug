@@ -126,7 +126,7 @@ class Service:
         elif params:
             path += "?" + urlencode(list(_query(params)))
         status, meta, body = self._send(method, path, fields, content)
-        media = meta.get_content_type()
+        media = meta.get_content_type() if "content-type" in meta else ""
         if body and (media == "application/json" or media.endswith("+json")):
             body = json.loads(body)
         elif media.startswith("text/"):
@@ -268,14 +268,19 @@ class Service:
             ):
                 raise ValueError("Use an explicit client for this field.")
 
+            annotation = input_type(spec, query or key in query_fields)
+            default = inspect.Parameter.empty
+            if key not in schema["required"]:
+                patch_body = method == "patch" and key not in query_fields
+                default = spec.get("default", UNSET if patch_body else None)
+                if key in query_fields and default is None:
+                    annotation = annotation | None
             parameters.append(
                 inspect.Parameter(
                     key,
                     inspect.Parameter.KEYWORD_ONLY,
-                    annotation=input_type(spec, query or key in query_fields),
-                    default=inspect.Parameter.empty
-                    if key in schema["required"]
-                    else spec.get("default", UNSET if method == "patch" else None),
+                    annotation=annotation,
+                    default=default,
                 )
             )
         sig = inspect.Signature(parameters, return_annotation=Response)
@@ -283,7 +288,11 @@ class Service:
         def invoke(**kwargs):
             sig.bind(**kwargs)
             for key, value in list(kwargs.items()):
-                if value is UNSET and sig.parameters[key].default is UNSET:
+                if (value is UNSET and sig.parameters[key].default is UNSET) or (
+                    key in query_fields
+                    and value is None
+                    and sig.parameters[key].default is None
+                ):
                     del kwargs[key]
                     continue
                 kwargs[key] = _wire(

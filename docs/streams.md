@@ -1,5 +1,9 @@
 # Read results as they arrive
 
+The native server reserves 16 callback slots for streams, separate from
+the 16 ordinary HTTP slots. A full stream pool can return 503 while
+ordinary requests continue. [ASGI](asgi.md) has its own configurable stream limit.
+
 Save this as `events.py`. Each yield sends one JSON value on its own line.
 The client can process the first update while the producer waits for the next.
 

@@ -1,4 +1,4 @@
-//! One bounded line for callbacks across all routes. The asset pool is independent.
+//! Bounded admission for ordinary callbacks and streams in separate pools.
 use super::{cancel, profile, Arc, Duration, Ordering, Slot, StatusCode};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;

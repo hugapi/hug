@@ -6,7 +6,9 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Iterator
-from contextlib import redirect_stderr
+from contextlib import ExitStack, redirect_stderr
+from datetime import date, datetime, time
+from http.client import HTTPConnection
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -61,6 +63,10 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(service.mixed(2, ["a", "b"]), 4)
         op = service.operation(app.openapi(), "post_mixed")
         self.assertEqual(op(n=2, tags=["a", "b"], q=4).data, 8)
+        self.assertEqual(op(n=2, tags=["a"], q=None).data, 3)
+        delete = service.operation(app.openapi(), "delete_empty_sku")
+        with hug.TestClient(app) as client:
+            self.assertEqual(delete(sku=5).data, client.delete("/empty/5").data)
         self.assertEqual(service.plain(4), 4)
         self.assertEqual(service.create(1), 1)
         self.assertEqual(service.remove(5), 5)
@@ -68,6 +74,75 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(service.update(3, 2, True), 5)
         update_by_name = service.operation(app.openapi(), "put_items_sku")
         self.assertEqual(update_by_name(sku=3, count=2, preview=True).data, 5)
+
+    def test_optional_queries(self):
+        g = hug.Group()
+        calls = []
+
+        @g.delete("/remove")
+        def remove(page: int | None = None) -> int:
+            return page or 0
+
+        @g.post(
+            "/filter",
+            inputs={"tags": "query", "day": "query", "at": "query", "since": "query"},
+        )
+        def filtered(
+            n: int,
+            tags: list[str] | None = None,
+            day: date | None = None,
+            at: time | None = None,
+            since: datetime | None = None,
+        ) -> int:
+            calls.append((tags, day, at, since))
+            return n
+
+        client = use.Local(g, interface=g)
+        self.assertEqual(client.remove(), 0)
+        self.assertEqual(client.remove(3), 3)
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            client.filtered(1, [])
+        self.assertEqual(calls, [])
+        stamp = datetime(2026, 1, 2, 12, 30)
+        args = (["a", "b"], stamp.date(), stamp.time(), stamp)
+        self.assertEqual(client.filtered(2, *args), 2)
+        self.assertEqual(calls, [args])
+
+        @g.post("/bad", inputs={"q": "query"})
+        def bad(n: int, q: int | None) -> int:
+            return n
+
+        with self.assertRaisesRegex(TypeError, "unsupported parameter q"):
+            use.Local(g, interface=g)
+
+    def test_native_stream_capacity(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "demo.py").write_text("""import hug
+import time
+from collections.abc import Iterator
+@hug.stream("/feed")
+def feed()->Iterator[int]:
+    while True:
+        yield 1
+        time.sleep(.05)
+@hug.route("get")
+def ok()->int:return 1
+""")
+            with (
+                server(root, "demo.py", api=True, api_options=["--explicit"]) as host,
+                ExitStack() as stack,
+            ):
+
+                def status(path):
+                    connection = HTTPConnection(host, timeout=5)
+                    stack.callback(connection.close)
+                    connection.request("GET", path)
+                    return stack.enter_context(connection.getresponse()).status
+
+                for _ in range(16):
+                    self.assertEqual(status("/feed"), 200)
+                self.assertEqual(status("/feed"), 503)
+                self.assertEqual(status("/ok"), 200)
 
     def test_defaults_and_overrides(self):
         parent = hug.Group(validation_status=422, max_body_size=90000)
@@ -135,6 +210,14 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
                     ).status_code,
                     400,
                 )
+            issue = c.post("/one?_secret=1", json={"n": 1}).data["errors"][0]
+            self.assertEqual((issue["field"], issue["source"]), ("", "query"))
+            invalid = c.post(
+                "/one",
+                content=b'{"n":1e999}',
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertIn("range", invalid.data["errors"][0]["message"])
             duplicate = c.post("/one?n=1", json={"n": 1})
             self.assertEqual(duplicate.data["errors"][0]["source"], "query")
             self.assertEqual(c.post("/bytes").data, -1)
@@ -291,6 +374,8 @@ def write()->int:
             with redirect_stderr(io.StringIO()) as log:
                 result = await http(app, path="/items", method="POST")
             self.assertIn("dispatch failed", log.getvalue())
+            self.assertIn("ValueError", log.getvalue())
+            self.assertIn("native_http_fixture.after", log.getvalue())
             self.assertNotIn("internal", log.getvalue())
         self.assertEqual(module.writes, [1])
         self.assertEqual(result[0]["status"], 500)
@@ -351,6 +436,9 @@ def size(n:int)->int:return n
                 "User-Agent": "example",
                 "X-Forwarded-For": "192.0.2.1",
                 "Via": "1.1 proxy",
+                "Sec-GPC": "1",
+                "X-Amzn-Trace-Id": "example",
+                "CF-Connecting-IP": "192.0.2.1",
                 "traceparent": "trace",
                 "If-None-Match": "*",
                 "Accept": "application/json",

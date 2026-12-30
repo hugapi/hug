@@ -958,11 +958,7 @@ fn collect_http(
             "Use a declared request parameter."
         };
         return Err(hug_core::FieldError {
-            field: if key.starts_with('_') {
-                String::new()
-            } else {
-                key.clone()
-            },
+            field: key.clone(),
             code,
             message: message.into(),
         });
@@ -1264,6 +1260,7 @@ fn build_router(
     let mut navigation = None;
     // ASGI admits streams in its own bounded pool (up to 64). Long-lived
     // streams must not hold the permits used by ordinary HTTP callbacks.
+    let native_streams = Arc::new(Capacity::worker());
     let asgi_streams = Arc::new(Capacity::with_limit(64));
     for (index, ((kind, path, mut app), (methods, mut endpoint))) in
         routes.into_iter().zip(endpoints).enumerate()
@@ -1271,8 +1268,11 @@ fn build_router(
         if let Some(config) = app.http_inputs.navigation.take() {
             navigation = Some(Arc::new(config));
         }
-        let separate_stream_pool = matches!(kind.as_str(), "stream" | "stream_post")
-            && app.http_inputs.external_host.is_some();
+        let pool = match kind.as_str() {
+            "stream" | "stream_post" if app.http_inputs.external_host.is_some() => &asgi_streams,
+            "stream" | "stream_post" => &native_streams,
+            _ => &capacity,
+        };
         let site = Arc::new(Site {
             patterns: patterns.clone(),
             page_paths: page_paths.clone(),
@@ -1286,11 +1286,7 @@ fn build_router(
             origin: origin.clone(),
             path: path.clone(),
             sessions: Mutex::new(BTreeMap::new()),
-            capacity: if separate_stream_pool {
-                asgi_streams.clone()
-            } else {
-                capacity.clone()
-            },
+            capacity: pool.clone(),
             shutdown: shutdown.clone(),
             profile: profile
                 .as_ref()

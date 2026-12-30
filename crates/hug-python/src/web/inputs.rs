@@ -315,6 +315,20 @@ impl Locations {
                         | "if-modified-since"
                         | "if-unmodified-since"
                         | "dnt"
+                        | "sec-gpc"
+                        | "accept-charset"
+                        | "last-event-id"
+                        | "cdn-loop"
+                        | "cf-connecting-ip"
+                        | "true-client-ip"
+                        | "x-amzn-trace-id"
+                        | "x-cloud-trace-context"
+                        | "x-b3-traceid"
+                        | "x-b3-spanid"
+                        | "x-b3-parentspanid"
+                        | "x-b3-sampled"
+                        | "x-b3-flags"
+                        | "b3"
                         | "expect"
                 ) && !key.as_str().starts_with("x-forwarded-")
                     && !key.as_str().starts_with("sec-fetch-")
@@ -508,6 +522,8 @@ impl super::Site {
                     None if matches!(method, "POST" | "PUT" | "PATCH") => "body",
                     None => "query",
                 };
+                // Identify the source before redacting private parameter names.
+                let name = if name.starts_with('_') { "" } else { name };
                 json!({"source":source,"field":name,"code":issue.code,"message":issue.message})
             })
             .collect();

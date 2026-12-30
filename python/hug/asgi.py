@@ -564,10 +564,12 @@ class Application:
             while tb and tb.tb_next:
                 tb = tb.tb_next
             location = (
-                f" in {tb.tb_frame.f_code.co_name} at line {tb.tb_lineno}" if tb else ""
+                f" in {tb.tb_frame.f_globals.get('__name__', '?')}.{tb.tb_frame.f_code.co_name} at line {tb.tb_lineno}"
+                if tb
+                else ""
             )
             print(
-                f"Hug: {method} dispatch failed{location}. Check effects before retrying.",
+                f"Hug: {method} dispatch failed ({type(exc).__name__}){location}. Check effects before retrying.",
                 file=sys.stderr,
             )
             return await _reply(send, 500)

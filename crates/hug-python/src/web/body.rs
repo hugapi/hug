@@ -185,10 +185,15 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
     }
     locations.parse_body(&body)
         .map(|input| (input, Source::Json, None, (!app.operands.is_empty()).then_some(body)))
-        .map_err(|_| {
+        .map_err(|error| {
             let expected = if locations.body.is_some() { "value" } else { "object" };
+            let message = if error.to_string().starts_with("number out of range") {
+                "JSON number is outside the supported range.".to_owned()
+            } else {
+                format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")
+            };
             (BAD, axum::Json(
-                serde_json::json!({"errors":[{"source":"body","field":"","code":"invalid_json","message":format!("Expected one JSON {expected} with unique field names. Use nested objects instead of dotted keys.")}]})
+                serde_json::json!({"errors":[{"source":"body","field":"","code":"invalid_json","message":message}]})
             )).into_response()
         })
 }
