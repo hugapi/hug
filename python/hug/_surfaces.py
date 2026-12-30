@@ -337,8 +337,19 @@ def scan(path, *, tree=None, imported=None):
                 continue
         label = literal(args[0]) if args else opts.get("name", opts.get("path"))
         if label is None and (args or "name" in opts or "path" in opts):
-            incomplete = True
-            continue
+            expr = (
+                args[0]
+                if args
+                else next(k.value for k in call.keywords if k.arg in ("path", "name"))
+            )
+            if not (
+                kind in _HTTP
+                and "name" not in opts
+                and isinstance(expr, ast.Constant)
+                and expr.value is None
+            ):
+                incomplete = True
+                continue
         if kind == "ui" and (
             label is None or isinstance(label, str) and not label.startswith("/")
         ):

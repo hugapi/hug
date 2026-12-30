@@ -50,6 +50,21 @@ class RouteChecks(unittest.TestCase):
         self.assertEqual(result.stderr, b"")
         return json.loads(result.stdout)["diagnostics"]
 
+    def test_inferred_http_paths(self):
+        for verb in ("get", "post", "put", "delete", "patch", "head", "options"):
+            for declaration in (
+                f"{verb}()",
+                f'route("{verb}")',
+                f'route("{verb}",None)',
+                f"{verb}(path=None)",
+            ):
+                source = f'@hug.{declaration}\ndef item(): pass\n@hug.{verb}("/item")\ndef other(): pass'
+                self.assertEqual(
+                    [item["code"] for item in self.check(source, 1)],
+                    ["HUG-ROUTE-001"],
+                    declaration,
+                )
+
     def test_reserved_arguments(self):
         for path, name in [
             ("/id", "hug_user"),

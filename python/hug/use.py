@@ -117,14 +117,15 @@ class Service:
                 raise ValueError("Pass query fields directly on a bodyless request.")
             if params.keys() & query_params.keys():
                 raise ValueError("Supply each field once.")
-            path += "?" + urlencode(list(_query(query_params)))
+            if encoded := urlencode(list(_query(query_params))):
+                path += "?" + encoded
         if method in ("POST", "PATCH", "PUT"):
             if whole is None or whole in params:
                 value = params if whole is None else params[whole]
                 content = json.dumps(value, allow_nan=False).encode()
                 fields.setdefault("Content-Type", "application/json")
-        elif params:
-            path += "?" + urlencode(list(_query(params)))
+        elif params and (encoded := urlencode(list(_query(params)))):
+            path += "?" + encoded
         status, meta, body = self._send(method, path, fields, content)
         media = meta.get_content_type() if "content-type" in meta else ""
         if body and (media == "application/json" or media.endswith("+json")):

@@ -12,6 +12,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import hug
 from hug import use
@@ -75,6 +76,29 @@ class NativeHTTP(unittest.IsolatedAsyncioTestCase):
         update_by_name = service.operation(app.openapi(), "put_items_sku")
         self.assertEqual(update_by_name(sku=3, count=2, preview=True).data, 5)
 
+    def test_optional_query_contract(self):
+        app = hug.Group()
+
+        @app.get("/lookup")
+        def lookup(page: int | None = None) -> int:
+            return page or 0
+
+        client = use.Local(app, interface=app)
+        with patch.object(client, "_send", wraps=client._send) as send:
+            self.assertEqual(client.lookup(), 0)
+            self.assertEqual(send.call_args.args[1], "/lookup")
+            client.get("lookup", page=None)
+            self.assertEqual(send.call_args.args[1], "/lookup")
+        doc = app.openapi()
+        doc["paths"]["/lookup"]["get"]["parameters"][0]["schema"]["minimum"] = 10
+        with (
+            patch.object(client, "_describe", return_value=doc),
+            patch.object(client, "_send") as send,
+        ):
+            with self.assertRaisesRegex(ValueError, "incompatible field page"):
+                client.lookup(3)
+            send.assert_not_called()
+
     def test_optional_queries(self):
         g = hug.Group()
         calls = []
@@ -125,7 +149,7 @@ def feed()->Iterator[int]:
     while True:
         yield 1
         time.sleep(.05)
-@hug.route("get")
+@hug.route("get", None)
 def ok()->int:return 1
 """)
             with (
@@ -230,6 +254,27 @@ def ok()->int:return 1
                 0,
             )
             self.assertEqual(c.get("/flags?active=yes&active=no").data, [True, False])
+
+    def test_private_query_errors(self):
+        module = self.module("""import hug
+events=[]
+@hug.delete_context()
+def end(context, errors=None): events.append(errors)
+@hug.post("/one", requires=hug.auth.bearer(lambda token:token=="ok"))
+def one(n:int)->int:return n
+""")
+        with hug.TestClient(module) as c:
+            for name in ("_secret", "_secret.x", "a.b", "a[b]", "a._secret"):
+                result = c.post(
+                    "/one?" + name + "=1",
+                    headers={"Authorization": "Bearer ok"},
+                    json={"n": 1},
+                )
+                issue = result.data["errors"][0]
+                self.assertEqual(issue["source"], "query")
+                field = "" if "_secret" in name else name
+                self.assertEqual(issue["field"], field)
+                self.assertEqual(list(module.events[-1]), [field])
 
     def test_protected_sources(self):
         app = hug.Group(
@@ -437,6 +482,11 @@ def size(n:int)->int:return n
                 "X-Forwarded-For": "192.0.2.1",
                 "Via": "1.1 proxy",
                 "Sec-GPC": "1",
+                "Sec-Purpose": "prefetch",
+                "CF-Ray": "example",
+                "CF-Visitor": "example",
+                "X-Amz-Cf-Id": "example",
+                "X-Envoy-Attempt-Count": "1",
                 "X-Amzn-Trace-Id": "example",
                 "CF-Connecting-IP": "192.0.2.1",
                 "traceparent": "trace",

@@ -1153,7 +1153,10 @@ async fn rejected_input(
     let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
         let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
         match run_callback(site, method, move |py, _| {
-            let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
+            let issues: Vec<_> = errors
+                .iter()
+                .map(|e| (inputs::public_field(&e.field), &e.message))
+                .collect();
             let reply = check.call1(py, (path, headers, context.as_deref(), issues))?;
             if reply.is_none(py) {
                 Ok(Ok(errors))

@@ -1080,6 +1080,26 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
         )
 
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_get_module_mcp(self):
+        (self.root / "dual.py").write_text("""import hug
+@hug.get("/look")
+@hug.mcp()
+def look(page:int|None=None)->int:return page or 0
+@hug.get("/count")
+@hug.mcp()
+def count(tags:list[str])->int:return len(tags)
+""")
+        import dual
+
+        self.config.write_text(
+            '[services.inventory]\ntransport="mcp"\nscript="dual.py"\n'
+        )
+        client = use.MCP("inventory", config=self.config, interface=dual)
+        self.assertEqual(client.look(), 0)
+        self.assertEqual(client.look(3), 3)
+        self.assertEqual(client.count([]), 0)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
     def test_lists_mcp(self):
         self.stub.write_text("def reorder(names:list[str])->list[str]: ...")
         (self.root / "labels.py").write_text(

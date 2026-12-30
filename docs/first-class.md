@@ -169,8 +169,9 @@ A file response sends a file in the other direction.
 
 ## Plan for overload
 
-One worker admits 16 callbacks and allows eight more to wait up to
-5 ms. Under sustained load a 503 can arrive before a handler runs.
+Each native worker admits 16 ordinary callbacks and 16 streams. Each
+pool allows eight more calls to wait up to 5 ms. Under sustained load a
+503 can arrive before a handler runs.
 Check [deadlines](deadlines.md) before retrying a write. When comparing
 with another server, count rejections as well as latency and throughput.
 Use [local profiles](profile.md) for counts and [optional OpenTelemetry

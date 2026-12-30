@@ -319,7 +319,12 @@ impl Locations {
                         | "accept-charset"
                         | "last-event-id"
                         | "cdn-loop"
-                        | "cf-connecting-ip"
+                        | "x-original-forwarded-for"
+                        | "x-scheme"
+                        | "x-azure-ref"
+                        | "sentry-trace"
+                        | "save-data"
+                        | "dpr"
                         | "true-client-ip"
                         | "x-amzn-trace-id"
                         | "x-cloud-trace-context"
@@ -330,9 +335,16 @@ impl Locations {
                         | "x-b3-flags"
                         | "b3"
                         | "expect"
-                ) && !key.as_str().starts_with("x-forwarded-")
-                    && !key.as_str().starts_with("sec-fetch-")
-                    && !key.as_str().starts_with("sec-ch-")
+                ) && ![
+                    "x-forwarded-",
+                    "cf-",
+                    "x-amz-cf-",
+                    "cloudfront-",
+                    "x-envoy-",
+                    "sec-",
+                ]
+                .iter()
+                .any(|prefix| key.as_str().starts_with(prefix))
                     && !self
                         .fields
                         .values()
@@ -514,6 +526,7 @@ impl super::Site {
                 let root = name.split(['.', '[']).next().unwrap_or(name);
                 let source = match locations.fields.get(root) {
                     _ if issue.code == "extra_forbidden" => name,
+                    _ if query.iter().any(|key| key == name) => "query",
                     Some(Location::Query(_)) => "query",
                     Some(Location::Header(_)) => "header",
                     Some(Location::Cookie(_)) => "cookie",
@@ -523,11 +536,19 @@ impl super::Site {
                     None => "query",
                 };
                 // Identify the source before redacting private parameter names.
-                let name = if name.starts_with('_') { "" } else { name };
+                let name = public_field(name);
                 json!({"source":source,"field":name,"code":issue.code,"message":issue.message})
             })
             .collect();
         (status, Json(json!({"errors":errors}))).into_response()
+    }
+}
+
+pub(super) fn public_field(name: &str) -> &str {
+    if name.split(['.', '[']).any(|part| part.starts_with('_')) {
+        ""
+    } else {
+        name
     }
 }
 

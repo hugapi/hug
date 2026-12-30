@@ -359,7 +359,7 @@ impl<'a> Checks<'a> {
 
         let default_path;
         let paths: Vec<(&str, TextRange)> = match (path, target) {
-            (None, Some(function)) if matches!(kind, "get" | "post") => {
+            (None | Some(Expr::NoneLiteral(_)), Some(function)) if http && kind != "route" => {
                 default_path = format!("/{}", function.name);
                 vec![(&default_path, range)]
             }

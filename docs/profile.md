@@ -100,7 +100,8 @@ before interpreting latency.
   unknown.
 - `active` counts held execution slots for this method and route, including
   outstanding cleanup after a timeout. `peak` is the maximum seen. The
-  worker shares 16 slots and eight waiting places across routes.
+  native worker has separate pools for ordinary requests and streams.
+  Each has 16 slots and eight waiting places.
   `recovery` measures elapsed time from the first refusal for lack of
   capacity until the next admission for the same method and route.
   It includes any idle gap until someone tries again.

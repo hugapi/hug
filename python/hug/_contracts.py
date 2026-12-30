@@ -4,7 +4,7 @@ import ast
 import inspect
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import EnumType
@@ -519,8 +519,11 @@ class Operation:
     version: int | None = None
     status: int = 200
     query_fields: tuple[str, ...] = ()
+    http: bool = True
 
     def is_query(self, key):
+        if not self.http:
+            return False
         return key in self.query_fields or (
             self.method in ("get", "delete") and "{" + key + "}" not in self.path
         )
@@ -537,6 +540,11 @@ class Operation:
             )
             for key, value in bound.arguments.items()
             if not (
+                self.is_query(key)
+                and value is None
+                and self.sig.parameters[key].default is None
+            )
+            and not (
                 self.method == "patch"
                 and value is UNSET
                 and self.sig.parameters[key].default is UNSET
@@ -565,12 +573,9 @@ class Operation:
                 if p.default is P.empty or unset or optional_query
                 else _wire(p.annotation, p.default, key)
             )
+            kind = _nullable(p.annotation) if optional_query else p.annotation
             try:
-                matches = _matches(
-                    _nullable(p.annotation) if optional_query else p.annotation,
-                    spec,
-                    query=query,
-                )
+                matches = _matches(kind, spec, query=query)
             except (TypeError, ValueError, AttributeError, KeyError):
                 raise ValueError(f"{self.name}: incompatible field {key}") from None
             if (
@@ -584,12 +589,12 @@ class Operation:
                     or type(spec["default"]) is not type(default)
                     or spec["default"] != default
                 )
-                or p.annotation not in _CALENDAR
-                and p.annotation not in _ARRAYS
-                and not _model(p.annotation)
-                and not _choice(p.annotation)
-                and not _record(p.annotation)
-                and _nullable(p.annotation) is None
+                or kind not in _CALENDAR
+                and kind not in _ARRAYS
+                and not _model(kind)
+                and not _choice(kind)
+                and not _record(kind)
+                and _nullable(kind) is None
                 and set(spec)
                 - {"type", "format", "default", "description", "title", "examples"}
             ):
@@ -1023,6 +1028,9 @@ def install(client, interface, version=None, *, http=False, requested=None):
             raise ValueError(
                 f"{op.method.upper()} contracts require a Local or HTTP destination."
             )
+        # Named transports use JSON arguments even for a shared GET handler.
+        if not http:
+            op = replace(op, http=False)
         if (
             not op.name.isidentifier()
             or op.name.startswith("_")

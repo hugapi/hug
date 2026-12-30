@@ -58,8 +58,9 @@ from a supplied object. Use `"embedded"` for omission of a named property.
   unexpected fields. Strict header models ignore undeclared transport,
   browser negotiation, forwarding, tracing, cookie and authentication
   headers such as Content-Type, User-Agent, X-Forwarded-For, Traceparent
-  and Authorization. Explicit header inputs still bind normally. Only
-  trust forwarding headers from a proxy you control.
+  and Authorization. This includes the Sec-, X-Forwarded-, CF-, CloudFront-,
+  X-Amz-Cf- and X-Envoy- header families. Explicit header inputs still bind
+  normally. Only trust forwarding headers from a proxy you control.
 * Scalar and repeated boolean text accepts yes, off, 1 and 0.
   An alternate trailing slash redirects with 307 when the route exists.
 * Validation returns an `errors` list. Each entry contains `source`,
