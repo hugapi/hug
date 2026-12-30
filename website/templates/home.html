@@ -18,8 +18,9 @@
 <div id="demo">
 <div class="spectrum" hidden aria-hidden="true">
 {% for name, _ in interfaces + [('yours','')] %}
-<div class="lane" style="--index:{{ loop.index0 }}" data-stripe="{{ name|lower }}"></div>
+<div class="lane" data-stripe="{{ name|lower }}"></div>
 {% endfor %}
+<canvas width="320" height="112"></canvas>
 </div>
 <div class="keys" hidden>
 {% for name,path in interfaces %}

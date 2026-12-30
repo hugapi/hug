@@ -316,19 +316,42 @@ def verify():
                             && key.scrollWidth <= key.clientWidth;
                     });
                 }""")
-                if width == 1440:
-                    assert page.evaluate(
-                        "document.getAnimations().filter(a=>a.animationName==='shine').length===8"
-                    )
+                frame = "document.querySelector('.spectrum canvas').toDataURL()"
+                page.wait_for_function(
+                    f"prev => {frame} !== prev", arg=page.evaluate(frame)
+                )
+                assert page.evaluate("""() => {
+                    const canvas = document.querySelector('.spectrum canvas');
+                    const ctx = canvas.getContext('2d');
+                    return [...document.querySelectorAll('.keys > *')].every((key, i) => {
+                        const x = (i + 0.5) * canvas.width / 8;
+                        const pixel = ctx.getImageData(x, canvas.height - 1, 1, 1).data;
+                        return getComputedStyle(key).backgroundColor ===
+                            'rgb(' + pixel.slice(0, 3).join(', ') + ')';
+                    });
+                }""")
                 page.screenshot(path=PROOF / f"light-{width}.png")
                 page.locator("#motion").click()
                 page.wait_for_function(
                     "document.getAnimations().every(a=>a.playState==='paused')"
                 )
+                page.evaluate("scrollTo(0,0)")
+                still = page.evaluate(frame)
+                page.wait_for_timeout(160)
+                assert page.evaluate(frame) == still
                 page.locator("#motion").click()
                 page.wait_for_function(
                     "document.getAnimations().some(a=>a.animationName==='refraction' && a.playState==='running')"
                 )
+                page.evaluate("scrollTo(0,0)")
+                page.wait_for_function(
+                    f"prev => {frame} !== prev", arg=page.evaluate(frame)
+                )
+                page.emulate_media(reduced_motion="reduce")
+                page.wait_for_timeout(100)
+                still = page.evaluate(frame)
+                page.wait_for_timeout(160)
+                assert page.evaluate(frame) == still
                 page.close()
             for width in (390, 1280, 320, 768):
                 journey(browser, base, width)

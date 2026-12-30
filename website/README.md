@@ -39,8 +39,11 @@ hug build website --static --output target/canopy --clean
 python -m http.server --bind 127.0.0.1 --directory target/canopy 8845
 ```
 
-Each stripe runs from the top edge to its interface label. At 850 pixels
-and below, the labels wrap to two rows for larger touch targets.
+The header blends the interface colors on a small local canvas. The colors
+settle into the same order as the labels along the lower edge. At 850
+pixels and below, labels wrap to two rows for larger touch targets.
+The canvas stops drawing offscreen. CSS supplies solid stripes if the
+browser cannot create a drawing context.
 Pause light stops the looping effects. Reduced motion disables them by default.
 
 ## Verify and refresh
@@ -109,5 +112,5 @@ its own loopback session and keeps the private launch URL out of the site.
   Playwright 1.56.0, Jinja2 3.1.6, Markdown 3.11.5, Beautiful Soup 4.15.0,
   Pillow 13.0.0, Pygments 2.21.1 and PyYAML 6.0.5. Two fresh exports
   matched byte for byte across 175 files. The home page requested about
-  805 kB of local resources, mostly the supplied PNG. Local timings do
+  807 kB of local resources, mostly the supplied PNG. Local timings do
   not predict public-network performance.

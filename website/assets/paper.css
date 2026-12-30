@@ -1503,24 +1503,11 @@ body:has(.intro) sup {
   background-color: var(--color);
   position: relative;
 }
-.lane::after {
-  content: "";
+.spectrum canvas {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    165deg,
-    transparent 20%,
-    #fff4 48%,
-    transparent 75%
-  );
-}
-.lane.lit::after {
-  background-image: linear-gradient(
-    165deg,
-    transparent 33%,
-    #fff9 48%,
-    transparent 63%
-  );
+  bottom: 0;
+  width: 100%;
+  height: 100%;
 }
 .keys {
   gap: 0;
@@ -1632,27 +1619,10 @@ footer {
       transform: translateX(-13%);
     }
   }
-  .lane::after {
-    animation: shine 7s ease-in-out infinite;
-    animation-delay: calc(var(--index) * 0.11s - 2.8s);
-  }
-  .lane.lit::after {
-    animation-duration: 3.5s;
-  }
   .keys button:hover,
   .keys .yours:hover {
     filter: brightness(1.08);
     text-decoration: none;
-  }
-  @keyframes shine {
-    0%,
-    15% {
-      transform: translateY(-100%);
-    }
-    85%,
-    100% {
-      transform: translateY(100%);
-    }
   }
   .stage::before {
     animation: sheen 7s ease-in-out infinite;
@@ -1668,14 +1638,12 @@ footer {
     }
   }
   body.paused .glow::after,
-  .paused .lane::after,
   .paused .stage::before {
     animation-play-state: paused;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #motion,
-  .lane::after {
+  #motion {
     display: none;
   }
 }

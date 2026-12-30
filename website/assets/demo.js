@@ -243,3 +243,91 @@ motion.onclick = () => {
     .querySelector("path")
     .setAttribute("d", paused ? "M7 4l12 8-12 8Z" : "M8 5v14M16 5v14");
 };
+
+// A small color field is enough for soft gradients at any display density.
+// The bottom edge stays registered with the controls as the upper bands bend.
+function lightField(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const { width, height } = canvas;
+  const frame = ctx.createImageData(width, height);
+  const lanes = [...document.querySelectorAll(".lane")];
+  const selected = () =>
+    lanes.findIndex((el) => el.classList.contains("lit")) + 0.5;
+  const colors = lanes.map((el) =>
+    getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number),
+  );
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let phase = 0,
+    last = 0,
+    request,
+    visible = true,
+    focus = selected();
+  const clamp = (n) => Math.max(0, Math.min(1, n));
+  function paint() {
+    const target = selected();
+    focus += (target - focus) * 0.08;
+    let i = 0;
+    for (let row = 0; row < height; row++) {
+      const y = 1 - row / (height - 1);
+      const flow = Math.sin(y * 1.55);
+      const drift =
+        1.45 * Math.sin(y * 3.7 + phase) + 0.5 * Math.sin(phase * 1.3 - y * 6);
+      for (let col = 0; col < width; col++) {
+        const x = (colors.length * (col + 0.5)) / width;
+        const fold = Math.sin(x * 1.08 + y * 5.3 - phase * 1.2);
+        const u =
+          x +
+          flow *
+            (drift + 0.78 * fold + 0.34 * Math.cos(x * 1.9 - y * 4 + phase));
+        // Blend only the neighbors of the nearest stripe boundary.
+        const band = Math.floor(u + 0.5);
+        const soft = 0.04 + Math.sqrt(flow) * (0.4 + 0.06 * fold);
+        const f = clamp((u - band + soft) / (2 * soft));
+        const mix = f * f * (3 - 2 * f);
+        const left = colors[Math.max(0, Math.min(colors.length - 1, band - 1))];
+        const right = colors[Math.max(0, Math.min(colors.length - 1, band))];
+        const crest = Math.sin(x * 0.76 + 4.8 * y + phase * 0.87);
+        const ridge = crest * crest * crest * crest;
+        const shine =
+          flow *
+          (0.04 + 0.34 * ridge * ridge + 0.18 / (1 + 5 * (u - focus) ** 2));
+        for (let c = 0; c < 3; c++) {
+          const value = left[c] + (right[c] - left[c]) * mix;
+          frame.data[i++] = value + (255 - value) * shine;
+        }
+        frame.data[i++] = 255;
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+  }
+  function tick(now) {
+    if (now - last >= 1000 / 30) {
+      phase += Math.min(80, now - last) * 0.00062;
+      last = now;
+      paint();
+    }
+    request = requestAnimationFrame(tick);
+  }
+  function sync() {
+    cancelAnimationFrame(request);
+    if (
+      visible &&
+      !document.hidden &&
+      !reduce.matches &&
+      !document.body.classList.contains("paused")
+    ) {
+      last = performance.now();
+      request = requestAnimationFrame(tick);
+    }
+  }
+  paint();
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    sync();
+  }).observe(canvas);
+  reduce.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
+  motion.addEventListener("click", sync);
+}
+lightField($(".spectrum canvas"));
