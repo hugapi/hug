@@ -1,5 +1,9 @@
 # Implementation status
 
+**Documentation visibility change.** When a module only mounts groups with
+`docs=False`, `hug serve` now returns 404 for `/openapi.json`. To publish a
+schema, enable documentation on a group containing the public operations.
+
 **HTTP interoperability.** [Contract checks](tests/test_http_interop.py) cover structured JSON, model sources, bodyless actions, negotiated HEAD, POST streams and incremental ASGI ingestion. [Client checks](tools/check_openapi_clients.py) exercise multipart booleans, repeated parts and typed 400 replies. The Python client export keeps repeated headers callable using comma-separated strings. [Browser tests](browser_tests/test_application_docs.py) cover offline Swagger UI on the root and unresolved paths, alongside the existing explorer. [Trace tests](tests/test_http_telemetry.py) cover optional parent propagation, producers and detached work.
 
 **HTTP contracts and mounted applications.** The [inventory importer](examples/inventory/mounted.py)

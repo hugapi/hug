@@ -708,6 +708,36 @@ def collect(*, labels: list[str], send: bool = True):
             self.assertEqual(api_request(host, "/quote", valid), (200, b"2.0"))
             self.assertEqual((self.root / "calls").read_text(), "!!")
 
+    def test_swagger_visibility(self):
+        with server(self.root, "calculate_shipping", api=True) as host:
+            status, _, page = request(host, Accept="text/html")
+            self.assertEqual(status, 200)
+            self.assertIn("/calculate-shipping", page)
+        private = """import hug
+group = hug.Group(docs=False)
+@group.get("/hidden-operation")
+def hidden() -> int: return 1
+hug.mount(group)
+"""
+        self.script.write_text(private)
+        with server(self.root, "file.py", api=True) as host:
+            self.assertEqual(request(host, path="/openapi.json")[0], 404)
+            self.assertEqual(request(host, Accept="text/html")[0], 404)
+        self.script.write_text(
+            private
+            + """
+@hug.get("/direct-operation")
+def direct() -> int: return 2
+"""
+        )
+        for dev in (True, False):
+            with server(self.root, "file.py", dev=dev, api=not dev) as host:
+                status, _, page = request(host, Accept="text/html")
+                self.assertEqual(status, 200)
+                self.assertIn("/direct-operation", page)
+                self.assertNotIn("/hidden-operation", page)
+                self.assertEqual(request(host, path="/hidden-operation")[0], 200)
+
     def test_shipping_second_edit(self):
         target = "calculate_shipping"
         path = "/calculate-shipping"

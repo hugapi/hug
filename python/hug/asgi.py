@@ -39,10 +39,11 @@ def _target(scope, prefix=""):
         or unquote(target, errors="strict") != path
         or scope.get("root_path", "") != prefix
         or prefix
+        and not (scope["type"] == "http" and target == prefix)
         and not target.startswith(prefix + "/")
     ):
         raise ValueError("Expected an unmounted local path.")
-    return target[len(prefix) :] + ("?" + query if query else "")
+    return (target[len(prefix) :] or "/") + ("?" + query if query else "")
 
 
 class _BodyFailure(Exception):

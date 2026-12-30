@@ -40,6 +40,17 @@ class ApplicationDocs(DevServerTests):
         self.assertEqual(requests, [base + "/", base + "/nothing-here"])
         self.assertEqual(errors, [])
 
+    def test_swagger_execute(self):
+        self.start_dev(
+            'import hug\n@hug.get("/ping")\ndef ping() -> str: return "pong"\n'
+        )
+        page = self.browser.new_page()
+        page.goto(self.url)
+        page.locator(".opblock-summary-control").press("Enter")
+        page.get_by_role("button", name="Try it out").click()
+        page.get_by_role("button", name="Execute", exact=True).click()
+        expect(page.locator(".live-responses-table")).to_contain_text("pong")
+
     def test_examples_are_inert_until_keyboard_submission(self):
         self.start_dev(APP)
         page = self.browser.new_page(viewport={"width": 360, "height": 740})

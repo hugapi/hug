@@ -96,6 +96,21 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(stop)
 
+    async def test_mount_home(self):
+        app = Application(api([]), host="testserver", prefix="/tools")
+        await self.start(app)
+        for path in ("/tools", "/tools/"):
+            start, body = await http(
+                app,
+                path=path,
+                root_path="/tools",
+                headers=(HOST, (b"accept", b"text/html")),
+            )
+            self.assertEqual(start["status"], 200)
+            self.assertIn(b"SwaggerUIBundle", body["body"])
+        start, _ = await http(app, path="/toolshed", root_path="/tools")
+        self.assertEqual(start["status"], 400)
+
     async def test_concurrent_middleware(self):
         import sys
 

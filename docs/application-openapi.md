@@ -27,6 +27,9 @@ Browser GET requests that prefer HTML see Swagger UI at an unclaimed
 HTTP status 404. Visiting the page never calls your operations. Use
 **Try it out** and **Execute** to send a request.
 
+With an ASGI mount prefix such as `/tools`, both `/tools` and `/tools/`
+reach the application root.
+
 Registered routes take precedence, including their method restrictions.
 A handler returning 404 keeps its response. Existing ASGI fallback handlers
 also take precedence. Ordinary API requests without an HTML preference

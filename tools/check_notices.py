@@ -1,4 +1,4 @@
-"""Collect Hug's Rust dependency notices offline from lock-verified crate archives."""
+"""Collect offline notices for Cargo dependencies and the bundled Swagger UI."""
 
 import argparse
 import hashlib
@@ -231,6 +231,16 @@ def generate(
     return ("\n".join(lines).rstrip("\n") + "\n").encode()
 
 
+def swagger_notices():
+    directory = ROOT / "crates/hug-python/swagger-ui"
+    lines = ["", "===== Swagger UI =====", ""]
+    for name in ("README.md", "LICENSE", "NOTICE", "swagger-ui-bundle.js.LICENSE.txt"):
+        content = (directory / name).read_text(encoding="utf-8")
+        lines.extend(line.rstrip() for line in content.splitlines())
+        lines.append("")
+    return ("\n".join(lines).rstrip() + "\n").encode()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -250,12 +260,12 @@ def main():
             Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
             / "registry/cache"
         )
-        expected = generate(lock, graph(), cache)
+        expected = generate(lock, graph(), cache) + swagger_notices()
         if args.write:
             args.file.write_bytes(expected)
         elif args.file.read_bytes().replace(b"\r\n", b"\n") != expected:
             raise ValueError(
-                "Rust dependency notices differ. Regenerate with --write and review."
+                "Dependency notices differ. Regenerate with --write and review."
             )
         print(
             f"{len(expected):,} bytes   SHA-256 {hashlib.sha256(expected).hexdigest()}"
