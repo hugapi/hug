@@ -1,21 +1,42 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="hero">
-  <div>
-    <p class="eyebrow">PYTHON 3.11+ &nbsp; / &nbsp; {{ 'EN DESARROLLO' if spanish else 'DEVELOPER PREVIEW' }}</p>
-    <h1>{{ 'Empieza con una función.' if spanish else 'Start with a function.' }}</h1>
-    <p>{{ 'Usa el mismo código Python en la terminal, en la web o en una aplicación de escritorio.' if spanish else 'Write ordinary Python. Run it in a terminal, put it on the web, or give it a desktop interface.' }}</p>
-    <a class="button" href="/start">{{ 'Primera página' if spanish else 'Build your first page' }} →</a>
-  </div>
-  <img src="/assets/koala.png" alt="" width="360" height="360">
+<div class="intro">
+<h1>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}<br>{{ 'Decide cómo usarlo ' if spanish else 'Decide how to use it ' }}<em>{{ 'después.' if spanish else 'later.' }}</em></h1>
+<p>{{ 'Una función, seis interfaces. Cambia el peso para probarlas.' if spanish else 'One function, six interfaces. Change the weight and try them all.' }}</p>
 </div>
-<section>
-  <h2>{{ 'Un archivo, dos formas de usarlo' if spanish else 'One file, two ways to use it' }}</h2>
-  <pre><code>def shipping(weight: float):
-    return weight * 1.25</code></pre>
-  <p>{{ 'Guarda el ejemplo en' if spanish else 'Save this as' }} <code>file.py</code>.</p>
-  <pre><code>hug run shipping 4
-hug web shipping</code></pre>
-  <a href="/manual">{{ 'Leer el manual' if spanish else 'Explore the manual' }} →</a>
+<div id="demo">
+<div class="keys" hidden>
+{% for name,path in [
+('CLI','M3 5l7 7-7 7m10 0h8'),
+('HTTP','M2 8h19l-5-5M22 16H3l5 5'),
+('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
+('Web','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'),
+('TUI','M2 3h20v18H2zM2 8h20M9 8v13M13 12h5m-5 4h3'),
+('MCP','M5 11l8-8a3 3 0 0 1 4 4L9 15m-7-1 8 8m-3-5L17 7a3 3 0 0 1 4 4l-7 7 3 3')
+] %}
+<button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg>{{ 'Escritorio' if spanish and name=='Desktop' else name }}</button>
+{% endfor %}
+</div>
+<div class="bench">
+<section class="source">
+<div class="bar"><strong><span class="dot"></span>app.py</strong> Python</div>
+<pre><code><b>def</b> <i>shipping</i>(weight: <b>float</b>):
+    <b>return</b> weight * <i>1.25</i></code></pre>
+<div class="parcel" aria-hidden="true">
+<img src="/assets/logo.png" alt="" width="156" height="156">
+<svg viewBox="0 0 220 100"><path fill="#d38d47" d="M49 18h120v60l-36 17H49Z"/><path fill="#ffcb82" d="M49 18h84v77H49z"/><path fill="#ffe4b3" d="M49 18h84l-14 19H31zM133 18l36-1 22 12-40 10z"/><path d="M65 51v16m-5-11 5-6 5 6m8-5v16m-5-11 5-6 5 6M60 72h24M143 69l16-8m-16 14 10-5"/><path fill="var(--accent)" d="M112 65c9-13 24 0 0 14-24-14-9-27 0-14Z"/></svg>
+</div>
+<div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
 </section>
+<section class="stage">
+<div class="bar"><strong id="name">CLI</strong><small id="badge"></small><button id="share" hidden>{{ 'Compartir' if spanish else 'Copy link' }} ↗</button></div>
+<div id="screen"><code>$ hug run app.py shipping 4<br>5.0</code></div>
+<p id="explain">{{ 'Guarda el código y ejecuta el comando.' if spanish else 'Save the file and run this command in your terminal.' }}</p>
+</section>
+</div>
+<div class="under"><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
+<a href="/start">{{ 'Crea tu primera página' if spanish else 'Build your first page' }} →</a></div>
+</div>
+<script src="/assets/samples.js" defer></script>
+<script src="/assets/demo.js" defer></script>
 {% endblock %}

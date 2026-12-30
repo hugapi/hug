@@ -1,23 +1,25 @@
 {% set spanish = spanish | default(false) -%}
 <!doctype html>
-<html lang="en">
+<html lang="{{ 'es' if spanish else 'en' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
+<link rel="icon" href="/assets/koala.png">
 <script src="/assets/copy.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">{{ 'Ir al contenido' if spanish else 'Skip to content' }}</a>
 <header>
-  <a class="brand" href="/">hug<span>3</span></a>
-  <nav aria-label="{{ 'Principal' if spanish else 'Main' }}">
-    <a href="/manual">Manual</a>
-    <a href="/search.html">{{ 'Buscar' if spanish else 'Search' }}</a>
-    <a href="{{ '/' if spanish else '/es' }}">{{ 'EN' if spanish else 'ES' }}</a>
-  </nav>
+<a class="brand" href="/"><img src="/assets/logo.png" width="54" height="54" alt="">hug<sup>3</sup></a>
+<nav aria-label="{{ 'Principal' if spanish else 'Main' }}">
+<a href="/start">{{ 'Tutorial' if spanish else 'Learn' }}</a>
+<a href="/manual">Manual</a>
+<a href="/search.html" aria-label="{{ 'Buscar' if spanish else 'Search' }}"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg></a>
+<a href="{{ '/' if spanish else '/es' }}">{{ 'EN' if spanish else 'ES' }}</a>
+</nav>
 </header>
 <main id="main" tabindex="-1">{% block content %}{% endblock %}</main>
-<footer>Hug 3 &nbsp; / &nbsp; MIT &nbsp; · &nbsp; <a href="https://github.com/hugapi/hug">GitHub ↗</a></footer>
+<footer>Hug 3 · MIT <a href="https://github.com/hugapi/hug">GitHub ↗</a></footer>
 </body>
 </html>
