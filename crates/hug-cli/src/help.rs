@@ -21,7 +21,7 @@ Add --runtime DIR for a movable Linux folder with a trusted python-build-standal
 Package a Python source file or named function and explicit supporting files.
 Use hug build app.py --platform android for an offline development APK.
 Choose app.py:FUNCTION for one form. The APK includes the entire file.
-Set HUG_MOBILE_SDK and HUG_ANDROID_PYTHON as described in research/mobile-offline.md.
+Set HUG_MOBILE_SDK and HUG_ANDROID_PYTHON using the Offline Android app guide in hug docs --manual.
 Use hug build DIRECTORY --platform android with surface.json for a custom client.
 Use hug build . --platform linux --terminal APP_ID --runtime DIR --wheel FILE --output DIR
 for app.py with explicit --include JSON or TOML seed files. Review the runtime and wheels first.

@@ -457,6 +457,9 @@ def sdist_sources(checkout: Path) -> set[Path]:
         expected.add(checkout / "tools/compare_wheels.py")
     if (checkout / "tests/test_paired_install.py").is_file():
         expected.add(checkout / "tools/verify_pair.py")
+    if (checkout / "tests/test_mobile_build.py").is_file():
+        expected.add(checkout / "flutter/mobile/build_offline.py")
+        expected.add(checkout / "flutter/mobile/mobile_entry.py")
     if (checkout / "tests/test_first_minutes.py").is_file():
         expected.add(checkout / "tools/check_first_minutes.py")
         expected.add(checkout / "flutter/native_smoke.py")

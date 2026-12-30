@@ -103,9 +103,13 @@ def build(args):
         )
     root = Path(os.environ.get("HUG_MOBILE_SDK", ""))
     builder = root / "flutter/mobile/build_offline.py"
-    if not root.is_absolute() or not builder.is_file():
+    if (
+        not root.is_absolute()
+        or not builder.is_file()
+        or not (root / "flutter/runtime.py").is_file()
+    ):
         raise ValueError(
-            "Set HUG_MOBILE_SDK to an absolute, trusted matching Hug checkout. See research/mobile-offline.md"
+            "Set HUG_MOBILE_SDK to an absolute, trusted matching Hug checkout. See Offline Android app in hug docs --manual"
         )
     output = args.output or Path(f"{name}-android")
     if output.exists() or output.is_symlink():
@@ -141,5 +145,5 @@ def build(args):
         )
     except subprocess.CalledProcessError as error:
         raise ValueError(
-            f"{error.cmd[0]} failed. Check the build log and research/mobile-offline.md"
+            f"{error.cmd[0]} failed. Check the build log and the Offline Android app guide in hug docs --manual"
         ) from None

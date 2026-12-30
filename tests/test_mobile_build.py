@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hug import _mobile
 
@@ -103,6 +104,34 @@ def _secret(): raise AssertionError
         self.assertIn("one entry", self.cli(".", "android"))
         Path("app.pyi").touch()
         self.assertIn("stubs", self.cli("app.py", "android"))
+
+    def test_incomplete_and_mismatched_sdk_never_runs(self):
+        from hug import _app_session, _bundle
+
+        sdk = self.root / "sdk"
+        mobile = sdk / "flutter/mobile"
+        mobile.mkdir(parents=True)
+        (mobile / "build_offline.py").write_text(
+            "raise AssertionError('unexpected build')"
+        )
+        with (
+            patch.dict(os.environ, HUG_MOBILE_SDK=str(sdk)),
+            patch.object(
+                sys, "argv", ["hug", "build", "app.py", "--platform", "android"]
+            ),
+        ):
+            import io
+
+            for expected in ("hug docs --manual", "differ from the wheel"):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()) as errors,
+                    self.assertRaises(SystemExit),
+                ):
+                    _bundle.main()
+                self.assertIn(expected, errors.getvalue())
+                (sdk / "flutter/runtime.py").write_bytes(
+                    Path(_app_session.__file__).read_bytes()
+                )
 
     def test_zip_launch_matches_reviewed_source_encoding(self):
         from runpy import run_path
