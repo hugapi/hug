@@ -647,7 +647,7 @@ def bad(actor: int): return actor
             ):
                 with self.subTest(name=name, args=args):
                     diagnostic = self.cli(*args, success=False)
-                    self.assertIn("helper.py:5: bad", diagnostic)
+                    self.assertIn("helper.py:4: bad", diagnostic)
                     self.assertIn(label, diagnostic)
                     self.assertNotIn("_actor", diagnostic)
         self.write(
