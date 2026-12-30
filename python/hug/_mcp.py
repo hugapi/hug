@@ -103,7 +103,11 @@ def _plan(fn, bridge, *, root=None):
         while tb.tb_next:
             tb = tb.tb_next
         from ._enums import Choices
-        from ._signatures import require_shared_args
+        from ._signatures import (
+            _MissingAnnotation,
+            _runtime_signature,
+            require_shared_args,
+        )
 
         reason = "Check annotations, defaults and registration. Use a typed wrapper for unsupported inputs."
         if (
@@ -127,15 +131,11 @@ def _plan(fn, bridge, *, root=None):
                 and tb.tb_frame.f_globals.get("__name__")
                 in ("hug._records", "hug._worker", "hug._projection")
             )
+        ) or (
+            type(exc) is _MissingAnnotation
+            and tb.tb_frame.f_code is _runtime_signature.__code__
         ):
             reason = str(exc)
-        elif type(exc) is NameError and sys.version_info < (3, 14):
-            # Only identify a literal missing name. Never evaluate the
-            # annotation again or print arbitrary application error text.
-            for field, hint in fn.__annotations__.items():
-                if type(hint) is str and hint == exc.name:
-                    reason = f"{field}: unresolved annotation. Import the type or declare a supported type."
-                    break
         path = Path(fn.__code__.co_filename)
         location = (
             path.relative_to(root) if root and path.is_relative_to(root) else path.name

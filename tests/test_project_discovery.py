@@ -543,7 +543,15 @@ async def repeat(word, times: int):
                 "from enum import Enum\nclass Kind(Enum):\n    A = 1\ndef f(c: Kind): pass",
                 "c: use an Enum with string values",
             ),
-            ('def f(x: "Missing"): pass', "x:"),
+            ('def f(x: "Missing"): pass', "x: unresolved annotation"),
+            (
+                (
+                    "from hug._signatures import _MissingAnnotation\n"
+                    'def _hint(): raise _MissingAnnotation("private canary")\n'
+                    'def f(x: "_hint()"): pass'
+                ),
+                "Check annotations",
+            ),
         ):
             with self.subTest(text=text):
                 self.write("sub/needs.py", text + "\n")
@@ -611,12 +619,23 @@ def bad(_actor: Actor, name): return name
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
     def test_imported_declaration_names_the_helper(self):
         self.write("app.py", "import helper\ndef ok(x: int): return x")
+        self.write(
+            "_deco.py",
+            """from functools import wraps
+def logged(fn):
+    @wraps(fn)
+    def wrapper(*a, **kw): return fn(*a, **kw)
+    return wrapper
+""",
+        )
         for name, label in (("_actor", "private input"), ("actr", "bad.actr")):
             self.write(
                 "helper.py",
                 f"""import hug
+from _deco import logged
 def who(): return 1
 @hug.inject({name}=who)
+@logged
 def bad(actor: int): return actor
 """,
             )
@@ -628,7 +647,7 @@ def bad(actor: int): return actor
             ):
                 with self.subTest(name=name, args=args):
                     diagnostic = self.cli(*args, success=False)
-                    self.assertIn("helper.py:3: bad", diagnostic)
+                    self.assertIn("helper.py:5: bad", diagnostic)
                     self.assertIn(label, diagnostic)
                     self.assertNotIn("_actor", diagnostic)
         self.write(

@@ -48,7 +48,9 @@ def _reject_injection(target, name):
 
     location = "Function"
     if inspect.isfunction(target):
-        code = target.__code__
+        # Follow the same public declaration as inspect.signature.
+        original = inspect.unwrap(target, stop=lambda f: hasattr(f, "__signature__"))
+        code = original.__code__ if inspect.isfunction(original) else target.__code__
         path = Path(code.co_filename)
         root = Path.cwd()
         file = path.relative_to(root) if path.is_relative_to(root) else path.name

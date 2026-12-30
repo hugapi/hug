@@ -25,6 +25,10 @@ def shape(fn) -> inspect.Signature:
     return inspect.signature(fn)
 
 
+class _MissingAnnotation(NameError):
+    """A public annotation was a single unresolved name."""
+
+
 def _public_strings(fn, strings):
     # Match inspect.signature(eval_str=True) for ordinary Python functions.
     # Explicit __signature__ objects already describe the intended interface.
@@ -89,7 +93,17 @@ def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
     if isinstance(sig.return_annotation, str):
         strings["return"] = sig.return_annotation
     if strings:
-        replacements.update(_public_strings(fn, strings))
+        try:
+            replacements.update(_public_strings(fn, strings))
+        except NameError as exc:
+            # Do not access deferred annotations again for a diagnostic.
+            for field, hint in strings.items():
+                if type(hint) is str and hint.isidentifier() and hint == exc.name:
+                    raise _MissingAnnotation(
+                        f"{field}: unresolved annotation. Import the type or declare a supported type.",
+                        name=exc.name,
+                    ) from exc
+            raise
     if not replacements:
         return sig
     return sig.replace(
@@ -369,6 +383,14 @@ def _compiled_owner(fn):
     return None, False
 
 
+def _standard_module(module):
+    from . import _stubs
+
+    if origin := vars(module).get("__file__"):
+        return _stubs._stdlib(Path(origin))
+    return module.__name__ in sys.builtin_module_names
+
+
 def _merge(fn, sig, info):
     from . import _stubs
 
@@ -403,15 +425,15 @@ def _merge(fn, sig, info):
     if not path and module == "math.integer" and inspect.isbuiltin(fn):
         parent = sys.modules.get("math")
         if (
-            source
-            and _stubs._stdlib(source)
-            and fn.__self__ is live
+            fn.__self__ is live
+            and isinstance(live, ModuleType)
             and isinstance(parent, ModuleType)
             and vars(parent).get(name) is fn
-            and (origin := vars(parent).get("__file__"))
-            and _stubs._stdlib(Path(origin))
+            and _standard_module(live)
+            and _standard_module(parent)
         ):
-            path = _stubs.find_stub("math", Path(origin))
+            origin = vars(parent).get("__file__")
+            path = _stubs.find_stub("math", Path(origin) if origin else None)
     if not path:
         return sig
     info["source"] = _stubs.provenance(path)

@@ -167,6 +167,14 @@ class A:
     @unittest.skipUnless(hasattr(math, "integer"), "requires math.integer")
     def test_integer_reexport_requires_the_same_builtin(self):
         fn = math.factorial
+        with (
+            patch.object(math, "__file__", None, create=True),
+            patch.object(math.integer, "__file__", None, create=True),
+            patch.object(sys, "builtin_module_names", ("math", math.integer.__name__)),
+        ):
+            self.assertIs(signature(fn).return_annotation, int)
+            with patch.object(sys, "builtin_module_names", ("math",)):
+                self.assertIs(signature(fn).return_annotation, inspect.Signature.empty)
         with patch.object(math, "factorial", math.sqrt):
             self.assertIs(resolve(fn)[0].return_annotation, inspect.Signature.empty)
         self.write(
