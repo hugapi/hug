@@ -52,7 +52,7 @@ def audit(folder):
             stats = result.stderr.split("Summary:")[-1]
             metrics["LUFS"] = float(re.search(r"I:\s+(-?[.\d]+) LUFS", stats)[1])
             metrics["dBTP"] = float(re.search(r"Peak:\s+(-?[.\d]+) dBFS", stats)[1])
-            assert -35 < metrics["LUFS"] < -10 and metrics["dBTP"] < 0, metrics
+            assert -20 < metrics["LUFS"] < -16 and metrics["dBTP"] < 0, metrics
         print(
             json.dumps(
                 dict(

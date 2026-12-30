@@ -36,6 +36,8 @@ def load(path):
         assert r["result"] in {
             "pass",
             "cli error",
+            "cli timeout",
+            "http timeout",
             "cli value",
             "http error",
             "http value",
@@ -78,6 +80,19 @@ def report(rows):
         "Each row includes failures. Guide is part of input. Exposure is the sum of batch latencies experienced by these requests in seconds. It counts concurrent time repeatedly. Verification is summed sandbox time. Files counts changed snapshots of app.py. Lines counts additions plus removals. A dash means no finite cost. See [protocol](README.md) and [records](runs.jsonl).",
         "",
     ]
+    prior = {r["key"]: r for r in rows}
+    edits = [r for r in rows if r["edit"]]
+    healthy = sum(
+        prior[r["key"].rsplit("-", 1)[0] + "-" + str(r["edit"] - 1)]["result"] == "pass"
+        for r in edits
+    )
+    unchanged = sum(not r["files"] for r in edits)
+    lines.extend(
+        [
+            f"Only {healthy}/{len(edits)} edits started from a passing snapshot. {unchanged}/{len(edits)} returned unchanged source. This is primarily a failed recovery exercise. The floor effect prevents distinguishing maintenance costs.",
+            "",
+        ]
+    )
     html = []
     for group, test in GROUPS + [
         ("Museum edits", lambda t, e: t == "museum" and e > 0),

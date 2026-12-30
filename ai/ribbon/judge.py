@@ -151,7 +151,9 @@ def judge(item):
             ]
             if values != list(expected.values()) or any(type(v) != int for v in values):
                 result = "http value"
-    except (ValueError, subprocess.TimeoutExpired, RecursionError):
+    except subprocess.TimeoutExpired:
+        result = stage + " timeout"
+    except (ValueError, RecursionError):
         result = stage + " error"
     return dict(row, result=result, judge_seconds=round(time.monotonic() - start, 3))
 

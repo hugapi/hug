@@ -395,7 +395,8 @@ def ribbons(browser, base, width):
     assert ImageChops.difference(first, hero(page)).getbbox()
     # The white promise needs quiet sky behind it on wide screens.
     if width > 850:
-        page.add_style_tag(content=".promise { opacity: 0 }")
+        # Measure the background without sampling the 600 ms text fade.
+        page.add_style_tag(content=".promise { opacity: 0; transition: none }")
         box = page.locator(".promise").bounding_box()
         for _ in range(5):
             page.wait_for_timeout(400)

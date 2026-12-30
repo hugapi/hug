@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% set locale_switch = "/change" if spanish else "/es/change" %}
+{% set locale_switch = "/change" if spanish|default(false) else "/es/change" %}
 {% from "views.html" import interfaces %}
 {% block head %}<link rel="stylesheet" href="/assets/review.css"><script src="/assets/changes.js" defer></script><script src="/assets/review.js" defer></script>{% endblock %}
 {% block look %}page all{% endblock %}
@@ -30,7 +30,7 @@
 </div>
 <div class="desk">
 <section class="patch">
-<h2>{{ say('Agent','Agente') }} <small>{{ say('Recorded proposal','Propuesta grabada') }} · app.py</small></h2>
+<h2>{{ say('Agent','Agente') }} <small>{{ say('Scripted proposal · recorded results','Propuesta escrita · resultados grabados') }} · app.py</small></h2>
 <pre id="diff"></pre>
 <p id="why"></p>
 <div id="predict"><label for="guess" id="question"></label>
@@ -44,7 +44,7 @@
 {% for name,path in interfaces %}<button data-view="{{ name|lower }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ path }}"/></svg>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</button>{% endfor %}
 <a href="/extend">+ {{ say('Your own','La tuya') }}</a></div>
 <div class="receipt">
-<h2 id="amount" aria-live="polite"></h2>
+<h2 id="amount"></h2>
 <label id="extra"><input type="checkbox" id="toggle"> <span></span></label>
 <p id="note"></p>
 <pre id="line"></pre>
@@ -55,6 +55,6 @@
 <p role="status" id="decision"></p>
 <p>{{ say('Each request starts from the original function. Approval changes this local replay only. No model runs here and no one gets permission to spend money.', 'Cada petición parte de la función original. Solo apruebas esta simulación local. No se ejecuta un modelo ni se autoriza ningún pago.') }}</p>
 </div>
-<p class="further"><a href="/film">{{ say('Watch the film','Ver el corto (EN)') }}</a> · <a href="/evidence">{{ say('Read the study','Leer el estudio (EN)') }}</a> · <a href="/mcp">MCP</a> · <a href="/handbook">Manual</a> · <a href="/built">{{ say('How we recorded it','Cómo lo grabamos (EN)') }}</a></p>
+<p class="further"><a href="/film">{{ say('Watch the film','Ver el corto (EN)') }}</a> · <a href="/evidence">{{ say('Read the study','Leer el estudio (EN)') }}</a> · <a href="/mcp">MCP</a> · <a href="/handbook">Manual</a> · <a href="/built#changes">{{ say('How we recorded it','Cómo lo grabamos (EN)') }}</a></p>
 </div>
 {% endblock %}

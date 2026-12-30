@@ -3,6 +3,8 @@
 
 Each row includes failures. Guide is part of input. Exposure is the sum of batch latencies experienced by these requests in seconds. It counts concurrent time repeatedly. Verification is summed sandbox time. Files counts changed snapshots of app.py. Lines counts additions plus removals. A dash means no finite cost. See [protocol](README.md) and [records](runs.jsonl).
 
+Only 2/120 edits started from a passing snapshot. 68/120 returned unchanged source. This is primarily a failed recovery exercise. The floor effect prevents distinguishing maintenance costs.
+
 ## Nursery pilot
 
 |Stack|Pass|Rate|In|Out|Guide|Tokens/pass|Files|Lines|Exposure|Verification|
@@ -186,7 +188,7 @@ unrelated machine load make timing unsuitable for speed comparisons.
 After the first six broader completions we split inference by builder to
 avoid slow passive thread scheduling. Kept those six answers, interrupted
 the next batch before any answer was saved and restarted it with the same
-seed. Unobserved partial computation is excluded. The first batch used
+seed. Unobserved partial computation is excluded. The initial broader batch used
 ten threads, subsequent batches four per worker. No completed response
 was discarded. Verification seconds are separate. Local CPU runs incur
 no model API charges. Electricity, equipment, reviewer time, infrastructure
@@ -241,11 +243,32 @@ Do not import or open generated Python as a project. Keep snapshots private.
 
 The included records allow arithmetic reproduction. Repeating behavioral
 verification requires either the original private snapshots or fresh
-generation. Never use the public hashes as a claim of semantic equivalence.
+generation. The decorator counts below require the private files. Never use the public hashes as a claim of semantic equivalence.
+
+The driver was reformatted during the run. Model paths became environment
+variables and temporary resume logic was removed from the reusable script.
+The task strings, stack cards and oracle were not tuned during generation.
+There was no independent pre-registration. The protocol digest recorded
+afterward in protocol.sha256 pins the published driver and judge for reruns.
+The original results group timeouts and process failures as CLI errors.
+Two conventional pilot probes and eleven broader conventional probes
+took at least nine seconds in the judge. The raw per-snapshot judge duration
+also includes earlier probes, so elapsed time alone is an imperfect proxy.
+A separate replay of all 141 private snapshots with explicit timeout
+classification reproduced every outcome. It confirmed two nursery CLI
+timeouts and eleven museum CLI timeouts, all conventional. The eleven
+were one builder's entire sequence. No extra model tokens were generated.
+Keep the first-run timings and classifications in runs.jsonl.
 
 ## Reading the failures
 
 The broader trial produced 2/12 passing builds and 0/120 passing edits.
+Only 2 edits began from a passing snapshot, both guided. The other 118
+inherited a failure. 68 returned unchanged files. This floor effect makes
+the study mainly about recovery. It cannot rank maintenance efficiency.
+The small base weights were available locally and could run on CPU while
+the GPU was occupied. Model size and the absence of interactive feedback
+may matter. Neither the cue nor the models match the earlier pilot.
 Every failing snapshot stopped at the CLI gate. No maintenance HTTP
 behavior is established. No finite tokens per passing edit exist in any arm.
 In the private snapshots, all 44 plain Hug files and 27 of 44 guided files

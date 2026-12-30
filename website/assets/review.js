@@ -24,7 +24,7 @@ window.addEventListener("DOMContentLoaded", () => {
     enabled = q.get("extra") !== "off";
     draw(false);
   }
-  function draw(push = true) {
+  function draw(push = false) {
     const key = request.value,
       kg = mass.value;
     const refused = key === "buy",
@@ -55,6 +55,7 @@ window.addEventListener("DOMContentLoaded", () => {
       el.textContent = line + "\n";
       $("#diff").append(el);
     }
+    $("#why").hidden = open && !refused && !checked;
     $("#why").textContent = refused
       ? t(
           "Refused. A quote can be repeated. Buying a label needs a separate action, a confirmed price and an authorized payer. No code changed.",
@@ -84,6 +85,12 @@ window.addEventListener("DOMContentLoaded", () => {
     $(".actions").hidden = refused;
     $("#approve").hidden = $("#decline").hidden = !open;
     $("#undo").hidden = open;
+    const price = (value) =>
+      isNaN(value) ? value : "$" + Number(value).toFixed(2);
+    const option =
+      key === "express"
+        ? t("Express", "Exprés")
+        : t("International", "Internacional");
     $("#decision").textContent = refused
       ? t(
           "No purchase. Original quote retained.",
@@ -91,7 +98,13 @@ window.addEventListener("DOMContentLoaded", () => {
         )
       : approved
         ? t("Preview approved. ", "Vista aprobada. ") +
-          `shipping(${kg}) → ${ordinary}`
+          (phone
+            ? t("Android is unchanged. ", "Android sigue igual. ") +
+              kg * 125 +
+              " ¢"
+            : t("Ordinary call ", "Llamada normal ") +
+              price(ordinary) +
+              (on ? " · " + option + " " + price(cli) : ""))
         : stage === "declined"
           ? t(
               "Declined. Original code retained.",
@@ -101,6 +114,9 @@ window.addEventListener("DOMContentLoaded", () => {
               "Original quote. Inspect the diff before approving.",
               "Cotización original. Revisa los cambios antes de aprobar.",
             );
+    if (!approved)
+      $("#decision").textContent +=
+        " " + (phone ? kg * 125 + " ¢" : price(original));
     for (const b of views)
       b.setAttribute("aria-pressed", b.dataset.view === view);
     $("#amount").textContent = phone
@@ -160,13 +176,14 @@ window.addEventListener("DOMContentLoaded", () => {
     $("#language").href = (es ? "/change/" : "/es/change/") + "?" + q;
     $("#back").search = new URLSearchParams({ view, kg });
     if (push) history.pushState(null, "", "?" + q);
+    else history.replaceState(null, "", "?" + q);
   }
   function reset() {
     enabled = true;
     stage = "open";
     checked = false;
     guess.value = "";
-    draw();
+    draw(true);
   }
   request.onchange = reset;
   $("#reset").onclick = () => {
@@ -190,7 +207,7 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   $("#toggle").onchange = () => {
     enabled = !enabled;
-    draw();
+    draw(true);
   };
   for (const b of views)
     b.onclick = () => {
@@ -204,7 +221,7 @@ window.addEventListener("DOMContentLoaded", () => {
   ]) {
     $("#" + id).onclick = () => {
       stage = next;
-      draw();
+      draw(true);
       $(next === "open" ? "#approve" : "#undo").focus();
       if (
         next === "approved" &&

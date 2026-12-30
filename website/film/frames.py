@@ -241,7 +241,7 @@ def frame(key, t, duration, folder):
             box(x, y, 373, 176, C[i])
             text(name, x + 186, y + 55, 52, INK, center=True)
         text(
-            "One function   /   seven views   /   room to extend",
+            "Seven views   /   separate phone calculation   /   room to extend",
             960,
             886,
             44,
@@ -273,7 +273,7 @@ def frame(key, t, duration, folder):
         paste(art("logo", 490), 1305, 445 + 30 * sin(t * 2))
         band(883, t, 37, 34)
     elif key == "diff":
-        header("Agent   /   recorded proposal")
+        header("Agent   /   scripted proposal")
         text("Read the default.", 110, 201, 112, C[1])
         card(109, 387, 1700, 502, "app.py", DIFF, C[3], 49)
         if t > 1.3:
@@ -292,7 +292,7 @@ def frame(key, t, duration, folder):
         band(922, t, 49, 28)
     elif key == "approve":
         bg(BLUE)
-        header("Human review   /   browser capture")
+        header("Human review   /   animated browser capture")
         when = min(1.65, duration * 0.32)
         demonstration("review" if t < when else "cli", 210)
         if t < when:
@@ -307,7 +307,7 @@ def frame(key, t, duration, folder):
                     y = 437 + (243 + i * 66 - 437) * u * u
                     p.ellipse((x - 19, y - 19, x + 19, y + 19), C[i])
                     p.ellipse((x - 11, y - 11, x + 11, y + 11), "white")
-            band(805, t, 26, 20, True)
+            band(781, t, 19, 16, True)
         text("No purchase. No new permissions.", 110, 960, 41, PAPER, "text")
     elif key in ("cli", "http", "mcp") or key.startswith("view-"):
         name = key[5:] if key.startswith("view-") else key.upper()

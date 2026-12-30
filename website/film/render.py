@@ -20,6 +20,8 @@ def render(folder, name):
     shots = EDITS[name]
     audio = folder / (name + ".wav")
     write(shots, audio, name == "walkthrough")
+    # Match the master and cutdowns at about -18 LUFS. Limit transients.
+    gain = {"launch": 3.5, "social": 0.2, "walkthrough": 2.9}.get(name, -1.6)
     args = [
         "ffmpeg",
         "-nostdin",
@@ -48,6 +50,8 @@ def render(folder, name):
         "16",
         "-pix_fmt",
         "yuv420p",
+        "-af",
+        f"volume={gain}dB,alimiter=limit=0.78:level=false:latency=true",
         "-c:a",
         "aac",
         "-b:a",

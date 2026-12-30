@@ -2,6 +2,8 @@
 
 Each row includes failures. Guide is part of input. Exposure is the sum of batch latencies experienced by these requests in seconds. It counts concurrent time repeatedly. Verification is summed sandbox time. Files counts changed snapshots of app.py. Lines counts additions plus removals. A dash means no finite cost. See [protocol](README.md) and [records](runs.jsonl).
 
+Only 2/120 edits started from a passing snapshot. 68/120 returned unchanged source. This is primarily a failed recovery exercise. The floor effect prevents distinguishing maintenance costs.
+
 ## Nursery pilot
 
 |Stack|Pass|Rate|In|Out|Guide|Tokens/pass|Files|Lines|Exposure|Verification|

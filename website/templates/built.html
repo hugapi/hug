@@ -20,6 +20,8 @@ def start():
     return {"title": "Your first page · Hug 3"}</code></pre>
 <h2>Check the recordings</h2>
 <p>With the matching wheel and MCP extra, <code>python website/record.py</code> copies the example into an empty directory, checks all six previews, then calls the CLI, HTTP and MCP for each whole weight from 1 to 20. The script compares results before saving a small table. Desktop, Web and TUI are illustrative controls using the CLI values. No native host runs in the browser.</p>
+<h2 id="changes">Review the change recordings</h2>
+<p>The requests and Python proposals on <a href="/change">Ask for a change</a> are scripted. <code>python website/record_changes.py</code> starts each edit from shipping.py, records the original, express, international and weight-limit variants through CLI, HTTP and MCP and compares them with expected answers. It tries omitted and enabled flags, checks both sides of 15 kg, and verifies a bad weight fails all three ways, including HTTP 400. The browser reads changes.js. No carrier or model receives a request.</p>
 <h2>Compare the real form</h2>
 <p>Here’s the same function running in Hug’s Flutter web client. We checked all 20 recorded results against this form with <code>python website/check_flutter.py</code>. The interactive preview uses ordinary HTML so you don’t have to download Flutter to try it.</p>
 <img src="/assets/parcel.png" alt="The Flutter Shipping form with a required weight of 4 and a result of 5.0" width="800" height="540" loading="lazy" class="capture">
