@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="gallery">
+<p class="eyebrow">Showcase · From the Hug repository</p>
+<h1>Look inside a working app.</h1>
+<p>Captured with Hug 3.0.0a2. Each example includes its Python entry point. Run the commands from the matching source checkout with the <a href="/start#install">sites extra</a>.</p>
+{% for key, name, text, command in [
+('blog','Low Tide','A journal with a hand-drawn inlet. Two pages reuse a template while the entries stay ordinary Python data. Open the built index to see how dated anchors link back to each note.','hug build examples/blog --static'),
+('timer','Seconds','Give the same converter a command, an HTTP endpoint and a form. Try 2 minutes and 15 extra seconds at /timer on the printed server address. Expect 135.','hug serve examples/timer/timer.py'),
+('field_notes','Field notes','A folder of Markdown becomes a finite set of pages. The generator passes each slug to one detail handler. Look for posts/tides/index.html in dist.','hug build examples/field_notes --static')] %}
+<section>
+<img src="/assets/{{ key }}.png" alt="{{ name }} · Hug 3 screenshot" loading="lazy" width="800" height="540">
+<div><h2>{{ name }}</h2><p>{{ text }}</p><pre><code>{{ command }}</code></pre></div>
+<details><summary>Read Python source · examples/{{ key }}</summary>{% include key ~ ".html" %}</details>
+</section>
+{% endfor %}
+<a href="/built">How the Hug site works →</a>
+</div>
+{% endblock %}

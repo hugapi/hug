@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+<p class="eyebrow">Built with Hug · Behind the scenes</p>
+<h1>There’s no Python server behind this button.</h1>
+<p>The playground lives in static files. Python runs when we collect examples and build the site. Your browser switches views and selects an answer without submitting your input.</p>
+<h2>Follow a page</h2>
+<p>In <code>website/app.py</code> a function supplies template data. The shared layout loads local CSS, artwork and JavaScript. The site configuration enables the manual, Spanish alternatives, search and asset optimization.</p>
+<pre><code>import hug
+
+hug.assets("/assets", directory="assets")
+
+@hug.page("/start", template="start.html")
+def start():
+    return {"title": "Your first page · Hug 3"}</code></pre>
+<h2>Check the recordings</h2>
+<p>With the matching wheel and MCP extra, <code>python website/record.py</code> copies the example into an empty directory, checks all six previews, then calls the CLI, HTTP and MCP for each whole weight from 1 to 20. The script compares results before saving a small table. Desktop, Web and TUI are illustrative controls using the CLI values. No native host runs in the browser.</p>
+<h2>Rebuild locally</h2>
+<p>From the repository root with the <a href="/start#install">sites extra</a>, inspect declarations first. Build only trusted code. The static tree includes the wheel’s own searchable manual.</p>
+<pre><code>hug build website --static --plan
+hug build website --static
+python -m http.server --bind 127.0.0.1 -d website/dist 8000</code></pre>
+<p>Open <code>http://127.0.0.1:8000</code>. Disconnect from the internet and keep the local server running. For the manual alone, run <code>hug docs --manual --build manual</code> in a fresh directory and open manual/index.html.</p>
+<p>Artwork by the Hug project. Red Hat Display is distributed under the SIL Open Font License.</p>
+<a href="/manual/docs/static-sites">Read the publication walkthrough →</a>
+</article>
+{% endblock %}

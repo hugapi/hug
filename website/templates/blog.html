@@ -1,0 +1,59 @@
+<pre><code>&quot;&quot;&quot;A journal with two read-only pages and one shared layout.&quot;&quot;&quot;
+
+from dataclasses import dataclass
+from datetime import date
+
+import hug
+
+
+@dataclass(frozen=True)
+class Entry:
+    day: str
+    title: str
+    text: str
+
+
+entries = [
+    Entry(
+        &quot;2026-04-08&quot;,
+        &quot;The heron’s second try&quot;,
+        &quot;I watched a heron miss a fish this morning. It stood with its beak open &quot;
+        &quot;for a moment, as if surprised. Then it folded itself back into the same &quot;
+        &quot;patient shape. I had time to finish my coffee before it struck again. &quot;
+        &quot;This time a little silver line travelled down its neck.&quot;,
+    ),
+    Entry(
+        &quot;2026-04-15&quot;,
+        &quot;A pocket full of glass&quot;,
+        &quot;There’s a strip of shingle below the old steps where the tide sorts &quot;
+        &quot;things by size. Today it held a row of green glass, every piece smaller &quot;
+        &quot;than my thumbnail. I picked up seven before I found one with a letter &quot;
+        &quot;on it, the raised curve of an R.&quot;,
+    ),
+    Entry(
+        &quot;2026-04-22&quot;,
+        &quot;The sound under the pier&quot;,
+        &quot;At low water the pier makes a hollow knocking sound. For weeks I blamed &quot;
+        &quot;a loose board. Today I crouched at the end of the slipway and saw a &quot;
+        &quot;single mussel shell on a strand of weed. Each little wave lifted it &quot;
+        &quot;just high enough to tap the wood.&quot;,
+    ),
+]
+
+
+@hug.page(&quot;/&quot;, template=&quot;home.html&quot;)
+def home():
+    return {
+        &quot;title&quot;: &quot;Notes from the inlet&quot;,
+        &quot;entries&quot;: sorted(entries, key=lambda entry: entry.day, reverse=True),
+    }
+
+
+@hug.page(&quot;/about&quot;, template=&quot;about.html&quot;)
+def about():
+    first_day = min(date.fromisoformat(entry.day) for entry in entries)
+    return {&quot;title&quot;: &quot;About the journal&quot;, &quot;since&quot;: first_day.strftime(&quot;%B %Y&quot;)}
+
+
+hug.assets(&quot;/assets&quot;, directory=&quot;assets&quot;)
+</code></pre>

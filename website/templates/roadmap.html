@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+<p class="eyebrow">Roadmap · Alpha 3.0.0a2</p>
+<h1>What works today?</h1>
+<p>This is a development build. The examples here use the Linux wheel built from <code>fb282d5c</code>. Matching package versions alone don’t establish compatibility.</p>
+<h2>Try now</h2>
+<p>Run a Python command, send JSON to loopback or launch a local MCP tool. Build a static site with the sites extra. Interactive terminals use core. Desktop and browser applications need the matching Flutter client.</p>
+<h2>Still under review</h2>
+<p>Work continues on native HTTP streaming, consistency across editors and clients, mobile device testing and clean installation on other platforms. Static publication still needs platform checks for atomic updates on macOS and Windows. No release date is promised.</p>
+<h2>Hug Official Proposals for Enhancement</h2>
+<p>Hug 3 proposals 300–336 are accepted design documents. Acceptance does not guarantee a shipped feature. Drafts can change. Links open the separate HOPE repository at revision <code>2ae7dcd</code>.</p>
+<label hidden class="filter">Filter proposals<input type="search" placeholder="Number or subject"></label>
+<p role="status"></p>
+<ul class="index">{% include "proposals.html" %}</ul>
+</article>
+{% endblock %}

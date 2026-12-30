@@ -1,101 +1,225 @@
-const $ = selector => document.querySelector(selector);
+const $ = (selector) => document.querySelector(selector);
 const modes = {
-  cli: ["run", t("Edit the command and press Enter to run it.", "Edita el comando y pulsa Intro para ejecutarlo.")],
-  http: ["serve", t("Send JSON to a local endpoint and read its response.", "Envía JSON a un servidor local y lee la respuesta.")],
-  desktop: ["ui", t("Open a native form with the matching Flutter wheel.", "Abre un formulario nativo con el paquete Flutter.")],
-  web: ["web", t("Use a browser form with the matching Flutter wheel.", "Usa un formulario web con el paquete Flutter.")],
-  tui: ["tui", t("Use ↑ and ↓ to edit, then Enter to submit in the terminal.", "Cambia el peso con ↑ y ↓ y pulsa Intro en la terminal.")],
-  mcp: ["mcp", t("A local agent finds the tool and calls it over stdio.", "Un agente local descubre la herramienta y la usa por stdio.")]
+  cli: [
+    "run",
+    t(
+      "Edit the command and press Enter to run it.",
+      "Edita el comando y pulsa Intro para ejecutarlo.",
+    ),
+  ],
+  http: [
+    "serve",
+    t(
+      "Send JSON to a local endpoint and read its response.",
+      "Envía JSON a un servidor local y lee la respuesta.",
+    ),
+  ],
+  desktop: [
+    "ui",
+    t(
+      "Open a native form with the Hug app package (Flutter).",
+      "Abre un formulario nativo con el paquete Hug para Flutter.",
+    ),
+  ],
+  web: [
+    "web",
+    t(
+      "Use a browser form with the Hug app package (Flutter).",
+      "Usa un formulario web con el paquete Hug para Flutter.",
+    ),
+  ],
+  tui: [
+    "tui",
+    t(
+      "Move with ↑ ↓ and press Enter to edit, apply or run Shipping.",
+      "Usa ↑ ↓ e Intro para editar, aplicar o ejecutar Shipping.",
+    ),
+  ],
+  phone: [
+    "build",
+    t(
+      "This Android slider needs a separate surface.json and Flutter.",
+      "Este control de Android requiere surface.json y Flutter.",
+    ),
+  ],
+  mcp: [
+    "mcp",
+    t(
+      "A local agent finds the tool and calls it over stdio.",
+      "Un agente local descubre la herramienta y la usa por stdio.",
+    ),
+  ],
 };
 const keys = [...document.querySelectorAll("[data-mode]")];
-const screenBox = $("#screen");
 const kg = $("#kg");
+const out = $("#answer");
 const params = new URLSearchParams(location.search);
-let mode = keys.find(k => k.dataset.mode === params.get("view"))?.dataset.mode || "cli";
+const language = new URL($("#language").href);
 let weight = Number(params.get("kg"));
 if (!samples.rows[weight]) weight = 4;
-for (const el of document.querySelectorAll("#demo [hidden]")) el.hidden = false;
-copyButton($("#share"), () => location.href);
-for (const key of keys) key.onclick = () => {
-  mode = key.dataset.mode;
-  render();
+let mode, ran, field;
+const label = t("Weight", "Peso");
+const run = t("Run", "Ejecutar");
+const number =
+  '<input aria-label="' + label + '" type="number" min="1" max="20" required>';
+const views = {
+  cli: `<div class="terminal"><div class="line"><input aria-label="CLI" spellcheck="false"></div>
+        <div class="actions"><button id="go">▶ ${run}</button><button id="copyPrompt">${t("Copy", "Copiar")}</button></div></div>`,
+  http: `<div class="line"><code>POST /shipping</code><button id="go">${t("Send", "Enviar")}</button></div><code>Content-Type: application/json<br><span id="args"></span></code>`,
+  desktop: `<div class="window"><strong>Shipping</strong> <span aria-hidden="true">−　□　×</span><label>${label}${number}</label><button id="go">Shipping</button></div>`,
+  web: `<div class="browser"><small>◎　localhost　/　Shipping</small><form><label>${label}${number}</label><button id="go">Shipping →</button></form></div>`,
+  tui: `<fieldset><legend>┤ Shipping ├</legend><button id="edit"></button>${number}<button id="go">▸ Shipping</button></fieldset>`,
+  phone: `<div class="handset"><strong>Parcel</strong><label>${label} · <span id="reading"></span> kg<input type="range" min="1" max="20"></label><button id="go">${t("Show cost", "Ver coste")}</button></div>`,
+  mcp: `<details><summary>tools/list → shipping</summary><code>${JSON.stringify(samples.schema)}</code></details><div class="line"><code>tools/call · shipping <span id="args"></span></code><button id="go">${t("Call", "Llamar")}</button></div>`,
 };
-$("#minus").onclick = () => change(weight - 1);
-$("#plus").onclick = () => change(weight + 1);
-kg.oninput = () => { if (kg.value && kg.validity.valid) change(kg.valueAsNumber); };
-kg.onchange = () => { if (!kg.value || !kg.validity.valid) kg.reportValidity(); };
-kg.required = true;
-function change(value) {
-  if (!samples.rows[value]) return;
-  weight = value;
-  render();
+for (const el of [$(".keys"), $(".weight"), $("#share")]) el.hidden = false;
+copyButton($("#share"), () => location.href);
+for (const key of keys) key.onclick = () => selectMode(key);
+function step(delta) {
+  if (!samples.rows[weight + delta]) return;
+  ran = true;
+  update(weight + delta);
+  out.scrollIntoView({ block: "nearest" });
 }
-function render() {
+$("#minus").onclick = () => step(-1);
+$("#plus").onclick = () => step(1);
+kg.oninput = () => {
+  ran = true;
+  update(kg.valueAsNumber, kg);
+};
+
+function update(value, source, initial = false) {
+  if (!samples.rows[value]) {
+    if (source) {
+      source.setAttribute("aria-invalid", "true");
+      out.className = "error";
+      out.textContent = t(
+        "Recordings need a whole weight from 1 to 20 kg.",
+        "Elige un peso entero entre 1 y 20 kg.",
+      );
+    }
+    return false;
+  }
+  weight = value;
   const url = new URL(location.href);
   url.searchParams.set("view", mode);
   url.searchParams.set("kg", weight);
-  history.replaceState(null, "", url);
-  kg.value = weight;
-  $("#minus").disabled = weight === 1;
-  $("#plus").disabled = weight === 20;
-  for (const key of keys) {
-    const active = key.dataset.mode === mode;
-    key.setAttribute("aria-pressed", active);
-    if (active) {
-      document.documentElement.style.setProperty("--accent", getComputedStyle(key).getPropertyValue("--color"));
-      $("#name").replaceChildren(...key.cloneNode(true).childNodes);
-    }
+  language.search = url.search;
+  $("#language").href = language.href;
+  if (!initial) history.replaceState(null, "", url);
+  kg.removeAttribute("aria-invalid");
+  if (source !== kg) kg.value = weight;
+  $("#minus").setAttribute("aria-disabled", weight === 1);
+  $("#plus").setAttribute("aria-disabled", weight === 20);
+  if (field) {
+    field.removeAttribute("aria-invalid");
+    if (source !== field)
+      field.value =
+        mode === "cli" ? "hug run app.py shipping " + weight : weight;
   }
+  if ($("#args")) $("#args").textContent = JSON.stringify({ weight });
+  if ($("#reading")) $("#reading").textContent = weight;
+  if ($("#edit")) $("#edit").textContent = label + " ‹ " + weight + " ›";
+  const [cli, http, mcp] = samples.rows[weight];
+  out.className = ran ? "done" : "ready";
+  out.textContent = ran
+    ? mode === "phone"
+      ? weight * 125 + t(" cents", " centavos")
+      : mode === "mcp"
+        ? mcp
+        : mode === "http"
+          ? "200 OK · " + http
+          : cli
+    : t("Ready · ", "Listo · ") + weight + " kg";
+  return true;
+}
+function readField() {
+  if (mode !== "cli") return field.valueAsNumber;
+  const match = /^hug run app\.py shipping (\d+)$/.exec(field.value.trim());
+  return match ? Number(match[1]) : NaN;
+}
+function submit(event) {
+  event.preventDefault();
+  if (kg.hasAttribute("aria-invalid")) return kg.focus();
+  ran = true;
+  if (!update(field ? readField() : weight, field)) {
+    field.focus();
+    return;
+  }
+  if (mode === "tui") endEdit();
+  out.scrollIntoView({ block: "nearest" });
+}
+function endEdit() {
+  field.hidden = true;
+  $("#edit").hidden = false;
+  $("#go").focus();
+}
+function selectMode(key, initial = false) {
+  mode = key.dataset.mode;
+  ran = false;
+  for (const button of keys)
+    button.setAttribute("aria-pressed", key === button);
+  document.documentElement.style.setProperty(
+    "--accent",
+    getComputedStyle(key).getPropertyValue("--color"),
+  );
+  $("#name").replaceChildren(...key.cloneNode(true).childNodes);
   const [action, description] = modes[mode];
   $("#explain").textContent = description;
-  const command = "hug " + action + " app.py";
-  const cli = command + " shipping " + weight;
-  const args = JSON.stringify({weight});
-  const label = t("Weight", "Peso");
-  const field = '<input aria-label="'+label+'" type="number" min="1" max="20" required value="'+weight+'">';
-  const run = t("Run", "Ejecutar");
-  const [value, http, mcp] = samples.rows[weight];
-  const previews = {
-    cli: `<div class="terminal"><div class="line"><input aria-label="CLI" spellcheck="false" value="${cli}"><button>${run}</button></div></div>`,
-    http: `<div class="line"><code>POST /shipping</code><button>${t("Send","Enviar")}</button></div><code>Content-Type: application/json<br>${args}</code>`,
-    desktop: `<div class="window"><strong>Shipping</strong> <span aria-hidden="true">−　□　×</span><label>${label}${field}</label><button>Shipping</button></div>`,
-    web: `<div class="browser"><small>◎　localhost　/　Shipping</small><form><label>${label}${field}</label><button>Shipping →</button></form></div>`,
-    tui: `<fieldset><legend>┤ Shipping ├</legend><div class="line">❯ ${label} ${field}<button>↵ ${run}</button></div></fieldset>`,
-    mcp: `<details><summary>tools/list → shipping</summary><code>${JSON.stringify(samples.schema)}</code></details><div class="line"><code>tools/call · shipping ${args}</code><button>${t("Call","Llamar")}</button></div>`
-  };
-  screenBox.className = mode;
-  screenBox.innerHTML = previews[mode] + '<output aria-live="polite"></output><pre><code></code></pre>';
-  const recorded = ["cli","mcp","http"].includes(mode);
-  $("#badge").textContent = recorded ? t("Recording","Grabación") : t("Simulation","Simulación");
-  $("#kind").textContent = (recorded ? "" : t("CLI output · ","Resultado CLI · ")) + "Hug 3.0.0a2 · 1–20 kg";
-  const out = $("#screen output");
-  const result = mode === "mcp" ? mcp : mode === "http" ? "200 OK　"+http : value;
-  out.textContent = result;
-  $("#screen pre code").textContent = mode === "cli" ? cli : command;
-  copies(screenBox);
-  const input = $("#screen input");
-  function submit(event) {
-    event.preventDefault();
-    if (input) {
-      if (mode === "cli") {
-        const match = /^hug run app\.py shipping (\d+)$/.exec(input.value.trim());
-        if (!match || !samples.rows[Number(match[1])]) {
-          out.textContent = "hug run app.py shipping [1–20]";
-          return;
-        }
-        change(Number(match[1]));
-      } else {
-        if (!input.reportValidity()) return;
-        change(input.valueAsNumber);
+  $("#screen").className = mode;
+  $("#controls").innerHTML = views[mode];
+  $("#command").hidden = mode === "cli";
+  for (const link of document.querySelectorAll("[data-next]"))
+    link.hidden = link.dataset.next !== mode;
+  $("#command code").textContent =
+    mode === "phone"
+      ? "hug build . --platform android --android-arch android-x64 --unsigned --output phone-build"
+      : "hug " + action + " app.py";
+  const recorded = ["cli", "mcp", "http"].includes(mode);
+  $("#badge").textContent = recorded
+    ? t("Recording", "Grabación")
+    : t("Simulation", "Simulación");
+  $("#kind").textContent =
+    (mode === "phone"
+      ? "Android · "
+      : recorded
+        ? ""
+        : t("CLI output · ", "Resultado CLI · ")) + "Hug 3.0.0a2 · 1–20 kg";
+  field = $("#controls input");
+  $("#go").onclick = submit;
+  if (field) {
+    field.oninput = () => {
+      if (mode === "phone") ran = true;
+      update(readField(), field);
+    };
+    field.onkeydown = (event) => {
+      if (event.key === "Enter") {
+        if (mode === "tui") {
+          if (update(readField(), field)) endEdit();
+        } else submit(event);
       }
-      $("#screen input").focus();
-    }
-    $("#screen output").textContent = "✓ " + resultForCurrentWeight();
+    };
   }
-  function resultForCurrentWeight() {
-    return input ? samples.rows[weight][0] : result;
+  if (mode === "cli") copyButton($("#copyPrompt"), () => field.value);
+  if (mode === "tui") {
+    field.hidden = true;
+    const edit = $("#edit");
+    edit.onclick = () => {
+      edit.hidden = true;
+      field.hidden = false;
+      field.focus();
+      field.select();
+    };
+    edit.onkeydown = $("#go").onkeydown = (event) => {
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        (event.currentTarget === edit ? $("#go") : edit).focus();
+      }
+    };
   }
-  $("#screen button").onclick = submit;
-  if (input) input.onkeydown = event => { if (event.key === "Enter") submit(event); };
+  update(weight, null, initial);
 }
-render();
+selectMode(
+  keys.find((key) => key.dataset.mode === params.get("view")) || keys[0],
+  true,
+);

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="intro">
-<h1>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}<br>{{ 'Decide cómo usarlo ' if spanish else 'Decide how to use it ' }}<em>{{ 'después.' if spanish else 'later.' }}</em></h1>
-<p>{{ 'Una función, seis interfaces. Cambia el peso para probarlas.' if spanish else 'One function, six interfaces. Change the weight and try them all.' }}</p>
+<h1><img src="/assets/everything.png" alt="hug everything." width="1344" height="624"></h1>
+<div><h2>{{ 'Escribe Python útil.' if spanish else 'Write useful Python.' }}<br>{{ 'Decide cómo usarlo ' if spanish else 'Decide how to use it ' }}<em>{{ 'después.' if spanish else 'later.' }}</em></h2>
+<p>{{ 'Seis interfaces, una app móvil y tu propia idea. Prueba otro peso.' if spanish else 'Change the weight. Try six interfaces, a native phone layout or your own idea.' }}</p></div>
 </div>
 <div id="demo">
 <div class="keys" hidden>
@@ -12,10 +13,12 @@
 ('Desktop','M2 3h20v14H2zM12 17v4m-5 0h10'),
 ('Web','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'),
 ('TUI','M2 3h20v18H2zM2 8h20M9 8v13M13 12h5m-5 4h3'),
+('Phone','M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2'),
 ('MCP','M5 11l8-8a3 3 0 0 1 4 4L9 15m-7-1 8 8m-3-5L17 7a3 3 0 0 1 4 4l-7 7 3 3')
 ] %}
-<button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg>{{ 'Escritorio' if spanish and name=='Desktop' else name }}</button>
+<button data-mode="{{ name|lower }}"><svg viewBox="0 0 24 24"><path d="{{ path }}"/></svg>{{ {'Desktop':'Escritorio','Phone':'Móvil'}.get(name,name) if spanish else name }}</button>
 {% endfor %}
+<a class="yours" href="/extend"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>{{ 'La tuya' if spanish else 'Your own' }}</a>
 </div>
 <div class="bench">
 <section class="source">
@@ -26,17 +29,53 @@
 <img src="/assets/logo.png" alt="" width="156" height="156">
 <svg viewBox="0 0 220 100"><path fill="#d38d47" d="M49 18h120v60l-36 17H49Z"/><path fill="#ffcb82" d="M49 18h84v77H49z"/><path fill="#ffe4b3" d="M49 18h84l-14 19H31zM133 18l36-1 22 12-40 10z"/><path d="M65 51v16m-5-11 5-6 5 6m8-5v16m-5-11 5-6 5 6M60 72h24M143 69l16-8m-16 14 10-5"/><path fill="var(--accent)" d="M112 65c9-13 24 0 0 14-24-14-9-27 0-14Z"/></svg>
 </div>
-<div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
+<noscript><p>{{ "Ejemplo de 4 kg" if spanish else "Example with 4 kg" }}</p></noscript><div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" required type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
 </section>
 <section class="stage">
-<div class="bar"><strong id="name">CLI</strong><small id="badge"></small><button id="share" hidden>{{ 'Compartir' if spanish else 'Copy link' }} ↗</button></div>
-<div id="screen"><code>$ hug run app.py shipping 4<br>5.0</code></div>
+<div class="bar"><strong id="name">CLI</strong><small id="badge"></small><button id="share" hidden>{{ 'Copiar enlace' if spanish else 'Copy link' }} ↗</button></div>
+<div id="screen">
+<div id="controls"><code>$ hug run app.py shipping 4<br>5.0</code></div>
+<output id="answer" aria-live="polite"></output>
+<pre id="command" hidden><code></code></pre>
+</div>
 <p id="explain">{{ 'Guarda el código y ejecuta el comando.' if spanish else 'Save the file and run this command in your terminal.' }}</p>
 </section>
 </div>
 <div class="under"><span id="kind">Python 3.11+ · Hug 3.0.0a2</span>
-<a href="/start">{{ 'Crea tu primera página' if spanish else 'Build your first page' }} →</a></div>
+{% for view, url, en, sp in [
+('cli','/start#function','Run locally','Ejecutar en local'),
+('http','/manual/docs/http-quickstart','Build an API','Crear una API'),
+('desktop','/manual/docs/installation','Set up Flutter','Instalar Flutter'),
+('web','/manual/docs/browser-launch','Launch in a browser','Abrir en navegador'),
+('tui','/manual/docs/terminal','Terminal controls','Controles de terminal'),
+('phone','/phone','Prepare the Android project','Preparar Android'),
+('mcp','/mcp','Connect a client','Conectar un cliente')] %}
+<a hidden data-next="{{ view }}" href="{{ url }}">{{ sp ~ ' (EN)' if spanish else en }} →</a>
+{% endfor %}
+<a href="/start#install">{{ 'Instalar Hug (EN)' if spanish else 'Install Hug' }}</a>
+<a href="/start">{{ 'Crea tu primera página (EN)' if spanish else 'Build your first page' }} →</a></div>
 </div>
+<noscript><article><h2>{{ "Más interfaces" if spanish else "More interfaces" }}</h2>
+<p>{{ "Guarda app.py. Consulta los requisitos de instalación antes de ejecutar estos comandos." if spanish else "Save app.py and check installation requirements before running these commands." }}</p>
+<pre><code>hug serve app.py
+hug ui app.py
+hug web app.py
+hug tui app.py
+hug mcp app.py</code></pre></article></noscript>
 <script src="/assets/samples.js" defer></script>
 <script src="/assets/demo.js" defer></script>
+<section class="paths">
+<h2>{{ 'Sigue explorando (en inglés)' if spanish else 'Where will your function go?' }}</h2>
+{% for url, en, sp in [
+('/start','From two lines to a multi-file app','De dos líneas a varios archivos'),
+('/showcase','See real apps and read their source','Aplicaciones y código fuente'),
+('/stdlib','Try the Python standard library','Prueba la biblioteca estándar'),
+('/mcp','Connect a local MCP client','Conecta un cliente MCP local'),
+('/phone','Build a native Android calculator','Crea una calculadora para Android'),
+('/extend','Design your own interface','Diseña tu propia interfaz'),
+('/migration','Bring a function from Hug 2','Migra una función de Hug 2'),
+('/manual','Search the offline manual','Busca en el manual sin conexión')] %}
+<a href="{{ url }}"><small>0{{ loop.index }}</small>{{ sp if spanish else en }} <span>↗</span></a>
+{% endfor %}
+</section>
 {% endblock %}

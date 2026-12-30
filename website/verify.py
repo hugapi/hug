@@ -1,0 +1,242 @@
+"""Build twice, check the export, and drive offline-capable Chromium journeys."""
+
+import ast
+import calendar
+import functools
+import math
+import statistics
+import subprocess
+import tempfile
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+from PIL import Image, ImageChops
+from playwright.sync_api import expect, sync_playwright
+
+from hug.library import forms
+
+ROOT = Path(__file__).resolve().parent
+PROOF = ROOT.parent / "target" / "website-proof"
+MODES = ["cli", "http", "desktop", "web", "tui", "phone", "mcp"]
+
+
+def build(dest):
+    subprocess.run(["hug", "build", ROOT, "--static", "--output", dest], check=True)
+    return {
+        file.relative_to(dest): file.read_bytes()
+        for file in dest.rglob("*")
+        if file.is_file()
+    }
+
+
+def check_files(root):
+    original = Image.open(ROOT / "assets/everything.png").convert("RGBA")
+    exported = Image.open(root / "assets/everything.png").convert("RGBA")
+    assert original.size == exported.size
+    assert ImageChops.difference(original, exported).getbbox(alpha_only=False) is None
+    for page in root.rglob("*.html"):
+        soup = BeautifulSoup(page.read_text(), "html.parser")
+        for tag in soup.select("[href], [src]"):
+            link = tag.get("href") or tag.get("src")
+            target = urlsplit(urljoin("/" + page.relative_to(root).as_posix(), link))
+            if target.netloc or target.scheme:
+                continue
+            file = root / unquote(target.path).lstrip("/")
+            if file.is_dir():
+                file /= "index.html"
+            assert file.is_file(), (page, link)
+    soup = BeautifulSoup((root / "stdlib/index.html").read_text(), "html.parser")
+    for entry in soup.select(".index li"):
+        name = entry.h2.text
+        module, op = name.split(".")
+        assert not forms(name)["symbols"][0]["reason"]
+        operation = getattr(
+            {"calendar": calendar, "statistics": statistics, "math": math}[module], op
+        )
+        for option in entry.select("option"):
+            try:
+                result = str(operation(ast.literal_eval(option.text)))
+            except ValueError as exc:
+                result = type(exc).__name__
+            assert result == option["value"], (name, result)
+    print("Banner pixels, local links and standard library examples passed")
+
+
+def fit(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
+    assert page.evaluate("[...document.images].every(i=>i.hasAttribute('alt'))")
+
+
+def journey(browser, base, width, spanish=False):
+    errors = []
+    context = browser.new_context(
+        viewport={"width": width, "height": 844 if width < 700 else 900},
+        has_touch=width < 700,
+        reduced_motion="reduce",
+        permissions=["clipboard-read", "clipboard-write"],
+    )
+    page = context.new_page()
+    page.set_default_timeout(3500)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on(
+        "console", lambda msg: errors.append(msg.text) if msg.type == "error" else None
+    )
+    page.on(
+        "request",
+        lambda req: errors.append(req.url) if not req.url.startswith(base) else None,
+    )
+    page.goto(base + ("es/" if spanish else ""))
+    page.evaluate("document.fonts.ready")
+    lang = "es" if spanish else "en"
+    loc = page.locator
+    fit(page)
+    assert loc(".intro img").evaluate(
+        "i=>i.naturalWidth===1344 && Math.abs(i.width/i.height-1344/624)<0.05"
+    )
+    page.screenshot(path=PROOF / f"{lang}-{width}.png")
+    print(
+        lang,
+        width,
+        page.evaluate(
+            "({ms:performance.getEntriesByType('navigation')[0].loadEventEnd,bytes:performance.getEntriesByType('resource').reduce((sum,r)=>sum+r.transferSize,0)})"
+        ),
+    )
+    page.keyboard.press("Tab")
+    expect(loc(".skip")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(loc("main")).to_be_focused()
+    loc("#kg").fill("9")
+    code = loc(".source code").inner_text()
+    assert code.strip() == (ROOT / "shipping.py").read_text().strip()
+    for mode in MODES:
+        key = loc(f'[data-mode="{mode}"]')
+        if width < 700:
+            key.tap()
+        else:
+            key.focus()
+            page.keyboard.press("Enter")
+        expect(key).to_have_attribute("aria-pressed", "true")
+        assert loc("#kg").input_value() == "9"
+        assert loc(".source code").inner_text() == code
+        assert "11.25" not in loc("#answer").inner_text()
+        if mode == "mcp":
+            loc("summary").first.click()
+            assert "double" in loc("details").first.inner_text()
+            loc("#plus").click()
+            assert loc("details").first.evaluate("e=>e.open")
+            loc("#minus").click()
+        if mode == "tui":
+            loc("#edit").press("Enter")
+            loc("#controls input").fill("9")
+            page.keyboard.press("Enter")
+            expect(loc("#go")).to_be_focused()
+            page.keyboard.press("ArrowUp")
+            expect(loc("#edit")).to_be_focused()
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("Enter")
+        else:
+            loc("#go").click()
+        expect(loc("#answer")).to_contain_text("1125" if mode == "phone" else "11.25")
+        fit(page)
+        if width in (390, 1280) and not spanish:
+            loc(".stage").screenshot(path=PROOF / f"{mode}-{width}.png")
+        loc("#copyPrompt" if mode == "cli" else "#command button").click()
+        assert page.evaluate("navigator.clipboard.readText()").startswith("hug ")
+        loc("#share").click()
+        shared = page.evaluate("navigator.clipboard.readText()")
+        assert shared == page.url and f"view={mode}" in shared and "kg=9" in shared
+        page.goto(shared)
+        page.reload()
+        expect(loc("#kg")).to_have_value("9")
+        expect(key).to_have_attribute("aria-pressed", "true")
+    loc("[data-mode=desktop]").click()
+    loc("#controls input").fill("13")
+    loc("[data-mode=web]").click()
+    expect(loc("#controls input")).to_have_value("13")
+    loc("#language").click()
+    expect(loc("#kg")).to_have_value("13")
+    loc("[data-mode=cli]").click()
+    loc("#controls input").fill("hug run app.py shipping 7.5")
+    loc("#go").click()
+    expect(loc("#controls input")).to_have_attribute("aria-invalid", "true")
+    loc("#controls input").fill("hug run app.py shipping 8")
+    loc("#controls input").press("Enter")
+    expect(loc("#answer")).to_contain_text("10.0")
+    loc("#kg").fill("2")
+    loc("#minus").focus()
+    page.keyboard.press("Enter")
+    expect(loc("#minus")).to_be_focused()
+    loc(".yours").click()
+    expect(loc("h1")).to_contain_text("plug")
+    for route in (
+        "start",
+        "mcp",
+        "migration",
+        "roadmap",
+        "built",
+        "showcase",
+        "phone",
+        "stdlib",
+    ):
+        page.goto(base + route + "/")
+        fit(page)
+        if route == "showcase":
+            loc("summary").first.click()
+            expect(loc("details code").first).to_contain_text("import hug")
+        if route == "roadmap":
+            loc("input").fill("336")
+            assert loc(".index li:visible").count() == 1
+    loc("input").fill("sqrt")
+    loc("select").first.select_option(index=1)
+    expect(loc("output").first).to_contain_text("ValueError")
+    loc("input").fill("nothingmatches")
+    expect(loc("[role=status]")).to_contain_text("No matches")
+    for route in ("search.html", "manual/"):
+        page.goto(base + route)
+        context.set_offline(True)
+        page.get_by_role("searchbox").fill("shipping")
+        expect(
+            loc("#hug-matches a" if route == "manual/" else "li a").first
+        ).to_be_visible()
+        context.set_offline(False)
+    assert not errors, errors
+    context.close()
+
+
+def verify():
+    PROOF.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+        root = Path(temp) / "one"
+        first = build(root)
+        second = build(Path(temp) / "two")
+        assert first == second, [str(k) for k in first if first[k] != second.get(k)]
+        print("Identical exports", len(first))
+        check_files(root)
+        handler = functools.partial(SimpleHTTPRequestHandler, directory=root)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_port}/"
+            browser = pw.chromium.launch()
+            for width in (390, 1280, 320, 768):
+                journey(browser, base, width)
+                journey(browser, base, width, True)
+            for width in (320, 1280):
+                page = browser.new_page(
+                    java_script_enabled=False, viewport={"width": width, "height": 800}
+                )
+                page.goto(base)
+                fit(page)
+                expect(page.locator("#screen")).to_contain_text("5.0")
+                page.screenshot(path=PROOF / f"no-js-{width}.png")
+                page.locator(".under a").last.click()
+                expect(page.locator("h1")).to_have_text("Your first page")
+            browser.close()
+            server.shutdown()
+    print("Browser journeys passed")
+
+
+if __name__ == "__main__":
+    verify()
