@@ -31,7 +31,7 @@ class DesignerIsolation(unittest.TestCase):
         self.assertCountEqual(
             [re.sub(r"\s+", "", item).replace("'", '"') for item in studio],
             [
-                f'hug-studio==0.1.0a1;extra=="{extra}"'
+                f'hug-studio==0.1.0a2;extra=="{extra}"'
                 for extra in ("studio", "all", "everything")
             ],
         )

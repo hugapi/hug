@@ -61,7 +61,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "{dist}"
 version = "0.1.0"
-dependencies = ["hug>=3.0.0a2,<4"]
+dependencies = ["hug>=3.0.0a3,<4"]
 [project.entry-points."hug.extensions"]
 "{dist}" = "{name}"
 [tool.setuptools.package-data]

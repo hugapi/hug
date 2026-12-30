@@ -100,7 +100,14 @@ def check(folder):
         and "True Tool failed" in output
         and 'False {"result": 10.0}' in output
     ), output
-    (folder / "design.py").write_text(snippets("phone")[0])
+    offline, _, slider = snippets("phone")[:3]
+    (folder / "app.py").write_text(offline)
+    assert command(folder, "hug", "run", "app.py", "shipping", "4").strip() == "5.0"
+    assert (
+        command(folder, "hug", "run", "app.py", "shipping", "4", "--express").strip()
+        == "15.0"
+    )
+    (folder / "design.py").write_text(slider)
     command(folder, sys.executable, "design.py")
     command(folder, "hug", "build", ".", "--platform", "web", "--output", "web-trial")
     surface = json.loads((folder / "web-trial/surface.json").read_text())

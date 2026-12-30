@@ -1,5 +1,8 @@
 include flutter/runtime.py
 include flutter/mobile/build_offline.py flutter/mobile/mobile_entry.py
+include flutter/mobile/MainActivity.kt flutter/mobile/check.py flutter/mobile/offline.c
+include flutter/pubspec.yaml flutter/pubspec.lock
+recursive-include flutter/lib *.dart
 include Cargo.toml Cargo.lock
 include flutter/web/install/icon-192.png flutter/web/install/icon-512.png
 include artwork/hug-3/banner.png artwork/hug-3/logo.png artwork/hug-3/icon.png
@@ -39,6 +42,7 @@ include designer/tools/check_form.py
 recursive-include examples *.examples.json *.hug.json *.hug.toml *.py *.html *.css *.md
 include examples/field_notes/site.toml examples/hybrid/site.toml browser_tests/test_static_sites.py
 include website/app.py website/site.toml website/templates/*.html website/assets/*.css website/assets/*.js website/assets/*.png
+include website/shipping.py website/FONT-LICENSE website/assets/*.woff2
 recursive-include research *.md *.py *.py.txt
 include research/authoring/*.hug.toml
 include research/board-example/post.json

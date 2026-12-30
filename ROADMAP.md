@@ -1,5 +1,7 @@
 # Hug 3 delivery plan
 
+Use the [alpha matrix](docs/alpha.md) for the current qualification scope. Studio remains experimental pending repeatable recovery.
+
 ## Current milestone · public release readiness
 
 Freeze expansion during qualification. Verify the same ordinary function

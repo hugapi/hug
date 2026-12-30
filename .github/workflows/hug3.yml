@@ -2,7 +2,7 @@ name: Hug 3
 
 on:
   push:
-    branches: [codex/hug-3]
+    branches: [hug3, codex/hug-3]
   pull_request:
 
 permissions:

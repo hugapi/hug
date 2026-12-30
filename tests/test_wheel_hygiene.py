@@ -80,7 +80,7 @@ class WheelHygiene(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Distribution changed"):
                 CHECK["verify_unchanged"](self.root, report)
             path.write_bytes(original)
-        (self.root / "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl").touch()
+        (self.root / "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl").touch()
         with self.assertRaisesRegex(ValueError, "exactly one"):
             CHECK["verify_unchanged"](self.root, report)
 

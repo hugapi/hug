@@ -69,7 +69,7 @@ A report is not a release gate.
    replacing `tools/hope/inventory.json`. The first revision supplies numbered
    decisions and drafts. Later revisions add drafts from other branches.
    To reproduce the current pins, run
-   `python tools/hope_index.py ../HOPE c090a50 > proposed.json`.
+   `python tools/hope_index.py ../HOPE 30f647bc > proposed.json`.
    Compare parsed JSON objects because proposal order may differ.
    A checkout of the default branch alone may lack these decisions.
 2. Add a stable ID in `tools/hope/requirements.json`.
@@ -96,7 +96,7 @@ A report is not a release gate.
 ### Add a working draft
 
 Use disposable sibling Hug and HOPE checkouts for this example. Start
-HOPE at `c090a50` and follow the header table in
+HOPE at `30f647bc` and follow the header table in
 `all/HOPE-9999--Executable-HOPE-Verification.md`.
 Create `all/HOPE-9999--Reading-Labels.md` with number `9999`, title
 `Reading Labels`, status `Draft`, type `Standards Track` and a
@@ -185,7 +185,7 @@ reviewed after repinning.
 
 ```sh
 corpus=$(mktemp -d)
-git -C ../HOPE archive c090a50 all drafts | tar -x -C "$corpus"
+git -C ../HOPE archive 30f647bc all drafts | tar -x -C "$corpus"
 python tools/hope_status.py --proposals "$corpus" --changed
 ```
 

@@ -25,8 +25,8 @@ class PortableBeta(unittest.TestCase):
         self.install.__globals__["interpreter"] = lambda: sys.executable
         self.libc = self.enterContext(patch("os.confstr", return_value="glibc 2.39"))
         self.receipt = self.kit / "verified.json"
-        self.core = "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl"
-        self.source = "hug-3.0.0a2.tar.gz"
+        self.core = "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl"
+        self.source = "hug-3.0.0a3.tar.gz"
         self.report = self.write_kit()
         self.actions = []
         run = subprocess.run
@@ -50,11 +50,11 @@ class PortableBeta(unittest.TestCase):
             name: wheel(name)
             for name in (
                 self.core,
-                "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl",
-                "hug_studio-0.1.0a1-py3-none-linux_x86_64.whl",
+                "hug_flutter-0.1.0a2-py3-none-linux_x86_64.whl",
+                "hug_studio-0.1.0a2-py3-none-linux_x86_64.whl",
             )
         }
-        tag = "3.0.0-alpha.2+protocol.28"
+        tag = "3.0.0-alpha.3+protocol.28"
         report = {
             "platform": "linux-x86_64",
             "protocol_upgrade_and_rollback": "passed",

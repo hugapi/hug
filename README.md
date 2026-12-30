@@ -1,5 +1,7 @@
 # Hug 3
 
+Start with an ordinary callable. Inspect what Hug discovers, then register each interface explicitly where you need a narrower public surface. See the [local alpha scope, shipping change and Hug 2 migration](docs/alpha.md). No public release is assumed.
+
 ![Hug](artwork/hug-3/banner.png)
 
 **Write useful Python. Decide how to use it later.**
@@ -15,7 +17,7 @@ wheelhouse contains those wheels and the SDK dependencies.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,mcp]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,mcp]==3.0.0a3"
 mkdir shipping
 cd shipping
 ```

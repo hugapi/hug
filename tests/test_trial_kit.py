@@ -32,7 +32,7 @@ class TrialKit(unittest.TestCase):
         return proc.stdout
 
     def test_no_output_for_unusable_wheel(self):
-        wheel = self.root / "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl"
+        wheel = self.root / "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl"
         wheel.write_bytes(b"not a wheel")
         self.build(wheel, success=False)
         self.assertFalse(self.output.exists())

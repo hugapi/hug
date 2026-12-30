@@ -128,14 +128,14 @@ def check(project, protocol):
         run("--protocol") != protocol
         or hug_studio.PROTOCOL_TAG != protocol
         or hug_studio.PROTOCOL_HANDOFF != 1
-        or version("hug") != "3.0.0a2"
-        or version("hug-studio") != "0.1.0a1"
+        or version("hug") != "3.0.0a3"
+        or version("hug-studio") != "0.1.0a2"
     ):
         raise RuntimeError("Unexpected Hug or Studio build.")
     if find_spec("hug_flutter") is None:
         raise RuntimeError("Missing hug-flutter.")
     else:
-        if version("hug-flutter") != "0.1.0a1" or find_spec("PySide6") is not None:
+        if version("hug-flutter") != "0.1.0a2" or find_spec("PySide6") is not None:
             raise RuntimeError("Expected a Qt-free Flutter installation.")
         for package, path in (
             ("hug-flutter", "hug_flutter/build/linux/x64/release/bundle/hug_flutter"),

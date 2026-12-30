@@ -1,5 +1,7 @@
 # Hug 3 engineering queue
 
+Keep physical mobile runs, independent comprehension, multi-user stdio and recipient rollback open under the [alpha matrix](docs/alpha.md).
+
 Release qualification takes priority. Keep the following project queues
 for later review. Verify inferred exposure, mixed inputs, offline installs,
 rendered clients and rollback before considering promotion. Follow the

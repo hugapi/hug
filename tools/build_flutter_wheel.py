@@ -14,8 +14,8 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
-PROTOCOL_TAG = "3.0.0-alpha.2+protocol.28"
-VERSION = "0.1.0a1"
+PROTOCOL_TAG = "3.0.0-alpha.3+protocol.28"
+VERSION = "0.1.0a2"
 PLATFORM = "linux_x86_64"
 TAG = f"py3-none-{PLATFORM}"
 FILENAME = f"hug_flutter-{VERSION}-{TAG}.whl"
@@ -76,7 +76,7 @@ GENERATED = {
     f"{INFO}/METADATA": (
         "Metadata-Version: 2.4\nName: hug-flutter\n"
         f"Version: {VERSION}\nRequires-Python: >=3.11\n"
-        "Requires-Dist: hug==3.0.0a2\nLicense-File: LICENSE\n"
+        "Requires-Dist: hug==3.0.0a3\nLicense-File: LICENSE\n"
     ).encode(),
 }
 

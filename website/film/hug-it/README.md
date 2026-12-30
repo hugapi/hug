@@ -13,7 +13,4 @@ With the environment from [the film guide](../README.md), run from here:
 What is shown: the two versions of the function and their $5 and $15 prices
 come from `assets/changes.js`, recorded through CLI, HTTP and MCP. Rendering
 stops if those values change. The screens are illustrated. Web, desktop and
-text UI reuse the recorded price. The changed desktop window has not been run
-natively. The separate Android calculation does not follow this edit, so the
-film leaves it out and counts six views, not seven. The pile of files and the
-approval button are illustrations.
+text UI reuse the recorded price. The film follows six views. The longer walkthrough covers the experimental Android rebuild. The pile of files and the approval button are illustrations.

@@ -49,7 +49,7 @@ SHOTS = {
     ),
     "limits": (
         6,
-        "The Android slider still shows 500 cents. Its separate calculation needs an edit.",
+        "Android illustration. Rebuild the experimental APK to run the changed Python offline.",
     ),
     "apps": (6, "Real examples. Low Tide, Seconds and Field notes."),
     "site": (5, "Hug built this website too. Static pages replay recorded runs."),
@@ -88,7 +88,11 @@ FORMS = {
         "hug tui app.py",
         "Weight  4 kg     [x] Express     $15.00",
     ),
-    "Phone": ("Separate Android surface · no express", "4 kg × 125 cents", "500 cents"),
+    "Phone": (
+        "Modeled offline form · rebuild APK",
+        "hug build app.py --platform android",
+        "Express   $15.00",
+    ),
 }
 for name in VIEWS:
     label, command, result = FORMS[name]
@@ -278,14 +282,14 @@ LESSONS = [
         "Native forms require a matching Flutter client.",
         "Modeled desktop",
         list(FORMS["Desktop"][1:]),
-        "The changed native window has not been tested.",
+        "The picture here replays a recorded CLI result.",
     ),
     (
-        "Respect the phone",
-        "The Android path uses its own integer surface.",
-        "Separate calculation",
-        ["weight = 4", "125 * weight   → 500 cents"],
-        "Changing Python alone does not add a mobile switch.",
+        "Rebuild for Android",
+        "The experimental APK bundles the entire Python file.",
+        "Modeled offline form",
+        ["weight = 4", "express = True   → $15.00"],
+        "Review the file and rebuild after every change.",
     ),
     (
         "Add your own ribbon",

@@ -1,5 +1,7 @@
 # Implementation status
 
+**Local alpha integration.** The [qualification scope](docs/alpha.md) includes the shipping change. The source archive now supplies the Android runner, Dart sources, site fonts and shipping example. The human-first amendment remains a draft. Earlier receipts apply only to their recorded builds.
+
 **Offline Python apps.** [Android setup and device results](research/mobile-offline.md)
 cover ordinary files, selected tools, validation, exception recovery and
 cold launch on AOSP 35 x86-64. [Selection tests](tests/test_mobile_build.py)

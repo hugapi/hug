@@ -30,7 +30,7 @@ class FlutterWheel(unittest.TestCase):
             path.write_bytes(elf(62) if name in PACK["NATIVE"] else b"fixture")
             if path.name == "version.json":
                 path.write_text(
-                    '{"package_name":"hug_flutter","version":"3.0.0-alpha.2"}'
+                    '{"package_name":"hug_flutter","version":"3.0.0-alpha.3"}'
                 )
         self.runner = self.app / PACK["RUNNER"]
         self.runner.chmod(0o755)
@@ -73,10 +73,10 @@ class FlutterWheel(unittest.TestCase):
             self.assertNotIn("hug_flutter/build/web/notes.txt", archive.namelist())
             self.assertEqual(
                 archive.read("hug_flutter/__init__.py"),
-                b'PROTOCOL_TAG = "3.0.0-alpha.2+protocol.28"\nREVIEWED_NUMERIC_FOCUS = True\n',
+                b'PROTOCOL_TAG = "3.0.0-alpha.3+protocol.28"\nREVIEWED_NUMERIC_FOCUS = True\n',
             )
             metadata = archive.read(PACK["INFO"] + "/METADATA")
-            self.assertIn(b"Requires-Dist: hug==3.0.0a2\n", metadata)
+            self.assertIn(b"Requires-Dist: hug==3.0.0a3\n", metadata)
             self.assertEqual(metadata.count(b"Requires-Dist:"), 1)
             self.assertEqual(
                 [

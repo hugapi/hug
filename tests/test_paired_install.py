@@ -131,7 +131,7 @@ class PairedInstall(unittest.TestCase):
                 digest, name = line.split("  ")
                 self.assertEqual(digest, sha256(archive.read(name)).hexdigest())
         latest = root / "latest.zip"
-        tag = "3.0.0-alpha.2+protocol.28"
+        tag = "3.0.0-alpha.3+protocol.28"
         build(latest, core, studio, report | {"protocol": tag})
         with ZipFile(latest) as archive:
             guide = archive.read("README.md")

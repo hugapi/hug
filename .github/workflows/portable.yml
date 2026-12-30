@@ -3,7 +3,7 @@ name: Linux portable wheel
 on:
   workflow_dispatch:
   push:
-    branches: [codex/hug-3]
+    branches: [hug3, codex/hug-3]
     paths:
       - .github/workflows/portable.yml
       - packaging/*.sh

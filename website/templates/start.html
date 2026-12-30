@@ -8,14 +8,14 @@
 <article class="words steps">
 <section style="--step:1">
 <h2 id="install"><span>1</span> Set up a clean environment</h2>
-<p>Use a trusted local wheelhouse containing Hug 3.0.0a2 and its site dependencies for your platform. These shell commands assume Linux and standard CPython. Keep any Hug 2 project in its own environment.</p>
+<p>Use a trusted local wheelhouse containing Hug 3.0.0a3 and its site dependencies for your platform. These shell commands assume Linux and standard CPython. Keep any Hug 2 project in its own environment.</p>
 <pre><code>python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse "hug[sites]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse "hug[sites]==3.0.0a3"
 hug --version
 mkdir parcels
 cd parcels</code></pre>
-<p>Expect 3.0.0-alpha.2. Missing a wheel? See the <a href="/manual/docs/installation">installation guide</a>. With a trusted Hug 3 source checkout and Rust, you can also run <code>python -m pip install '.[sites]'</code> at the repository root.</p>
+<p>Expect 3.0.0-alpha.3. Missing a wheel? See the <a href="/manual/docs/installation">installation guide</a>. With a trusted Hug 3 source checkout and Rust, you can also run <code>python -m pip install '.[sites]'</code> at the repository root.</p>
 </section>
 <section style="--step:2">
 <h2 id="function"><span>2</span> Write app.py</h2>

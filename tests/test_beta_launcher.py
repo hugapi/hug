@@ -13,11 +13,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 BETA = Path(__file__).resolve().parents[1] / "tools/beta"
-PROTOCOL = "3.0.0-alpha.2+protocol.28"
+PROTOCOL = "3.0.0-alpha.3+protocol.28"
 WHEELS = (
-    "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl",
-    "hug_studio-0.1.0a1-py3-none-linux_x86_64.whl",
-    "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl",
+    "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl",
+    "hug_studio-0.1.0a2-py3-none-linux_x86_64.whl",
+    "hug_flutter-0.1.0a2-py3-none-linux_x86_64.whl",
 )
 
 

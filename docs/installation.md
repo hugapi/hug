@@ -1,5 +1,7 @@
 # Install a Hug 3 wheel offline
 
+See the [Linux alpha scope and shipping walkthrough](alpha.md) for the staged build and platform limits.
+
 These instructions cover the Hug 3 development build. Get a trusted Hug 3
 wheel for your operating system, architecture and Python interpreter. The
 wheel contains a native command and its matching Python package. A Hug 2
@@ -19,7 +21,7 @@ package in the wheelhouse. Record its SHA-256 as well as `hug --build-id`.
 packages. Both require compatible application, Studio, tasks and GraphQL
 wheels alongside the external dependencies. For the private build, use a
 complete trusted wheelhouse with `--no-index --find-links=wheelhouse` and
-pin `hug[everything]==3.0.0a2` or `hug[all]==3.0.0a2`. Installing a provider
+pin `hug[everything]==3.0.0a3` or `hug[all]==3.0.0a3`. Installing a provider
 does not authorize it to run. Use `hug` alone for the minimal installation.
 
 ## Use a fresh environment
@@ -35,7 +37,7 @@ For commands, APIs and semantic HTML only, install the base `hug` wheel.
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio]==3.0.0a3"
 hug --version
 hug --build-id
 python -I -c "from importlib.metadata import version; print(version('hug'))"
@@ -43,7 +45,7 @@ python -I -c "from importlib.metadata import version; print(version('hug'))"
 
 On Windows use `py -3.12 -m venv .venv` and activate with
 `.venv\Scripts\activate.bat` in Command Prompt. The native version
-`3.0.0-alpha.2` and Python version `3.0.0a2` identify the same release series. Development wheels can share these versions.
+`3.0.0-alpha.3` and Python version `3.0.0a3` identify the same release series. The previous development line was 3.0.0a2. For a same-version replacement, use a fresh environment or force reinstall from the exact wheel and verify its bytes.
 Compare `hug --build-id` to identify the installed core files and launcher.
 Record each separate wheel digest for Studio, Flutter and extensions.
 Start with [one ordinary function](1.-first-steps.md). Keep your Python
@@ -64,13 +66,13 @@ Run the install command again with the corresponding package selection.
 
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
-| Terminal apps | `hug==3.0.0a2` | Standard Linux Python with curses and an interactive terminal. |
-| Local MCP tools | `hug[mcp]==3.0.0a2` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
-| Flutter apps | `hug[app]==3.0.0a2` | Use the matching hug-flutter wheel for `hug ui` and `hug web`. |
-| Visual authoring | `hug[studio]==3.0.0a2` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
-| Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
-| Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
-| [Interface fixtures](fixtures.md) | `hug[app,browser]==3.0.0a2` | Use `app` for Flutter bridge checks or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
+| Terminal apps | `hug==3.0.0a3` | Standard Linux Python with curses and an interactive terminal. |
+| Local MCP tools | `hug[mcp]==3.0.0a3` | Prepare the MCP SDK and its dependencies. See [client setup](mcp.md). |
+| Flutter apps | `hug[app]==3.0.0a3` | Use the matching hug-flutter wheel for `hug ui` and `hug web`. |
+| Visual authoring | `hug[studio]==3.0.0a3` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
+| Script requirement checks | `hug[scripts]==3.0.0a3` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
+| Authored Jinja templates | `hug[templates]==3.0.0a3` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
+| [Interface fixtures](fixtures.md) | `hug[app,browser]==3.0.0a3` | Use `app` for Flutter bridge checks or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
 
 The native fixture checks the desktop protocol without opening a window.
 Use a running app to check keyboard navigation, visual feedback and focus.
@@ -79,7 +81,7 @@ For example, run the following from the parent of `wheelhouse` to add
 template support.
 
 ```sh
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[templates]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[templates]==3.0.0a3"
 ```
 
 In the unpacked Hug 3 source archive, run

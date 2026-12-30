@@ -32,8 +32,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const approved = stage === "approved",
       open = stage === "open";
     const patch = refused ? captures[""] : captures[key];
-    const phone = view === "phone";
-    const applied = approved && !phone;
+    const applied = approved;
     const data = applied ? patch : captures[""];
     const on = applied && fee && enabled;
     const args = { weight: +kg };
@@ -98,13 +97,9 @@ window.addEventListener("DOMContentLoaded", () => {
         )
       : approved
         ? t("Preview approved. ", "Vista aprobada. ") +
-          (phone
-            ? t("Android is unchanged. ", "Android sigue igual. ") +
-              kg * 125 +
-              " ¢"
-            : t("Ordinary call ", "Llamada normal ") +
+          t("Ordinary call ", "Llamada normal ") +
               price(ordinary) +
-              (on ? " · " + option + " " + price(cli) : ""))
+              (on ? " · " + option + " " + price(cli) : "")
         : stage === "declined"
           ? t(
               "Declined. Original code retained.",
@@ -116,12 +111,10 @@ window.addEventListener("DOMContentLoaded", () => {
             );
     if (!approved)
       $("#decision").textContent +=
-        " " + (phone ? kg * 125 + " ¢" : price(original));
+        " " + price(original);
     for (const b of views)
       b.setAttribute("aria-pressed", b.dataset.view === view);
-    $("#amount").textContent = phone
-      ? `${125 * kg} ¢`
-      : isNaN(cli)
+    $("#amount").textContent = isNaN(cli)
         ? cli
         : "$" + Number(cli).toFixed(2);
     $("#extra").hidden = !applied || !fee;
@@ -151,11 +144,9 @@ window.addEventListener("DOMContentLoaded", () => {
         `tools/call shipping\n${json}\n→ ${mcp}`,
       ],
       phone: [
-        t(
-          "Separate Android slider, unchanged. It needs its own surface update.",
-          "Control de Android independiente, sin cambios. Requiere actualizar su propia interfaz.",
-        ),
-        `${kg} × 125 ¢`,
+        model + t(" · Rebuild the experimental Android APK after edits.",
+                  " · Vuelve a compilar el APK experimental de Android tras editar."),
+        "hug build app.py --platform android",
       ],
       desktop: [
         model +
@@ -234,7 +225,6 @@ window.addEventListener("DOMContentLoaded", () => {
         );
         const from = line.getBoundingClientRect();
         for (const b of views) {
-          if (b.dataset.view === "phone") continue;
           const to = b.getBoundingClientRect();
           const spark = document.createElement("i");
           spark.className = "spark";

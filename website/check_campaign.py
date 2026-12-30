@@ -79,12 +79,9 @@ def check(root, proof):
                 if mode == "cli":
                     expect(loc("#line")).to_contain_text("shipping 9 --express")
                 if mode == "phone":
-                    expect(loc("#extra")).to_be_hidden()
-                expect(loc("#amount")).to_have_text(
-                    "1125 ¢"
-                    if button.get_attribute("data-view") == "phone"
-                    else "$21.25"
-                )
+                    expect(loc("#extra")).to_be_visible()
+                    expect(loc("#line")).to_contain_text("hug build app.py")
+                expect(loc("#amount")).to_have_text("$21.25")
             page.context.set_offline(True)
             loc("#undo").click()
             loc("#decline").click()

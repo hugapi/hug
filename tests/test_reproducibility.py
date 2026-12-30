@@ -12,7 +12,7 @@ from pathlib import Path
 DRIVER = Path(__file__).resolve().parents[1] / "tools/check_reproducibility.py"
 compare = runpy.run_path(str(DRIVER))["compare"]
 NATIVE = "hug/_native.abi3.so"
-RECORD = "hug-3.0.0a2.dist-info/RECORD"
+RECORD = "hug-3.0.0a3.dist-info/RECORD"
 FILES = ((NATIVE, b"native"), (RECORD, b"manifest"))
 
 
@@ -22,7 +22,7 @@ class ReproducibilityTests(unittest.TestCase):
         self.first = self.write("a")
 
     def write(self, folder, files=FILES, *, year=2026, comment=b""):
-        path = self.root / folder / "hug-3.0.0a2-cp311-abi3-linux_x86_64.whl"
+        path = self.root / folder / "hug-3.0.0a3-cp311-abi3-linux_x86_64.whl"
         path.parent.mkdir()
         with zipfile.ZipFile(path, "w") as archive:
             archive.comment = comment

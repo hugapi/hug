@@ -89,7 +89,7 @@ Path({str(self.root / "opened")!r}).touch()
                     self.assertIn(
                         "pip install --no-index --find-links=wheelhouse", error
                     )
-                    self.assertIn('"hug[app]==3.0.0a2"', error)
+                    self.assertIn('"hug[app]==3.0.0a3"', error)
                 else:
                     self.assertIn("review", error)
                 self.assertFalse((self.root / "imported").exists())

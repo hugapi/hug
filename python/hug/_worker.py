@@ -40,7 +40,7 @@ except ImportError:
 
 # This adapter has its own identity. Deriving it from the extension would
 # silently accept a stale Python file after a partial upgrade.
-_VERSION = "3.0.0-alpha.2"
+_VERSION = "3.0.0-alpha.3"
 _PROTOCOL = "28"
 
 

@@ -1,5 +1,7 @@
 # hug everything.
 
+For the local alpha use the matching 3.0.0a3 wheel with sites, browser and MCP extras. Build the static tree with the commands below, then follow [film assembly](film/README.md) for both cuts and offline playback. The phone review models an experimental rebuilt Python APK. The home slider is a separate custom surface. Earlier captures below describe their own revisions.
+
 The site is a conventional Hug application. The installed wheel contributes
 its manual. The public tree needs a static file server and no internet
 connection. Nothing in the browser invokes a Python server. Only build trusted
@@ -143,7 +145,7 @@ its own loopback session and keeps the private launch URL out of the site.
 
 ## Ribbon World campaign
 
-Use the site on this branch with the separate tested runtime from
+For historical reproduction only, the earlier campaign used the runtime from
 `938e8843d531c468c4a6306d5add1b20e47f8cd2`. The local Linux abi3 wheel
 SHA-256 is `0cb12631bded6b5569e689675195d6f3f50d83136859e621b0076d1f7a368910`.
 The site branch started at `20e7dac9c17adfaba1eb3404a0d38e77d9b1c56b`.

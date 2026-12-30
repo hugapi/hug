@@ -320,7 +320,7 @@ def rehearse(
         staged = home / "next.json"
         bad = json.loads(staged.read_bytes())
         bad["candidate"]["protocol"] = bad["previews"]["protocol"] = (
-            "3.0.0-alpha.2+protocol.999"
+            "3.0.0-alpha.3+protocol.999"
         )
         staged.write_text(json.dumps(bad))
         state = active.read_bytes()

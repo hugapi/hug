@@ -1,7 +1,7 @@
 name: hug_flutter
 description: Native and browser interfaces for Hug applications.
 publish_to: none
-version: 3.0.0-alpha.2
+version: 3.0.0-alpha.3
 
 environment:
   sdk: ^3.14.0

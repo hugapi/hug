@@ -253,7 +253,7 @@ function selectMode(key, initial = false) {
       ? "Android · "
       : recorded
         ? ""
-        : t("CLI output · ", "Resultado CLI · ")) + "Hug 3.0.0a2 · 1–20 kg";
+        : t("CLI output · ", "Resultado CLI · ")) + "Hug 3.0.0a3 · 1–20 kg";
   field = $("#controls input");
   if ($("#go")) $("#go").onclick = submit;
   if (field) {

@@ -24,9 +24,12 @@ def check(site, proof):
         page = browser.new_page(viewport={"width": 1280, "height": 920})
         page.goto(base + "/film/")
         movies = page.locator("video")
-        assert movies.count() == len(EDITS) + 1
+        names = [*EDITS, "silent"]
+        if (site / "media/now-hug-it.mp4").is_file():
+            names.insert(1, "now-hug-it")
+        assert movies.count() == len(names)
         page.screenshot(path=proof / "film.png")
-        for movie, name in zip(movies.all(), [*EDITS, "silent"], strict=True):
+        for movie, name in zip(movies.all(), names, strict=True):
             assert movie.evaluate(
                 "v=>v.controls && v.paused && !v.autoplay && v.currentTime===0"
             )
@@ -43,9 +46,12 @@ def check(site, proof):
                 timeout=15000,
             )
             assert movie.evaluate("v=>v.videoWidth===1920 && v.videoHeight===1080")
-            assert movie.evaluate("v=>Math.round(v.duration)") == sum(
-                x[0] for _, x in EDITS["launch" if name == "silent" else name]
+            duration = (
+                56
+                if name == "now-hug-it"
+                else sum(x[0] for _, x in EDITS["launch" if name == "silent" else name])
             )
+            assert movie.evaluate("v=>Math.round(v.duration)") == duration
             movie.evaluate("v=>v.pause()")
             print(name, "playing with captions", flush=True)
         page.set_viewport_size({"width": 320, "height": 720})

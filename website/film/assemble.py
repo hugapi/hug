@@ -1,6 +1,7 @@
 """Attach local media to an already exported site. No changes to source assets."""
 
 import html
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -17,12 +18,24 @@ def attach(media, root):
     out.mkdir(exist_ok=True)
     shutil.copyfile(media / "poster.jpg", out / "poster.jpg")
     block = ['<div id="cinema">']
-    for name in [*EDITS, "silent"]:
+    names = [*EDITS, "silent"]
+    if (media / "now-hug-it.mp4").is_file():
+        names.insert(1, "now-hug-it")
+    for name in names:
         track = "launch" if name == "silent" else name
         for file in [name + ".mp4", track + ".vtt", track + ".txt"]:
-            shutil.copyfile(media / file, out / file)
+            if file == "now-hug-it.txt":
+                captions = (media / "now-hug-it.vtt").read_text()
+                lines = [
+                    re.sub(r"^00:(\d\d:\d\d)\..* --> .*", r"\1", cue)
+                    for cue in captions.strip().split("\n\n")[1:]
+                ]
+                (out / file).write_text("\n\n".join(lines) + "\n")
+            else:
+                shutil.copyfile(media / file, out / file)
         label = {
             "launch": "Launch film",
+            "now-hug-it": "Now hug it · 56 seconds",
             "social": "Social cut",
             "web-cut": "15-second cut",
             "walkthrough": "Technical walkthrough",

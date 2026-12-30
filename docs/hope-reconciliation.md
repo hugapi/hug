@@ -1,6 +1,6 @@
 # Hug 3 proposal reconciliation
 
-The current inventory pins `c090a50f366d779f683107d43a85e873ba927883`. It brings 51 accepted proposals and 18 drafts together, including explicit API and command groups. The HOPE repository’s `RELEASE_REVIEW.md` records proposed clarifications for public selection and text inputs. No draft gained approval. The historical review below explains the earlier sources.
+The current inventory pins `30f647bc0900151280c68d9b8e948288a4c37ade`. It brings 51 accepted proposals and 18 drafts together, including explicit API and command groups. The HOPE repository’s `RELEASE_REVIEW.md` records proposed clarifications for public selection and text inputs. No draft gained approval. The historical review below explains the earlier sources.
 
 The provider mapping follows the removal of legacy HTTP emulation in `907e9bde`. The three retired tests are replaced by startup refusals in both HTTP hosts and live credential challenges. The mixed directory checks exercise SDK listing, failures and recovery alongside adjacent stubs.
 

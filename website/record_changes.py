@@ -57,7 +57,15 @@ async def capture(folder, option="", fee=0):
                     for s in server.stdout
                     if s.startswith("http://127.0.0.1:")
                 )
-                for weight in [*range(1, 21), "oops"]:
+                spec = json.loads(await asyncio.to_thread(post, url + "openapi.json"))
+                assert "post" in spec["paths"]["/shipping"]
+                if option == "express":
+                    assert (
+                        tool.inputSchema["properties"]["express"]["type"] == "boolean"
+                    )
+                    assert "express" not in tool.inputSchema.get("required", [])
+                    assert '"express"' in json.dumps(spec)
+                for weight in [*range(1, 21), "oops", 4]:
                     for enabled in (
                         [False, True] if fee and weight != "oops" else [False]
                     ):

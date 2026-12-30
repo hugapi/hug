@@ -37,9 +37,7 @@ def capture(root, folder):
         loc("#approve").click()
         for mode in ("cli", "http", "mcp", "desktop", "web", "tui", "phone"):
             loc(f"[data-view={mode}]").click()
-            expect(loc("#amount")).to_have_text(
-                "500 ¢" if mode == "phone" else "$15.00"
-            )
+            expect(loc("#amount")).to_have_text("$15.00")
             take(mode)
         loc("[data-view=cli]").click()
         loc("#undo").click()

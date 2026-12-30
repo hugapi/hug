@@ -210,7 +210,7 @@ def reopen(venv, root, protocol, design, heading, expected, *, studio=False):
 
 def studio_interfaces(venv, root, protocol, design, expected):
     python, _, _ = venv
-    tag = f"3.0.0-alpha.2+protocol.{protocol}"
+    tag = f"3.0.0-alpha.3+protocol.{protocol}"
     for program in ("hug", "hug-studio"):
         if command(venv, root, "--protocol", program=program).strip() != tag:
             raise ValueError(f"Unexpected {program} protocol.")
@@ -316,7 +316,7 @@ def crossed_studio(root, older, newer, before, after, protocols):
                 older,
                 ("design", NAME, *mode),
                 2,
-                f"Expected hug studio for 3.0.0-alpha.2+protocol.{protocol}",
+                f"Expected hug studio for 3.0.0-alpha.3+protocol.{protocol}",
             )
     print(f"Checked {refusals} crossed or untagged refusals.", flush=True)
 
@@ -356,7 +356,7 @@ def crossed(root, older, newer, before, after, protocols, guarded):
     for venv, other, protocol in ((older, newer, prior), (newer, older, next_protocol)):
         if guarded and protocol != 14:
             tag = command(venv, root, "--protocol").strip()
-            if tag != f"3.0.0-alpha.2+protocol.{protocol}":
+            if tag != f"3.0.0-alpha.3+protocol.{protocol}":
                 raise ValueError("Missing the launcher protocol tag.")
         message = command(venv, root, "run", NAME, "10", worker=other[0], status=1)
         if not all(s in message for s in mismatch):

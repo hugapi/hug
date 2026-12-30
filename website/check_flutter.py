@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def check(folder):
-    assert version("hug") == "3.0.0a2" and version("hug-flutter") == "0.1.0a1"
+    assert version("hug") == "3.0.0a3" and version("hug-flutter") == "0.1.0a2"
     shutil.copy(ROOT / "shipping.py", folder / "app.py")
     script = (ROOT / "assets/samples.js").read_text()
     rows = json.loads(script.removeprefix("const samples = ").rstrip(";\n"))["rows"]

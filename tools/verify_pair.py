@@ -212,6 +212,7 @@ def owner_kit(output, core, studio, report):
             "3.0.0-alpha.2+protocol.26",
             "3.0.0-alpha.2+protocol.27",
             "3.0.0-alpha.2+protocol.28",
+            "3.0.0-alpha.3+protocol.28",
         }
         or report["native"] != "ready"
         or report["web"] != "ready"

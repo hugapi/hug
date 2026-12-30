@@ -57,7 +57,7 @@ if __name__ == "__main__":
         )
     ):
         raise SystemExit("Run the Android probe with assertions and create or reopen.")
-    _worker._handshake("3.0.0-alpha.2+protocol.28")
+    _worker._handshake("3.0.0-alpha.3+protocol.28")
     print(
         platform.machine(), sys.version.split()[0], _native.version(), _native.PROTOCOL
     )

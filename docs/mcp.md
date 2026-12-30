@@ -1,12 +1,14 @@
 # Use a Python function from an MCP client
 
+See the [Linux alpha scope and shipping walkthrough](alpha.md) for the staged build and platform limits.
+
 Install the local candidate wheel with its optional MCP SDK in a fresh
-Python 3.12 environment. Use the path to your own wheel.
+Python 3.12 environment. Stage the matching SDK dependencies alongside the wheel.
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install "/path/to/hug-3.0.0a2-cp311-abi3-linux_x86_64.whl[mcp]"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[mcp]==3.0.0a3"
 ```
 
 Save this as `tools.py` in a new project.

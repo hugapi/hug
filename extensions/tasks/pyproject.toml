@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hug-tasks"
-version = "0.1.0a1"
+version = "0.1.0a2"
 requires-python = ">=3.11"
 description = "Local durable work for ordinary Hug functions"
 readme = "README.md"
-dependencies = ["hug>=3.0.0a2,<4"]
+dependencies = ["hug>=3.0.0a3,<4"]
 license = "MIT"
 
 [project.entry-points."hug.extensions"]

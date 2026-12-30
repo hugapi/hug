@@ -241,7 +241,7 @@ def frame(key, t, duration, folder):
             box(x, y, 373, 176, C[i])
             text(name, x + 186, y + 55, 52, INK, center=True)
         text(
-            "Seven views   /   separate phone calculation   /   room to extend",
+            "Seven views   /   experimental Android   /   room to extend",
             960,
             886,
             44,
@@ -321,15 +321,14 @@ def frame(key, t, duration, folder):
     elif key == "limits":
         bg(C[3])
         text("And the phone?", 110, 190, 112, INK, width=1110)
-        text("Still 500 cents.", 110, 397, 100, INK)
-        text("Android has its own calculation.", 115, 591, 55, INK, "text")
-        text("Edit that surface separately.", 115, 675, 55, INK, "text")
+        text("Rebuild the APK.", 110, 397, 100, INK)
+        text("Android can run Python offline.", 115, 591, 55, INK, "text")
+        text("Experimental · illustrated form", 115, 675, 55, INK, "text")
         box(1320, 112, 400, 810, INK, 70)
         box(1341, 138, 358, 755, PAPER, 52)
         text("4 kg", 1520, 303, 64, INK, center=True)
-        box(1380, 470, 280, 13, BLUE)
-        box(1422, 450, 50, 50, BLUE)
-        text("500 ¢", 1520, 596, 66, INK, center=True)
+        text("Express: on", 1520, 457, 45, BLUE, center=True)
+        text("$15.00", 1520, 596, 66, INK, center=True)
     elif key == "apps":
         bg(BLUE)
         text("Look inside real apps.", 106, 141, 105)

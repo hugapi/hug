@@ -3,7 +3,7 @@ name: Verify Hug 3 release and protocol upgrades
 on:
   workflow_dispatch:
   push:
-    branches: [codex/hug-3]
+    branches: [hug3, codex/hug-3]
     paths: [.github/workflows/portable-upgrade.yml]
 
 permissions:

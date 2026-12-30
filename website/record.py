@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def record(folder):
-    assert version("hug") == "3.0.0a2"
+    assert version("hug") == "3.0.0a3"
     shutil.copy(ROOT / "shipping.py", folder / "app.py")
     for action in ("run", "serve", "ui", "web", "tui", "mcp"):
         preview = subprocess.check_output(

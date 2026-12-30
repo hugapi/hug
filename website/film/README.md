@@ -7,7 +7,7 @@ actual diff from 00:40 to 00:50, then lets the viewer predict the result.
 The opening is an illustration. The review is a scripted demonstration
 with Chromium captures from the static export, not an agent session.
 The site screenshots come from website/gallery.py. CLI, HTTP and MCP
-text comes from website/record_changes.py. The Android surface is independent.
+text comes from website/record_changes.py. The Android form illustrates the experimental offline Python build.
 The walkthrough is 31 ten-second chapters with open on-screen instructions
 and optional descriptive captions. There is no voice-over.
 
@@ -23,6 +23,7 @@ Set the media directory to D/media and its capture sibling to D/shots.
     hug build website --static --output "$D/site"
     python website/film/capture.py "$D/site" "$D/shots"
     python website/film/render.py "$D/media"
+    python website/film/hug-it/render.py "$D/media/now-hug-it.mp4"
     python website/film/audit.py "$D/media" > "$D/audit.jsonl"
     python website/film/assemble.py "$D/media" "$D/site"
     python website/film/playback.py "$D/site" "$D/proof"
