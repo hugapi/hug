@@ -60,6 +60,7 @@ struct Binding {
     aliases: Vec<String>,
     #[serde(default)]
     locations: BTreeMap<String, (String, String)>,
+    validation_status: Option<u16>,
     #[serde(default)]
     statuses: Vec<u16>,
     #[serde(default)]
@@ -328,16 +329,19 @@ impl Binding {
                 .aliases
                 .iter()
                 .any(|a| a == &self.name || !command_name(a))
+            || self
+                .validation_status
+                .is_some_and(|s| !matches!(s, 400 | 422))
             || self.locations.iter().any(|(key, (source, wire))| {
-                !self.inputs.iter().any(|i| i.name == *key)
-                    || !(matches!(source.as_str(), "header" | "cookie" | "query")
-                        && safe_label(wire)
-                        || source == "body"
-                            && wire.is_empty()
-                            && matches!(
-                                self.kind.as_str(),
-                                "post" | "stream_post" | "put" | "patch"
-                            ))
+                !self.inputs.iter().any(|i| {
+                    i.name == *key
+                        || (matches!(source.as_str(), "body" | "embedded")
+                            && i.name.split_once('.').is_some_and(|(root, _)| root == key))
+                }) || !(matches!(source.as_str(), "header" | "cookie" | "query")
+                    && safe_label(wire)
+                    || matches!(source.as_str(), "body" | "embedded" | "form")
+                        && wire.is_empty()
+                        && matches!(self.kind.as_str(), "post" | "stream_post" | "put" | "patch"))
             })
             || self.statuses.iter().any(|code| !(200..=599).contains(code))
             || self.max_body_size.is_some_and(|bytes| {
@@ -486,6 +490,14 @@ impl Binding {
             }
             if self.heartbeat != old.heartbeat {
                 report.add("heartbeat", None, "SSE heartbeat changed", true);
+            }
+            if self.validation_status.unwrap_or(400) != old.validation_status.unwrap_or(400) {
+                report.add(
+                    "validation_status",
+                    None,
+                    "HTTP validation response changed",
+                    true,
+                );
             }
             if self.locations != old.locations {
                 report.add(

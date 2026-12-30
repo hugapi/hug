@@ -284,11 +284,12 @@ pub(super) async fn serve(
         fields::normalize(&site.app.plan, &mut input, false)?;
         (input, Source::Query)
     };
+    let gathered_query = site.gathered_query(&captures);
     let args = match site.measure(method, "binding", || {
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => args,
-        Err(errors) => return Ok(site.input_errors(errors)),
+        Err(errors) => return Ok(site.binding_errors(errors, &gathered_query)),
     };
     let (permit, waiting) = site.admit(method).await?;
     let (tx, rx) = mpsc::channel(2);
@@ -325,7 +326,7 @@ pub(super) async fn serve(
                 result
                     .map(|_| ())
                     .map_err(|e| match site.app.rejection(py, &e) {
-                        Some(issues) => site.input_errors(issues),
+                        Some(issues) => site.binding_errors(issues, &gathered_query),
                         None => application_error(py, e, site.quiet_errors()).into_response(),
                     })
             })

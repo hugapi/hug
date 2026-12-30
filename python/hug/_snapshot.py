@@ -367,7 +367,12 @@ def _describe(fn, entry, handler, sensitive):
             binding["sse_metadata"] = True
         if entry.heartbeat is not None:
             binding["heartbeat"] = entry.heartbeat
-    locations = getattr(fields, "locations", entry.inputs)
+    locations = dict(getattr(fields, "locations", entry.inputs))
+    for key, location in entry.inputs.items():
+        if location[0] in ("embedded", "form"):
+            locations[key] = location
+    if entry.http and entry.validation_status != 400:
+        binding["validation_status"] = entry.validation_status
     if locations:
         binding["locations"] = dict(locations)
     if entry.status != 200 or entry.responses:

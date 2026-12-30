@@ -46,7 +46,7 @@ class Service:
     def request(self, method, url, url_params=None, headers=None, **params):
         return self._request(method, url, url_params, headers, params, self.version)
 
-    def _request(self, method, url, url_params, headers, params, version):
+    def _request(self, method, url, url_params, headers, params, version, whole=None):
         method = method.upper()
         path = "/" + url.lstrip("/")
         for key, value in (url_params or {}).items():
@@ -61,7 +61,9 @@ class Service:
         fields = {**self.headers, **(headers or {})}
         content = None
         if method in ("POST", "PATCH", "PUT"):
-            content = json.dumps(params, allow_nan=False).encode()
+            if whole is None or whole in params:
+                value = params if whole is None else params[whole]
+                content = json.dumps(value, allow_nan=False).encode()
             fields.setdefault("Content-Type", "application/json")
         elif params:
             path += "?" + urlencode(list(_query(params)))
@@ -77,10 +79,10 @@ class Service:
         return response
 
     def _invoke(self, op, values):
-        op.verify_http(self._describe())
-        return self._submit(op.method, op.path, values)
+        whole = op.verify_http(self._describe())
+        return self._submit(op.method, op.path, values, whole)
 
-    def _submit(self, method, route, values):
+    def _submit(self, method, route, values, whole=None):
         # This exact path was checked against the destination description.
         # Its version segment can follow one or more group prefixes.
         path = route
@@ -93,7 +95,7 @@ class Service:
         ):
             raise ValueError("Invalid path parameter.")
         try:
-            return self._request(method, path, params, None, values, None)
+            return self._request(method, path, params, None, values, None, whole)
         except (OSError, ValueError, LookupError, HTTPException) as exc:
             raise OutcomeUnknown(
                 "Check the destination before trying again. No automatic retry."
@@ -215,7 +217,9 @@ class Service:
                     raise ValueError(f"Invalid choice for {key}.")
             if fingerprint(self._describe()) != expected:
                 raise ValueError("Destination operation changed.")
-            return self._submit(method, path, kwargs)
+            return self._submit(
+                method, path, kwargs, op.get("requestBody", {}).get("x-hug-parameter")
+            )
 
         invoke.__signature__ = sig
         invoke.__name__ = name

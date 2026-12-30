@@ -34,6 +34,29 @@ def users() -> list[User]:
 
 
 class RuntimeDiffTests(unittest.TestCase):
+    def test_gathering_contract_changes(self):
+        source = """import hug
+app = hug.Group()
+@app.post("/add")
+def add(a:int)->int:
+    return a
+hug.mount(app)
+"""
+        before = self.export(source)
+        for mode in ("json", "form"):
+            changed = self.export(
+                source.replace('"/add"', f'"/add", inputs={{"a":"{mode}"}}')
+            )
+            self.assertIn(
+                "locations",
+                [c["kind"] for c in self.compare(before, changed, status=1)["changes"]],
+            )
+        changed = self.export(source.replace("Group()", "Group(validation_status=422)"))
+        self.assertIn(
+            "validation_status",
+            [c["kind"] for c in self.compare(before, changed, status=1)["changes"]],
+        )
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

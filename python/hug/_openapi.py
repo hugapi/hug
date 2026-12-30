@@ -68,6 +68,8 @@ def _inputs(entry, plan, result):
                     schema["required"].remove(name)
                 op.setdefault("parameters", []).append(param)
         if whole is not None:
+            op["requestBody"]["x-hug-parameter"] = whole
+            op["requestBody"]["required"] = whole in schema["required"]
             media["schema"] = schema["properties"][whole]
             op["responses"]["400"]["description"] = "Invalid JSON body or arguments"
 
@@ -133,12 +135,6 @@ def _inputs(entry, plan, result):
             if not whole:
                 model = model["properties"][form]
             content["application/x-www-form-urlencoded"] = {"schema": deepcopy(model)}
-        if whole and "requestBody" in op:
-            op["requestBody"]["required"] = next(
-                bool(field[6])
-                for field in plan[3]
-                if field[0].partition(".")[0] == whole
-            )
         if hasattr(plan[0], "__hug_form_only__"):
             content = op["requestBody"]["content"]
             fallback = content.pop(_JSON)
@@ -359,7 +355,8 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
                 for k, v in model.model_fields.items()
                 if v.is_required()
             }
-            result["required"] = [
+            # The recursive component shares this list with its root.
+            result["required"][:] = [
                 name for name in result["required"] if name in required
             ]
         op = _inputs(entry, plan, result)
@@ -373,7 +370,9 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
             for name, param in sig.parameters.items():
                 if param.default is UNSET:
                     schema = op["requestBody"]["content"][_JSON]["schema"]
-                    schema["properties"][name].pop("default", None)
+                    if op["requestBody"].get("x-hug-parameter") != name:
+                        schema = schema["properties"][name]
+                    schema.pop("default", None)
         if managed := describe(entry.function):
             op["x-hug-effects"] = managed
 

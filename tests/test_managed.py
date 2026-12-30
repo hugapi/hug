@@ -869,7 +869,7 @@ def sample(item:{annotation}{actor}):
         app = hug.Group()
         effects = []
 
-        @app.post("/orders")
+        @app.post("/orders", inputs={"order": "embedded"})
         def save(order: Order) -> Order:
             effects.append(order.line.units)
             self.assertIs(type(order.item), UUID)
@@ -2021,7 +2021,7 @@ async def second(order:schema):
 @hug.local(version=4,raise_on_invalid=True)
 def strict(order:schema):
     return order
-@hug.post("/submit",versions=5)
+@hug.post("/submit",versions=5, inputs={"order": "embedded"})
 def submit(order:schema)->int:
     return order["item"]["units"]
 """,
@@ -2155,7 +2155,7 @@ class Entry(Schema):
     other=fields.Integer(load_default=missing)
 schema=Entry()
 schema.lock=threading.Lock()
-@hug.post("/read")
+@hug.post("/read", inputs={"x": "embedded"})
 @hug.local()
 def read(x:schema)->bool:
     return x["other"] is missing
@@ -2222,7 +2222,7 @@ class Tree(Schema):
     n=fields.Integer(required=True)
     child=fields.Nested(lambda:Tree(),dump_only=True)
 tree=Tree()
-@hug.post("/read")
+@hug.post("/read", inputs={"x": "embedded"})
 @hug.local()
 def read(x:tree)->int:
     return x["n"]
@@ -2301,7 +2301,7 @@ class Dynamic(Schema):
         inner=self.fields["values"].inner
         assert inner.root is self and inner.schema.context==self.context
         return data
-@hug.post("/dynamic")
+@hug.post("/dynamic", inputs={"x": "embedded"})
 @hug.local()
 def dynamic(x:Dynamic())->int:return x["n"]
 class Sample(Schema):
@@ -2328,13 +2328,13 @@ class Sample(Schema):
         return data
 class Envelope(Schema):
     item=fields.Nested(Sample,only=("n",))
-@hug.post("/only")
+@hug.post("/only", inputs={"x": "embedded"})
 @hug.local()
 def only(x:Sample(only=("n",)))->int:return x["n"]
-@hug.post("/excluded")
+@hug.post("/excluded", inputs={"x": "embedded"})
 @hug.local()
 def excluded(x:Sample(exclude=("m",)))->int:return x["n"]
-@hug.post("/nested")
+@hug.post("/nested", inputs={"x": "embedded"})
 @hug.local()
 def nested(x:Envelope())->int:return x["item"]["n"]
 @hug.local()
@@ -2504,13 +2504,13 @@ def dumped()->Sample():return {"n":2,"internal":1}
             calls.append("handler")
             return batch
 
-        @app.post("/wrapped")
+        @app.post("/wrapped", inputs={"line": "embedded"})
         def wrapped(
             line: hug.types.MarshmallowInputSchema(Line()),
         ) -> hug.types.MarshmallowReturnSchema(Line()):
             return line
 
-        @app.post("/named")
+        @app.post("/named", inputs={"batch": "embedded"})
         def named(batch: Batch()) -> Batch():
             return batch
 

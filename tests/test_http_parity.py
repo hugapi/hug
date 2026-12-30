@@ -25,6 +25,21 @@ PYDANTIC = (
 
 
 class Routes(unittest.TestCase):
+    def test_gathered_validation_source(self):
+        app = hug.Group(validation_status=422)
+
+        @app.post("/count")
+        def count(value: int):
+            return value
+
+        with hug.TestClient(app) as client:
+            for source, reply in [
+                ("query", client.post("/count?value=bad")),
+                ("body", client.post("/count", json={"value": "bad"})),
+            ]:
+                self.assertEqual(reply.status_code, 422)
+                self.assertEqual(reply.json()["detail"][0]["loc"], [source, "value"])
+
     def test_gather_by_name(self):
         app = hug.Group()
         calls = []
@@ -282,6 +297,33 @@ hug.mount(app)
 
 @unittest.skipUnless(PYDANTIC, "requires Pydantic 2.12+")
 class Models(unittest.TestCase):
+    def test_recursive_unset_schema_and_embedded_patch(self):
+        class Node(pydantic.BaseModel):
+            value: int
+            child: "Node | None" = None
+
+        app = hug.Group()
+
+        @app.get("/node", response_model=Node, response_model_exclude_unset=True)
+        def node():
+            return Node(value=1, child=Node(value=2))
+
+        @app.patch("/edit", inputs={"change": "embedded"})
+        def edit(change: Node = hug.UNSET):
+            return None if change is hug.UNSET else change.value
+
+        with hug.TestClient(app) as client:
+            self.assertEqual(
+                client.get("/node").json(), {"value": 1, "child": {"value": 2}}
+            )
+            self.assertEqual(client.patch("/edit", json={}).json(), None)
+            self.assertEqual(
+                client.patch("/edit", json={"change": {"value": 4}}).json(), 4
+            )
+        self.assertEqual(
+            app.openapi()["components"]["schemas"]["NodeOutput"]["required"], ["value"]
+        )
+
     def test_response_fields_and_limits(self):
         class Item(pydantic.BaseModel):
             name: str

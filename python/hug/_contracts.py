@@ -67,6 +67,13 @@ def _calendar_input(kind):
     ]["value"]
 
 
+@lru_cache(maxsize=1)
+def _datetime_input():
+    from ._models import parse_datetime
+
+    return parse_datetime("value").__hug_schema__
+
+
 def _nullable(kind):
     """Return the sole non-null member, preserving the distinction from omission."""
     if get_origin(kind) in (UnionType, Union):
@@ -267,12 +274,12 @@ def described_type(spec, *, result=False, model_input=False):
             return Literal[tuple(clean["enum"])]
         # The published local-time schema distinguishes a wall clock
         # from plain text with a description rather than a format.
-        if (
-            result
-            and clean == {"type": "string"}
-            and node.get("description") == _SCALARS[time]["description"]
-        ):
-            return time
+        if result and clean == {"type": "string"}:
+            for temporal in (time, datetime):
+                if node.get("description") == _SCALARS[temporal]["description"]:
+                    return temporal
+        if not result and clean == _datetime_input():
+            return datetime
         if clean.get("type") == "object":
             props = clean.get("properties")
             required = clean.get("required")
@@ -478,6 +485,17 @@ def _matches(kind, spec, *, result=False, query=False):
     if kind in _CALENDAR:
         from ._snapshot import _SCALARS
 
+        if (
+            kind is datetime
+            and not result
+            and {
+                k: v
+                for k, v in spec.items()
+                if k not in ("description", "title", "examples", "default")
+            }
+            == _datetime_input()
+        ):
+            return True
         expected = _SCALARS[kind] if result else _calendar_input(kind)
         return all(spec.get(k) == v for k, v in expected.items()) and not set(
             spec
@@ -583,6 +601,7 @@ class Operation:
                             if k not in ("minLength", "not")
                         }
             self.verify(schema, result)
+            return op.get("requestBody", {}).get("x-hug-parameter")
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
                 f"{self.name}: expected a described {self.method.upper()} {self.path} with a JSON result"
@@ -627,6 +646,18 @@ def http_fields(method, path, op):
             raise ValueError("Mixed query and body inputs need an explicit client.")
         body = op.get("requestBody", {})
         schema = body["content"]["application/json"]["schema"] if body else {}
+        if "x-hug-parameter" in body:
+            key = body["x-hug-parameter"]
+            if (
+                not isinstance(key, str)
+                or not key.isidentifier()
+                or key.startswith("_")
+            ):
+                raise ValueError("Invalid whole-body parameter.")
+            schema = {
+                "properties": {key: schema},
+                "required": [key] if body.get("required") else [],
+            }
         properties = schema.get("properties", {})
         if locations.intersection(properties) or (body and "properties" not in schema):
             raise ValueError("Use distinct path parameters and a JSON object body.")

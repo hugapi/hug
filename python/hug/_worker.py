@@ -1816,7 +1816,11 @@ def _adapter(
     if binding and binding.kind == "patch":
         for name, param in signature.parameters.items():
             if param.default is UNSET and (
-                name in binding.inputs or "{" + name + "}" in binding.name
+                (
+                    name in binding.inputs
+                    and binding.inputs[name][0] not in ("embedded", "form", "body")
+                )
+                or "{" + name + "}" in binding.name
             ):
                 raise ValueError(f"{name}: use hug.UNSET only for a PATCH body field")
     for field in _fields(

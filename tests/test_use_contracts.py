@@ -308,7 +308,7 @@ class Inventory(unittest.TestCase):
         body = doc["paths"]["/apply"]["patch"]["requestBody"]["content"][
             "application/json"
         ]["schema"]
-        body["properties"]["change"]["required"].append("label")
+        body["required"].append("label")
         with (
             patch.object(client, "_describe", return_value=doc),
             patch.object(client, "_submit") as send,
@@ -374,9 +374,7 @@ class Inventory(unittest.TestCase):
 
         body = hug.openapi(tickets)["paths"]["/open"]["post"]["requestBody"]
         schema = body["content"]["application/json"]["schema"]
-        self.assertEqual(
-            schema["properties"]["ticket"]["properties"]["priority"]["enum"], [1, 2]
-        )
+        self.assertEqual(schema["properties"]["priority"]["enum"], [1, 2])
 
         class Private(BaseModel):
             internal: str = Field(exclude=True)
@@ -842,7 +840,7 @@ def count_items(items: list[int] | None = None) -> Optional[int]: ...
             op = doc["paths"]["/revise"]["post"]
             props = op["requestBody"]["content"]["application/json"]["schema"][
                 "properties"
-            ]["draft"]["properties"]
+            ]
             result = op["responses"]["200"]["content"]["application/json"]["schema"][
                 "anyOf"
             ]
@@ -1357,7 +1355,7 @@ def estimate(draft: Draft) -> str: ...
             doc = hug.openapi(routes)
             props = doc["paths"]["/estimate"]["post"]["requestBody"]["content"][
                 "application/json"
-            ]["schema"]["properties"]["draft"]["properties"]
+            ]["schema"]["properties"]
             if field == "weight":
                 props = props["lines"]["items"]["properties"]
             props[field]["default"] = invalid

@@ -1051,6 +1051,7 @@ async fn json_response(
     captures: Inputs,
     payload: Option<Payload>,
 ) -> Result<Response, StatusCode> {
+    let gathered_query = site.gathered_query(&captures);
     match site.measure(method, "binding", || {
         site.app.bind_http(input, source, captures)
     }) {
@@ -1074,7 +1075,9 @@ async fn json_response(
                             .into_response())
                     }
                     Ok(crate::Outcome::Success(value)) => value,
-                    Ok(crate::Outcome::Rejected(errors)) => return Ok(site.input_errors(errors)),
+                    Ok(crate::Outcome::Rejected(errors)) => {
+                        return Ok(site.binding_errors(errors, &gathered_query))
+                    }
                     Err(status) => return callback_failure(status),
                 };
             let response = site.measure(method, "serialization", || result.into_response());
@@ -1113,7 +1116,7 @@ async fn json_response(
             } else {
                 errors
             };
-            Ok(site.input_errors(errors))
+            Ok(site.binding_errors(errors, &gathered_query))
         }
     }
 }

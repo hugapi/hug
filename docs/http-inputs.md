@@ -39,7 +39,11 @@ Path values cannot be overridden. Supplying the same argument in two
 locations fails even if the values agree. Repeated keys within a query
 or form are for lists only. JSON values retain their JSON types.
 OpenAPI shows the canonical body shape for generated clients.
-Use `app.openapi()` to inspect it.
+Use `app.openapi()` to inspect it. For a whole document the request body
+also declares `x-hug-parameter`. Typed `hug.use` clients use that name
+to verify the Python argument and send its value without an envelope.
+On PATCH a model default of `hug.UNSET` distinguishes an omitted document
+from a supplied object. Use `"embedded"` for omission of a named property.
 
 * A single remaining model takes the entire JSON object. Flat Pydantic
   models also accept form fields. Use `inputs={"item": "embedded"}` for

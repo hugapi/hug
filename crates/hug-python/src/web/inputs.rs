@@ -420,7 +420,27 @@ impl Locations {
 }
 
 impl super::Site {
+    pub(super) fn gathered_query(&self, captures: &Inputs) -> Vec<String> {
+        let locations = &self.app.http_inputs;
+        if !locations.validation_detail || locations.flexible.is_empty() {
+            return Vec::new();
+        }
+        captures
+            .keys()
+            .filter(|name| locations.flexible.contains(*name))
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn input_errors(&self, issues: hug_core::Errors) -> super::Response {
+        self.binding_errors(issues, &[])
+    }
+
+    pub(super) fn binding_errors(
+        &self,
+        issues: hug_core::Errors,
+        query: &[String],
+    ) -> super::Response {
         use axum::{http::StatusCode, response::IntoResponse, Json};
         use serde_json::json;
         let locations = &self.app.http_inputs;
@@ -438,6 +458,7 @@ impl super::Site {
                     Some(Location::Header(k)) => ("header", k.as_str()),
                     Some(Location::Cookie(k)) => ("cookie", k.as_str()),
                     None if self.path.contains(&format!("{{{root}}}")) => ("path", root),
+                    None if query.iter().any(|name| name == root) => ("query", root),
                     None if locations.max_body_size.is_some() => ("body", root),
                     None => ("query", root),
                 };
