@@ -1735,6 +1735,17 @@ def _adapter(
     # directives. Leave the callable and its reported Python types untouched.
     http = binding and binding.kind in _HTTP
     if http or action in ("run", "command", "mcp", "ui"):
+        if not http:
+            for p in signature.parameters.values():
+                if (
+                    p.annotation is p.empty
+                    and p.default is p.empty
+                    and _hide_default(p.name)
+                    and not p.name.startswith("_")
+                ):
+                    raise ValueError(
+                        f"{p.name}: secret values require a custom interface"
+                    )
         signature = signature.replace(
             parameters=[
                 p.replace(annotation=str)
@@ -1743,7 +1754,6 @@ def _adapter(
                 and not p.name.startswith(("_", "hug_"))
                 and p.name not in ("request", "response", "api_version")
                 and (not binding or p.name not in binding.provide)
-                and (http or not _hide_default(p.name))
                 else p
                 for p in signature.parameters.values()
             ]

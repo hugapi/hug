@@ -406,13 +406,25 @@ class Project:
                 active and surface == "serve" and file in self.settings
             ):
                 continue
-            module = self.load(file)
+            try:
+                module = self.load(file)
+                resolved = resolve(module, plan) if plan.entries else ()
+            except (Exception, SystemExit) as exc:
+                if surface != "mcp":
+                    raise
+                from ._mcp import _RegistrationError
+
+                names = ", ".join(e.source for e in plan.entries)
+                raise _RegistrationError(
+                    f"{file} ({names}): cannot import or bind tools ({type(exc).__name__}). "
+                    "Check the project dependencies and reviewed definitions."
+                ) from None
             if not plan.entries and any(b.http for b in bindings(module)):
                 raise ValueError(
                     f"{file}: unexpected HTTP registration. Use literal top-level declarations."
                 )
             docs = vars(module).get("__hug_docs__") or {}
-            for fn, entry in resolve(module, plan) if plan.entries else ():
+            for fn, entry in resolved:
                 label = entry.name if entry else fn.__name__
                 name = public(
                     surface, self.inventory["modules"][file], label, plan.mode

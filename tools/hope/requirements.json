@@ -2387,7 +2387,8 @@
       "python/hug/_type_evidence.py",
       "python/hug/_project.py",
       "python/hug/_surfaces.py",
-      "python/hug/_worker.py"
+      "python/hug/_worker.py",
+      "python/hug/_signatures.py"
     ],
     "suite": "installed",
     "tests": [
@@ -2395,7 +2396,9 @@
       "tests/test_project_discovery.py::Discovery.test_stdio",
       "tests/test_project_discovery.py::Discovery.test_mixed_inputs",
       "tests/test_project_discovery.py::Discovery.test_bad_sibling",
-      "tests/test_project_discovery.py::Discovery.test_planning_errors"
+      "tests/test_project_discovery.py::Discovery.test_planning_errors",
+      "tests/test_project_discovery.py::Discovery.test_rejected_stub_is_not_raw_text",
+      "tests/test_project_discovery.py::Discovery.test_binding_diagnostics"
     ],
     "gap": ""
   },
@@ -11902,7 +11905,7 @@
       "tests/test_website_styles.py::WebsiteStyles.test_only_declared_composed_sites_read_website_rules",
       "tests/test_website_styles.py::WebsiteStyles.test_unsafe_site_rule_never_starts_or_prints_its_source"
     ],
-    "gap": ""
+    "gap": "Does not exercise external-resource review, style scope in Studio or submission without CSS."
   },
   {
     "id": "309-resource",
@@ -11928,17 +11931,22 @@
     "section": "Refusal before a change",
     "area": "Interfaces",
     "category": "normative",
-    "description": "Check access before reads and again on refresh after a successful write.",
+    "description": "Distinguish Busy from failures. Check CLI status, HTTP refusal, draft preservation and access to readers after a write.",
     "source": [
       "python/hug/_pages.py",
-      "python/hug/_components.py"
+      "python/hug/_components.py",
+      "python/hug/_errors.py",
+      "python/hug/_worker.py"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_generated_readers.py::GeneratedReadersTests.test_denial_precedes_reads_and_failed_write_never_refreshes",
-      "tests/test_generated_readers.py::GeneratedReadersTests.test_revocation_between_write_and_redirect_blocks_both_readers"
+      "tests/test_generated_readers.py::GeneratedReadersTests.test_revocation_between_write_and_redirect_blocks_both_readers",
+      "tests/test_busy.py::BusyTests.test_direct_exception_and_deliberate_cli_retry",
+      "tests/test_busy.py::BusyTests.test_json_refusal_distinct_from_bad_input_and_success",
+      "tests/test_busy.py::BusyTests.test_drafts_survive_without_invoking_any_reader"
     ],
-    "gap": ""
+    "gap": "HTTP readers require the generated readers fixture. These checks do not demonstrate a rendered client retaining its draft."
   },
   {
     "id": "312-sqlite-roundtrip",
@@ -11973,7 +11981,7 @@
       "tests/test_store.py::CollectionTests.test_corrupt_storage_diagnostics_do_not_echo_private_data",
       "tests/test_store.py::CollectionTests.test_ignored_insert_never_returns_a_false_success"
     ],
-    "gap": ""
+    "gap": "SQLite only. Repeat the same assertions for an independent in-memory store."
   },
   {
     "id": "314-nested-search",

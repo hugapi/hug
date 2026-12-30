@@ -101,6 +101,7 @@ def _plan(fn, bridge, *, root=None):
         tb = exc.__traceback__
         while tb.tb_next:
             tb = tb.tb_next
+        from ._enums import Choices
         from ._signatures import require_shared_args
 
         reason = "Check annotations, defaults and registration. Use a typed wrapper for unsupported inputs."
@@ -111,6 +112,8 @@ def _plan(fn, bridge, *, root=None):
                 _describe.__code__,
                 _worker._fields.__code__,
                 require_shared_args.__code__,
+                signature.__code__,
+                Choices.__init__.__code__,
             )
             or (
                 type(exc) in (ValueError, _worker.ProjectionError)
@@ -125,6 +128,13 @@ def _plan(fn, bridge, *, root=None):
             )
         ):
             reason = str(exc)
+        elif type(exc) is NameError and sys.version_info < (3, 14):
+            # Only identify a literal missing name. Never evaluate the
+            # annotation again or print arbitrary application error text.
+            for field, hint in fn.__annotations__.items():
+                if type(hint) is str and hint == exc.name:
+                    reason = f"{field}: unresolved annotation. Import the type or declare a supported type."
+                    break
         path = Path(fn.__code__.co_filename)
         location = (
             path.relative_to(root) if root and path.is_relative_to(root) else path.name

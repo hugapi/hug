@@ -481,6 +481,46 @@ async def repeat(word, times: int):
                 self.assertIn(expected, error)
                 self.assertNotIn("private", error)
 
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_rejected_stub_is_not_raw_text(self):
+        self.write(
+            "ops.py",
+            'from pathlib import Path\ndef label(code):\n    Path("entered").touch()\n    return code\n',
+        )
+        for stub in (
+            "def label(code: Unsupported): ...",
+            "def label(value: int): ...",
+            "def label(",
+            "from typing import overload\n@overload\ndef label(code: int): ...\n@overload\ndef label(code: str): ...",
+        ):
+            with self.subTest(stub=stub):
+                self.write("ops.pyi", stub)
+                for args in (("run", ".", "ops", "label", "007"), ("mcp", ".")):
+                    self.assertIn(
+                        "code: unresolved stub", self.cli(*args, success=False)
+                    )
+                self.assertFalse((self.root / "entered").exists())
+        self.write("ops.pyi", "def label(code: int): ...")
+        self.assertEqual(self.cli("run", ".", "ops", "label", "7").strip(), "7")
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
+    def test_binding_diagnostics(self):
+        for text, message in (
+            ('raise ValueError("private canary")\ndef f(x): pass', "ValueError"),
+            ("def f(password): pass", "password: secret values"),
+            (
+                "from enum import Enum\nclass Kind(Enum):\n    A = 1\ndef f(c: Kind): pass",
+                "c: use an Enum with string values",
+            ),
+            ('def f(x: "Missing"): pass', "x:"),
+        ):
+            with self.subTest(text=text):
+                self.write("sub/needs.py", text + "\n")
+                error = self.cli("mcp", ".", success=False)
+                self.assertIn("sub/needs.py", error)
+                self.assertIn(message, error)
+                self.assertNotIn("private canary", error)
+
     def test_reload(self):
         for dev in (True, False):
             with (

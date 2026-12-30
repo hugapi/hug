@@ -414,6 +414,7 @@ def _merge(fn, sig, info):
     bound = constructor or bound_method or inspect.ismethod(fn)
     matches = [_matches(node, sig, bound, constructor) for node in declarations]
     if None in matches:
+        info["unresolved_inputs"] = list(sig.parameters)
         diagnostics.append(
             "Stub parameter names, kinds or required inputs differ. Kept the runtime signature."
         )
@@ -425,12 +426,14 @@ def _merge(fn, sig, info):
         try:
             values = [_annotation(m[key], aliases, records) for m in matches]
         except (ValueError, SyntaxError, TypeError, RecursionError, OverflowError):
+            info.setdefault("unresolved_inputs", []).append(key)
             diagnostics.append(
                 f"{key} has an unsupported stub type. See the original declaration."
             )
             continue
         annotation = values[0]
         if any(value != annotation for value in values):
+            info.setdefault("unresolved_inputs", []).append(key)
             diagnostics.append(f"{key} varies by overload. No alternative selected.")
         elif key in info["annotations"]:
             actual = (
@@ -485,6 +488,7 @@ def resolve(fn, *, command_help=False) -> tuple[inspect.Signature, dict]:
     try:
         sig = _merge(fn, sig, info)
     except (OSError, SyntaxError, ValueError, RecursionError, OverflowError):
+        info["unresolved_inputs"] = list(sig.parameters)
         info["diagnostics"].append(
             "Could not read the stub. Check its syntax and file permissions."
         )
@@ -582,9 +586,9 @@ def operation_signature(sig, entry):
 
 def signature(fn, entry=None) -> inspect.Signature:
     """Retain runtime binding and fill only compatible public annotations."""
-    sig = resolve(fn, command_help=getattr(entry, "command_version", None) is not None)[
-        0
-    ]
+    sig, info = resolve(
+        fn, command_help=getattr(entry, "command_version", None) is not None
+    )
     from ._local import raw
 
     target = raw(fn)
@@ -592,4 +596,19 @@ def signature(fn, entry=None) -> inspect.Signature:
         from ._composition import Plan
 
         sig = Plan(target, sig).signature
-    return operation_signature(sig, entry)
+    sig = operation_signature(sig, entry)
+    # A rejected declaration is not an invitation to accept arbitrary text.
+    # Keep resolve() usable by inspectors, including unresolved overloads.
+    for name in info.get("unresolved_inputs", ()):
+        param = sig.parameters.get(name)
+        if (
+            param is not None
+            and param.annotation is _EMPTY
+            and param.default is _EMPTY
+            and not name.startswith("_")
+            and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
+        ):
+            raise ValueError(
+                f"{name}: unresolved stub input. Correct the stub or annotate the function explicitly."
+            )
+    return sig

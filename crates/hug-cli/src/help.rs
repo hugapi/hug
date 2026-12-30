@@ -1,6 +1,8 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
+        "--build-id" => "Usage: hug --build-id (no arguments)
+Identify the installed core and launcher by content. Requires the project interpreter.",
         "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview | --design] [--guide] [--output PATH] [--overload N]
        [--construct] [--required-only] [--json-input NAME] [--bytes hex|ascii|utf-8 | --field NAME | --result raw|text|array|columns|items]
 Use --design to open the saved wrapper in Studio. Review proposed conversions or choose --result raw.
