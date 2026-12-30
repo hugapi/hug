@@ -2177,3 +2177,12 @@ Verify mappings with `python tools/hope_status.py --hope 301 --hope managed-effe
 The remaining human walkthrough, real financial settlement, multi-process
 authorization and durable recovery are outside this evidence. No remote
 service, real message delivery or beta activation is required.
+
+## Ribbon World · local campaign, 30 December 2026
+
+[Site and verification](website/README.md) use site base 20e7dac9 and a
+separately installed 938e8843 wheel. [Film sources](website/film/README.md)
+describe offline assembly. The [draft amendment](../HOPE/drafts/HOPE-9999--Human-First-AI-Assisted-Development.md)
+is at HOPE 19b84c2. [The separate study](ai/ribbon/RESULTS.md) retained
+all nine pilot and 132 broader completions. No arm passed any maintenance
+edit. No human outcome was measured. No runtime or beta change is proposed.

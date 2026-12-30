@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block look %}page yellow{% endblock %}
+{% block content %}
+<div class="mast"><canvas class="silk" data-figure="showcase" aria-hidden="true"></canvas><div class="lead">
+<h1>Look inside a working app.</h1>
+<p>Captured with Hug 3.0.0a2. Each example includes its Python entry point. Run the commands from the matching source checkout with the <a href="/start#install">sites extra</a>.</p>
+</div>
+<img class="gift" src="/assets/blog.png" alt="" width="800" height="540">
+</div>
+{% for key, name, text, command in [
+('blog','Low Tide','A journal with a hand-drawn inlet. Two pages reuse a template while the entries stay ordinary Python data. Open the built index to see how dated anchors link back to each note.','hug build examples/blog --static'),
+('timer','Seconds','Give the same converter a command, an HTTP endpoint and a form. Try 2 minutes and 15 extra seconds at /timer on the printed server address. Expect 135.','hug serve examples/timer/timer.py'),
+('field_notes','Field notes','A folder of Markdown becomes a finite set of pages. The generator passes each slug to one detail handler. Look for posts/tides/index.html in dist.','hug build examples/field_notes --static')] %}
+<section class="look">
+<div class="about"><h2>{{ name }}</h2><p>{{ text }}</p>
+<label hidden>Peel back {{ name }}<input type="range" min="0" max="100" value="14"></label></div>
+<div class="peel"><img src="/assets/{{ key }}.png" alt="{{ name }} · Hug 3 screenshot" width="800" height="540"{% if not loop.first %} loading="lazy"{% endif %}>
+<div class="under-page" tabindex="0" role="region" aria-label="Python source of examples/{{ key }}">{% include key ~ ".html" %}</div>
+<i class="flap" aria-hidden="true"></i></div>
+<pre class="run"><code>{{ command }}</code></pre>
+</section>
+{% endfor %}
+<p class="onward"><a href="/built">How the Hug site works →</a></p>
+{% endblock %}

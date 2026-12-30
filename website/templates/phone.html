@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block look %}page teal{% endblock %}
+{% block content %}
+<div class="mast"><canvas class="silk" data-figure="phone" aria-hidden="true"></canvas><div class="lead">
+<h1>A quote that works offline.</h1>
+<p>The native Flutter client can render a local integer slider. It needs a surface document in addition to the Python example. This path doesn’t bundle an arbitrary Python function into an APK.</p>
+</div>
+<div class="pocket"><strong>Parcel</strong>
+<label for="load">Weight <span id="load-text">4 kg</span></label>
+<input id="load" type="range" min="1" max="20" value="4" disabled>
+<output for="load" id="cents">500</output><span>cents</span></div>
+<p class="aside">A browser copy of the slider. The Android app draws its own.</p>
+</div>
+<article class="words ">
+<h2>Model the calculation in cents</h2>
+<p>Save as <code>design.py</code> in a new folder using the <a href="/start#install">development wheel</a>. The 1.25 rate becomes 125 cents per kg. The slider deliberately limits the example to whole kilograms.</p>
+<pre class="file" data-name="design.py"><code>import hug
+from hug.surface import calculation, document, save
+
+quote = calculation(
+    "Shipping",
+    inputs={"weight": {
+        "label": "Weight (kg)", "min": 1, "max": 20, "initial": 4
+    }},
+    outputs={"Cost (cents)": ["*", "weight", 125]},
+)
+save(document("parcel", "Parcel", hug.column(quote),
+              app_id="org.example.parcel"), "surface.json")</code></pre>
+<pre><code>python design.py
+hug build . --platform web --output web-trial
+python -m http.server --bind 127.0.0.1 -d web-trial 8000</code></pre>
+<p>Check the browser rendering at localhost on port 8000. Four kg should read 500 cents and eight should read 1000. Stop the server with Ctrl+C.</p>
+<h2>Build a native artifact</h2>
+<p>Use a fresh output directory and an isolated development home with a cached Flutter SDK, Android SDK, Java, Gradle and pub dependencies. This target is an x86-64 Android emulator. The unsigned artifact needs signing before installation.</p>
+<pre><code>hug build . --platform android --android-arch android-x64 --unsigned --output phone-build</code></pre>
+<p>Inspect the build receipt and APK before going further. A browser simulation can’t verify device installation, accessibility services, lifecycle behavior, iOS or store readiness.</p>
+<a href="/manual/docs/unique-apps">Native experiments and platform limits →</a>
+</article>
+{% endblock %}

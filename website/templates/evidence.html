@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="/assets/review.css">{% endblock %}
+{% block look %}page pink{% endblock %}
+{% block content %}
+<div class="mast study-mast"><canvas class="silk" data-figure="mcp" aria-hidden="true"></canvas><div class="lead">
+<h1>What did a working change cost?</h1>
+<p>A short answer that fails still costs tokens. We ran two small coding models locally, handed each one the other’s work and checked both the terminal and HTTP.</p>
+</div></div>
+<article class="words study">
+<h2>Start with the loss</h2>
+<p>In an earlier CLI pilot, guided Hug passed <strong>3 of 18 builds</strong>. Plain Hug and argparse each passed 6. At edit ten the scores were 1, 2 and 6 respectively. That pilot used guide revision 2, two larger Qwen models and closely related commands. Conflicting print and return instructions, malformed patches and no feedback complicate the result. We kept it separate.</p>
+<h2>Can one new tool disprove the idea?</h2>
+<p>We asked for a nursery calculator. How many trays of six will hold a given number of pots? The same file had to answer a CLI call and a JSON request. Guided Hug passed twice in three attempts. Both successes produced identical code. Plain Hug and conventional Python each passed zero of three. Two conventional attempts timed out at the first gate.</p>
+<h2>Then change the rule ten times</h2>
+<p>For museum tickets and storage blocks, each stack got two starting models. After edit two they swapped projects. Each editor saw the previous file and requirements, including any mistakes. At edit ten both tasks required repairing the behavior at an exact boundary.</p>
+{% include "finding.html" %}
+<div class="scroll" tabindex="0" role="region" aria-label="Token costs by trial and checkpoint">
+<table><caption>Local completions · 9 pilot attempts, 12 builds, 120 edits</caption>
+<thead><tr><th scope="col">Stack</th><th scope="col">Passed</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Tokens / pass</th></tr></thead>
+<tbody>{% include "counts.html" %}</tbody></table></div>
+<p>Each cost divides all input and output tokens, including failures, by passes. A dash means no finite score. Checkpoint and domain rows are subsets of maintenance. The pilot stands alone.</p>
+<h2>What we measured</h2>
+<p>Qwen2.5-Coder Instruct 0.5B and 1.5B, without adapters, generated complete files. These were fixed-prompt completions. No agent loop, tools, retries or cached prompt tokens. Each turn had a fresh context, randomized batch order, up to 72 tokens of stack help and 256 output tokens. We chose these two sizes because they were available locally and could run on CPU while the GPU was busy. The study-specific cue included “No printing, decorators, imports, main block or adapter code.” It directly addresses a common mistake. All 44 plain Hug snapshots and 27 of 44 guided ones contained <code>@app.route</code>, including repeats. That cue could explain the difference in builds. We did not test the full Hug guide. The conventional stack needed explicit CLI and HTTP wiring within the same cap.</p>
+<p>Tests hidden from the models checked numeric results through both interfaces in disposable Linux namespaces. They stopped at the first failure. A failing CLI leaves HTTP unknown. Passing these inputs cannot establish correctness for every input. These are small tasks in one model family, with just four dependent edit sequences per stack. Neither human comprehension nor general productivity was measured.</p>
+<p><a href="/records#runs">Copy sanitized records</a> · <a href="/records#results">Costs, elapsed time and sensitivity</a> · <a href="/records#method">Reproduction notes</a></p>
+<h2>Try the human side</h2>
+<p>Write down a prediction, confidence from 1 to 5, the line that decided it and the time you spent. Check the answers only after all three. Nothing is submitted.</p>
+<h3>1 · Predict</h3>
+<p>The rate is $1.25 per kg. The express fee is $10 per parcel. What should the old call and an express call return at 4 and 20 kg?</p>
+<h3>2 · Find the defect</h3>
+<pre><code>def shipping(weight: float, express: bool = True):
+    return weight * 1.25 + (10 if express else 0)</code></pre>
+<p>Which customers would notice this proposal even if they never asked for a new option?</p>
+<h3>3 · Hand off a repair</h3>
+<p>Leave a note for tomorrow’s maintainer. Refuse weights above 15 kg. Include the equality case, the client’s expected response type and what a phone user will see.</p>
+<details><summary>Compare your answers</summary>
+<p>At 4 kg expect $5 and $15. At 20 kg expect $25 and $35. The faulty default charges every caller that omits express. Set it to False. The proposed limit still quotes 15 kg at $18.75 and returns text at 16 kg. Numeric clients need a plan for that change. The separate Android surface keeps its own calculation.</p></details>
+<p><a href="/change">Try a review →</a> · <a href="/film">Watch the film</a> · <a href="/built">Check how the site works</a></p>
+</article>
+{% endblock %}

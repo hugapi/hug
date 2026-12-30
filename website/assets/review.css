@@ -1,0 +1,357 @@
+.review {
+  padding: calc(var(--nav) + 36px) max(6%, 50% - 620px) 54px;
+  background: var(--stripes) top/100% var(--nav) no-repeat;
+}
+.intro img {
+  float: right;
+  width: clamp(90px, 16vw, 190px);
+  height: auto;
+  transform: rotate(9deg);
+}
+.intro h1 {
+  font-size: clamp(42px, 6vw, 92px);
+  margin: 12px 0;
+}
+.intro p {
+  max-width: 62ch;
+  font-size: clamp(18px, 1.8vw, 24px);
+}
+.requests,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  clear: both;
+  margin: 24px 0;
+}
+.review select,
+.review button {
+  border: 2px solid;
+  border-radius: 12px;
+  padding: 8px 14px;
+  min-height: 46px;
+  max-width: 100%;
+}
+.review select {
+  background: white;
+  color: var(--ink);
+}
+.requests label {
+  font-weight: bold;
+  max-width: 100%;
+}
+#request {
+  background: #ffdb4b;
+}
+#share {
+  margin-left: auto;
+}
+.desk {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  align-items: stretch;
+}
+.patch,
+.receipt {
+  min-width: 0;
+  padding: clamp(18px, 2.2vw, 32px);
+}
+.patch {
+  background: var(--ink);
+  color: white;
+  border-radius: 26px 0 0 26px;
+}
+.patch small {
+  font: 500 16px Text;
+  letter-spacing: 0;
+  color: #aeeaff;
+}
+.review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    500 clamp(14px, 1.16vw, 17px) / 1.65 Mono,
+    monospace;
+}
+#diff span {
+  display: block;
+  padding: 1px 8px;
+}
+.added {
+  color: #ccff86;
+  background: #b2ec5018;
+}
+.removed {
+  color: #ffc8ba;
+  background: #ff806f16;
+}
+#predict label {
+  display: block;
+  margin-bottom: 8px;
+}
+.actions {
+  margin-bottom: 0;
+}
+#approve,
+#undo {
+  background: #b2ec50;
+  color: var(--ink);
+}
+.trace {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  min-width: 0;
+  background: #edf5fa;
+  border-radius: 0 26px 26px 0;
+}
+.strands {
+  display: grid;
+  grid-template-rows: repeat(8, 1fr);
+}
+.strands button,
+.strands a {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 0 18px 18px 0;
+  border: 0;
+  background-image: linear-gradient(
+    105deg,
+    transparent 42%,
+    white 50%,
+    transparent 58%
+  );
+  background-size: 300% 100%;
+  background-position: 120% 0;
+}
+.strands :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+.strands [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 4px var(--ink);
+  text-decoration: underline;
+}
+[data-view="http"] {
+  background-color: #ff806f;
+}
+[data-view="cli"] {
+  background-color: #ffdb4b;
+}
+[data-view="tui"] {
+  background-color: #b2ec50;
+}
+[data-view="phone"] {
+  background-color: #53e4cb;
+}
+[data-view="web"] {
+  background-color: #6fd0ff;
+}
+[data-view="desktop"] {
+  background-color: #bc9aff;
+}
+[data-view="mcp"] {
+  background-color: #ff75bd;
+}
+.strands a {
+  background-color: #ffae61;
+}
+.receipt {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+#amount {
+  font-size: clamp(32px, 4vw, 62px);
+}
+#extra {
+  display: block;
+  margin-top: 16px;
+  font-weight: bold;
+}
+#toggle {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+}
+#decision {
+  font-weight: bold;
+}
+summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+.further {
+  margin-top: 32px;
+}
+@media (max-width: 1000px) {
+  .desk {
+    grid-template-columns: 1fr;
+  }
+  .patch {
+    border-radius: 24px 24px 0 0;
+  }
+  .trace {
+    border-radius: 0 0 24px 24px;
+  }
+  #share {
+    margin-left: 0;
+  }
+}
+@media (max-width: 560px) {
+  .intro img {
+    width: 72px;
+  }
+  .review {
+    font-size: 16px;
+  }
+  .trace {
+    display: block;
+  }
+  .strands {
+    grid-template: repeat(4, auto) / repeat(2, 1fr);
+  }
+  .strands button,
+  .strands a {
+    border-radius: 0;
+    padding: 8px;
+    font-size: 15px;
+  }
+  .review select {
+    font-size: 16px;
+    padding-inline: 6px;
+  }
+  #inspect {
+    margin-top: 8px;
+  }
+}
+.patch small {
+  display: inline-block;
+  margin-left: 0.5em;
+}
+.cinema video {
+  width: 100%;
+  aspect-ratio: 16/9;
+  display: block;
+  background: var(--ink);
+  margin-top: 20px;
+}
+.cinema details {
+  padding: 10px 0;
+  border-top: 1px solid #b1c7df;
+}
+.cinema h2 {
+  margin-top: 48px;
+  font-size: clamp(34px, 5vw, 68px);
+}
+.cinema p {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+.cinema time {
+  font: 600 16px Mono;
+  color: var(--blue);
+  margin-right: 1em;
+}
+.spark {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: white;
+  box-shadow:
+    0 0 6px 4px #ffe072,
+    0 0 17px 7px #ff75bd;
+  pointer-events: none;
+  z-index: 5;
+}
+.receipt #line {
+  font-size: clamp(14px, 1.05vw, 16px);
+}
+.study h3 {
+  margin-top: 32px;
+}
+.study .scroll {
+  grid-column: text-start / wide-end;
+  overflow: auto;
+  margin: 20px 0;
+}
+.study table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  text-align: right;
+}
+.study caption {
+  text-align: left;
+  margin-bottom: 12px;
+  font-weight: bold;
+}
+.study th,
+.study td {
+  padding: 10px 14px;
+  white-space: nowrap;
+  border-bottom: 1px solid #d2dde7;
+}
+.study th:first-child {
+  text-align: left;
+}
+.study th[colspan] {
+  background: var(--ink);
+  color: white;
+}
+.study tr:nth-child(4n + 3) {
+  background: #eef8ff;
+}
+.records h1 {
+  font-size: clamp(40px, 6vw, 80px);
+  margin: 22px 0;
+}
+.records h2 {
+  margin-top: 44px;
+}
+.records pre {
+  position: relative;
+  padding: 64px 20px 18px;
+  background: var(--ink);
+  color: white;
+  white-space: pre;
+  max-height: 70vh;
+  overflow: auto;
+}
+.records pre button {
+  position: absolute;
+  top: 8px;
+  left: 18px;
+  right: auto;
+}
+.cinema video {
+  max-height: 70vh;
+  object-fit: contain;
+}
+.cinema .intro h1 {
+  font-size: clamp(38px, 5.2vw, 72px);
+}
+.cinema .intro p {
+  font-size: 20px;
+  max-width: 80ch;
+}
+.study-mast:has(.silk:not(.on))::after {
+  content: "?";
+  color: var(--tone);
+  font: 900 clamp(130px, 25vw, 320px) / 1 Display, sans-serif;
+  text-align: center;
+  position: absolute;
+  right: 18%;
+  top: 20%;
+}
+@media (max-width: 850px) {
+  .study-mast:has(.silk:not(.on))::after {
+    position: static;
+    height: auto;
+    padding: 12px 0 26px;
+  }
+}

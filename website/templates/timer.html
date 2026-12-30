@@ -1,0 +1,10 @@
+<pre><code>import hug
+
+
+@hug.ui(&quot;/timer&quot;)
+@hug.cli()
+@hug.get(&quot;/seconds&quot;)
+def seconds(minutes: int, extra: int = 0) -&gt; int:
+    &quot;&quot;&quot;Convert minutes and leftover seconds to seconds.&quot;&quot;&quot;
+    return minutes * 60 + extra
+</code></pre>

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block look %}page lime{% endblock %}
+{% block content %}
+<div class="mast"><canvas class="silk" data-figure="stdlib" aria-hidden="true"></canvas><div class="lead">
+<h1>What can Python already do?</h1>
+<p>Explore a small reviewed set. Select an input to replay a CPython 3.15 result. Each command reads a declaration with Hug. It does not import the selected module. These examples never run visitor code.</p>
+</div>
+<p class="sum" aria-label="The square root of 144 is 12.0"><span class="radicand">144</span><span>= 12.0</span></p>
+</div>
+<div class="library">
+<label hidden class="filter">Find an operation<input type="search" placeholder="Try leap, median or root"></label>
+<p role="status"></p>
+<ul class="index">
+{% for name, description, choices in [
+('math.sqrt','Square root of a nonnegative number.', [('144','12.0'),('-1','ValueError'),('81','9.0')]),
+('calendar.isleap','Does the year have a February 29?', [('2024','True'),('1900','False'),('2000','True')]),
+('statistics.mean','Arithmetic average of a list.', [('[10, 20, 30]','20'),('[1, 2]','1.5'),('[]','StatisticsError')]),
+('statistics.median','Middle value after sorting.', [('[9, 1, 4]','4'),('[2, 5]','3.5')]),
+('statistics.mode','Most frequent value.', [('[2, 2, 5]','2'),('[3, 4, 4]','4')]),
+('math.factorial','Number of ways to order distinct items.', [('5','120'),('0','1'),('-2','ValueError')]),
+('math.isqrt','Integer part of the square root.', [('15','3'),('16','4')]),
+('math.ceil','Round up to a whole number.', [('1.2','2'),('-1.2','-1')]),
+('math.floor','Round down to a whole number.', [('1.2','1'),('-1.2','-2')]),
+('math.fabs','Absolute value as a float.', [('-1.5','1.5'),('0','0.0')])] %}
+<li><h2>{{ name }}</h2>
+<div class="trial"><span aria-hidden="true">(</span><label><select hidden aria-label="Input for {{ name }}">{% for x,y in choices %}<option value="{{ y }}">{{ x }}</option>{% endfor %}</select><noscript>{{ choices[0][0] }}</noscript></label><span aria-hidden="true">)</span>
+<output aria-live="polite">→ {{ choices[0][1] }}</output></div>
+<p>{{ description }}</p>
+<pre><code>hug library {{ name }} --only --json</code></pre></li>
+{% endfor %}
+</ul>
+</div>
+<article class="words">
+<h2>Try your interpreter</h2>
+<p>Run <code>hug tui stdlib</code>, search for sqrt and press Enter. Type 144 and press r to run. Only reviewed operations offer Run. A real call imports code. Availability, signatures and input controls vary by interpreter. Inspect the origin before granting access.</p>
+<a href="/manual/docs/explore-python">Explore installed libraries →</a>
+</article>
+{% endblock %}
