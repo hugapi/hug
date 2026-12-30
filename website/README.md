@@ -8,6 +8,11 @@ No production origin or hosting configuration is set.
 
 ## Reproduce locally
 
+For the human-first campaign, use the [pinned runtime and campaign steps](#ribbon-world-campaign).
+The build below documents the earlier standalone site baseline.
+
+### Original site baseline
+
 Start in the Hug repository root on Linux with Rust, Cargo and standard
 CPython 3.11 or later. The tested source base is
 `fb282d5c7ec222681e471ea51249c9a58c65b725`. Use a fresh environment and
@@ -138,7 +143,7 @@ its own loopback session and keeps the private launch URL out of the site.
 
 ## Ribbon World campaign
 
-Use the site on this branch with the separate current runtime from
+Use the site on this branch with the separate tested runtime from
 `938e8843d531c468c4a6306d5add1b20e47f8cd2`. The local Linux abi3 wheel
 SHA-256 is `0cb12631bded6b5569e689675195d6f3f50d83136859e621b0076d1f7a368910`.
 The site branch started at `20e7dac9c17adfaba1eb3404a0d38e77d9b1c56b`.
