@@ -267,9 +267,16 @@ async fn protect(
         }
         (p, request.method().clone(), start)
     });
+    let head = request.method() == axum::http::Method::HEAD;
     let mut response = if let Some(hook) = &site.app.telemetry {
         let method = profile::method_key(request.method().as_str());
-        telemetry::observe(hook, method, &site.path, next.run(request)).await
+        let parent = request
+            .headers()
+            .get("traceparent")
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| s.len() == 55)
+            .map(str::to_owned);
+        telemetry::observe(hook, method, &site.path, parent, next.run(request)).await
     } else {
         next.run(request).await
     };
@@ -278,6 +285,19 @@ async fn protect(
             method.as_str(),
             response.status().as_u16(),
             started.elapsed(),
+        );
+    }
+    // Decoding can fail before binding. Keep these errors readable by generated clients.
+    if !head
+        && response.status() == StatusCode::BAD_REQUEST
+        && !response.headers().contains_key(header::CONTENT_TYPE)
+        && axum::body::HttpBody::is_end_stream(response.body())
+    {
+        *response.body_mut() = axum::body::Body::from(r#"{"error":"Invalid request arguments."}"#);
+        response.headers_mut().remove(header::CONTENT_LENGTH);
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("application/json"),
         );
     }
     let headers = response.headers_mut();
@@ -1094,6 +1114,7 @@ fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Sha
         "docs" => (&["GET"], get(docs::page)),
         "schema" => (&["GET"], get(docs::schema)),
         "stream" => (&["GET"], get(stream::serve)),
+        "stream_post" => (&["POST"], routing::post(stream::serve)),
         "page" => (&["GET", "POST"], get(pages::get).post(pages::post)),
         "ui" => (&["GET", "POST"], get(show).post(submit)),
         "get" => (&["GET"], get(query)),

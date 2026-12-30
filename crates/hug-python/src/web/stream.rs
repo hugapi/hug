@@ -1,9 +1,9 @@
-//! Only explicitly registered GET generators can send a response incrementally.
+//! Only explicitly registered generators can send a response incrementally.
 use super::{application_error, cancel, credential, fields, Shared};
 use crate::{projected, App};
 use axum::{
     body::{Body, Bytes},
-    extract::{RawQuery, State},
+    extract::{FromRequest, RawQuery, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -248,20 +248,44 @@ pub(super) async fn serve(
     uri: axum::http::Uri,
     RawQuery(raw): RawQuery,
     context: Option<axum::Extension<super::Context>>,
+    verb: axum::http::Method,
+    request: axum::extract::Request,
 ) -> Result<Response, StatusCode> {
     let caller = credential(&site, &headers, uri.path(), context)?;
     let mut input = fields::decode(raw.as_deref().unwrap_or_default())?;
     let mut captures = super::paths::values(&site.path, uri.path())?;
-    if let Err(issue) = site
-        .app
-        .http_inputs
-        .collect(&headers, &mut input, None, &mut captures)
-    {
+    let method = super::profile::method_key(verb.as_str());
+    let payload = if method == "POST" {
+        let body = Bytes::from_request(request, &())
+            .await
+            .map_err(|e| e.status())?;
+        match super::body::parse(&site.app, &headers, body).await {
+            Ok((args, source, None)) => Some((args, source)),
+            Ok(_) => return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+            Err(response) => return Ok(response),
+        }
+    } else {
+        None
+    };
+    if let Err(issue) = site.app.http_inputs.collect(
+        &headers,
+        &mut input,
+        payload.as_ref().map(|p| &p.0),
+        &mut captures,
+    ) {
         return Ok(super::input_error(issue));
     }
-    fields::normalize(&site.app.plan, &mut input, false)?;
-    let args = match site.measure("GET", "binding", || {
-        site.app.plan.bind_http(input, Source::Query, captures)
+    let (input, source) = if let Some(payload) = payload {
+        if !input.is_empty() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        payload
+    } else {
+        fields::normalize(&site.app.plan, &mut input, false)?;
+        (input, Source::Query)
+    };
+    let args = match site.measure(method, "binding", || {
+        site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => args,
         Err(errors) => {
@@ -272,7 +296,7 @@ pub(super) async fn serve(
                 .into_response())
         }
     };
-    let (permit, waiting) = site.admit("GET").await?;
+    let (permit, waiting) = site.admit(method).await?;
     let (tx, rx) = mpsc::channel(2);
     let format = site.app.stream;
     let emit = Emit {
@@ -281,10 +305,12 @@ pub(super) async fn serve(
         shutdown: site.shutdown.clone(),
         runtime: tokio::runtime::Handle::current(),
     };
+    let trace = super::telemetry::admitted();
     let (guard, task) = cancel::start(site.shutdown.clone(), move || {
         let _permit = permit;
-        site.measure("GET", "callback", || {
+        site.measure(method, "callback", || {
             Python::attach(|py| {
+                let _scope = trace.as_ref().and_then(|trace| trace.enter(py));
                 let result = App::kwargs(py, args).and_then(|kwargs| {
                     let function = site.app.function.bind(py);
                     if let Some((path, headers, context)) = caller.request {

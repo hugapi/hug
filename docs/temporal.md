@@ -43,7 +43,10 @@ time. Seconds are optional. A fraction needs seconds and one to three digits
 after the decimal point. Both time controls use a step of 0.001 seconds.
 
 These are local clock readings. Hug does not choose a time zone or resolve
-daylight saving transitions. Inputs with `Z` or UTC offsets are rejected.
+daylight saving transitions. CLI and form inputs reject offsets.
+Registered HTTP operations also accept ISO datetimes with `Z` or an explicit
+offset such as `+05:30` and up to six fractional digits. A typed HTTP
+return preserves the offset or leaves a local value naive.
 Use a separate explicit policy if the application needs a unique instant.
 
 Declare defaults in Python using the exact annotated class. Keep them local,

@@ -68,6 +68,9 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
     if types.next().is_some() {
         return Err(UNSUPPORTED.into_response());
     }
+    if locations.bodyless && body.is_empty() {
+        return Ok((Inputs::new(), Source::Json, None));
+    }
     let media = content.split(';').next().unwrap_or_default().trim();
     let mode = locations.body_fields.get("body").map(String::as_str);
     if mode == Some("raw") {
@@ -84,9 +87,8 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
     }
     if media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
         && locations.max_body_size.is_some()
-        && locations.body.is_none()
         && locations.body_fields.is_empty()
-        && app.operands.is_empty()
+        && (locations.form_model.is_some() || (locations.body.is_none() && app.operands.is_empty()))
     {
         let text = std::str::from_utf8(&body).map_err(|_| BAD.into_response())?;
         if percent_encoding::percent_decode_str(text)
@@ -101,6 +103,24 @@ pub(super) async fn parse(app: &App, headers: &HeaderMap, body: Bytes) -> Result
             return Err(BAD.into_response());
         }
         let mut values = fields::decode(text).map_err(IntoResponse::into_response)?;
+        if let Some(name) = &locations.form_model {
+            let props = &app.operands[name]
+                .record
+                .as_ref()
+                .ok_or_else(|| BAD.into_response())?["properties"];
+            for (field, value) in &mut values {
+                if props[field]["type"] == "array" && value.is_string() {
+                    *value = serde_json::Value::Array(vec![value.take()]);
+                } else if value.is_array() && props[field]["type"] != "array" {
+                    return Err(BAD.into_response());
+                }
+            }
+            return Ok((
+                Inputs::from([(name.clone(), serde_json::json!(values))]),
+                Source::Json,
+                None,
+            ));
+        }
         fields::normalize(&app.plan, &mut values, false).map_err(IntoResponse::into_response)?;
         // Match hug.types.smart_boolean only for scalar URL-encoded form
         // fields. Path, query, header, JSON and multipart values stay strict.
@@ -219,6 +239,20 @@ async fn multipart(app: &App, content: &str, body: Bytes) -> Result<Parsed, Stat
             }
             let data = part.bytes().await.map_err(|_| BAD)?;
             let text = std::str::from_utf8(&data).map_err(|_| BAD)?;
+            let text = if app
+                .plan
+                .fields
+                .iter()
+                .any(|f| f.name == name && f.kind == hug_core::Kind::Boolean)
+            {
+                match text {
+                    "True" => "true",
+                    "False" => "false",
+                    other => other,
+                }
+            } else {
+                text
+            };
             fields::append(&mut values, name, text.to_owned())?;
         }
     }

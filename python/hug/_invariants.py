@@ -155,7 +155,26 @@ def bounds(base, metadata, name):
     return compiled, kind, [encoded, f"Must be {compiled.requirement()}."]
 
 
+def normalize_optional(annotation):
+    """Apply metadata to the non-null member of an optional value."""
+    from types import NoneType, UnionType
+    from typing import Union
+
+    if get_origin(annotation) is Annotated:
+        base, *metadata = get_args(annotation)
+        members = get_args(base)
+        if (
+            get_origin(base) in (UnionType, Union)
+            and len(members) == 2
+            and NoneType in members
+        ):
+            inner = next(t for t in members if t is not NoneType)
+            return Annotated[inner, *metadata] | None
+    return annotation
+
+
 def result_bounds(annotation):
+    annotation = normalize_optional(annotation)
     if get_origin(annotation) is Annotated:
         base, *metadata = get_args(annotation)
         return bounds(base, metadata, "result")

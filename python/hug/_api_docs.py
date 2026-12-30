@@ -56,13 +56,14 @@ function resolve(s) {
         return spec.components.schemas[s.$ref.split("/").at(-1)] || s;
     return s;
 }
-function sample(s) {
+function sample(s, depth = 0) {
+    if (depth > 8) return null;
     s = resolve(s);
     if (s.default !== undefined) return s.default;
     if (s.enum) return s.enum[0];
     const type = Array.isArray(s.type) ? s.type[0] : s.type;
-    if (type === "object") return Object.fromEntries((s.required || []).map(k => [k, sample(s.properties[k])]));
-    if (type === "array") return [sample(s.items)];
+    if (type === "object") return Object.fromEntries((s.required || []).map(k => [k, sample(s.properties[k],depth+1)]));
+    if (type === "array") return [sample(s.items,depth+1)];
     if (type === "boolean") return false;
     if (type === "number" || type === "integer") return s.minimum ?? 1;
     return ({date:"2026-01-01",email:"user@example.org"})[s.format] || "example";

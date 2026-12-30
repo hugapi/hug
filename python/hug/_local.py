@@ -632,7 +632,7 @@ def guard(
             raise PermissionError("HTTP requirements need request metadata.")
         path, fields, source = args
         request = Request(path, fields, source)
-        request.method = "GET" if binding.kind == "stream" else binding.kind.upper()
+        request.method = binding.http_kind.upper()
         return request
 
     @contextmanager

@@ -113,7 +113,7 @@ rewrite requests, so use only trusted middleware.
   specify a different limit in bytes with `max_body_size=`.
   An early disconnect stops dispatch. Ordinary responses buffer up to
   16 MiB, including [file downloads](http-responses.md#text-redirects-and-downloads)
-  with single byte ranges. Two dedicated threads admit fixed-path
+  with single byte ranges. Two dedicated threads admit fixed and parameterized
   [NDJSON, SSE and binary streams](streams.md).
   Keep stream resources safe for concurrent use. The adapter waits for each
   send before reading another chunk. Disconnects cancel async producers.
@@ -174,7 +174,7 @@ headers, redirect destinations and URLs embedded in response bodies.
 | Public projection, scoped checks and providers | Yes | Yes | Yes |
 | Module middleware, CORS and custom migration decoders | No | Yes | Yes |
 | Host, scheme and root path supplied by an ASGI server | No | Explicit | No |
-| Live streams | Yes | Fixed paths | Buffered for assertions |
+| Live streams | Yes | Fixed and parameterized paths | Buffered for assertions |
 | WebSocket sessions | `hug.websockets.serve` | `websockets=` | Use an ASGI test client |
 | Work after the final send | No | `after_response=` | No |
 

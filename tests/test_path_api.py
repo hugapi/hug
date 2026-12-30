@@ -105,12 +105,7 @@ class PathAPI(unittest.TestCase):
         self.assertEqual(body["required"], ["order"])
         self.assertEqual(body["properties"]["order"]["required"], ["copies"])
         self.assertFalse(body["additionalProperties"])
-        archive = paths["/archive/{book_id}"]["post"]["requestBody"]
-        self.assertTrue(archive["required"])
-        empty = archive["content"]["application/json"]["schema"]
-        self.assertEqual(empty["properties"], {})
-        self.assertEqual(empty["required"], [])
-        self.assertFalse(empty["additionalProperties"])
+        self.assertNotIn("requestBody", paths["/archive/{book_id}"]["post"])
 
     def test_both_methods_require_the_grant_and_use_typed_inputs(self):
         with server(self.root, "app.py", dev=True) as host:
@@ -119,6 +114,7 @@ class PathAPI(unittest.TestCase):
             self.assertFalse((self.root / "called").exists())
             for path, body in [(BOOK + QUERY, None), (BOOK, BODY)]:
                 self.assertEqual(api_request(host, path, body, **MEMBER), (200, b"122"))
+            self.assertEqual(api_request(host, "/archive/7", ""), (200, b"7"))
             self.assertEqual(api_request(host, "/archive/7", "{}"), (200, b"7"))
             status, result = api_request(host, "/labels/A+B%20%C3%89")
             self.assertEqual(status, 200)
@@ -163,7 +159,7 @@ class PathAPI(unittest.TestCase):
                     if code == "duplicate_source":
                         self.assertIn("only in the path", issues[0]["message"])
                     self.untouched()
-            for payload in ("", "[]", "null", '{"book_id":7}', '{"extra":false}'):
+            for payload in ("[]", "null", '{"book_id":7}', '{"extra":false}'):
                 self.assertEqual(api_request(host, "/archive/7", payload)[0], 400)
             self.assertEqual(
                 api_request(host, "/archive/7", "{}", **{"Content-Type": "text/plain"})[

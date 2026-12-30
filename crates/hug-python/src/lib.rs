@@ -292,10 +292,13 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
             "library_sequence" => &["array", "string"],
             "library_object" | "library_typed_dict" | "model" => &["object"],
             "library_collection" => &["array", "object"],
-            "library_value" => &["array", "object", "string", "number", "boolean"],
+            "library_value" | "json_value" => &["array", "object", "string", "number", "boolean"],
             _ => continue,
         };
-        let record = if matches!(ty.as_str(), "library_typed_dict" | "model" | "models") {
+        let record = if matches!(
+            ty.as_str(),
+            "library_typed_dict" | "model" | "models" | "json_value"
+        ) {
             let raw = choices.extract::<String>(py)?;
             let schema: Value = serde_json::from_str(&raw)
                 .map_err(|_| PlanError::new_err("Expected a JSON object schema."))?;
@@ -307,7 +310,14 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
         } else {
             None
         };
-        operands.insert(name.clone(), api::Operand { types, record });
+        operands.insert(
+            name.clone(),
+            api::Operand {
+                types,
+                record,
+                json_value: ty == "json_value",
+            },
+        );
         *ty = "str".into();
     }
     let fields = compile_fields(py, fields, false)?;
@@ -545,8 +555,12 @@ fn compile_routes(
         .map(
             |(kind, path, handler, timeout_ms, title, button, form_identity)| {
                 let mut app = compile_for(py, &kind, handler)?;
-                app.configure_route(py, &kind, &path)?;
-                if kind == "stream" {
+                app.configure_route(
+                    py,
+                    if kind == "stream_post" { "post" } else { &kind },
+                    &path,
+                )?;
+                if matches!(kind.as_str(), "stream" | "stream_post") {
                     app.stream = web::stream::Format::read(app.function.bind(py))?;
                 }
                 app.telemetry = app

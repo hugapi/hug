@@ -81,7 +81,12 @@ callbacks, cleanup, in-process responses and ASGI refusals.
 
 ## What leaves the request
 
-Hug starts a fresh trace and ignores incoming trace headers and baggage.
+Hug starts a fresh trace by default. At a trusted ingress,
+`instrument(shop, tracer_provider=provider, propagate=True)` accepts a W3C
+`traceparent`. The parent can influence sampling. Hug ignores baggage and
+tracestate. A `hug.stream` span covers production, which can outlast the
+server span. A `hug.background` span links detached work to the request
+using only its span identity.
 It supplies no raw URL, query, header, cookie, body, argument, result,
 identity, exception message or traceback. Route literals are visible.
 Keep secrets out of registrations. Review your own spans, application
@@ -89,7 +94,7 @@ logs, SDK resource attributes and exporter configuration separately.
 
 Coverage follows registered HTTP operations on the native router, including
 TestClient and ASGI. Unmatched paths, early adapter validation, pages,
-stream production, WebSockets, direct calls and background jobs have no
+WebSockets and direct calls have no
 operation spans. Reporting is best effort. The native bridge limits active
 and pending observations to 64 per process and skips tracing excess work.
 A processor failure never triggers another invocation. Use local counters

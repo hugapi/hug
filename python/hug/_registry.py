@@ -33,6 +33,7 @@ _METHODS = {
     "page": ("GET", "POST"),
     **{kind: (kind.upper(),) for kind in ("cli", "desktop", "web", "tui", "mcp")},
     "stream": ("GET",),
+    "stream_post": ("POST",),
     "ui": ("GET", "POST"),
 }
 
@@ -47,6 +48,7 @@ class _StreamOptions(TypedDict, total=False):
     openapi_extra: Mapping[str, Any]
     callbacks: Mapping[str, Any]
     heartbeat: float | None
+    max_body_size: int
     requires: Callable | tuple[Callable, ...]
     inputs: Mapping[
         str,
@@ -69,7 +71,6 @@ class _Operation(_StreamOptions, total=False):
     request_examples: Mapping[str, Any]
     response_examples: Mapping[str, Any]
     response_model: Any
-    max_body_size: int
     auto_head: bool
     response_headers: Mapping[str, str]
     media_type: str | None
@@ -138,8 +139,16 @@ class Registration:
         return self.name.removesuffix(f"/v{self.version}{self.version_route}")
 
     @property
+    def streaming(self):
+        return self.kind in ("stream", "stream_post")
+
+    @property
+    def http_kind(self):
+        return _METHODS[self.kind][0].lower() if self.streaming else self.kind
+
+    @property
     def http(self):
-        return self.kind in (*_HTTP, "page", "ui", "stream")
+        return self.kind in (*_HTTP, "page", "ui") or self.streaming
 
     @property
     def action(self):
@@ -357,13 +366,15 @@ def _register(
     examples=None,
     deprecated=False,
 ):
-    if kind not in ("post", "put", "patch") and max_body_size != 65536:
+    if kind not in ("post", "put", "patch", "stream_post") and max_body_size != 65536:
         raise ValueError("Use max_body_size on POST, PUT or PATCH routes.")
     if type(max_body_size) is not int or not 1 <= max_body_size <= 64 * 1024**2:
         raise ValueError("Use a max_body_size from 1 byte to 64 MiB.")
     if auto_head is not None and (kind != "get" or type(auto_head) is not bool):
         raise ValueError("Use auto_head=True or False on GET routes.")
-    if heartbeat is not None and (kind != "stream" or stream_format != "sse"):
+    if heartbeat is not None and (
+        kind not in ("stream", "stream_post") or stream_format != "sse"
+    ):
         raise ValueError("Use heartbeat only on SSE streams.")
     if heartbeat is not None and (
         type(heartbeat) not in (int, float) or not 0.001 <= heartbeat <= 86400
@@ -397,7 +408,7 @@ def _register(
             and isinstance(source, tuple)
             and len(source) == 2
         ):
-            if source in (("body", ""), ("query", "")):
+            if source in (("body", ""), ("query", ""), ("cookie", ""), ("header", "")):
                 sources[key] = source
                 continue
             if source[0] in ("header", "cookie", "query"):
@@ -426,7 +437,7 @@ def _register(
             raise ValueError("Omit operation_id for multiple paths.")
         name = paths[0]
     if (
-        kind in (*_HTTP, "page", "ui", "stream")
+        kind in (*_HTTP, "page", "ui", "stream", "stream_post")
         and not (kind in _HTTP and name is None)
         and (not isinstance(name, str) or not name.startswith("/"))
     ):
@@ -772,18 +783,21 @@ def stream(
     include: _Include | None = None,
     *,
     format: _StreamFormat = "ndjson",
+    method: Literal["GET", "POST"] = "GET",
     **options: Unpack[_StreamOptions],
 ) -> Callable[[_F], _F]:
     """Stream projected JSON as NDJSON or SSE, or yield binary chunks."""
-    return _stream(None, path, include, format, options)
+    return _stream(None, path, include, format, method, options)
 
 
-def _stream(group, path, include, stream_format, options):
+def _stream(group, path, include, stream_format, method, options):
+    if not isinstance(method, str) or method.upper() not in ("GET", "POST"):
+        raise ValueError("Choose GET or POST for a stream.")
     for key in options:
         if key not in _StreamOptions.__annotations__:
             raise TypeError(f"Unknown stream option {key!r}.")
     return _register(
-        "stream",
+        "stream_post" if method.upper() == "POST" else "stream",
         path,
         include=include,
         group=group,
@@ -1317,9 +1331,10 @@ class Group:
         include: _Include | None = None,
         *,
         format: _StreamFormat = "ndjson",
+        method: Literal["GET", "POST"] = "GET",
         **options: Unpack[_StreamOptions],
     ) -> Callable[[_F], _F]:
-        return _stream(self, path, include, format, options)
+        return _stream(self, path, include, format, method, options)
 
 
 def _prefix(value):

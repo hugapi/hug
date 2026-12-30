@@ -89,6 +89,39 @@ class HTTPTraces(unittest.TestCase):
             if span.parent == parent.get_span_context()
         ]
 
+    def test_stream_and_detached_work(self):
+        from collections.abc import Iterator
+
+        @self.app.stream("/feed")
+        def feed() -> Iterator[int]:
+            yield 1
+
+        async def task():
+            pass
+
+        @self.app.post("/run")
+        def run() -> int:
+            return hug.Response(1, background=task)
+
+        with hug.TestClient(self.app) as client:
+            self.assertEqual(client.get("/feed").status_code, 200)
+            self.assertEqual(client.post("/run").status_code, 200)
+        names = {span.name for span in self.spans()}
+        self.assertTrue({"hug.stream", "hug.background"} <= names, names)
+
+    def test_explicit_traceparent(self):
+        app = hug.Group()
+        instrument(app, tracer_provider=self.provider, propagate=True)
+
+        @app.get("/ping")
+        def ping() -> int:
+            return 1
+
+        with hug.TestClient(app) as client:
+            parent = "00-" + "1" * 32 + "-" + "2" * 16 + "-01"
+            client.get("/ping", headers={"traceparent": parent})
+        self.assertEqual(self.servers()[0].parent.span_id, int("2" * 16, 16))
+
     def test_route_and_fixed_labels_keep_values_and_errors_private(self):
         calls = []
 

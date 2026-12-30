@@ -116,7 +116,8 @@ def _plan(signature, entry, bridge):
 def _bind(handler, fields, plan, *, scoped):
     """Open files after authorization and provider acquisition."""
     if fields and any(
-        "." in name or kind in ("records", "model", "models") for name, kind, *_ in plan
+        "." in name or kind in ("records", "model", "models", "json_value")
+        for name, kind, *_ in plan
     ):
         raise ValueError("Use scalar or repeated text fields alongside uploaded files.")
 
@@ -198,6 +199,16 @@ def describe_body(op, entry, handler):
                 if kind == "files"
                 else binary
             )
+        schema["x-hug-max-parts"] = 32
+        for key, node in schema["properties"].items():
+            if node.get("type") == "array":
+                node["maxItems"] = min(
+                    node.get("maxItems", 32), 32 - len(set(schema["required"]) - {key})
+                )
+                if key in schema["required"]:
+                    node["minItems"] = 1
+                if node["maxItems"] < node.get("minItems", 0):
+                    raise ValueError("Too many required multipart fields.")
     if mode == "legacy":
         content["application/json"] = {"schema": {}}
     else:

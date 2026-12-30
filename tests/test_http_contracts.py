@@ -375,6 +375,9 @@ hug.mount(app)
                     path, headers=headers, files={"file": ("big.csv", b"x" * 131072)}
                 )
                 self.assertEqual(big.status_code, 413)
+                self.assertEqual(
+                    big.headers["access-control-allow-origin"], cors["Origin"]
+                )
 
     @unittest.skipUnless(STARLETTE, "requires Starlette and its test client")
     def test_explicit_https_and_root_publish_the_same_group(self):

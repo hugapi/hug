@@ -57,7 +57,16 @@ async def exchange(app, scope, *messages, sent=None):
     async def send(message):
         output.append(message)
 
-    await app(scope, receive, send)
+    try:
+        await app(scope, receive, send)
+    except RuntimeError as error:
+        if (
+            scope["type"] != "lifespan"
+            or not output
+            or not output[-1]["type"].endswith(".failed")
+            or str(error) != output[-1]["message"]
+        ):
+            raise
     return output
 
 

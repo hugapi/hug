@@ -469,9 +469,9 @@ class TestClient:
             )
             self._body_limits = (
                 tuple(
-                    (entry.kind, entry.name, entry.max_body_size)
+                    (entry.http_kind, entry.name, entry.max_body_size)
                     for entry in entries
-                    if entry.kind in ("post", "put", "patch")
+                    if entry.http_kind in ("post", "put", "patch")
                 )
                 if any(entry.max_body_size != 65536 for entry in entries)
                 else ()
@@ -596,7 +596,7 @@ class TestClient:
         from .input_format import decode
 
         suffix = None
-        if self.negotiation and method.upper() == "GET":
+        if self.negotiation and method.upper() in ("GET", "HEAD"):
             route, sep, query = path.partition("?")
             base, dot, extension = route.rpartition(".")
             if dot and extension in self.negotiation.suffixes:
@@ -687,7 +687,7 @@ class TestClient:
         ):
             return TestResponse(400, Message(), b"")
         formatter = None
-        if self.negotiation and method.upper() == "GET":
+        if self.negotiation and method.upper() in ("GET", "HEAD"):
             try:
                 formatter = self.negotiation.select(
                     request.get_header("accept", "*/*"), suffix
@@ -792,6 +792,19 @@ class TestClient:
             ):
                 fields["www-authenticate"] = ""
         response = TestResponse(status, fields, body)
+        if (
+            formatter
+            and method.upper() == "HEAD"
+            and status == 200
+            and fields.get_content_type() == "application/json"
+        ):
+            del fields["content-length"]
+            del fields["content-type"]
+            fields["Content-Type"] = next(
+                k for k, v in self.negotiation.formats.items() if v is formatter
+            )
+            fields["Vary"] = "Accept"
+            formatter = None
         if (
             formatter
             and status == 200

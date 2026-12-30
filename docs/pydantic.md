@@ -111,7 +111,23 @@ results. Hug compiles these constraints into the same checks and OpenAPI
 schemas as `hug.Range` and `hug.Length`. For other Pydantic validators,
 use a request model. Unsupported scalar constraints fail during planning.
 
-Use named fields and nonrecursive request models. OpenAPI includes the
+Recursive models use local OpenAPI references. Structured JSON also
+supports root models, typed dictionaries such as `dict[str, int]`, sets,
+unions, integer literals, durations and lists of constrained items.
+Use Pydantic 2.12 or later in the 2.x series for these inputs.
+Hug reports independent model corrections together when no provider or
+custom converter needs to run. The generated 400 schema describes field
+corrections and a general error for early decoding failures.
+
+For a flat model parameter named `page`, declare
+`inputs={"page": ("header", "page")}` or `inputs={"page": ("cookie", "page")}`.
+Each field supplies its own wire name. Header underscores become hyphens.
+A single Pydantic body model also accepts URL-encoded form fields.
+Repeat list fields up to the documented limit. A query list can have at
+most 128 values. A POST with only path, query, header or cookie arguments
+can omit the request body.
+
+OpenAPI includes the
 request shape and common constraints. Custom validators and coercion can
 differ from the schema. JSON body model defaults and arbitrary schema metadata
 stay out of the document.

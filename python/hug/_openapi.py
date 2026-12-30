@@ -17,7 +17,17 @@ from ._response import (
 from ._signatures import signature
 from ._snapshot import _shape, output_shape
 
-_HTTP = {"get", "post", "put", "patch", "delete", "head", "options", "stream"}
+_HTTP = {
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "head",
+    "options",
+    "stream",
+    "stream_post",
+}
 _JSON = "application/json"
 
 
@@ -34,7 +44,7 @@ def _native_operation(entry, plan, method, result):
 def _inputs(entry, plan, result):
     # Keep both body and URL encodings (especially nullable values and arrays)
     # in the native generator. The registration only selects their locations.
-    body = entry.kind in ("post", "put", "patch")
+    body = entry.http_kind in ("post", "put", "patch")
     op = _native_operation(entry, plan, "post" if body else "get", result)
     from ._worker import describe_formats
 
@@ -114,6 +124,14 @@ def _inputs(entry, plan, result):
         from .input_format import describe_body
 
         describe_body(op, entry, plan[0])
+        if hasattr(plan[0], "__hug_bodyless__"):
+            del op["requestBody"]
+        elif form := getattr(plan[0], "__hug_form_model__", None):
+            content = op["requestBody"]["content"]
+            model = content[_JSON]["schema"]
+            if not whole:
+                model = model["properties"][form]
+            content["application/x-www-form-urlencoded"] = {"schema": deepcopy(model)}
     return op
 
 
@@ -154,12 +172,12 @@ def _responses(entry, op, result, annotation):
     responses = op["responses"]
     success = responses.pop("200")
     status = entry.status
-    if entry.kind == "stream" and entry.stream_format == "binary":
+    if entry.streaming and entry.stream_format == "binary":
         success = {
             "description": "Binary stream",
             "content": {"application/octet-stream": {"schema": result}},
         }
-    elif entry.kind == "stream":
+    elif entry.streaming:
         from ._streams import has_event_fields
 
         sse = entry.stream_format == "sse"
@@ -203,6 +221,27 @@ def _responses(entry, op, result, annotation):
     # Only the stream handler skips the native bounded body extractor.
     if entry.kind == "stream":
         responses.pop("413", None)
+    op["responses"]["400"]["content"] = {
+        _JSON: {
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                key: {"type": "string"}
+                                for key in ("field", "code", "message")
+                            },
+                            "required": ["field", "code", "message"],
+                        },
+                    },
+                    "error": {"type": "string"},
+                },
+            }
+        }
+    }
     for code, response_type in entry.responses.items():
         if type(code) is not int or not 200 <= code <= 599:
             raise ValueError("Use integer response statuses from 200 to 599.")
@@ -256,7 +295,7 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
     for entry, plan in with_automatic_heads(entries, other_heads=other_heads):
         if entry.kind not in _HTTP:
             continue
-        method = "get" if entry.kind == "stream" else entry.kind
+        method = entry.http_kind
         path = entry.name
         methods = paths.setdefault(path, {})
         if method in methods:
@@ -272,7 +311,11 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         sig = signature(entry.function, entry)
         result = output_shape(sig, entry, for_openapi=True)[2]
         op = _inputs(entry, plan, result)
-        if entry.kind == "patch" and _JSON in op["requestBody"]["content"]:
+        if (
+            entry.kind == "patch"
+            and "requestBody" in op
+            and _JSON in op["requestBody"]["content"]
+        ):
             from ._registry import UNSET
 
             for name, param in sig.parameters.items():
@@ -319,6 +362,32 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         "info": {"title": title, "version": version},
         "paths": paths,
     }
+
+    def definitions(schema):
+        if not isinstance(schema, dict):
+            return
+        for name, value in schema.pop("x-hug-definitions", {}).items():
+            if components.setdefault(name, value) != value:
+                raise ValueError(f"Conflicting schema {name}")
+        for child in schema.get("properties", {}).values():
+            definitions(child)
+        for key in ("items", "additionalProperties"):
+            definitions(schema.get(key))
+        for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+            for child in schema.get(key, ()):
+                definitions(child)
+
+    for methods in paths.values():
+        for operation in methods.values():
+            for message in (
+                operation.get("requestBody", {}),
+                *operation["responses"].values(),
+            ):
+                for media in message.get("content", {}).values():
+                    definitions(media.get("schema"))
+                    definitions(media.get("x-hug-item-schema"))
+    for component in list(components.values()):
+        definitions(component)
     if schemes:
         document["components"] = {"securitySchemes": schemes}
     if components:

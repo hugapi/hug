@@ -45,6 +45,86 @@ def _target(scope, prefix=""):
     return target[len(prefix) :] + ("?" + query if query else "")
 
 
+class _BodyFailure(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+async def _chunks(receive, limit):
+    size = events = empty = 0
+    while True:
+        event = await receive()
+        if event["type"] == "http.disconnect":
+            raise _BodyFailure(None)
+        if event["type"] != "http.request":
+            raise _BodyFailure(400)
+        chunk = event.get("body", b"")
+        size += len(chunk)
+        if size > limit:
+            raise _BodyFailure(413)
+        if chunk:
+            yield chunk
+        if not event.get("more_body"):
+            return
+        empty = 0 if chunk else empty + 1
+        if empty >= 1024:
+            raise _BodyFailure(408)
+        events += 1
+        if events % 1024 == 0:
+            await asyncio.sleep(0)
+
+
+class StreamingUpload:
+    """An ASGI POST protocol. Consume all chunks before returning None."""
+
+    def __init__(self, consume, *, authorize, max_body_size=65536, timeout=10):
+        from inspect import iscoroutinefunction
+
+        if not iscoroutinefunction(consume) or not iscoroutinefunction(authorize):
+            raise TypeError("Use async consume(chunks) and authorize(scope) functions.")
+        if type(max_body_size) is not int or max_body_size <= 0:
+            raise ValueError("Choose a positive byte limit.")
+        if type(timeout) not in (int, float) or not 0 < timeout < float("inf"):
+            raise ValueError("Choose a positive, finite timeout.")
+        self.consume = consume
+        self.authorize = authorize
+        self.limit = max_body_size
+        self.timeout = timeout
+
+    async def __call__(self, scope, receive, send):
+        from contextlib import aclosing
+
+        if scope["method"] != "POST":
+            return await _reply(send, 405, [(b"allow", b"POST")])
+        complete = False
+
+        async def read():
+            nonlocal complete
+            async for chunk in _chunks(receive, self.limit):
+                yield chunk
+            complete = True
+
+        try:
+            async with asyncio.timeout(self.timeout) as deadline:
+                if await self.authorize(scope) is not True:
+                    status = 403
+                else:
+                    async with aclosing(read()) as chunks:
+                        result = await self.consume(chunks)
+                    status = 204 if complete and result is None else 500
+            if deadline.expired():
+                status = 408
+        except _BodyFailure as exc:
+            if exc.status is None:
+                return
+            status = exc.status
+        except TimeoutError:
+            status = 408
+        except Exception:  # noqa: BLE001 - never expose application failures to the client
+            status = 500
+        await _reply(send, status)
+
+
 class _LifespanError(RuntimeError):
     """A public startup or shutdown failure, safe for the host log."""
 
@@ -127,6 +207,7 @@ class Application:
                     raise RuntimeError("Expected ASGI shutdown.")
         except _LifespanError as exc:
             await send({"type": f"lifespan.{stage}.failed", "message": str(exc)})
+            raise
         else:
             await send({"type": "lifespan.shutdown.complete"})
 
@@ -142,19 +223,20 @@ class Application:
                 check_served_validation(route)
             except ValueError as exc:
                 raise _LifespanError(str(exc)) from None
-            if route.kind == "stream":
-                if (
-                    "{" in route.name
-                    or self._negotiation
-                    or vars(self._app).get("__hug_middleware__")
+            if route.streaming:
+                from .middleware import CORSMiddleware
+
+                if self._negotiation or any(
+                    type(hook.source) is not CORSMiddleware
+                    for hook in vars(self._app).get("__hug_middleware__", ())
                 ):
                     raise _LifespanError(
-                        "Use fixed stream paths without response negotiation or middleware."
+                        "Use stream paths without response negotiation or middleware other than CORS."
                     ) from None
-                self._streams.add(route.name)
+                self._streams.add((route.http_kind, route.name))
             if not route.http:
                 continue
-            if route.kind not in (*_HTTP, "stream") or any(
+            if route.kind not in (*_HTTP, "stream", "stream_post") or any(
                 source == "header" and key.lower() in ("host", "origin")
                 for source, key in route.inputs.values()
             ):
@@ -329,10 +411,33 @@ class Application:
         finally:
             self._active -= 1
 
+    def _cors_headers(self, scope):
+        from types import SimpleNamespace
+
+        from ._local import Request
+        from .middleware import CORSMiddleware
+
+        fields = {}
+        origins = [v for k, v in scope.get("headers", ()) if k.lower() == b"origin"]
+        if len(origins) == 1:
+            request = Request(
+                scope["path"], [("origin", origins[0].decode("ascii").lower())]
+            )
+            request.method = scope["method"]
+            for hook in vars(self._app).get("__hug_middleware__", ()):
+                if isinstance(hook.source, CORSMiddleware):
+                    hook.source.process_response(
+                        request, SimpleNamespace(headers=fields)
+                    )
+        return [(k.encode("ascii"), v.encode("ascii")) for k, v in fields.items()]
+
+    async def _early(self, scope, send, status):
+        await _reply(send, status, self._cors_headers(scope))
+
     async def _unavailable(self, scope, send):
         if telemetry := vars(self._app).get("__hug_telemetry__"):
             telemetry.unavailable(scope.get("method"), self._ready)
-        await _reply(send, 503)
+        await self._early(scope, send, 503)
 
     async def _http(self, scope, receive, send, target, headers):
         try:
@@ -340,36 +445,16 @@ class Application:
         except ValueError:
             return await _reply(send, 400)
         body = bytearray()
-        # Event boundaries belong to the server. Bound bytes and elapsed
-        # time, and give cancellation a turn even with a prefilled queue.
-        empty = events = 0
         try:
             async with asyncio.timeout(self._body_timeout):
-                while True:
-                    event = await receive()
-                    if event["type"] == "http.disconnect":
-                        return
-                    if event["type"] != "http.request":
-                        status = 400
-                        break
-                    chunk = event.get("body", b"")
-                    if len(body) + len(chunk) > limit:
-                        status = 413
-                        break
+                async for chunk in _chunks(receive, limit):
                     body.extend(chunk)
-                    if not event.get("more_body"):
-                        status = None
-                        break
-                    empty = 0 if chunk else empty + 1
-                    if empty >= 1024:
-                        raise TimeoutError
-                    events += 1
-                    if events % 1024 == 0:
-                        await asyncio.sleep(0)
         except TimeoutError:
-            return await _reply(send, 408)
-        if status is not None:
-            return await _reply(send, status)
+            return await self._early(scope, send, 408)
+        except _BodyFailure as exc:
+            if exc.status is None:
+                return
+            return await self._early(scope, send, exc.status)
         if not self._ready or len(self._pending) >= 8:
             return await self._unavailable(scope, send)
         method = scope["method"]
@@ -394,6 +479,7 @@ class Application:
                 if isinstance(item, list):
                     started = True
                     fields = [(k.encode("ascii"), v.encode("latin1")) for k, v in item]
+                    fields.extend(self._cors_headers(scope))
                     await send(
                         {
                             "type": "http.response.start",
@@ -414,7 +500,12 @@ class Application:
             # Wait for downstream backpressure before polling the native stream.
             asyncio.run_coroutine_threadsafe(deliver(item), loop).result()
 
-        streaming = scope["path"][len(self._prefix) :] in self._streams
+        from ._compat import _route_rank
+
+        streaming = any(
+            verb == method.lower() and _route_rank(template, target.partition("?")[0])
+            for verb, template in self._streams
+        )
         if streaming and len(self._stream_pending) >= 2:
             return await self._unavailable(scope, send)
         if streaming:

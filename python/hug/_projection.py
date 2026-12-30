@@ -286,7 +286,10 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
         }
 
     def build(hint, path, records, selection=None):
+        from ._invariants import normalize_optional
         from ._marshmallow import is_schema, result
+
+        hint = normalize_optional(hint)
 
         if is_schema(hint):
             return result(hint)
@@ -315,6 +318,51 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
                     ) from None
 
             return enum_value
+        from datetime import timedelta
+
+        from ._models import array_limits, root_model
+
+        if root_model(hint):
+            child = build(public_fields(hint)["root"], path, records)
+
+            def root(value, location, active):
+                if isinstance(value, hint):
+                    value = _read(value, "root", location)
+                elif not structural:
+                    raise ProjectionError(f"{location}: expected a root model")
+                return child(value, location, active)
+
+            return root
+        if hint is timedelta:
+
+            def duration(value, location, active):
+                if type(value) is not timedelta:
+                    raise ProjectionError(f"{location}: expected a duration")
+                from pydantic import TypeAdapter
+
+                return TypeAdapter(timedelta).dump_python(value, mode="json")
+
+            return duration
+        if origin in (Union, UnionType) and not (len(args) == 2 and NoneType in args):
+            variants = [build(a, path, records) for a in args]
+
+            def union(value, location, active):
+                for variant in variants:
+                    try:
+                        return variant(value, location, active)
+                    except ProjectionError:
+                        pass
+                raise ProjectionError(f"{location}: no matching result variant")
+
+            return union
+        if origin is Literal and all(type(a) is int for a in args):
+
+            def integer_choice(value, location, active):
+                if type(value) is not int or value not in args:
+                    raise ProjectionError(f"{location}: expected integer choice")
+                return _scalar(value, int, location)
+
+            return integer_choice
         if origin is Literal:
             if not args or not all(type(option) is str for option in args):
                 raise ProjectionError(f"{path}: use string Literal choices")
@@ -332,6 +380,18 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
             from ._invariants import bounds
 
             item = build(args[0], path, records)
+            if get_origin(args[0]) in (list, set):
+                limits = array_limits(args[1:])
+
+                def collection(value, location, active):
+                    output = item(value, location, active)
+                    if len(output) < limits.get("minItems", 0) or len(
+                        output
+                    ) > limits.get("maxItems", len(output)):
+                        raise ProjectionError(f"{location}: invalid collection length")
+                    return output
+
+                return collection
             rule = bounds(args[0], args[1:], path)
             if not rule:
                 return item
@@ -449,7 +509,7 @@ def compile_result(annotation, include=None, *, local_datetime=False, structural
                 ]
 
             return fixed_tuple
-        if kind in (list, tuple):
+        if kind in (list, tuple, set):
             if kind is list and len(args) > 1:
                 raise ProjectionError(f"{path}: use list[T] with one item type")
             item = build(args[0], path + "[]", records, selection) if args else dynamic

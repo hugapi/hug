@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Locations {
     pub(super) max_body_size: Option<usize>,
     pub(super) body_fields: BTreeMap<String, String>,
+    pub(super) form_model: Option<String>,
+    pub(super) bodyless: bool,
     pub(super) api_key: bool,
     pub(super) request: bool,
     pub(super) check_invalid: Option<std::sync::Arc<Py<PyAny>>>,
@@ -46,6 +48,11 @@ impl App {
             .getattr_opt("__hug_version__")?
             .map(|version| version.extract())
             .transpose()?;
+        self.http_inputs.form_model = function
+            .getattr_opt("__hug_form_model__")?
+            .map(|v| v.extract())
+            .transpose()?;
+        self.http_inputs.bodyless = function.hasattr("__hug_bodyless__")?;
         self.http_inputs.request = function.hasattr("__hug_request__")?;
         self.http_inputs.api_key = function.hasattr("__hug_api_key__")?;
         self.http_inputs.check_invalid = function

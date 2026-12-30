@@ -74,7 +74,12 @@ def _projection(annotation, binding):
     return compile_result(item, include=binding.include)
 
 
-def streaming(function, annotation, binding, call, bridge, scoped):
+def streaming(function, annotation, binding, call, bridge, scoped, telemetry=None):
+    from contextlib import nullcontext
+
+    def stage():
+        return telemetry.stage("hug.stream") if telemetry else nullcontext()
+
     from ._async import begin_cleanup
 
     project = _projection(annotation, binding)
@@ -83,7 +88,7 @@ def streaming(function, annotation, binding, call, bridge, scoped):
             raise TypeError("Use a generator function for Iterator[T].")
 
         def produce(emit, /, **kwargs):
-            with closing(call(**kwargs)) as rows:
+            with stage(), closing(call(**kwargs)) as rows:
                 for row in rows:
                     emit(project(row))
 
@@ -93,6 +98,10 @@ def streaming(function, annotation, binding, call, bridge, scoped):
         raise TypeError("Use an async generator function for AsyncIterator[T].")
 
     async def consume(emit, /, **kwargs):
+        with stage():
+            await produce_rows(emit, **kwargs)
+
+    async def produce_rows(emit, /, **kwargs):
         import asyncio
 
         async with aclosing(call(**kwargs)) as rows:

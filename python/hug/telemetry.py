@@ -13,7 +13,7 @@ _active = ContextVar("hug_http_trace", default=None)
 _asgi_wait = ContextVar("hug_asgi_wait", default=None)
 
 
-def instrument(app=None, *, tracer_provider=None):
+def instrument(app=None, *, tracer_provider=None, propagate=False):
     """Trace the entry module or selected group on its next HTTP startup.
 
     Supply a configured OpenTelemetry TracerProvider or use the application's
@@ -31,7 +31,7 @@ def instrument(app=None, *, tracer_provider=None):
             "Install opentelemetry-sdk in the application environment to trace HTTP."
         ) from None
     tracer = trace.get_tracer("hug.http", tracer_provider=tracer_provider)
-    namespace["__hug_telemetry__"] = _Telemetry(tracer)
+    namespace["__hug_telemetry__"] = _Telemetry(tracer, propagate)
 
 
 @contextmanager
@@ -91,8 +91,33 @@ class _Telemetry:
     stack = _Cleanup
     async_stack = _AsyncCleanup
 
-    def __init__(self, tracer):
+    def __init__(self, tracer, propagate):
+        self.propagate = propagate
         self.tracer = tracer
+
+    def background(self, callback):
+        # Retain only the span identity. The task still starts in an empty context.
+        from opentelemetry import context, trace
+
+        if _active.get() is None:
+            return callback
+        parent = trace.get_current_span().get_span_context()
+
+        async def run():
+            token = context.attach(
+                trace.set_span_in_context(
+                    trace.NonRecordingSpan(parent), context.Context()
+                )
+            )
+            active = _active.set(self.tracer)
+            try:
+                with _stage("hug.background"):
+                    await callback()
+            finally:
+                _active.reset(active)
+                context.detach(token)
+
+        return run
 
     def queued(self, dispatch):
         submitted = perf_counter_ns()
@@ -114,7 +139,7 @@ class _Telemetry:
                 503, None, None, "asgi_capacity_refused" if ready else "not_ready"
             )
 
-    def start(self, method, route, elapsed_ns):
+    def start(self, method, route, elapsed_ns, parent=None):
         from opentelemetry import context, trace
 
         if method not in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
@@ -123,10 +148,19 @@ class _Telemetry:
         if route is not None:
             attributes["http.route"] = route
         start = time_ns() - elapsed_ns
+        incoming = context.Context()
+        if self.propagate and parent:
+            from opentelemetry.trace.propagation.tracecontext import (
+                TraceContextTextMapPropagator,
+            )
+
+            incoming = TraceContextTextMapPropagator().extract(
+                {"traceparent": parent}, context=incoming
+            )
         span = self.tracer.start_span(
             f"{method} {route}" if route else method,
             kind=trace.SpanKind.SERVER,
-            context=context.Context(),
+            context=incoming,
             start_time=start,
             attributes=attributes,
         )

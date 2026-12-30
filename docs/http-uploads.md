@@ -68,3 +68,29 @@ file operations as `multipart/form-data`.
 For existing handlers, `body: hug.input_format.upload` receives a mapping
 of unique field names to bytes or text. This form materializes every file
 in memory. See [migration guidance](hug2.md) for the legacy HTTP mode.
+
+## Consume a request incrementally on ASGI
+
+Use a separate exact protocol path for an async byte consumer. For example,
+given an application-owned `authorize(scope)` coroutine and staging store,
+
+```python
+from hug.asgi import Application, StreamingUpload
+
+async def consume(chunks):
+    async with store.stage() as draft:
+        async for chunk in chunks:
+            await draft.write(chunk)
+        await draft.commit()
+
+upload = StreamingUpload(consume, authorize=authorize, max_body_size=8_000_000, timeout=30)
+api = Application(app, host="testserver", protocols={"/ingest": upload})
+```
+
+Only POST is accepted. Authorization must return exactly `True` before the
+first read. The adapter awaits demand for each chunk. Exhaust the iterator
+and return `None` for 204. The deadline covers authorization and processing.
+Discard staged data on interruption, timeout or an over-limit chunk.
+A disconnect may happen after a write. Check the outcome before retrying.
+This ASGI protocol has its own authorization and limits. It does not run
+route providers, parse multipart data or appear in the generated API.

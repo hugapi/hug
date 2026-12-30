@@ -33,7 +33,10 @@ _SCALARS = {
     bool: {"type": "boolean"},
     date: {"type": "string", "format": "date"},
     time: {"type": "string", "description": "Local wall time without an offset"},
-    datetime: {"type": "string", "format": "date-time"},
+    datetime: {
+        "type": "string",
+        "description": "ISO datetime with optional UTC offset",
+    },
     NoneType: {"type": "null"},
 }
 
@@ -48,6 +51,7 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
         _selection(annotation, include)
         schema, _ = plan(annotation, output=True)
         return ("list[record]" if annotation.many else "record"), None, schema
+    recursive = {}
     types = {}
     # Runtime diff has no vocabulary for positions or arbitrary mapping keys.
     # Only the public schema needs to descend into these containers.
@@ -55,6 +59,9 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
 
     def visit(hint, selected=None, parents=(), prefix=""):
         nonlocal remaining
+        from ._invariants import normalize_optional
+
+        hint = normalize_optional(hint)
         remaining -= 1
         if len(parents) > 32 or len(types) >= 4096 or (for_openapi and remaining < 0):
             return None, {}
@@ -63,7 +70,32 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
             schema, _ = plan(hint, output=True)
             return ("list[record]" if hint.many else "record"), schema
         origin, args = get_origin(hint), get_args(hint)
+        from datetime import timedelta
+
+        from ._models import public_fields, root_model
+
+        if root_model(hint):
+            return visit(public_fields(hint)["root"], selected, parents, prefix)
+        if hint is timedelta:
+            return "str", {"type": "string", "format": "duration"}
+        if origin is Literal and args and all(type(a) is int for a in args):
+            return "int", {"type": "integer", "enum": list(args)}
+        if origin is set and args:
+            return "list", {
+                "type": "array",
+                "uniqueItems": True,
+                "items": visit(args[0], None, parents, prefix)[1],
+            }
+        if origin in (Union, UnionType) and not (len(args) == 2 and NoneType in args):
+            return "union", {
+                "anyOf": [visit(a, None, parents, prefix)[1] for a in args]
+            }
         if origin is Annotated:
+            if get_origin(args[0]) in (list, set):
+                from ._models import array_limits
+
+                kind, schema = visit(args[0], selected, parents, prefix)
+                return kind, {**schema, **array_limits(args[1:])}
             rule = bounds(args[0], args[1:], "result")
             kind, schema = visit(args[0], selected, parents, prefix)
             return kind, json.loads(rule[0].schema()) if rule else schema
@@ -133,6 +165,14 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
             return "str", _SCALARS[str]
         if isinstance(hint, type) and hint in _SCALARS:
             return hint.__name__, _SCALARS[hint]
+        if (
+            for_openapi
+            and isinstance(hint, type)
+            and hint in parents
+            and is_model(hint)
+        ):
+            recursive.setdefault(hint, None)
+            return "record", {"$ref": f"#/components/schemas/{hint.__name__}Output"}
         if origin is Page and len(args) == 1:
             # The wire representation always includes both keys, even on the last page.
             fields = (("items", list[args[0]]), ("next_cursor", str | None))
@@ -153,14 +193,25 @@ def _shape(annotation, include, *, for_openapi=False, choices=False):
             )
             if not types[path]:
                 return None, {}
-        return "record", {
+        record = {
             "type": "object",
             "properties": properties,
             "required": list(properties),
             "additionalProperties": False,
         }
 
+        if hint in recursive:
+            recursive[hint] = record
+        return "record", record
+
     kind, schema = visit(annotation, _selection(annotation, include))
+    if recursive:
+        schema = {
+            **schema,
+            "x-hug-definitions": {
+                key.__name__ + "Output": v for key, v in recursive.items()
+            },
+        }
     return kind, types if kind else None, schema
 
 
@@ -214,7 +265,7 @@ def output_shape(signature, entry, *, for_openapi=False):
 
     entry = command_contract(signature.return_annotation, entry)
     annotation = body_annotation(primary_annotation(signature.return_annotation, entry))
-    if entry.kind == "stream":
+    if entry.streaming:
         from ._streams import ServerSentEvent, item_type
 
         # The wire contract describes a single projected item. Switching the
@@ -301,7 +352,7 @@ def _describe(fn, entry, handler, sensitive):
         binding["cli_output"] = entry.cli_output
         if entry.aliases:
             binding["aliases"] = sorted(entry.aliases)
-    if entry.kind == "stream":
+    if entry.streaming:
         from ._streams import has_event_fields
 
         binding["stream_format"] = entry.stream_format

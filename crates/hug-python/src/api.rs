@@ -3,6 +3,7 @@ use hug_core::{Field, Inputs, Kind, Plan};
 use serde::de::Error;
 use serde_json::{json, Value};
 pub struct Operand {
+    pub json_value: bool,
     pub types: &'static [&'static str],
     pub record: Option<Value>,
 }
@@ -218,11 +219,17 @@ pub fn operation(
                     kinds.push("null");
                 }
                 let mut schema = operand.record.clone().unwrap_or_else(|| json!({}));
-                schema["type"] = if kinds.len() == 1 {
-                    json!(kinds[0])
+                if operand.json_value {
+                    if field.nullable {
+                        schema = json!({"anyOf":[schema,{"type":"null"}]});
+                    }
                 } else {
-                    json!(kinds)
-                };
+                    schema["type"] = if kinds.len() == 1 {
+                        json!(kinds[0])
+                    } else {
+                        json!(kinds)
+                    };
+                }
                 schema
             } else {
                 field_schema(field, false)

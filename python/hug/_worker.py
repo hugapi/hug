@@ -24,7 +24,7 @@ from ._invariants import (
     result_bounds,
 )
 from ._lifespan import registered, resources
-from ._models import model_kind, request_model
+from ._models import model_kind, request_model, root_model
 from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
 from ._references import InputFields, Reference
@@ -170,6 +170,7 @@ def _fields(
     cli=False,
     codec_context=None,
     field_path=None,
+    http=False,
 ):
     from functools import partial
 
@@ -241,6 +242,9 @@ def _fields(
             # in Python's default, outside the public plan and JSON schema.
             param = param.replace(default=empty)
         nullable = False
+        from ._invariants import normalize_optional
+
+        annotation = normalize_optional(annotation)
         if get_origin(annotation) in (UnionType, Union):
             members = get_args(annotation)
             if len(members) == 2 and NoneType in members:
@@ -251,7 +255,30 @@ def _fields(
         wrapped = isinstance(annotation, MarshmallowInputSchema)
         if wrapped and records is not None:
             annotation = annotation.schema
-        if records is not None and (model := model_kind(annotation)):
+        model = model_kind(annotation) if records is not None else None
+        if http and not wrapped:
+            from datetime import timedelta
+
+            origin = get_origin(annotation)
+            args = get_args(annotation)
+            if (
+                root_model(annotation)
+                or origin in (dict, set, Union, UnionType)
+                or annotation is timedelta
+                or (
+                    origin is list
+                    and args
+                    and args[0] not in (int, str, float, bool)
+                    and not model
+                )
+                or (origin is Literal and all(type(a) is int for a in args))
+                or (
+                    origin is Annotated
+                    and get_origin(args[0]) in (list, set, UnionType, Union)
+                )
+            ):
+                model = "json_value"
+        if records is not None and model:
             if param.default is not empty:
                 raise ValueError(
                     f"{name}: use a required model or a nullable model with default None"
@@ -466,13 +493,22 @@ def _fields(
                 raise ValueError(f"{name}: declare temporal defaults in Python")
             kind = annotation.__name__
             converters[name] = annotation.fromisoformat
+            if http and annotation is datetime:
+                from ._models import parse_datetime
+
+                converters[name] = parse_datetime(name)
+                kind = "str"
             if param.default is not empty:
                 value = param.default
                 if type(value) is not annotation:
                     raise ValueError(f"{name}: expected a {kind} default")
                 from .types import local_iso
 
-                param = param.replace(default=local_iso(value, name))
+                param = param.replace(
+                    default=value.isoformat()
+                    if http and annotation is datetime
+                    else local_iso(value, name)
+                )
             annotation = str
         if get_origin(annotation) is Literal:
             choices = list(get_args(annotation))
@@ -1217,6 +1253,7 @@ def _inspect(selected, app_path):
         "post": "POST",
         **{k: k.upper() for k in ("put", "patch", "delete", "head", "options")},
         "stream": "GET",
+        "stream_post": "POST",
     }
     groups = {}
     for function, entry in selected:
@@ -1233,7 +1270,7 @@ def _inspect(selected, app_path):
         for entry in entries:
             signature = operation_signature(original, entry)
             method = methods.get(entry.kind, entry.kind.upper())
-            if entry.kind == "stream":
+            if entry.streaming:
                 method += f" ({entry.stream_format.upper()})"
             source = local_source(app_path, entry.module_file) or "<external>"
             print(f"  {method} {entry.name} ({source}:{entry.line})")
@@ -1308,7 +1345,7 @@ def _inspect(selected, app_path):
                 )
             if entry.kind != "page":
                 kind, fields, _ = output_shape(signature, entry)
-                label = "Stream item" if entry.kind == "stream" else "Returns"
+                label = "Stream item" if entry.streaming else "Returns"
                 print(f"    {label}: {kind or 'unknown'}")
                 if rule := result_bounds(signature.return_annotation):
                     print(f"      Guarantee: {rule[2][1]}")
@@ -1343,7 +1380,7 @@ def _handler(
     from ._signatures import require_shared_args
 
     function = raw(function)
-    if not binding or binding.kind not in _HTTP:
+    if not binding or binding.http_kind not in _HTTP:
         telemetry = None
     if getattr(function, "__hug_inject__", None):
         composition = getattr(signature, "plan", None)
@@ -1351,7 +1388,7 @@ def _handler(
             raise ValueError(
                 "Resolve the composed signature before binding the operation."
             )
-        if binding and binding.kind in ("page", "stream"):
+        if binding and (binding.kind == "page" or binding.streaming):
             raise ValueError("Compose eager operations only.")
         removed = composition.fields.keys() - signature.parameters.keys()
         if (
@@ -1522,7 +1559,7 @@ def _handler(
             and (
                 binding.kind
                 in ("get", "post", "put", "patch", "delete", "head", "options")
-                or (binding.kind == "stream" and inspect.isasyncgenfunction(function))
+                or (binding.streaming and inspect.isasyncgenfunction(function))
             )
         ),
     )
@@ -1557,7 +1594,7 @@ def _handler(
                 function, binding, getattr(await_result, "context_owner", None)
             ):
                 return None
-        if binding and binding.kind in ("stream", "page", "ui"):
+        if binding and (binding.streaming or binding.kind in ("page", "ui")):
             raise ValueError(
                 f"{field}: streams, pages and HTTP forms cannot supply request context to converters. "
                 "Use a plain input or a converter that does not require context. "
@@ -1567,11 +1604,13 @@ def _handler(
             codec_context = ContextVar("hug_codec_context", default=None)
         return codec_context
 
-    body_route = binding and binding.kind in ("post", "put", "patch")
+    body_route = binding and binding.http_kind in ("post", "put", "patch")
     if body_route:
         from . import input_format
 
         signature, body_fields = input_format._plan(signature, binding, await_result)
+        if binding.streaming and body_fields:
+            raise ValueError("Use a JSON request body for a POST stream.")
     handler, name, doc, fields = _adapter(
         function,
         signature,
@@ -1596,15 +1635,15 @@ def _handler(
         try:
             # Only a parameterized path needs the field plan during inspection.
             plan = (handler, name, doc, fields) if "{" in binding.name else None
-            _native.check_route(binding.name, binding.kind, plan)
+            _native.check_route(binding.name, binding.http_kind, plan)
         except _native.PlanError as exc:
             raise _RouteError(str(exc)) from None
     if (
         binding
-        and binding.kind in ("ui", "page", "stream")
+        and (binding.streaming or binding.kind in ("ui", "page"))
         and (
             injections
-            or binding.kind != "stream"
+            or not binding.streaming
             and (getattr(function, "__hug_checks__", ()) or binding.group_checks)
         )
     ):
@@ -1646,7 +1685,7 @@ def _handler(
     )
     if respond:
         bound = respond(bound)
-    if binding and binding.kind in ("get", "head", "stream", "page"):
+    if binding and (binding.streaming or binding.kind in ("get", "head", "page")):
         from ._effects import reading
 
         # Include requirements, request providers, cleanup and stream consumption.
@@ -1661,12 +1700,29 @@ def _handler(
     if binding and binding.version is not None:
         bound.__hug_version__ = str(binding.version)
     locations = getattr(fields, "locations", binding.inputs if binding else {})
+    if body_route and not body_fields:
+        body_args = [
+            f
+            for f in fields
+            if "{" + f[0] + "}" not in binding.name
+            and locations.get(f[0], ("body", ""))[0] == "body"
+        ]
+        if not body_args:
+            bound.__hug_bodyless__ = True
+        elif (
+            len(body_args) == 1
+            and body_args[0][1] == "model"
+            and getattr(
+                signature.parameters[body_args[0][0]].annotation, "model_fields", None
+            )
+        ):
+            bound.__hug_form_model__ = body_args[0][0]
     if locations:
         unknown = set(locations) - {field[0].partition(".")[0] for field in fields}
         if unknown:
             raise ValueError(f"Unknown HTTP input {min(unknown)}")
         bound.__hug_http_inputs__ = dict(locations)
-        _native.check_route(binding.name, binding.kind, (bound, name, doc, fields))
+        _native.check_route(binding.name, binding.http_kind, (bound, name, doc, fields))
     return bound, name, doc, fields
 
 
@@ -1727,6 +1783,7 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
+        http=bool(binding and binding.http),
         codec_context=codec_context,
     ):
         if len(fields) >= 512:
@@ -1736,7 +1793,14 @@ def _adapter(
             field[1] == "model"
             and binding
             and (
-                location == ("query", "")
+                location
+                in (
+                    ("query", ""),
+                    ("header", ""),
+                    ("cookie", ""),
+                    ("header", field[0]),
+                    ("cookie", field[0]),
+                )
                 or location is None
                 and binding.kind in ("get", "head", "delete", "options")
             )
@@ -1755,6 +1819,7 @@ def _adapter(
                 locations,
                 filter_formats,
                 signature.parameters,
+                location[0] if location else "query",
             )
             if len(fields) + len(expanded) > 512:
                 raise ValueError(f"{name}: at most 512 expanded input fields")
@@ -1764,6 +1829,7 @@ def _adapter(
         if location == ("body", "") and field[1] not in (
             "model",
             "models",
+            "json_value",
             "records",
             "strings",
             "integers",
@@ -1773,9 +1839,9 @@ def _adapter(
             raise ValueError(
                 f"{field[0]}: use a record or list for the whole JSON body"
             )
-        if field[1] in ("model", "models") and (
+        if field[1] in ("model", "models", "json_value") and (
             not binding
-            or binding.kind not in ("post", "put", "patch")
+            or binding.http_kind not in ("post", "put", "patch")
             or "{" + field[0] + "}" in binding.name
             or location not in (None, ("body", ""))
         ):
@@ -1788,7 +1854,7 @@ def _adapter(
         if (
             binding
             and binding.http
-            and binding.kind not in ("post", "put", "patch", "ui")
+            and binding.http_kind not in ("post", "put", "patch", "ui")
         ):
             raise ValueError(
                 "Use a record list on an app form, CLI command or HTTP JSON POST."
@@ -1856,13 +1922,17 @@ def _adapter(
     )
 
     # Collect only independent wire conversions. Reference checks, providers,
-    # model loading and explicit exception propagation retain their short circuit.
+    # custom model loaders and explicit exception propagation still short circuit.
     collect = (
         len(converters) > 1
         and not getattr(binding, "raise_on_invalid", False)
         and not getattr(binding, "provide", None)
         and all(
-            hasattr(converter, "__hug_schema__") for converter in converters.values()
+            (
+                hasattr(converter, "__hug_schema__")
+                or hasattr(converter, "__hug_model__")
+            )
+            for converter in converters.values()
         )
     )
 
@@ -1888,6 +1958,18 @@ def _adapter(
         if corrections:
             if len(corrections) == 1:
                 raise corrections[0]
+            from ._errors import _ModelCorrections, native_corrections
+
+            if any(type(e) is _ModelCorrections for e in corrections):
+                issues = []
+                for error in corrections:
+                    batch = native_corrections(error)
+                    if not batch:
+                        raise error
+                    issues.extend(batch)
+                    if len(issues) >= 64:
+                        break
+                raise _ModelCorrections(issues[:64])
             raise _Corrections(*corrections)
         if check:
             check(kwargs)
@@ -1930,11 +2012,17 @@ def _adapter(
             render = describe(call, await_result, _handler, destinations=destinations)
         return render, function.__name__, inspect.getdoc(function) or "", fields
 
-    if binding and binding.kind == "stream":
+    if binding and binding.streaming:
         from ._streams import streaming
 
         produce = streaming(
-            function, signature.return_annotation, binding, call, await_result, scoped
+            function,
+            signature.return_annotation,
+            binding,
+            call,
+            await_result,
+            scoped,
+            telemetry,
         )
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
@@ -1950,7 +2038,12 @@ def _adapter(
         from ._response import compile_response
 
         finish = compile_response(
-            signature.return_annotation, include, ensure, binding, await_result
+            signature.return_annotation,
+            include,
+            ensure,
+            binding,
+            await_result,
+            telemetry,
         )
     else:
         project = compile_result(
@@ -2214,7 +2307,7 @@ def _http_routes(target, plans, bridge):
                 bridge,
                 telemetry=vars(target).get("__hug_telemetry__"),
             )
-        if kind == "stream":
+        if entry.streaming:
             plan[0].__hug_stream__ = (entry.stream_format, entry.heartbeat)
         routes.append(
             (

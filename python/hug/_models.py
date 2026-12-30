@@ -35,12 +35,52 @@ def public_fields(cls):
     # Conditional exclusions cannot be evaluated during planning. Omit
     # such fields unconditionally, without calling user serializers.
     return {
-        name: field.rebuild_annotation()
+        name: _field_hint(cls, field)
         for name, field in cls.model_fields.items()
         if not name.startswith("_")
         and not field.exclude
         and getattr(field, "exclude_if", None) is None
     }
+
+
+def _field_hint(cls, field):
+    hint = field.rebuild_annotation()
+    if field.annotation is str and any(
+        cls.model_config.get(key) is not None
+        for key in ("str_min_length", "str_max_length")
+    ):
+        from typing import Annotated
+
+        from annotated_types import MaxLen, MinLen
+
+        for key, rule in (("str_min_length", MinLen), ("str_max_length", MaxLen)):
+            limit = cls.model_config.get(key)
+            if limit is not None and not any(
+                isinstance(m, rule) for m in field.metadata
+            ):
+                hint = Annotated[hint, rule(limit)]
+    return hint
+
+
+def array_limits(metadata):
+    from ._invariants import Length, _external_bounds
+
+    result = {}
+    for rule in _external_bounds(metadata, "collection"):
+        if isinstance(rule, Length):
+            if rule.min is not None:
+                result["minItems"] = rule.min
+            if rule.max is not None:
+                result["maxItems"] = rule.max
+    return result
+
+
+def root_model(cls):
+    return (
+        isinstance(cls, type)
+        and is_model(cls)
+        and getattr(cls, "__pydantic_root_model__", False)
+    )
 
 
 def wire_name(cls, name):
@@ -80,18 +120,28 @@ def _request_schema(raw, name):
     """Inline local definitions within a bounded, public validation schema."""
     definitions = raw.get("$defs", {})
     remaining = 4096
+    active = set()
+    recursive = {}
 
     def visit(node, depth=0):
         nonlocal remaining
         remaining -= 1
         if depth > 32 or remaining < 0:
-            raise ValueError(f"{name}: use a smaller, nonrecursive model")
+            raise ValueError(f"{name}: use a smaller model")
         if "$ref" in node:
             ref = node["$ref"]
             key = ref.removeprefix("#/$defs/")
             if key == ref or key not in definitions:
                 raise ValueError(f"{name}: expected a local model definition")
-            return visit(definitions[key], depth + 1)
+            if key in active:
+                recursive[key] = None
+                return {"$ref": f"#/components/schemas/{key}Input"}
+            active.add(key)
+            value = visit(definitions[key], depth + 1)
+            active.remove(key)
+            if key in recursive:
+                recursive[key] = value
+            return value
         # Never copy defaults, examples, arbitrary extensions or docstrings
         # from the model into a public document.
         schema = {
@@ -136,7 +186,13 @@ def _request_schema(raw, name):
                 schema[key] = [visit(item, depth + 1) for item in node[key]]
         return schema
 
-    return visit(raw)
+    result = visit(raw)
+    if recursive:
+        result = {
+            **result,
+            "x-hug-definitions": {key + "Input": v for key, v in recursive.items()},
+        }
+    return result
 
 
 def _public_path(name, schema, loc, query=None):
@@ -221,22 +277,43 @@ def request_model(annotation, name, kind, *, codec_context=None):
             name,
             codec_context=codec_context(name, schema=True) if codec_context else None,
         )
-    from pydantic import VERSION, TypeAdapter, ValidationError
+    try:
+        from pydantic import VERSION, TypeAdapter, ValidationError
+    except ImportError:
+        raise ValueError(
+            f"{name}: install pydantic>=2.12,<3 for structured JSON inputs"
+        ) from None
 
     if not VERSION.startswith("2.") or int(VERSION.split(".")[1]) < 12:
         raise ValueError(f"{name}: install pydantic>=2.12,<3 for model inputs")
     adapter = TypeAdapter(annotation)
     schema = _request_schema(adapter.json_schema(mode="validation"), name)
+    if kind == "json_value" and schema.get("type") == "array":
+        schema["maxItems"] = min(128, schema.get("maxItems", 128))
+        if schema.get("minItems", 0) > schema["maxItems"]:
+            raise ValueError(f"{name}: incompatible list limits")
     item = schema if kind == "model" else schema.get("items", {})
-    if item.get("type") != "object" or "properties" not in item:
+    if kind != "json_value" and (
+        item.get("type") != "object" or "properties" not in item
+    ):
         raise ValueError(f"{name}: use a model with named fields")
 
     def validate(encoded, *, query=None):
         try:
-            return adapter.validate_json(encoded, extra="forbid")
+            value = adapter.validate_json(encoded, extra="forbid")
+            if (
+                kind == "json_value"
+                and schema.get("type") == "array"
+                and len(json.loads(encoded)) > schema["maxItems"]
+            ):
+                from ._errors import InputError
+
+                raise InputError(name, "Too many items.")
+            return value
         except ValidationError as error:
             raise _correction(name, schema, error, query) from None
 
+    validate.__hug_model__ = True
     return json.dumps(schema, allow_nan=False), validate
 
 
@@ -271,7 +348,9 @@ def _query_metadata(node, field, wire, info):
         node["default"] = value
 
 
-def query_model(cls, name, schema, validate, locations, formats, reserved):
+def query_model(
+    cls, name, schema, validate, locations, formats, reserved, source="query"
+):
     """Use the native text parser, then run one model validation per request."""
     if not is_model(cls) or _schema.is_schema(cls) or not cls.model_fields:
         raise ValueError(f"{name}: use a flat Pydantic filter or a JSON body")
@@ -316,7 +395,15 @@ def query_model(cls, name, schema, validate, locations, formats, reserved):
         # Native parsing and duplicate checks run before model construction.
         # Use the public name throughout so their diagnostics use it too.
         mapping[field] = wire
-        locations[wire] = ("query", wire)
+        if kind in repeated.values():
+            node["maxItems"] = min(128, node.get("maxItems", 128))
+            node["minItems"] = max(1, node.get("minItems", 1))
+            if node["minItems"] > node["maxItems"]:
+                raise ValueError(f"{name}.{field}: incompatible HTTP list limits")
+        locations[wire] = (
+            source,
+            wire.replace("_", "-") if source == "header" else wire,
+        )
         _query_metadata(node, field, wire, info)
         formats[wire] = node
         fields.append((wire, kind, [], None, True, False, info.is_required()))
@@ -326,3 +413,25 @@ def query_model(cls, name, schema, validate, locations, formats, reserved):
         kwargs[name] = validate(json.dumps(data, allow_nan=False), query=mapping)
 
     return fields, construct
+
+
+def parse_datetime(name):
+    import re
+    from datetime import datetime
+
+    from ._errors import InputError
+
+    pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$"
+
+    def parse(text):
+        if re.fullmatch(pattern, text):
+            try:
+                return datetime.fromisoformat(text)
+            except ValueError:
+                pass
+        raise InputError(
+            name, "Expected an ISO date and time with optional UTC offset."
+        )
+
+    parse.__hug_schema__ = {"type": "string", "pattern": pattern}
+    return parse

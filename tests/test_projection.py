@@ -177,7 +177,10 @@ class ProjectionTests(unittest.TestCase):
             def __hash__(self):
                 raise AssertionError("Must check type before looking up the value")
 
-        for hint in (Literal[1], Literal[SECRET, False], Literal["\ud800"]):
+        self.assertEqual(compile_result(Literal[1])(1), 1)
+        with self.assertRaises(ProjectionError):
+            compile_result(Literal[1])(True)
+        for hint in (Literal[SECRET, False], Literal["\ud800"]):
             with self.assertRaises(ProjectionError) as error:
                 compile_result(hint)
             self.assertNotIn(SECRET, str(error.exception))

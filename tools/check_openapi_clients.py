@@ -48,7 +48,8 @@ print("Python inventory client passed denial, create, update, read, delete and t
 UPLOAD = """
 import sys
 from io import BytesIO
-from upload_sdk.api.files import post_upload
+from upload_sdk.api.files import post_upload, post_imports
+from upload_sdk.models.post_imports_body import PostImportsBody
 from upload_sdk.client import Client
 from upload_sdk.models.post_upload_body import PostUploadBody
 from upload_sdk.types import File
@@ -61,6 +62,15 @@ with Client(base_url=sys.argv[1]) as client:
         assert response.status_code == expected, response
         if expected == 200:
             assert response.parsed == size, response
+    for flag,count,expected in [(True,2,200),(False,30,200),(True,31,400),(False,0,400)]:
+        part = File(payload=BytesIO(b"hi"), file_name="a.dat", mime_type="application/octet-stream")
+        body = PostImportsBody(source=part, enabled=flag, labels=["a"]*count)
+        response = post_imports.sync_detailed(client=client, body=body)
+        assert response.status_code == expected, response
+        if expected==200:
+            assert response.parsed is flag
+        else:
+            assert response.parsed.to_dict().keys() & {"errors","error"}
 print("Python multipart client passed small, spooled and over-limit uploads")
 """
 
@@ -93,7 +103,21 @@ def run(cwd, *args):
 def check_uploads(root):
     app = root / "uploads"
     app.mkdir()
-    (app / "app.py").write_text(UPLOAD_APP + "\nhug.mount(app)\n", encoding="utf-8")
+    (app / "app.py").write_text(
+        UPLOAD_APP
+        + """
+@app.post("/imports", tags=["files"])
+def submit(source: hug.UploadFile, enabled: bool, labels: list[str]) -> bool:
+    return enabled
+
+@app.get("/colors", inputs={"colors": ("header", "X-Color")})
+def colors(colors: list[str]) -> list[str]:
+    return colors
+
+hug.mount(app)
+""",
+        encoding="utf-8",
+    )
     with server(app, "app.py", api=True) as host:
         base = f"http://{host}"
         with urlopen(base + "/openapi.json", timeout=10) as response:
@@ -112,6 +136,11 @@ def check_uploads(root):
             "--output-path",
             "upload_sdk",
         )
+        if not list((root / "upload_sdk/api").rglob("get_colors.py")):
+            print(
+                "SDK limitation: repeated header operation GET /colors was skipped.",
+                file=sys.stderr,
+            )
         run(root, sys.executable, "-c", UPLOAD, base)
 
 

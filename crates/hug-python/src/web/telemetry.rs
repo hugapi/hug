@@ -1,5 +1,5 @@
 //! Request-local observation. Only a registered path, a normalized method,
-//! numeric timings, a status and fixed outcome labels cross into Python.
+//! timings, status, outcome labels and a bounded trace parent cross into Python.
 use super::{Context, Response};
 use pyo3::{prelude::*, sync::PyOnceLock};
 use std::{
@@ -22,6 +22,7 @@ pub(super) struct Trace {
     hook: Context,
     method: &'static str,
     path: String,
+    parent: Option<String>,
     start: Instant,
     wait: OnceLock<Option<Duration>>,
     outcome: OnceLock<&'static str>,
@@ -56,7 +57,12 @@ impl Trace {
                     .call_method1(
                         py,
                         "start",
-                        (self.method, &self.path, self.start.elapsed().as_nanos()),
+                        (
+                            self.method,
+                            &self.path,
+                            self.start.elapsed().as_nanos(),
+                            self.parent.as_deref(),
+                        ),
                     )
                     .ok()
             })
@@ -125,6 +131,7 @@ pub(super) async fn observe(
     hook: &Context,
     method: &'static str,
     path: &str,
+    parent: Option<String>,
     request: impl Future<Output = Response>,
 ) -> Response {
     let Ok(permit) = SLOTS.try_acquire() else {
@@ -135,6 +142,7 @@ pub(super) async fn observe(
         hook: hook.clone(),
         method,
         path: path.to_owned(),
+        parent,
         start: Instant::now(),
         wait: OnceLock::new(),
         outcome: OnceLock::new(),

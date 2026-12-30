@@ -275,7 +275,9 @@ impl<'a> Checks<'a> {
             return self.command(owner, call, range, target);
         }
         let offset = usize::from(kind == "route");
-        let kind = if kind == "route" {
+        let kind = if kind == "route"
+            || (kind == "stream" && call.arguments.find_keyword("method").is_some())
+        {
             surfaces::method(call).unwrap_or_else(|| {
                 self.report(
                     "HUG-ROUTE-002",

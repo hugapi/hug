@@ -496,7 +496,7 @@ def _encoding(public, media, headers, *, empty, download):
     raise ProjectionError("Use a JSON media type for structured data.")
 
 
-def compile_response(annotation, include, ensure, binding, bridge=None):
+def compile_response(annotation, include, ensure, binding, bridge=None, telemetry=None):
     """Compile the body contract once and check it while providers are open."""
     if getattr(binding, "kind", None) == "cli":
         binding = command_contract(annotation, binding)
@@ -533,7 +533,8 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
             hint,
             include=include,
             structural=getattr(binding, "response_model", None) is not None,
-            local_datetime=dynamic and getattr(bridge, "legacy_http", False),
+            local_datetime=(binding is not None and not command and not dynamic)
+            or (dynamic and getattr(bridge, "legacy_http", False)),
         )
     )
 
@@ -638,7 +639,12 @@ def compile_response(annotation, include, ensure, binding, bridge=None):
         except (TypeError, ValueError):
             raise ProjectionError("Background work must take no arguments.") from None
         # Rust calls only the scheduler, after cleanup, deadline and encoding.
-        return envelope, partial(bridge.schedule_background, response.background)
+        callback = (
+            telemetry.background(response.background)
+            if telemetry
+            else response.background
+        )
+        return envelope, partial(bridge.schedule_background, callback)
 
     if formatter:
         from dataclasses import replace

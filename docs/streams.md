@@ -126,7 +126,11 @@ transit. For a bounded download that supports seeking, use
 
 ## Choose what leaves the process
 
-Register a GET route explicitly with `@hug.stream`. A synchronous generator
+Use `@hug.stream("/events")` for GET or
+`@hug.stream("/events/{start}", method="POST")` to supply bounded JSON
+arguments. The response is incremental in both cases. ASGI streams support
+CORS and path parameters. Keep other middleware and negotiation on a
+separate application. A synchronous generator
 can declare `Iterator[Update]` and use ordinary `yield`. Both styles apply
 the declared result shape to **each item**. Add `include=["step"]` to
 the decorator to publish only the step. Keep the stream read-only.
