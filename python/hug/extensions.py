@@ -1,7 +1,6 @@
 """Public extension contract. Discovery only reads installed distribution data."""
 
 import ast
-import asyncio
 import json
 import keyword
 import re
@@ -9,7 +8,13 @@ import sys
 import tomllib
 from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError
-from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -993,8 +998,8 @@ def application_sources(target):
 class _RequestScope:
     request: object
     resources: AsyncExitStack
+    lock: AbstractAsyncContextManager
     values: dict = field(default_factory=dict)
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 _request = ContextVar("extension request", default=None)
@@ -1003,12 +1008,14 @@ _request = ContextVar("extension request", default=None)
 @asynccontextmanager
 async def protocol_request(authorization=None, *, read_only=True):
     """Share request providers across concurrent calls within one operation."""
+    import asyncio
+
     from ._effects import reading
     from ._providers import Request
 
     with reading() if read_only else nullcontext():
         async with AsyncExitStack() as stack:
-            state = _RequestScope(Request(authorization), stack)
+            state = _RequestScope(Request(authorization), stack, asyncio.Lock())
             token = _request.set(state)
             try:
                 yield
@@ -1025,6 +1032,7 @@ async def invocation(
     function, values, *, provide=None, authorization=None, read_only=True
 ):
     """Hold private dependencies and effect bounds through stream consumption."""
+    import asyncio
     import inspect
     from types import SimpleNamespace
 

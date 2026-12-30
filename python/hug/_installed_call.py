@@ -1,6 +1,5 @@
 """One explicitly trusted installed-library call. Never used for discovery."""
 
-import asyncio
 import importlib
 import importlib.util
 import inspect
@@ -270,7 +269,19 @@ def _bind(fn, fields, prepared, prefix="", *, declaration=None):
 
 def _invoke(module, origin, call, values):
     snapshot = _installed._Revision()
-    data = _installed.describe(module, _revision=snapshot)
+    # Only this single-use interpreter can defer cyclic collection while
+    # constructing the large, short-lived syntax graph. Restore the caller's
+    # settings before any package code runs, even on a failed review.
+    import gc
+
+    defer = __name__ == "__main__" and gc.isenabled()
+    if defer:
+        gc.disable()
+    try:
+        data = _installed.describe(module, _revision=snapshot)
+    finally:
+        if defer:
+            gc.enable()
     _check(data, origin, call["revision"])
     symbol = next((s for s in data["symbols"] if s["name"] == call["name"]), None)
     if not symbol or symbol["kind"] != call["kind"]:
@@ -323,6 +334,8 @@ def _invoke(module, origin, call, values):
         args, kwargs = _bind(obj, fields, prepared, declaration=symbol)
     result = obj(*args, **kwargs)
     if inspect.iscoroutine(result):
+        import asyncio
+
         return asyncio.run(result)
     return result
 
