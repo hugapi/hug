@@ -1,0 +1,982 @@
+:root {
+  --deep: #ffbe33;
+}
+[data-mode="http"] {
+  --color: #ff806f;
+  --dark: #ff7763;
+}
+[data-mode="cli"] {
+  --color: #ffdb4b;
+  --dark: #ffbe33;
+}
+[data-mode="tui"] {
+  --color: #b2ec50;
+  --dark: #98dd35;
+}
+[data-mode="phone"] {
+  --color: #53e4cb;
+  --dark: #2fd3b8;
+}
+[data-mode="web"] {
+  --color: #6fd0ff;
+  --dark: #4dbcf7;
+}
+[data-mode="desktop"] {
+  --color: #bc9aff;
+  --dark: #b493ff;
+}
+[data-mode="mcp"] {
+  --color: #ff75bd;
+  --dark: #ff69b6;
+}
+/* Home: the banner without its frame. The sky holds the lettering and the
+   koala, the ribbons run through both, and the chosen one floods the rest. */
+.home {
+  --koala: clamp(310px, 43vh, 500px);
+  --side: calc((min(1240px, 92vw) - var(--koala)) / 2);
+  display: grid;
+  grid-template-columns: 1fr var(--side) var(--koala) var(--side) 1fr;
+  grid-template-rows: calc(var(--koala) + 72px) auto auto auto;
+}
+.home > * {
+  min-width: 0;
+}
+.sky,
+.ribbons {
+  grid-area: 1 / 1 / 2 / -1;
+  width: 100%;
+  height: 100%;
+}
+.sky {
+  background:
+    var(--stripes) top / 100% 72px no-repeat,
+    radial-gradient(ellipse at 50% 70%, #3b83bf, #2a6aa3 45%, #235484);
+}
+.ribbons {
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+}
+.ribbons.on {
+  opacity: 1;
+}
+.home h1,
+.promise {
+  z-index: 2;
+  align-self: center;
+}
+.home h1 {
+  grid-area: 1 / 2;
+  margin: 62px 0 0;
+}
+.home h1 img {
+  display: block;
+  width: min(100%, 300px, 31vh);
+  height: auto;
+}
+.home .koala {
+  grid-area: 1 / 3;
+  align-self: end;
+  width: 100%;
+  height: auto;
+  transform-origin: bottom;
+}
+.promise {
+  grid-area: 1 / 4;
+  color: white;
+  margin: 62px 0 0;
+  justify-self: end;
+  padding-left: 26px;
+  max-width: min(100%, 416px);
+}
+.promise h2 {
+  font-size: clamp(24px, 2.35vw, 31px);
+  margin: 0;
+  letter-spacing: -0.04em;
+}
+.promise h2 span {
+  display: block;
+  text-wrap: balance;
+}
+.promise p {
+  margin: 14px 0 0;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.keys {
+  grid-area: 2 / 1 / 3 / -1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  z-index: 2;
+}
+.keys > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--color);
+  text-decoration: none;
+  font:
+    740 clamp(15px, 1.5vw, 24px) / 1.1 Text,
+    system-ui;
+  letter-spacing: -0.035em;
+  box-shadow: inset 0 -3px var(--ink);
+}
+.keys .yours {
+  --color: #ffae61;
+}
+.keys svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+.keys > :hover {
+  filter: none;
+  text-decoration: underline;
+}
+.keys [aria-pressed="true"] {
+  box-shadow: none;
+  text-decoration: none;
+}
+.keys :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -6px;
+  box-shadow: inset 0 0 0 3px white;
+}
+.flood {
+  grid-area: 3 / 1 / 5 / -1;
+  position: relative;
+  background: var(--accent);
+}
+.flood i {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 100% 0 0);
+}
+/* The page ends the way it began, with the stripes laid on their side. */
+.paths {
+  grid-column: 1 / -1;
+}
+.paths h2 {
+  width: min(1240px, 92%);
+  margin: 72px auto 28px;
+  font-size: clamp(32px, 5vw, 64px);
+}
+.paths a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(15px, 1.7vw, 25px) max(4%, 50% - 620px);
+  background: var(--tone);
+  text-decoration: none;
+  font:
+    740 clamp(18px, 2.3vw, 33px) / 1.15 Display,
+    Text,
+    system-ui;
+  letter-spacing: -0.03em;
+}
+.paths a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+.paths a:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -6px;
+}
+.paths a:nth-of-type(1) {
+  --tone: #ff806f;
+}
+.paths a:nth-of-type(2) {
+  --tone: #ffdb4b;
+}
+.paths a:nth-of-type(3) {
+  --tone: #b2ec50;
+}
+.paths a:nth-of-type(4) {
+  --tone: #ff75bd;
+}
+.paths a:nth-of-type(5) {
+  --tone: #53e4cb;
+}
+.paths a:nth-of-type(6) {
+  --tone: #ffae61;
+}
+.paths a:nth-of-type(7) {
+  --tone: #bc9aff;
+}
+.paths a:nth-of-type(8) {
+  --tone: #6fd0ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ribbons {
+    transition: opacity 0.5s;
+  }
+  .paths a {
+    transition: padding 0.25s;
+  }
+  .paths a:hover {
+    padding-block: clamp(20px, 2.4vw, 36px);
+  }
+}
+@media (min-width: 851px) and (max-height: 850px) {
+  .home {
+    --koala: clamp(270px, 42vh, 360px);
+  }
+  .keys > * {
+    min-height: 58px;
+  }
+}
+@media (max-width: 850px) {
+  .home {
+    --koala: min(48vw, 330px);
+    grid-template-columns: 4% var(--koala) 1fr 4%;
+    grid-template-rows: calc(var(--koala) + 58px) auto auto auto auto;
+  }
+  .sky {
+    background-size:
+      100% 56px,
+      auto;
+  }
+  .home .koala {
+    grid-area: 1 / 2;
+  }
+  .home h1 {
+    grid-area: 1 / 3;
+    margin: 52px 0 0 8%;
+  }
+  .home h1 img {
+    width: min(100%, 270px);
+  }
+  .promise {
+    padding: 0;
+    grid-area: 3 / 2 / 4 / 4;
+    color: var(--ink);
+    margin: 20px 0 0;
+    justify-self: start;
+    max-width: none;
+  }
+  .promise h2 {
+    font-size: clamp(22px, 6.6vw, 42px);
+  }
+  .promise p {
+    margin-top: 7px;
+    font-size: 15px;
+  }
+  .flood {
+    grid-row: 3 / 6;
+  }
+  .keys > * {
+    flex-direction: column;
+    min-height: 64px;
+    gap: 4px;
+    font-size: 15px;
+  }
+}
+/* Narrow screens keep all eight stripes and turn the names to run along them. */
+@media (max-width: 620px) {
+  .keys > * {
+    justify-content: start;
+    gap: 7px;
+    padding: 9px 0 12px;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+  .keys span {
+    writing-mode: vertical-rl;
+  }
+  .keys svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (max-width: 620px) and (max-height: 740px) {
+  .home {
+    --koala: 40vw;
+  }
+  .home h1 img {
+    width: 84%;
+  }
+  .promise {
+    margin-top: 12px;
+  }
+  .promise p {
+    font-size: 13px;
+    margin-top: 4px;
+  }
+}
+@media (min-width: 851px) and (max-width: 1180px) {
+  .home h1 {
+    margin-top: 48px;
+  }
+  .home h1 img {
+    width: min(94%, 23vw, 31vh);
+  }
+  .promise {
+    margin-top: 66px;
+  }
+  .promise {
+    padding-left: 16px;
+  }
+  .promise h2 {
+    font-size: 23px;
+  }
+  .promise p {
+    font-size: 15px;
+  }
+}
+@media (min-width: 851px) and (max-width: 1040px) {
+  .promise {
+    margin-top: 74px;
+    padding-left: 14px;
+  }
+  .promise h2 {
+    font-size: 21px;
+  }
+  .promise p {
+    font-size: 14px;
+    margin-top: 8px;
+  }
+}
+/* The first frame is all stripes. The words wait for the ribbons to clear,
+   but appear by themselves if the script never gets that far. */
+.home {
+  overflow-x: clip;
+}
+.again {
+  grid-area: 1 / 3;
+  align-self: end;
+  justify-self: center;
+  width: 60%;
+  height: 78%;
+  z-index: 2;
+}
+.again:hover {
+  filter: none;
+}
+.again:focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 4px var(--ink);
+}
+@media (max-width: 850px) {
+  .again {
+    grid-area: 1 / 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .again {
+    display: none;
+  }
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .home:not(.ready) .sky {
+    background: var(--stripes);
+  }
+  .home:not(.ready) :is(h1, .promise) {
+    opacity: 0;
+    animation: appear 0.4s 6s forwards;
+  }
+  .home :is(h1, .promise) {
+    transition: opacity 0.6s;
+  }
+  .home:not(.ready) .koala {
+    visibility: hidden;
+  }
+  .home:has(.ribbons.on) .koala {
+    visibility: visible;
+  }
+  .home:has(.ribbons.on) .sky {
+    background:
+      var(--stripes) top / 100% 72px no-repeat,
+      radial-gradient(ellipse at 50% 70%, #3b83bf, #2a6aa3 45%, #235484);
+  }
+  .ribbons {
+    transition: none;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+/* The demo. The chosen ribbon is the ground everything stands on: the function
+   is written on it, and a belt of the same silk carries the parcel into
+   whichever interface is waiting at the other side. */
+.bench {
+  grid-area: 3 / 2 / 4 / 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 5%;
+  position: relative;
+  padding-top: 34px;
+}
+.source {
+  position: relative;
+  min-height: 410px;
+}
+.source .name {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+.source pre {
+  position: relative;
+  font-size: clamp(19px, 2.05vw, 30px);
+  line-height: 1.45;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+.source pre b {
+  font-weight: 700;
+}
+.source pre button {
+  position: absolute;
+  top: -36px;
+  left: 74px;
+}
+.weight {
+  margin-top: 30px;
+  font-weight: 700;
+}
+.weight > div {
+  display: flex;
+  margin-top: 6px;
+}
+.weight button {
+  width: 50px;
+  height: 50px;
+  background: var(--ink);
+  color: white;
+  font: 500 28px/1 Text;
+}
+.weight button:hover {
+  text-decoration: none;
+}
+.weight :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+#kg {
+  width: 82px;
+  height: 50px;
+  border: 0;
+  background: white;
+  text-align: center;
+  font: 700 24px Mono;
+  appearance: textfield;
+}
+#kg::-webkit-inner-spin-button {
+  appearance: none;
+}
+/* The ground of the demo. The drawn strip stands in when there is no WebGL. */
+.bench .silk {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  height: 100%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.belt {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  height: 100%;
+  stroke: none;
+}
+.belt path {
+  fill: var(--deep);
+}
+.bench .silk.on + .belt {
+  display: none;
+}
+.parcel {
+  position: absolute;
+  z-index: 1;
+  right: 6%;
+  bottom: 64px;
+  width: 230px;
+  transform: scale(calc(0.6 + var(--kg, 4) * 0.022));
+  transform-origin: 50% 100%;
+}
+.parcel svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+.bar {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  min-height: 32px;
+}
+#name svg {
+  margin-right: 8px;
+}
+#badge {
+  font-weight: 600;
+  font-size: 16px;
+}
+#share {
+  margin-left: auto;
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+#screen input {
+  width: 100%;
+  min-width: 0;
+}
+#answer {
+  display: block;
+  font: 800 clamp(46px, 6vw, 88px)/1.05 Display;
+  letter-spacing: -0.04em;
+  margin-top: 10px;
+}
+#answer.ready,
+#answer.error {
+  font: 600 18px/1.4 Text;
+  letter-spacing: 0;
+}
+#answer.error {
+  background: white;
+  color: #8c0f22;
+  padding: 4px 10px;
+}
+#explain {
+  margin: 6px 0 0;
+  font-weight: 550;
+  font-size: 16px;
+}
+#command code {
+  white-space: pre-wrap;
+}
+#command {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--ink);
+  color: white;
+  padding: 8px 16px;
+}
+#command button {
+  flex: none;
+}
+#screen :is(#go, .actions button):where(:not(.tui *)) {
+  background: var(--ink);
+  color: white;
+  min-height: 46px;
+  padding: 8px 22px;
+  flex: none;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* CLI: type on the ribbon itself. */
+.cli .line {
+  font: 600 clamp(17px, 1.9vw, 27px) Mono;
+  border-bottom: 3px solid;
+}
+.cli input {
+  border: 0;
+  background: none;
+  padding: 10px 0;
+  font: inherit;
+}
+.cli input:focus-visible {
+  outline: 0;
+  box-shadow: 0 6px 0 -2px white;
+}
+.actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 16px;
+}
+#screen .actions #copyPrompt {
+  background: none;
+  color: inherit;
+  padding-inline: 4px;
+  text-decoration: underline;
+}
+/* HTTP: an airmail letter, then the reply. */
+.letter {
+  background: white;
+  border: 12px solid;
+  border-image: repeating-linear-gradient(
+      115deg,
+      #ff806f 0 18px,
+      white 0 30px,
+      #2a6aa3 0 48px,
+      white 0 60px
+    )
+    12;
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.http #answer.done {
+  font-size: clamp(34px, 4vw, 58px);
+}
+/* TUI: a character grid. */
+#screen.tui {
+  flex: none;
+  margin: auto 0;
+  background: #10261b;
+  color: #c9f77a;
+  font: 600 19px Mono;
+  padding: 16px 18px;
+}
+.tui fieldset {
+  border: 2px solid;
+  margin: 0;
+  padding: 10px 14px 14px;
+  min-width: 0;
+}
+#screen.tui fieldset :is(button, input) {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  background: none;
+  color: inherit;
+  border: 0;
+  min-height: 42px;
+  padding: 4px 10px;
+}
+#screen.tui fieldset :is(button, input):is(:focus, :hover) {
+  background: #c9f77a;
+  color: #10261b;
+  text-decoration: none;
+  outline-offset: -3px;
+  box-shadow: none;
+  outline-color: #10261b;
+}
+.tui #answer.done {
+  font: 700 40px Mono;
+  letter-spacing: 0;
+}
+.tui #answer.error {
+  background: none;
+  color: #ffc2b8;
+}
+/* Web: a page with nothing around it but an address. */
+.browser {
+  background: white;
+  padding: 0 24px 20px;
+}
+.browser p {
+  margin: 0 -24px 16px;
+  padding: 7px 24px;
+  background: #dceffb;
+  font-size: 15px;
+}
+.browser form {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+.browser label {
+  flex: 1;
+  font-weight: 600;
+}
+.browser input {
+  display: block;
+  border: 2px solid var(--ink);
+  padding: 8px 12px;
+  height: 46px;
+}
+.web #answer.done {
+  color: #1c5687;
+  font-size: clamp(46px, 5vw, 70px);
+}
+/* Desktop: Hug's own Flutter form. */
+.window {
+  background: white;
+  color: #181b21;
+  padding: 18px 24px 22px;
+  border-radius: 12px;
+  font-family: Roboto, Text, sans-serif;
+  box-shadow: 0 14px 30px #3a1f6b44;
+}
+.window label {
+  position: relative;
+  display: block;
+  margin-top: 20px;
+}
+.window label span {
+  position: absolute;
+  left: 12px;
+  top: -10px;
+  background: white;
+  padding: 0 5px;
+  font-size: 13px;
+  color: #464e59;
+}
+.window input {
+  border: 1px solid #6d7480;
+  border-radius: 8px;
+  height: 50px;
+  padding: 12px;
+}
+#screen .window #go {
+  background: #365d90;
+  border-radius: 9px;
+  width: 100%;
+  margin-top: 14px;
+}
+#screen .window #answer {
+  color: #22374f;
+  background: #dae6fa;
+  padding: 10px 14px;
+  border-radius: 9px;
+  font:
+    500 18px/1.4 Roboto,
+    Text;
+  letter-spacing: 0;
+  margin-top: 14px;
+}
+#screen .window #answer.error {
+  background: #ffe4e4;
+  color: #771629;
+}
+/* Phone: in the hand, standing on the belt. */
+.handset {
+  width: 250px;
+  min-height: 300px;
+  margin: 0 auto;
+  padding: 26px 20px;
+  border: 9px solid var(--ink);
+  border-radius: 34px;
+  background: white;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.handset strong {
+  font: 800 24px Display;
+}
+.handset input {
+  height: 44px;
+  accent-color: #006454;
+}
+#screen .handset #answer {
+  font: 800 38px Display;
+  margin: auto 0 0;
+}
+/* MCP: the agent asks on the left, the tool answers on the right. */
+.mcp #controls {
+  display: grid;
+  gap: 8px;
+  font-size: 16px;
+}
+.mcp details,
+.mcp .line {
+  background: white;
+  padding: 10px 40px 10px 16px;
+  margin-right: 12%;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 50%,
+    calc(100% - 20px) 100%,
+    0 100%
+  );
+}
+.mcp .line {
+  justify-content: space-between;
+}
+.mcp summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.mcp .said,
+.mcp #answer.done {
+  justify-self: end;
+  align-self: end;
+  margin: 0;
+  background: var(--ink);
+  color: white;
+  padding: 8px 20px 8px 40px;
+  clip-path: polygon(20px 0, 100% 0, 100% 100%, 20px 100%, 0 50%);
+  font: 600 17px var(--mono);
+  letter-spacing: 0;
+}
+.mcp #answer {
+  margin-top: 8px;
+}
+.mcp #answer.done {
+  font-size: 24px;
+}
+
+.under {
+  grid-area: 4 / 2 / 5 / 5;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 26px;
+  padding: 16px 0 22px;
+  font-size: 16px;
+}
+#motion {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+}
+#motion svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .parcel {
+    transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  #answer.done {
+    animation: land 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  @keyframes land {
+    from {
+      transform: translateY(14px) scale(0.94);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #motion {
+    display: none;
+  }
+}
+@media (min-width: 851px) and (max-height: 850px) {
+  .bench {
+    padding-top: 22px;
+  }
+  .source {
+    min-height: 360px;
+  }
+  .weight {
+    margin-top: 18px;
+  }
+}
+@media (max-width: 850px) {
+  .belt {
+    display: none;
+  }
+  .bench {
+    grid-area: 4 / 2 / 5 / 4;
+    display: block;
+    padding-top: 16px;
+  }
+  .source {
+    min-height: 0;
+    padding-bottom: 26px;
+  }
+  .source pre {
+    font-size: clamp(14px, 4.35vw, 26px);
+  }
+  .weight {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    position: relative;
+    z-index: 2;
+  }
+  .weight > div {
+    margin: 0;
+  }
+  .weight button {
+    width: 44px;
+    height: 46px;
+  }
+  #kg {
+    width: 54px;
+    height: 46px;
+  }
+  .parcel {
+    width: 31%;
+    right: 0;
+    bottom: 34px;
+  }
+  .belt {
+    height: 62px;
+  }
+  .stage {
+    padding-top: 14px;
+    padding-left: 0;
+    margin-top: 22px;
+  }
+  .under {
+    grid-row: 5;
+    justify-content: start;
+  }
+  .handset {
+    min-height: 250px;
+  }
+  #command {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .mcp details,
+  .mcp .line {
+    margin-right: 0;
+    font-size: 14px;
+  }
+}
+@media (max-width: 620px) and (max-height: 740px) {
+  .source .name {
+    display: none;
+  }
+  .source pre button {
+    top: -4px;
+    left: auto;
+    right: 0;
+  }
+  .bench {
+    padding-top: 10px;
+  }
+}
+@media (max-width: 350px) {
+  .parcel {
+    visibility: hidden;
+  }
+}

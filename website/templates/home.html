@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="/assets/home.css"><script src="/assets/silk.js" defer></script>{% endblock %}
 {% block content %}
 {% set interfaces = [
 ('HTTP','M2 8h19l-5-5M22 16H3l5 5'),
@@ -26,22 +27,23 @@
 <a class="yours" href="/extend"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>{{ 'La tuya' if spanish else 'Your own' }}</span></a>
 </div>
 <div class="bench">
-<section class="source">
-<div class="bar"><strong><span class="dot"></span>app.py</strong> Python</div>
-<pre><code><b>def</b> <i>shipping</i>(weight: <b>float</b>):
-    <b>return</b> weight * <i>1.25</i></code></pre>
-<div class="parcel" aria-hidden="true">
-<svg viewBox="0 0 220 100"><path fill="#d38d47" d="M49 18h120v60l-36 17H49Z"/><path fill="#ffcb82" d="M49 18h84v77H49z"/><path fill="#ffe4b3" d="M49 18h84l-14 19H31zM133 18l36-1 22 12-40 10z"/><path d="M65 51v16m-5-11 5-6 5 6m8-5v16m-5-11 5-6 5 6M60 72h24M143 69l16-8m-16 14 10-5"/><path fill="var(--accent)" d="M112 65c9-13 24 0 0 14-24-14-9-27 0-14Z"/></svg>
-</div>
-<noscript><p>{{ "Ejemplo de 4 kg" if spanish else "Example with 4 kg" }}</p></noscript><div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" required type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
+<canvas class="silk" data-figure="belt" aria-hidden="true"></canvas>
+<svg class="belt" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 84C20 82 34 86 44 80 48 76 47 8 52 4L100 2V96L54 94C48 94 48 97 40 97 26 99 14 95 0 98Z"/></svg>
+<section class="source" aria-label="app.py">
+<p class="name">app.py</p>
+<pre><code><b>def</b> shipping(weight: <b>float</b>):
+    <b>return</b> weight * 1.25</code></pre>
+<noscript><p>{{ "Ejemplo de 4 kg" if spanish else "Example with 4 kg" }}</p></noscript>
+<div class="weight" hidden><label for="kg">{{ 'Peso' if spanish else 'Weight' }} (kg)</label><div><button id="minus" aria-label="{{ 'Restar' if spanish else 'Decrease' }}">−</button><input id="kg" required type="number" min="1" max="20" value="4"><button id="plus" aria-label="{{ 'Sumar' if spanish else 'Increase' }}">+</button></div></div>
+<div class="parcel" aria-hidden="true"><svg viewBox="0 0 220 100"><path fill="#d38d47" d="M49 18h120v60l-36 17H49Z"/><path fill="#ffcb82" d="M49 18h84v77H49z"/><path fill="#ffe4b3" d="M49 18h84l-14 19H31zM133 18l36-1 22 12-40 10z"/><path d="M65 51v16m-5-11 5-6 5 6m8-5v16m-5-11 5-6 5 6M60 72h24M143 69l16-8m-16 14 10-5"/><path fill="var(--accent)" d="M112 65c9-13 24 0 0 14-24-14-9-27 0-14Z"/></svg></div>
 </section>
-<section class="stage">
-<div class="bar"><strong id="name">CLI</strong><small id="badge"></small><button id="share" hidden>{{ 'Copiar enlace' if spanish else 'Copy link' }} ↗</button></div>
+<section class="stage" aria-labelledby="name">
+<div class="bar"><strong id="name">CLI</strong><small id="badge"></small><button id="share" hidden>{{ 'Copiar enlace' if spanish else 'Copy link' }}</button></div>
 <div id="screen">
 <div id="controls"><code>$ hug run app.py shipping 4<br>5.0</code></div>
 <output id="answer" aria-live="polite"></output>
-<pre id="command" hidden><code></code></pre>
 </div>
+<pre id="command" hidden><code></code></pre>
 <p id="explain">{{ 'Guarda el código y ejecuta el comando.' if spanish else 'Save the file and run this command in your terminal.' }}</p>
 </section>
 </div>

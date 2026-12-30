@@ -1,14 +1,20 @@
 {% extends "base.html" %}
+{% block look %}page violet{% endblock %}
 {% block content %}
-<article>
-<p class="eyebrow">Migration · Hug 2 → 3</p>
+<div class="mast"><canvas class="silk" data-figure="migration" aria-hidden="true"></canvas><div class="lead">
 <h1>Move one behavior at a time.</h1>
 <p>Hug 3 is a new Rust and Python implementation. Keep the old environment and service running while you compare a separate copy. Installing the published Hug 2 package won’t give you these commands.</p>
+</div>
+</div>
+<article class="words moved">
+<section style="--step:1">
 <h2>Freeze a small contract</h2>
 <p>Pick one read-only operation. Record the method, path, parameters, headers, status, body and content type for a success, malformed request and denied request. Use synthetic data. Capture which effects must never occur.</p>
+</section>
+<section style="--step:2">
 <h2>Extract the calculation</h2>
 <p>Copy only the ordinary Python logic into a <a href="/start#install">fresh environment</a>. Replace custom input types with explicit conversions and checks. Recreate the route in app.py.</p>
-<pre><code>import hug
+<pre class="file" data-name="app.py"><code>import hug
 
 @hug.get("/double")
 def double(value: int):
@@ -16,9 +22,12 @@ def double(value: int):
 <pre><code>hug serve app.py --explicit --preview
 hug serve app.py --explicit</code></pre>
 <p>Request <code>/double?value=6</code> at the printed address. Compare the JSON answer 12, then omit value and try text. Check each response against the old contract before changing a client.</p>
+</section>
+<section style="--step:3">
 <h2>Rebuild the boundary</h2>
 <p>Review <a href="/manual/docs/providers">providers</a> for request data, <a href="/manual/docs/http-responses">response handling</a> for formats and headers, and <a href="/manual/docs/input-errors">input errors</a> for validation. Restore identity and access checks before exposing protected routes. Test a denied user and assert no writes occurred. Public functions may also be inferred by other launch commands.</p>
 <p>Keep traffic on Hug 2 until the comparison passes. Preserve the old entry point and data backup for rollback. Review schema and storage changes separately.</p>
 <a href="/manual/docs/commands">Check the command reference →</a>
+</section>
 </article>
 {% endblock %}

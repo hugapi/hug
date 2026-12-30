@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% block look %}page coral{% endblock %}
 {% block content %}
-<article>
-<p class="eyebrow">Tutorial · Python 3.11+ · Alpha</p>
+<div class="mast"><canvas class="silk" data-figure="start" aria-hidden="true"></canvas><div class="lead">
 <h1>Your first page</h1>
 <p>Start with the shipping calculator. Give it a command name, then put a page in front of it. You’ll end with two small files and a site you can serve on your laptop.</p>
-<h2 id="install">01　Set up a clean environment</h2>
+</div></div>
+<article class="words steps">
+<section style="--step:1">
+<h2 id="install"><span>1</span> Set up a clean environment</h2>
 <p>Use a trusted local wheelhouse containing Hug 3.0.0a2 and its site dependencies for your platform. These shell commands assume Linux and standard CPython. Keep any Hug 2 project in its own environment.</p>
 <pre><code>python3 -m venv .venv
 . .venv/bin/activate
@@ -13,16 +16,20 @@ hug --version
 mkdir parcels
 cd parcels</code></pre>
 <p>Expect 3.0.0-alpha.2. Missing a wheel? See the <a href="/manual/docs/installation">installation guide</a>. With a trusted Hug 3 source checkout and Rust, you can also run <code>python -m pip install '.[sites]'</code> at the repository root.</p>
-<h2 id="function">02　Write app.py</h2>
-<pre><code>def shipping(weight: float):
+</section>
+<section style="--step:2">
+<h2 id="function"><span>2</span> Write app.py</h2>
+<pre class="file" data-name="app.py"><code>def shipping(weight: float):
     return weight * 1.25</code></pre>
 <p>The annotation tells Hug how to read the argument. Preview reads source. Run imports the file and calls the function, so review the code first.</p>
 <pre><code>hug run app.py --preview
 hug run app.py shipping 4</code></pre>
 <p>Expect <strong>5.0</strong>. Try <code>heavy</code> instead of 4. Conversion fails before the arithmetic. Negative numbers still pass conversion. Decide what your business allows.</p>
-<h2 id="register">03　Choose the public names</h2>
+</section>
+<section style="--step:3">
+<h2 id="register"><span>3</span> Choose the public names</h2>
 <p>Replace app.py. The CLI calls this operation <code>quote</code> and HTTP accepts a GET at <code>/cost</code>. Each interface switches from inference to its own registrations independently.</p>
-<pre><code>import hug
+<pre class="file" data-name="app.py"><code>import hug
 
 @hug.cli("quote")
 @hug.get("/cost")
@@ -33,9 +40,11 @@ def shipping(weight: float):
 <pre><code>hug run app.py --explicit quote 4
 hug serve app.py --explicit</code></pre>
 <p>Open <code>/cost?weight=4</code> at the printed address. Try −1 and check the message. Stop with Ctrl+C. The explicit flag prevents accidentally restoring inference if the last registration disappears.</p>
-<h2 id="files">04　Separate calculation and page</h2>
+</section>
+<section style="--step:4">
+<h2 id="files"><span>4</span> Separate calculation and page</h2>
 <p>Move the entire previous file to <code>rates.py</code>. In a new <code>app.py</code>, call it like ordinary Python. This page publishes one fixed example.</p>
-<pre><code>import hug
+<pre class="file" data-name="app.py"><code>import hug
 from rates import shipping
 
 @hug.page("/", static=True)
@@ -45,8 +54,12 @@ def home():
 hug build . --static
 python -m http.server --bind 127.0.0.1 -d dist 8000</code></pre>
 <p>Visit <code>http://127.0.0.1:8000</code> and look for “4 kg costs 5.00”. The plan checks declarations without imports. The trusted build executes the page. Only use <code>static=True</code> for reviewed public, repeatable output.</p>
-<h2 id="launch">05　Choose another interface</h2>
+</section>
+<section style="--step:5">
+<h2 id="launch"><span>5</span> Choose another interface</h2>
 <p>Return to the two-line version of app.py in a fresh folder. Pick a command in the <a href="/">playground</a>. Desktop and Web need the matching <code>hug-flutter</code> wheel. TUI uses the core wheel. MCP needs the SDK. File launches can expose other public functions, so check each selection with <code>--preview</code>.</p>
 <p><a href="/mcp">Build a local agent tool →</a>　<a href="/manual/docs/six-interfaces">Compare registrations →</a></p>
+<div class="choose"><a style="--c:#ff806f" href="/?view=http">HTTP</a><a style="--c:#ffdb4b" href="/?view=cli">CLI</a><a style="--c:#b2ec50" href="/?view=tui">TUI</a><a style="--c:#53e4cb" href="/?view=phone">Phone</a><a style="--c:#6fd0ff" href="/?view=web">Web</a><a style="--c:#bc9aff" href="/?view=desktop">Desktop</a><a style="--c:#ff75bd" href="/?view=mcp">MCP</a><a style="--c:#ffae61" href="/extend">Your own</a></div>
+</section>
 </article>
 {% endblock %}

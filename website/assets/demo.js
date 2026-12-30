@@ -68,14 +68,17 @@ const run = t("Run", "Ejecutar");
 const number =
   '<input aria-label="' + label + '" type="number" min="1" max="20" required>';
 const views = {
-  cli: `<div class="terminal"><div class="line"><input aria-label="CLI" spellcheck="false"></div>
-        <div class="actions"><button id="go">▶ ${run}</button><button id="copyPrompt">${t("Copy", "Copiar")}</button></div></div>`,
-  http: `<div class="line"><code>POST /shipping</code><button id="go">${t("Send", "Enviar")}</button></div><code>Content-Type: application/json<br><span id="args"></span></code>`,
+  // A line you can type on, straight on the ribbon.
+  cli: `<div class="line"><span aria-hidden="true">$</span><input aria-label="CLI" spellcheck="false" autocapitalize="off"></div>
+        <div class="actions"><button id="go">${run}</button><button id="copyPrompt">${t("Copy", "Copiar")}</button></div>`,
+  // An airmail letter goes out and a card comes back.
+  http: `<div class="letter"><code><b>POST /shipping</b><br>Content-Type: application/json<br><br><span id="args"></span></code><button id="go">${t("Send", "Enviar")}</button></div>`,
   desktop: `<div class="window"><strong>Shipping</strong><label><span>${label} (${t("required", "obligatorio")})</span>${number}</label><button id="go">Shipping</button></div>`,
-  web: `<div class="browser"><small>◎　localhost　/　Shipping</small><form><label>${label}${number}</label><button id="go">Shipping →</button></form></div>`,
+  web: `<div class="browser"><p>localhost/Shipping</p><form><label>${label}${number}</label><button id="go">Shipping</button></form></div>`,
   tui: `<fieldset><legend>┤ Shipping ├</legend><button id="edit"></button>${number}<button id="go">▸ Shipping</button></fieldset>`,
   phone: `<div class="handset"><strong>Parcel</strong><label>${label} · <span id="reading"></span> kg<input type="range" min="1" max="20"></label></div>`,
-  mcp: `<details><summary>tools/list → shipping</summary><code>${JSON.stringify(samples.schema)}</code></details><div class="line"><code>tools/call · shipping <span id="args"></span></code><button id="go">${t("Call", "Llamar")}</button></div>`,
+  // Two voices, taking turns.
+  mcp: `<details><summary>tools/list</summary><code>${JSON.stringify(samples.schema)}</code></details><p class="said">shipping</p><div class="line"><code>tools/call shipping <span id="args"></span></code><button id="go">${t("Call", "Llamar")}</button></div>`,
 };
 for (const el of [$(".keys"), $(".weight"), $("#share")]) el.hidden = false;
 copyButton($("#share"), () => location.href);
@@ -101,7 +104,31 @@ function flood(key, color) {
     { duration: 620, easing: "cubic-bezier(.6,0,.2,1)" },
   ).onfinish = () => (pool.style.background = "");
 }
+// The parcel rides the belt into the interface, and another takes its place.
+function deliver() {
+  const parcel = $(".parcel");
+  for (const running of parcel.getAnimations()) running.cancel();
+  if (still()) return;
+  const from = parcel.getBoundingClientRect();
+  const stage = $(".stage").getBoundingClientRect();
+  const way =
+    (stage.top > from.top ? innerWidth : stage.left + from.width * 0.4) -
+    from.left;
+  const size = getComputedStyle(parcel).transform;
+  const at = (x) => `translateX(${x}px) ${size === "none" ? "" : size}`;
+  parcel.animate(
+    [
+      { transform: at(0) },
+      { transform: at(way), offset: 0.55, easing: "step-end" },
+      { transform: at(-from.right), offset: 0.56, easing: "ease-out" },
+      { transform: at(0) },
+    ],
+    { duration: 1100, easing: "cubic-bezier(.5,0,.6,1)" },
+  );
+}
 function send() {
+  deliver();
+  $(".bench .silk").stir?.();
   ribbons?.send(stripes.findIndex((key) => key.dataset.mode === mode));
 }
 function step(delta) {
@@ -194,15 +221,20 @@ function selectMode(key, initial = false) {
   const color = getComputedStyle(key).getPropertyValue("--color");
   if (!initial) flood(key, color);
   document.documentElement.style.setProperty("--accent", color);
+  document.documentElement.style.setProperty(
+    "--deep",
+    getComputedStyle(key).getPropertyValue("--dark"),
+  );
   ribbons?.select(stripes.indexOf(key), initial);
   $("#name").replaceChildren(...key.cloneNode(true).childNodes);
   const [action, description] = modes[mode];
   $("#explain").textContent = description;
   $("#screen").className = mode;
   // Keep a single live region, including when it belongs inside the native form.
-  $("#command").before(out);
+  $("#screen").append(out);
   $("#controls").innerHTML = views[mode];
-  if (mode === "desktop") $(".window").append(out);
+  const shell = { desktop: ".window", phone: ".handset", web: ".browser" };
+  if (shell[mode]) $(shell[mode]).append(out);
   $("#command").hidden = mode === "cli";
   for (const link of document.querySelectorAll("[data-next]"))
     link.hidden = link.dataset.next !== mode;
@@ -252,6 +284,7 @@ function selectMode(key, initial = false) {
     };
   }
   update(weight, null, initial);
+  $(".bench .silk").pour?.();
 }
 selectMode(
   keys.find((key) => key.dataset.mode === params.get("view")) ||
@@ -290,3 +323,13 @@ koala
     ribbons.sync();
   })
   .catch(() => $(".home").classList.add("ready"));
+
+// The stripe you pick at the end of the page opens into that page's sky.
+for (const path of document.querySelectorAll(".paths a"))
+  path.addEventListener("click", () => {
+    path.style.viewTransitionName = "chosen";
+  });
+addEventListener("pageshow", () => {
+  for (const path of document.querySelectorAll(".paths a"))
+    path.style.viewTransitionName = "";
+});

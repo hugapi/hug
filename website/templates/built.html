@@ -1,12 +1,17 @@
 {% extends "base.html" %}
+{% block head %}<script src="/assets/samples.js" defer></script>{{ super() }}{% endblock %}
+{% block look %}page all{% endblock %}
 {% block content %}
-<article>
-<p class="eyebrow">Built with Hug · Behind the scenes</p>
+<div class="mast first"><canvas class="silk" data-figure="built" aria-hidden="true"></canvas><div class="lead">
 <h1>There’s no Python server behind this button.</h1>
 <p>The playground lives in static files. Python runs when we collect examples and build the site. Your browser switches views and selects an answer without submitting your input.</p>
+</div>
+<div class="ask"><button id="ask" type="button" disabled>shipping(4)</button><output id="found" aria-live="polite">5.0</output><p id="where">Recorded with Hug 3.0.0a2</p></div>
+</div>
+<article class="words ">
 <h2>Follow a page</h2>
 <p>In <code>website/app.py</code> a function supplies template data. The shared layout loads local CSS, artwork and JavaScript. The site configuration enables the manual, Spanish alternatives, search and asset optimization.</p>
-<pre><code>import hug
+<pre class="file" data-name="app.py"><code>import hug
 
 hug.assets("/assets", directory="assets")
 
@@ -25,7 +30,7 @@ def start():
 hug build website --static
 python -m http.server --bind 127.0.0.1 -d website/dist 8000</code></pre>
 <p>Open <code>http://127.0.0.1:8000</code>. Disconnect from the internet and keep the local server running. For the manual alone, run <code>hug docs --manual --build manual</code> in a fresh directory and open manual/index.html.</p>
-<p>Artwork by the Hug project. Red Hat Display is distributed under the SIL Open Font License.</p>
+<p>Artwork by the Hug project. Red Hat Display, Text and Mono are distributed under the SIL Open Font License.</p>
 <a href="/manual/docs/static-sites">Read the publication walkthrough →</a>
 </article>
 {% endblock %}

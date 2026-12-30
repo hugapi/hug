@@ -1,12 +1,20 @@
 {% extends "base.html" %}
+{% block look %}page teal{% endblock %}
 {% block content %}
-<article>
-<p class="eyebrow">Phone · Experimental Android build</p>
+<div class="mast"><canvas class="silk" data-figure="phone" aria-hidden="true"></canvas><div class="lead">
 <h1>A quote that works offline.</h1>
 <p>The native Flutter client can render a local integer slider. It needs a surface document in addition to the Python example. This path doesn’t bundle an arbitrary Python function into an APK.</p>
+</div>
+<div class="pocket"><strong>Parcel</strong>
+<label for="load">Weight <span id="load-text">4 kg</span></label>
+<input id="load" type="range" min="1" max="20" value="4" disabled>
+<output for="load" id="cents">500</output><span>cents</span></div>
+<p class="aside">A browser copy of the slider. The Android app draws its own.</p>
+</div>
+<article class="words ">
 <h2>Model the calculation in cents</h2>
 <p>Save as <code>design.py</code> in a new folder using the <a href="/start#install">development wheel</a>. The 1.25 rate becomes 125 cents per kg. The slider deliberately limits the example to whole kilograms.</p>
-<pre><code>import hug
+<pre class="file" data-name="design.py"><code>import hug
 from hug.surface import calculation, document, save
 
 quote = calculation(

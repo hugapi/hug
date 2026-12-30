@@ -42,6 +42,30 @@ stops offscreen. Without WebGL2 or JavaScript, CSS supplies flat stripes
 and the artwork and demo remain.
 Pause ribbons stops the motion. Reduced motion disables them by default.
 
+The other pages use assets/silk.js, a second small WebGL2 program. Each page
+names a figure on its canvas, and the figure is a list of points measured
+from the page. The ribbon draws itself, settles and stops drawing until the
+pointer stirs it. The home page uses the same silk to carry the parcel from
+the function to the chosen interface. Without WebGL2 the words, numbers and
+controls remain.
+
+Every page is one of the eight stripes from the home page, widened:
+
+- /start: loops that widen, then a band that widens with each step
+- /showcase: a tied picture, then screenshots that peel back to their source
+- /stdlib: a square root sign, then expressions with inputs you can change
+- /mcp: a question mark, then the recorded exchange as two voices
+- /phone: the outline of a phone around a working copy of the slider
+- /extend: a blank eighth ribbon that takes the name you type
+- /migration: strands that change sides one at a time
+- /handbook: a ribbon wound around the search field
+- /roadmap: a tight weave with loose ends for unfinished work
+- /built: ribbons that turn to wire below a button that reads the recordings
+
+The generated /manual and /search.html pages keep the look Hug gives them.
+Hug 3.0.0a2 has no theme setting for either, so the site cannot restyle them
+without changing the framework. The menu's search opens /handbook instead.
+
 ## Verify and refresh
 
 ```sh
@@ -74,8 +98,8 @@ its own loopback session and keeps the private launch URL out of the site.
   everything.png and the koala is the original transparent logo. The full
   banner stays in the assets. Interface
   controls pair names, icons and colors. A dashed orange link opens the
-  extension workshop. The local Red Hat Display font carries its OFL notice
-  in the stylesheet and FONT-LICENSE.
+  extension workshop. Red Hat Display, Text and Mono are local files. Their
+  OFL notices are in the stylesheet and FONT-LICENSE.
 - The playground accepts whole kilograms from 1 through 20. That is a
   recording limit. Python accepts floats. CLI, HTTP and MCP results were
   captured from the installed build. Desktop, Web and TUI simulate controls
@@ -95,7 +119,7 @@ its own loopback session and keeps the private launch URL out of the site.
   sibling checkout at 2ae7dcdc3ec5dca382e55a27a27082f69788fae1 byte for byte.
   The 12 local drafts have offline summaries. Full proposals require network
   access. Supply a real --base-url before any future publication.
-- /handbook searches the wheel's own index and offers two bounded JavaScript
+- /handbook searches the wheel's own index and the site's pages. It offers two bounded JavaScript
   examples. Their Python and command outputs are checked against the installed
   wheel. /manual and /search.html remain available directly.
 - Two independent design reviews covered the prototype and the expanded
@@ -108,6 +132,6 @@ its own loopback session and keeps the private launch URL out of the site.
 - The verification host used CPython 3.15.3, Hug 3.0.0a2, MCP 1.30.0,
   Playwright 1.56.0, Jinja2 3.1.6, Markdown 3.11.5, Beautiful Soup 4.15.0,
   Pillow 13.0.0, Pygments 2.21.1 and PyYAML 6.0.5. Two fresh exports
-  matched byte for byte across 177 files. The home page requested about
-  175 kB of local resources. Local timings do
+  matched byte for byte across 181 files. The home page requested about
+  330 kB of local resources and the other pages 230 to 345 kB, uncompressed. Local timings do
   not predict public-network performance.

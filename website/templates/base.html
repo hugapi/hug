@@ -6,23 +6,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <link rel="icon" href="/assets/koala.png">
+{% block head %}<script src="/assets/silk.js" defer></script>{% endblock %}
 <script src="/assets/copy.js" defer></script>
 </head>
-<body>
+<body class="{% block look %}{% endblock %}">
 <a class="skip" href="#main">{{ 'Ir al contenido' if spanish else 'Skip to content' }}</a>
 <header>
-<a class="brand" href="{{ '/es' if spanish else '/' }}" aria-label="hug3 · hug everything."><img src="/assets/logo.png" width="54" height="54" alt="">hug<sup>3</sup></a>
+<a class="brand" href="{{ '/es' if spanish else '/' }}" aria-label="hug3 · hug everything.">hug<sup>3</sup></a>
 <nav aria-label="{{ 'Principal' if spanish else 'Main' }}">
 <a href="/start">{{ 'Tutorial (EN)' if spanish else 'Learn' }}</a>
 <a href="/handbook">Manual{{ " (EN)" if spanish else "" }}</a>
 <a class="wide" href="/showcase">Showcase</a>
 <a class="wide" href="/stdlib">Stdlib</a>
 <a class="wide" href="/mcp">MCP</a>
-<a href="/search.html" aria-label="{{ 'Buscar' if spanish else 'Search' }}"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg></a>
+<a href="/handbook#lookup" aria-label="{{ 'Buscar' if spanish else 'Search' }}"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg></a>
 <a id="language" href="{{ '/' if spanish else '/es' }}">{{ 'EN' if spanish else 'ES' }}</a>
 </nav>
 </header>
 <main id="main" tabindex="-1">{% block content %}{% endblock %}</main>
-<footer><strong>Hug 3 · MIT</strong> <a href="/built">Built with Hug</a> <a href="/migration">Hug 2 → 3</a> <a href="/roadmap">Roadmap &amp; HOPEs</a> <a href="https://github.com/hugapi/hug">GitHub ↗</a></footer>
+<footer><img class="peek" src="/assets/logo.png" alt="" width="512" height="512"><strong>Hug 3 · MIT</strong> <a href="/built">Built with Hug</a> <a href="/migration">Hug 2 → 3</a> <a href="/roadmap">Roadmap &amp; HOPEs</a> <a href="https://github.com/hugapi/hug">GitHub ↗</a></footer>
 </body>
 </html>

@@ -74,6 +74,38 @@ def fit(page):
     assert page.evaluate("[...document.images].every(i=>i.hasAttribute('alt'))")
 
 
+def clear(page):
+    """No ribbon may cross the words that open a page."""
+    hits = page.evaluate("""() => {
+        const silk = document.querySelector('.silk');
+        if (!silk.redraw) return 'No ribbon';
+        const box = silk.getBoundingClientRect();
+        const copy = document.createElement('canvas');
+        copy.width = box.width; copy.height = box.height;
+        const pen = copy.getContext('2d');
+        silk.redraw();
+        pen.drawImage(silk, 0, 0, box.width, box.height);
+        const drawn = pen.getImageData(0, 0, copy.width, copy.height).data;
+        if (!drawn.some(Boolean)) return 'Blank ribbon';
+        const words = document.createTreeWalker(
+            document.querySelector('.lead'), NodeFilter.SHOW_TEXT);
+        const hits = [];
+        while (words.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(words.currentNode);
+            for (const r of range.getClientRects()) {
+                if (r.width < 2) continue;
+                const area = pen.getImageData(
+                    r.x - box.x, r.y - box.y, r.width, r.height).data;
+                if (area.some((v, i) => i % 4 === 3 && v > 60))
+                    hits.push(words.currentNode.textContent.trim());
+            }
+        }
+        return hits.join() ;
+    }""")
+    assert not hits, (page.url, page.viewport_size, hits)
+
+
 def journey(browser, base, width, spanish=False):
     errors = []
     context = browser.new_context(
@@ -219,13 +251,36 @@ def journey(browser, base, width, spanish=False):
         "built",
         "showcase",
         "phone",
+        "extend",
         "stdlib",
     ):
         page.goto(base + route + "/")
+        page.evaluate("document.fonts.ready")
         fit(page)
+        clear(page)
+        if route == "extend":
+            loc("#own").fill("2 My-Scale!")
+            expect(loc("#own")).to_have_value("_my_scale")
+        if route == "phone":
+            loc("#load").press("ArrowRight")
+            expect(loc("#cents")).to_have_text("625")
+        if route == "built":
+            loc("#ask").click()
+            expect(loc("#found")).to_have_text("6.25")
+            expect(loc("#where")).to_contain_text("Row 5 of 20")
         if route == "showcase":
-            loc("summary").first.click()
-            expect(loc("details code").first).to_contain_text("import hug")
+            code = loc(".under-page code").first
+            expect(code).to_contain_text("import hug")
+            top = """() => {
+                const page = document.querySelector('.peel');
+                page.scrollIntoView();
+                const box = page.getBoundingClientRect();
+                return document.elementFromPoint(
+                    box.x + box.width / 2, box.y + box.height / 4).tagName;
+            }"""
+            assert page.evaluate(top) == "IMG"
+            loc(".look input").first.press("End")
+            assert page.evaluate(top) in ("PRE", "CODE", "DIV", "SPAN")
         if route == "roadmap":
             loc("input").fill("336")
             assert loc(".index li:visible").count() == 1
@@ -234,16 +289,21 @@ def journey(browser, base, width, spanish=False):
     expect(loc("output").first).to_contain_text("ValueError")
     loc("input").fill("nothingmatches")
     expect(loc("[role=status]")).to_contain_text("No matches")
-    page.goto(base + "handbook/")
+    loc("header [href*=lookup]").click()
+    page.wait_for_url(lambda url: "/handbook" in url)
     fit(page)
+    clear(page)
+    expect(page.get_by_role("searchbox")).to_be_focused()
     context.set_offline(True)
     search = page.get_by_role("searchbox")
     search.fill("shipping")
     expect(loc("#matches a").first).to_be_visible()
     chapter = loc("#matches a").first.get_attribute("href")
     assert chapter.startswith(base + "manual/")
+    search.fill("apk")
+    expect(loc('#matches a[href$="/phone"]')).to_be_visible()
     search.fill("nonexistentguide")
-    expect(loc("#count")).to_contain_text("No chapters")
+    expect(loc("#count")).to_contain_text("No results")
     search.fill("")
     shipping = loc("#shipping")
     shipping.locator("[name=international]").check()
@@ -352,6 +412,11 @@ def ribbons(browser, base, width):
     still = hero(page)
     page.wait_for_timeout(200)
     assert not ImageChops.difference(still, hero(page)).getbbox()
+    belt = page.locator(".bench")
+    still_belt = belt.screenshot()
+    page.locator(".source").hover()
+    page.wait_for_timeout(200)
+    assert belt.screenshot() == still_belt
     # Pausing halfway through the match shows the finished picture.
     page.locator("#motion").click()
     home.locator(".again").click()
@@ -374,6 +439,12 @@ def ribbons(browser, base, width):
     expect(page.locator("#answer")).to_contain_text("5.0")
     expect(page.locator(".ribbons")).to_have_css("opacity", "0")
     page.screenshot(path=PROOF / f"no-webgl-{width}.png")
+    for route in ("stdlib", "extend", "handbook", "showcase"):
+        page.goto(base + route + "/")
+        fit(page)
+        expect(page.locator("h1")).to_be_visible()
+    page.locator(".look input").first.press("End")
+    expect(page.locator(".under-page code").first).to_contain_text("import hug")
     page.close()
 
 
@@ -405,6 +476,27 @@ def verify():
                 ]
                 for job in jobs:
                     job.result()
+            for width in (600, 860, 1024, 1440, 1920):
+                page = browser.new_page(
+                    viewport={"width": width, "height": 900}, reduced_motion="reduce"
+                )
+                for route in [
+                    "start",
+                    "showcase",
+                    "stdlib",
+                    "mcp",
+                    "phone",
+                    "extend",
+                    "migration",
+                    "roadmap",
+                    "built",
+                    "handbook",
+                ]:
+                    page.goto(base + route + "/")
+                    page.evaluate("document.fonts.ready")
+                    fit(page)
+                    clear(page)
+                page.close()
             for width, height in ((320, 568), (390, 664)):
                 page = browser.new_page(
                     viewport={"width": width, "height": height}, has_touch=True
@@ -430,6 +522,12 @@ def verify():
                 page.screenshot(path=PROOF / f"no-js-{width}.png")
                 page.locator(".under a").last.click()
                 expect(page.locator("h1")).to_have_text("Your first page")
+                for route in ("showcase", "stdlib", "phone", "roadmap", "handbook"):
+                    page.goto(base + route + "/")
+                    fit(page)
+                    page.screenshot(path=PROOF / f"no-js-{route}-{width}.png")
+                page.goto(base + "showcase/")
+                expect(page.locator(".under-page").first).to_be_visible()
             browser.close()
             server.shutdown()
     print("Browser journeys passed")
