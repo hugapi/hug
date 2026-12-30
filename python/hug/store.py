@@ -1366,6 +1366,27 @@ class _SQLite:
         if not create and not self._path.exists():
             yield None
             return
+        if not write:
+            # Acquire the read snapshot before handing control to the caller.
+            # A crashed writer may have spilled uncommitted pages to disk.
+            # SQLite needs a writable handle to undo those pages. Never
+            # replay caller code or convert the caller's read into a write.
+            uri = self._path.as_uri()
+            with closing(sqlite3.connect(uri + "?mode=ro", uri=True)) as db, db:
+                db.execute("BEGIN")
+                try:
+                    db.execute("PRAGMA schema_version").fetchone()
+                except sqlite3.OperationalError as error:
+                    if (
+                        getattr(error, "sqlite_errorcode", None)
+                        != sqlite3.SQLITE_READONLY_ROLLBACK
+                    ):
+                        raise
+                else:
+                    yield db
+                    return
+            with closing(sqlite3.connect(uri + "?mode=rw", uri=True)) as recovery:
+                recovery.execute("PRAGMA schema_version").fetchone()
         # Only an explicit add may create a file. Keep the native path
         # for appends, including installed transaction instrumentation.
         if create:

@@ -35,6 +35,10 @@ def bind(
     return Binding(loader, prefix, MappingProxyType(dict(aliases or {})))
 
 
+class _PrivateInjection(ValueError):
+    """Invalid private binding in a declaration, without the private name."""
+
+
 def inject(**loaders: Callable | Binding) -> Callable[[_F], _F]:
     """Describe managed lookups without changing ordinary Python calls."""
     links = {
@@ -48,7 +52,7 @@ def inject(**loaders: Callable | Binding) -> Callable[[_F], _F]:
         params = inspect.signature(target).parameters
         for name in links:
             if name.startswith("_"):
-                raise ValueError(
+                raise _PrivateInjection(
                     f"{target.__name__}: private input. Bind a declared public parameter instead."
                 )
             if name not in params or name in previous:

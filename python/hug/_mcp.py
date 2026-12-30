@@ -12,6 +12,7 @@ from types import ModuleType
 
 from . import _native, _worker
 from ._async import AsyncBridge
+from ._composition import _PrivateInjection
 from ._effects import describe
 from ._examples import examples
 from ._execution import source
@@ -345,6 +346,13 @@ def _serve(path, selected, *, library=None, project=None):
                 module = _worker._load(path) if library is None else None
         except _RegistrationError:
             raise
+        except _PrivateInjection:
+            names = (
+                ", ".join(e.source for e in selected.entries) if selected else "tools"
+            )
+            raise _RegistrationError(
+                f"{path.name} ({names}): private input. Bind @hug.inject to a declared public parameter."
+            ) from None
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - import exceptions may include application data
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."

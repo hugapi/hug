@@ -43,7 +43,9 @@ See [group composition](first-class.md) for prefixes and command aliases.
    Use `hug inspect --runtime app.py` only after trusting the imports.
    A mismatch can stop startup. For directories, `hug serve . --preview`
    and `hug mcp . --preview` report an error when there are no eligible
-   operations. A missing mount also blocks HTTP launch. Read the exclusions
+   operations. A missing mount also blocks HTTP launch. Desktop, web and
+   terminal previews reject projects whose modules have no eligible entries.
+   An empty folder can still open the project browser. Read the exclusions
    before changing exports. If a selected input has an adjacent stub,
    compare its parameter names and kinds with the implementation.
 4. Pin each configured invocation, for example `hug serve app.py --explicit`,

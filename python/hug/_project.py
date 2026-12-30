@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 from . import _native, _worker
+from ._composition import _PrivateInjection
 from ._native import project_name as public
 from ._registry import _METHODS, bindings
 from ._surfaces import SURFACES, describe_composition, resolve, scan, select
@@ -381,6 +382,8 @@ class Project:
             alias_module(short, key, len(namespace), path)
         try:
             module = importlib.import_module(key)
+        except _PrivateInjection as exc:
+            raise _PrivateInjection(f"{file}: {exc}") from None
         except ModuleNotFoundError as exc:
             if exc.name == key:
                 raise ValueError(
@@ -415,6 +418,10 @@ class Project:
                 from ._mcp import _RegistrationError
 
                 names = ", ".join(e.source for e in plan.entries)
+                if type(exc) is _PrivateInjection:
+                    raise _RegistrationError(
+                        f"{file} ({names}): private input. Bind @hug.inject to a declared public parameter."
+                    ) from None
                 raise _RegistrationError(
                     f"{file} ({names}): cannot import or bind tools ({type(exc).__name__}). "
                     "Check the project dependencies and reviewed definitions."
@@ -544,6 +551,23 @@ def main():
         raise ValueError("No MCP tools. Check __all__, @hug.mcp() and --explicit.")
     if surface == "serve" and not project.names:
         raise ValueError("No serve entries. Check --explicit, exports and exclusions.")
+    if surface in ("ui", "web", "tui"):
+        if not project.names and project.plans:
+            raise ValueError(
+                f"No {surface} entries. Check private registrations, exports and --explicit."
+            )
+        # A lone root file retains its adaptive layout, typed review and page launch.
+        single = (
+            len(project.plans) == 1
+            and not options.explicit
+            and project.root == Path.cwd()
+            and "/" not in next(iter(project.plans))
+            and "__init__.py" not in project.plans
+        )
+        if not single and (project.root / "hug.layout.toml").exists():
+            raise ValueError(
+                "Use --project-browser . to review a saved multi-module layout."
+            )
     if options.preview:
         return 0
     if surface == "run":
@@ -561,10 +585,6 @@ def main():
         return 0
     from . import _app_session as runtime
 
-    if not project.names and project.plans:
-        raise ValueError(
-            f"No {surface} entries. Check private registrations, exports and --explicit."
-        )
     terminal = None
     if surface == "tui":
         from .tui import run as terminal
@@ -576,18 +596,6 @@ def main():
 
         _worker._handshake(hug_flutter.PROTOCOL_TAG)
         runtime.ROOT = Path(hug_flutter.__file__).parent
-    # A lone root file retains its adaptive layout, typed review and page launch.
-    single = (
-        len(project.plans) == 1
-        and not options.explicit
-        and project.root == Path.cwd()
-        and "/" not in next(iter(project.plans))
-        and "__init__.py" not in project.plans
-    )
-    if not single and (project.root / "hug.layout.toml").exists():
-        raise ValueError(
-            "Use --project-browser . to review a saved multi-module layout."
-        )
     sys.argv = (
         [sys.argv[0], next(iter(project.plans))]
         if single

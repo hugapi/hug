@@ -33,6 +33,8 @@ def interrupt(path, backup):
 
     def instrument(*args, **kwargs):
         db = connect(*args, **kwargs)
+        # Force a spill before commit even on a small test database.
+        db.execute("PRAGMA cache_size=4")
         db.set_trace_callback(stop_before_schema_change)
         return db
 
@@ -41,6 +43,14 @@ def interrupt(path, backup):
 
 
 class Migration(unittest.TestCase):
+    def test_ordinary_reads_never_request_a_writer(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "local.db"
+        items = store.sqlite(path).collection("local", Entry)
+        key = items.add(Entry("Start"))
+        with patch.object(sqlite3, "connect", wraps=sqlite3.connect) as connect:
+            self.assertEqual(items.get(key).record, Entry("Start"))
+        connect.assert_called_once_with(path.as_uri() + "?mode=ro", uri=True)
+
     def test_resume_after_process_exit_with_pending_work(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         path = root / "device.db"
@@ -54,11 +64,15 @@ class Migration(unittest.TestCase):
                 file, "shared", record, household="kiln", subject=subject
             )
 
-        local = store.sqlite(path).collection("local", Entry)
+        database = store.sqlite(path)
+        local = database.collection("local", Entry)
         local.add(Entry("Start"))
         key = local.add(Entry("Draft"))
         local.update(key, 1, title="Finished")
-        original = local.snapshots()
+        with database.transaction():
+            for i in range(64):
+                local.add(Entry(str(i) + "x" * 800))
+        original = local.snapshots(limit=100)
         device = replica(path)
         lost = device.add(Entry("Glaze"))
 
@@ -73,6 +87,7 @@ class Migration(unittest.TestCase):
         self.assertEqual(set(queue), {lost, unsent})
         self.assertTrue(all(op["state"] == "pending" for op in queue.values()))
 
+        before = path.read_bytes()
         result = subprocess.run(
             [sys.executable, "-IB", __file__, "--interrupt", str(path), str(backup)],
             check=False,
@@ -80,9 +95,13 @@ class Migration(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 73)
         self.assertTrue(backup.is_file())
+        self.assertFalse(path.read_bytes() == before, "No dirty pages spilled to disk")
+        # Read the queue first. An intervening write would hide a hot journal.
+        self.assertEqual(replica(path).operations(), queue)
         for file in (path, backup):
             self.assertEqual(
-                store.sqlite(file).collection("local", Entry).snapshots(), original
+                store.sqlite(file).collection("local", Entry).snapshots(limit=100),
+                original,
             )
             self.assertEqual(replica(file).operations(), queue)
             self.assertEqual(replica(file, subject="sky").operations(), {})
@@ -94,7 +113,9 @@ class Migration(unittest.TestCase):
         restored = root / "restored.db"
         store.sqlite(backup).backup(restored)
         new = store.sqlite(restored).collection("local", Expanded)
-        self.assertEqual(new.migrate(backup=root / "retry.db").records, 2)
+        self.assertEqual(
+            new.migrate(backup=root / "retry.db").records, len(original.items)
+        )
         for old in original.items:
             self.assertEqual(
                 new.get(old.id),

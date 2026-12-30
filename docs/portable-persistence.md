@@ -104,7 +104,14 @@ One operation reached the authority but its acknowledgement was lost.
 Another has never been sent. Both must still appear as pending.
 
 The rehearsal interrupts a local collection upgrade after backfilling
-the records in the same database as the outbox. It compares the recovered
+the records in the same database as the outbox. It forces uncommitted pages
+to disk before stopping the process. An ordinary read opens SQLite
+read-only. If SQLite reports that the interrupted transaction needs rollback,
+Hug opens the existing database for recovery, then reads it read-only.
+Keep the database and journal together and make sure SQLite can write
+during recovery. No application operation is retried by opening the file.
+
+The rehearsal compares the recovered
 file with the pre-upgrade backup, restores to a fresh path and verifies
 account separation and the original operation tokens. Only the restored
 copy reconnects. After revocation the queue must still be intact. Once

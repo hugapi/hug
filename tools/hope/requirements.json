@@ -6628,6 +6628,7 @@
     ],
     "suite": "installed",
     "tests": [
+      "tests/test_sync_migration.py::Migration.test_ordinary_reads_never_request_a_writer",
       "tests/test_sync_migration.py::Migration.test_resume_after_process_exit_with_pending_work",
       "tests/test_household_clock.py::ClockTests.test_add_review_to_existing_events"
     ],

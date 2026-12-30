@@ -569,6 +569,11 @@ def quote(weight: int): return weight * 2
         for host, reason in (("serve", "No serve entries"), ("mcp", "No MCP tools")):
             for options in (("--preview",), ()):
                 self.assertIn(reason, self.cli(host, ".", *options, success=False))
+        for host in ("ui", "web", "tui"):
+            for options in (("--preview",), ()):
+                self.assertIn(
+                    f"No {host} entries", self.cli(host, ".", *options, success=False)
+                )
         self.assertIn("unresolved decorator", self.cli("inspect", "sub/tools.py"))
         self.assertFalse((self.root / "imported").exists())
         self.assertFalse((self.root / "called").exists())
@@ -583,10 +588,22 @@ def who() -> Actor: return Actor()
 def bad(_actor: Actor, name): return name
 """,
         )
-        diagnostic = self.cli("serve", "decor.py:bad", success=False)
-        self.assertIn("decor.py", diagnostic)
-        self.assertIn("bad: private input", diagnostic)
-        self.assertNotIn("_actor", diagnostic)
+        self.write("other.py", "def ok(): return 1")
+        commands = [
+            ("serve", "decor.py:bad"),
+            ("serve", "."),
+            ("run", ".", "decor", "bad", "x"),
+        ]
+        if importlib.util.find_spec("mcp"):
+            commands.extend([("mcp", "."), ("mcp", "decor.py:bad")])
+        for args in commands:
+            with self.subTest(args=args):
+                diagnostic = self.cli(*args, success=False)
+                self.assertIn("decor.py", diagnostic)
+                self.assertIn("bad", diagnostic)
+                self.assertIn("private input", diagnostic)
+                self.assertIn("public parameter", diagnostic)
+                self.assertNotIn("_actor", diagnostic)
 
     def test_reload(self):
         for dev in (True, False):
