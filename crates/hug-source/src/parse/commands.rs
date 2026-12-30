@@ -1,7 +1,10 @@
 //! Read a literal console composition without loading the Python application.
 //! Only follow explicit local imports. Never guess a dynamic binding.
 use super::{bindings::Names, surfaces};
-use crate::source;
+use crate::{
+    examples::{literal, ExampleValue},
+    source,
+};
 use ruff_python_ast::{Expr, ExprCall, Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use serde_json::{json, Value};
@@ -174,6 +177,22 @@ impl Reader<'_> {
             .filter_map(|d| d.expression.as_call_expr())
             .filter(|c| member(c, "cli") == Some("hug"));
         let original = declarations.next();
+        if original.is_some()
+            && function
+                .decorator_list
+                .iter()
+                .take_while(|d| {
+                    d.expression.as_call_expr().and_then(|c| member(c, "cli")) != Some("hug")
+                })
+                .any(|d| {
+                    d.expression
+                        .as_call_expr()
+                        .and_then(surfaces::receiver)
+                        .is_none_or(|(owner, _)| owner != "hug")
+                })
+        {
+            return Err("Apply @hug.cli outside the wrapper.".into());
+        }
         if declarations.next().is_some()
             || (original.is_some()
                 && surfaces::hug_import(&self.files[path], &mut None, false).is_none())
@@ -257,6 +276,11 @@ impl Reader<'_> {
                 field["default"] = default_value(expr);
                 field["default_source"] = json!("python");
             }
+            if field.get("default").is_some()
+                && (super::hide_default(key) || field["hide_input"] == true)
+            {
+                field["default"] = json!({"hidden":true});
+            }
             if field.get("positional").is_none() {
                 field["positional"] = json!(
                     field.get("default").is_none()
@@ -293,10 +317,9 @@ impl Reader<'_> {
 
 // Keep path and text defaults private, just like live command help.
 fn default_value(expr: &Expr) -> Value {
-    match expr {
-        Expr::BooleanLiteral(b) => json!(b.value),
-        Expr::NoneLiteral(_) => Value::Null,
-        _ => json!({"hidden":true}),
+    match literal(expr) {
+        Ok(ExampleValue::Text(_)) | Err(_) => json!({"hidden":true}),
+        Ok(value) => json!(value),
     }
 }
 
@@ -365,13 +388,7 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             .ok_or("Use explicit option metadata.")?
             .as_str();
         if key == "default" && !positional {
-            if !matches!(
-                keyword.value,
-                Expr::StringLiteral(_)
-                    | Expr::NumberLiteral(_)
-                    | Expr::BooleanLiteral(_)
-                    | Expr::NoneLiteral(_)
-            ) {
+            if literal(&keyword.value).is_err() {
                 return Err("Use a scalar literal for an option default.".into());
             }
             field[key] = default_value(&keyword.value);
@@ -416,7 +433,13 @@ pub(super) struct Contract {
 
 pub(super) fn contract(file: &Path) -> Option<Contract> {
     let path = file.canonicalize().ok()?;
-    read_commands(path.parent()?, &path).ok()
+    let cwd = std::env::current_dir().ok()?;
+    let root = if path.starts_with(&cwd) {
+        &cwd
+    } else {
+        path.parent()?
+    };
+    read_commands(root, &path).ok()
 }
 
 fn policy(expr: &Expr) -> Result<&str> {
@@ -636,10 +659,13 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         if command["result"] == "status" {
             let hint = function.returns.as_deref().and_then(|expr| match expr {
                 Expr::NoneLiteral(_) => Some("None"),
+                Expr::Subscript(s) => name(&s.value),
+                Expr::BinOp(b) if b.op == ruff_python_ast::Operator::BitOr => Some("union"),
                 _ => name(expr).or_else(|| text(expr).ok()),
             });
             if let Some(
-                kind @ ("int" | "str" | "float" | "bytes" | "None" | "Path" | "list" | "dict"),
+                kind @ ("int" | "str" | "float" | "bytes" | "None" | "Path" | "list" | "dict"
+                | "tuple" | "set" | "Optional" | "Union" | "union"),
             ) = hint
             {
                 let owner = command["result_source"].as_str().unwrap();

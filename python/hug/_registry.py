@@ -7,7 +7,16 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from types import MappingProxyType, ModuleType
-from typing import Any, Literal, TypedDict, TypeVar, Unpack
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    TypedDict,
+    TypeVar,
+    Unpack,
+    get_args,
+    get_origin,
+)
 
 
 class _Unset:
@@ -348,6 +357,11 @@ def _declared_command(function, registration=None, *, rename=False):
         if module
         else []
     )
+    if not matches and hasattr(function, "__wrapped__"):
+        raise ValueError(
+            f"{function.__name__}: cannot infer CLI policy through a wrapper. "
+            "Apply @hug.cli outside the wrapper."
+        )
     if len(matches) > 1:
         raise ValueError(
             f"Ambiguous CLI declarations for {function.__name__}. Use distinct functions."
@@ -392,11 +406,33 @@ def _declared_command(function, registration=None, *, rename=False):
 def _check_status(entry, hint, owner):
     if entry.command_result != "status":
         return
-    if hint is None or (
-        isinstance(hint, type)
-        and hint is not bool
-        and hint is not Any
-        and hint is not inspect.Signature.empty
+    # Registration must not evaluate postponed expressions. Resolve simple
+    # aliases from the defining namespace and defer dynamic hints to planning.
+    if isinstance(hint, str):
+        import ast
+
+        from ._signatures import _annotation
+
+        try:
+            expr = ast.parse(hint, mode="eval").body
+            if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                expr = ast.parse(expr.value, mode="eval").body
+            hint = _annotation(expr, {}, getattr(entry.function, "__globals__", {}))
+        except (SyntaxError, TypeError, ValueError, RecursionError):
+            return
+    if get_origin(hint) is Annotated:
+        hint = get_args(hint)[0]
+    if get_origin(hint) is Literal and all(type(v) is bool for v in get_args(hint)):
+        return
+    if (
+        hint is None
+        or get_origin(hint) is not None
+        or (
+            isinstance(hint, type)
+            and hint is not bool
+            and hint is not Any
+            and hint is not inspect.Signature.empty
+        )
     ):
         raise TypeError(
             f"Command {entry.name!r} requires bool for {owner}. Use result='data' to print its value."
@@ -743,6 +779,12 @@ def _register(
             command_batch.extend(entries)
             return original
         if group is None:
+            if entry.command_result == "status":
+                from ._signatures import shape
+
+                _check_status(
+                    entry, shape(function).return_annotation, entry.result_origin
+                )
             _extend(namespace, entries)
         else:
             group._add(entries)
@@ -1442,7 +1484,7 @@ class Group:
         requires=None,
     ):
         """Decorate one command or register plain functions together atomically."""
-        if functions or inspect.isfunction(name):
+        if functions or callable(name):
             if (
                 any(
                     value is not None
@@ -1466,7 +1508,7 @@ class Group:
             for function in (name, *functions):
                 if not inspect.isfunction(function):
                     raise TypeError(
-                        "Pass only Python functions to app.cli(first, second)."
+                        "Pass Python functions to app.cli. Adapt bound methods with a function."
                     )
                 collect(function)
             self._add(batch)

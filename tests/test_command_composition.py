@@ -3,7 +3,6 @@
 import sys
 import unittest
 from types import ModuleType
-from unittest.mock import patch
 
 import hug
 from hug._registry import bindings
@@ -12,7 +11,12 @@ from hug._registry import bindings
 class CommandComposition(unittest.TestCase):
     def module(self, body):
         module = ModuleType("operations")
-        self.enterContext(patch.dict(sys.modules, {module.__name__: module}))
+        previous = sys.modules.get(module.__name__)
+        if previous is None:
+            self.addCleanup(sys.modules.pop, module.__name__, None)
+        else:
+            self.addCleanup(sys.modules.__setitem__, module.__name__, previous)
+        sys.modules[module.__name__] = module
         exec("import hug\n" + body, vars(module))  # noqa: S102
         return module
 
@@ -247,11 +251,84 @@ def empty(value:Annotated[str|None,hug.Option(default=None)]="original"):
         events = []
         app = hug.Group(cli_result="status")
 
-        @app.cli()
         def count() -> "int":
             events.append("called")
             return 3
 
-        response = hug.CliRunner(app).invoke(["count"])
-        self.assertIn("result='data'", response.stderr)
+        with self.assertRaisesRegex(TypeError, "result='data'"):
+            app.cli(count)
         self.assertEqual(events, [])
+
+    def test_wrapper_cannot_drop_private_denial(self):
+        ops = self.module("""
+from functools import wraps
+events = []
+def deny(request):
+    events.append('deny')
+    raise PermissionError
+def wrap(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        return fn(*args, **kwargs)
+    return wrapped
+@wrap
+@hug.cli(provide={'_a': deny}, result='status')
+def read(_a=None) -> bool:
+    events.append('read')
+    return True
+def other(): pass
+""")
+        for attach in (
+            lambda g: g.cli(ops.read),
+            lambda g: g.cli(ops.other, ops.read),
+            lambda g: g.cli("show")(ops.read),
+            lambda g: g.include(ops.read),
+        ):
+            app = hug.Group()
+            with self.assertRaisesRegex(ValueError, "outside the wrapper"):
+                attach(app)
+            self.assertEqual(bindings(app), ())
+        self.assertEqual(ops.events, [])
+
+    def test_incompatible_status_is_atomic(self):
+        for hint in (
+            "list[int]",
+            "Alias",
+            "'Alias'",
+            "'list[int]'",
+            "bool | int",
+            "Optional[bool]",
+            "Union[int, str]",
+        ):
+            with self.subTest(hint=hint):
+                ops = self.module(f"""
+from typing import Optional, Union
+Alias = list[int]
+events = []
+def provider(request): events.append("provider")
+def before(): events.append("callback")
+def good() -> bool: return True
+@hug.cli(provide={{'_a': provider}})
+def bad(_a=None) -> {hint}:
+    events.append("handler")
+    return []
+""")
+                child = hug.Group()
+                child.include(ops.bad)
+                for register in (
+                    lambda g, ops=ops: g.cli(ops.good, ops.bad),
+                    lambda g, ops=ops: g.cli(result="status", callback=ops.before)(
+                        ops.bad
+                    ),
+                    lambda g, ops=ops: g.include(ops.bad),
+                    lambda g, child=child: g.include(child),
+                ):
+                    app = hug.Group(cli_result="status")
+                    with self.assertRaisesRegex(TypeError, "requires bool"):
+                        register(app)
+                    self.assertEqual(bindings(app), ())
+                self.assertEqual(ops.events, [])
+
+    def test_bound_method_is_not_a_decorator(self):
+        with self.assertRaisesRegex(TypeError, "bound methods"):
+            hug.Group().cli(self.module)

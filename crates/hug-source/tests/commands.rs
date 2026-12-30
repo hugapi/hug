@@ -149,3 +149,18 @@ fn package_exports_are_bounded_and_unambiguous() {
     fs::write(root.join("ops.py"), "def check():pass").unwrap();
     assert!(commands(root, file).is_err());
 }
+
+#[test]
+fn signed_defaults_and_wrapped_declarations() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app.py");
+    fs::write(&file,"import hug\nfrom typing import Annotated\napp=hug.Group()\n@app.cli(defaults={'rate':+1.5})\ndef run(n:Annotated[int,hug.Option(default=-5)]=3,rate:float=0.0,offset:float=-2.25): pass\n").unwrap();
+    let report = commands(dir.path(), &file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["default"], -5);
+    assert_eq!(fields[1]["default"], 1.5);
+    assert_eq!(fields[2]["default"], -2.25);
+    assert!(check(&file).unwrap().is_empty());
+    fs::write(&file,"import hug\napp=hug.Group()\n@wrap\n@hug.cli(provide={'_a':deny},result='status')\ndef run(_a=None)->bool: pass\napp.cli(run)\n").unwrap();
+    assert!(commands(dir.path(), &file).unwrap_err().contains("wrapper"));
+}

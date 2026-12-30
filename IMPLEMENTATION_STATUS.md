@@ -1,5 +1,17 @@
 # Implementation status
 
+**CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
+and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
+Explicit API and Command Groups draft at inventory revision `30f647bc`.
+Known incompatible status returns and unmatched wrappers fail registration.
+Static checks report incomplete groups as unresolved. The installed
+tests cover signed defaults, command clusters, public errors, denial,
+subprocess streams and both console test orders. The workspace passed
+771 Rust tests. All 24 installed requirements selected from these two
+proposals passed across the optional dependency environments. The Linux
+wheel passed offline installation. Release receipts still cover only
+their original builds.
+
 **Command policy preservation.** [Registration and defaults](docs/first-class.md#set-a-default-result-policy-for-a-cli)
 now cover an existing command selected by name, in a batch or through
 a decorator factory. Group requirements apply to CLI commands. Conflicting

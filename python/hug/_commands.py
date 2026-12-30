@@ -363,18 +363,30 @@ def _prompt(option, simulated):
         raise _Usage("Input ended before the prompt was answered.") from None
 
 
-def _expand(arg, aliases):
+def _switches(fields):
+    return {
+        "--" + key.replace("_", "-")
+        for key, kind, *_, required in fields
+        if kind == "bool" and not required
+    }
+
+
+def _expand(arg, aliases, switches):
     if arg.startswith("--"):
         name, equals, value = arg.partition("=")
-        return aliases.get(name, name) + equals + value
-    if arg[:2] in aliases:
-        suffix = arg[2:]
-        if suffix and not suffix.startswith("="):
-            suffix = "=" + suffix
-        return aliases[arg[:2]] + suffix
-    if re.match(r"^-[a-zA-Z]", arg) and arg != "-h":
+        return [aliases.get(name, name) + equals + value]
+    tokens = []
+    while arg[:2] in aliases:
+        flag, suffix = aliases[arg[:2]], arg[2:]
+        if not suffix or suffix.startswith("="):
+            return [*tokens, flag + suffix]
+        if flag not in switches:
+            return [*tokens, flag + "=" + suffix]
+        tokens.append(flag)
+        arg = "-" + suffix
+    if tokens or (re.match(r"^-[a-zA-Z]", arg) and arg != "-h"):
         raise _Usage(f"Unknown short option {arg[:2]}. Use -- before positional text.")
-    return arg
+    return [arg]
 
 
 def _arguments(args, fields, options, aliases, simulated):
@@ -383,10 +395,11 @@ def _arguments(args, fields, options, aliases, simulated):
     stop = args.index("--") if "--" in args else len(args)
     tokens = []
     supplied = set()
+    switches = _switches(fields)
     for arg in args[:stop]:
-        token = _expand(arg, aliases)
-        supplied.add(token.partition("=")[0])
-        tokens.append(token)
+        for token in _expand(arg, aliases, switches):
+            supplied.add(token.partition("=")[0])
+            tokens.append(token)
     for key, kind, _, _, _, nullable, required in fields:
         if key not in options:
             continue
@@ -493,11 +506,12 @@ def _split_root(args, plan, aliases):
         "--traceback",
     }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
+    switches = _switches(plan[3])
     index = 0
     while index < len(args) and args[index].startswith("-"):
         if args[index] in ("--help", "-h"):
             break
-        flag, equals, _ = _expand(args[index], aliases).partition("=")
+        flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
         if flag not in flags:
             raise _Usage(f"Unknown root option {flag}.")
         index += 1

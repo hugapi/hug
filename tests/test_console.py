@@ -170,6 +170,9 @@ class ConsoleTests(unittest.TestCase):
             )
             raise hug.Exit(3)
 
+        # Flush writes from previous tests before comparing descriptor metadata.
+        sys.stdout.flush()
+        sys.stderr.flush()
         before = [os.fstat(fd) for fd in (1, 2)]
         result = hug.CliRunner(self.app, capture_fds=True).invoke(["spawn"])
         self.assertEqual([os.fstat(fd) for fd in (1, 2)], before)
@@ -177,3 +180,27 @@ class ConsoleTests(unittest.TestCase):
             (result.exit_code, result.stdout, result.stderr),
             (3, "first\nchild\n", "err\n"),
         )
+
+    def test_clusters_and_attached_values(self):
+        app = hug.Group()
+        seen = []
+
+        @app.cli()
+        def run(
+            x: Annotated[bool, hug.Option("-x")] = False,
+            y: Annotated[bool, hug.Option("-y")] = False,
+            path: Annotated[str, hug.Option("-p")] = "",
+        ):
+            seen.append((x, y, path))
+
+        runner = hug.CliRunner(app)
+        for arg in ("-xy", "-xpVALUE", "-pVALUE"):
+            result = runner.invoke(["run", arg])
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            seen, [(True, True, ""), (True, False, "VALUE"), (False, False, "VALUE")]
+        )
+        for args in (["-xx"], ["--x", "--x"], ["-xz"]):
+            self.assertEqual(runner.invoke(["run", *args]).exit_code, 2)
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(runner.invoke([]).exit_code, 0)

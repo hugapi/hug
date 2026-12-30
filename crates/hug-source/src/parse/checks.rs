@@ -1390,15 +1390,18 @@ fn analyze(
             } else if let Some((owner, "cli")) = surfaces::receiver(outer).filter(|(owner, _)| {
                 *owner != "hug"
                     && checks.groups.contains_key(owner)
-                    && matches!(inputs, siblings::Inputs::Disk)
                     && matches!(stmt, Stmt::Expr(_))
                     && !outer.arguments.args.is_empty()
                     && outer
                         .arguments
                         .args
                         .iter()
-                        .all(|arg| arg.as_name_expr().is_some())
+                        .all(|arg| matches!(arg, Expr::Name(_) | Expr::Attribute(_)))
             }) {
+                if !matches!(inputs, siblings::Inputs::Disk) {
+                    checks.unresolved_group(outer.range());
+                    continue;
+                }
                 if let Some(labels) = command_claims
                     .get_or_insert_with(|| super::commands::contract(path))
                     .as_ref()
@@ -1408,14 +1411,7 @@ fn analyze(
                         checks.claim_command(owner, label, outer.range());
                     }
                 } else {
-                    checks.report(
-                        "HUG-BINDING-001",
-                        "error",
-                        outer.range(),
-                        None,
-                        "Cannot resolve the command functions.",
-                        "Use explicit Python function names and literal group settings.",
-                    );
+                    checks.unresolved_group(outer.range());
                 }
             } else if member(outer) == Some("assets") {
                 checks.route(outer, outer.range(), None);

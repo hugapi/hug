@@ -1174,6 +1174,11 @@ fn default_display(expr: &Expr, public_choice: bool) -> Option<String> {
             ruff_python_ast::Number::Float(f) if f.is_finite() => format!("{f:?}"),
             _ => return None,
         },
+        Expr::UnaryOp(_) => match crate::examples::literal(expr).ok()? {
+            crate::examples::ExampleValue::Int(i) => i.to_string(),
+            crate::examples::ExampleValue::Float(f) => format!("{f:?}"),
+            _ => return None,
+        },
         Expr::StringLiteral(lit) if public_choice => {
             format!("{:?}", lit.value.to_str())
         }

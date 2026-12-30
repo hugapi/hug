@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import unittest
@@ -57,10 +58,84 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_live_commands_are_not_discarded_decorators(self):
+        package = self.root / "pkg"
+        package.mkdir()
+        (package / "__init__.py").touch()
+        (package / "ops.py").write_text("def run(): return True")
+        for definition, registration, command in (
+            ("def run(x: str | None=None): pass", "app.cli(run)", "run"),
+            ("def run(x: list[str]): pass", "app.cli(run)", "run"),
+            (
+                "from typing import Literal\ndef run(x: Literal['a','b']): pass",
+                "app.cli(run)",
+                "run",
+            ),
+            ("def run(x): pass", "app.cli(run)", "run"),
+            (
+                "def actor(request): pass\n@hug.cli(provide={'_a':actor})\ndef run(_a=None): pass",
+                "app.cli(run)",
+                "run",
+            ),
+            ("from textwrap import dedent", "app.cli(dedent)", "dedent"),
+            ("other=hug.Group()\ndef run(): pass", "app.cli(run)", "run"),
+            ("@hug.cli()\ndef run(): pass", "app.include(run,name='sub')", "sub run"),
+            ("from pkg.ops import run", "app.cli(run)", "run"),
+        ):
+            with self.subTest(definition=definition):
+                code = f"import hug\napp=hug.Group()\n{definition}\n{registration}\n"
+                entry = package / "entry.py"
+                entry.write_text(code)
+                check = self.cli("check", "pkg/entry.py")
+                self.assertNotIn("HUG-BINDING-001", check.stdout + check.stderr)
+                if "pkg.ops" in definition:
+                    self.assertIn(
+                        "run",
+                        self.cli(
+                            "inspect", "pkg/entry.py", "--commands", "--json"
+                        ).stdout,
+                    )
+                    self.assertNotIn("HUG-GROUP-001", check.stdout + check.stderr)
+                live = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import sys; sys.path.insert(0,'.'); from pkg.entry import app; raise SystemExit(app.main(sys.argv[1:]))",
+                        *command.split(),
+                        "--help",
+                    ],
+                    check=False,
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(live.returncode, 0, live)
+                self.assertIn("Usage:", live.stdout)
+
+    def test_signed_command_defaults(self):
+        self.file.write_text("""import hug
+from typing import Annotated
+app=hug.Group()
+@app.cli()
+def move(offset:Annotated[int,hug.Option(default=-5)]=1, rate:float=-1.25):
+    return [offset,rate]
+if __name__ == "__main__":
+    raise SystemExit(app.main())
+""")
+        self.cli("check", "file.py")
+        fields = json.loads(
+            self.cli("inspect", "file.py", "--commands", "--json").stdout
+        )["commands"][0]["parameters"]
+        self.assertEqual([field["default"] for field in fields], [-5, -1.25])
+        command = [sys.executable, "-I", str(self.file), "move"]
+        help_text = subprocess.check_output([*command, "--help"], text=True)
+        for value in ("-5", "-1.25"):
+            self.assertIn(value, help_text)
+        self.assertEqual(json.loads(subprocess.check_output(command)), [-5, -1.25])
+
     def test_same_contract_for_static_and_live_registrations(self):
-        import sys
         from types import ModuleType
-        from unittest.mock import patch
 
         import hug
 
@@ -77,8 +152,9 @@ app.cli("query", output="json", defaults={"quiet": True})(check)
         self.file.write_text(code, encoding="utf-8")
         report = self.cli("inspect", "file.py", "--commands", "--json")
         rows = json.loads(report.stdout)["commands"]
-        module = ModuleType("file")
-        with patch.dict(sys.modules, file=module):
+        module = ModuleType("_hug_static_cli_fixture")
+        sys.modules[module.__name__] = module
+        try:
             exec(code, vars(module))  # noqa: S102
             runner = hug.CliRunner(module.app)
             self.assertTrue(module.check())
@@ -95,6 +171,9 @@ app.cli("query", output="json", defaults={"quiet": True})(check)
                     self.assertEqual(field["default_source"], "command")
                     self.assertEqual(response.exit_code, 0)
                     self.assertIs(json.loads(response.stdout), field["default"])
+
+        finally:
+            del sys.modules[module.__name__]
 
     def test_run_points_missing_public_modules_to_import_free_discovery(self):
         for target in ("calendar.isleap", "missing.nested.function"):

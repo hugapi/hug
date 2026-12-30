@@ -6,6 +6,36 @@ Start with one operation. Keep its Python function callable, choose which
 interfaces may expose it, then test the public result on each. A single
 function still works with `hug run file.py function` without importing Hug.
 
+## Start with a function
+
+Save this as `reports.py`. Run `hug run reports.py total 3 --price 4` to
+print `12`. Python callers can still use `total(3)` and get the integer 6.
+
+```python
+def total(count: int, price: int = 2) -> int:
+    """Calculate a line total."""
+    return count * price
+```
+
+When another team owns that module, select just the operation you want in
+`app.py`. Only the CLI gets the shorter spelling and a different price.
+
+```python
+import hug
+from reports import total
+
+app = hug.Group()
+app.cli(options={"price": hug.Option("-p", default=4)})(total)
+main = app.main
+```
+
+Point a console script at `app:main`. Both `reports total 3` and
+`reports total 3 -p4` now print `12` if you name the script `reports`.
+For a module entry point instead, put `hug.cli()(total)` in a separate
+file that imports Hug and the function, then run it with `hug run`.
+Explicitly selecting an imported command grants no HTTP or UI exposure.
+The inventory project below adds independent groups and an HTTP contract.
+
 ## Five minutes with inventory
 
 Use a fresh environment with the matching Hug 3 wheel installed. From the
@@ -254,6 +284,11 @@ A failure leaves the whole batch unregistered. Both `app.cli(function)` and
 declaration. Earlier experimental builds could discard its provider,
 name and defaults. Use `app.include(function)` to require a declaration.
 Multiple matching declarations are ambiguous. Use separate functions.
+For a decorated function, put `@hug.cli(...)` above the wrapper so the
+registration identifies the callable you actually pass. Hug rejects an
+unmatched `__wrapped__` chain instead of guessing which provider to use.
+Pass plain functions to the batch API. Adapt a bound method in a function
+that names its inputs and calls the method explicitly.
 
 Requirements from the group and the command both apply. A CLI requirement
 receives no HTTP request. Use a CLI provider for command identity.
@@ -301,7 +336,9 @@ Inspection reports `default_source` as `command`, `option` or `python`.
 The first two registration layers both appear as `command`. Text and path
 defaults stay hidden. A statically known incompatible status return such
 as `-> int` produces `HUG-CLI-001` in disk checks. Trusted planning checks
-resolved return hints before the handler runs. For unannotated commands,
+resolved return hints before callbacks, providers or the handler run.
+Registration rejects known non-boolean types, including lists and optional
+booleans, before adding any command in a batch. For unannotated commands,
 Hug checks the actual value after execution.
 
 ## Declare commands beside their functions
@@ -354,8 +391,13 @@ metadata. It follows named re-exports through local `__init__.py` files
 for up to 16 modules per name. Cycles, wildcard bindings, rebinding
 and ambiguous module/package pairs are rejected. It reports CLI defaults
 and hides text and path values. Disk-based `hug check` can resolve these
-includes within the entry module's directory. Isolated editor checks stay
-conservative. The report describes visible declarations, not the effects of
+includes from the current project directory, including absolute imports
+such as `from shop.ops import total`. A report reads at most 128 local
+files of 1 MiB each and selects at most 512 commands. An incomplete
+contract (for example multiple independent apps, a runtime option map or
+a third-party import) can yield an unresolved group advisory. It does
+not establish that a decorator was discarded. Inspect the trusted live
+help for those commands. Isolated editor checks stay conservative. The report describes visible declarations, not the effects of
 Python execution. Dynamic registration, reused child graphs, provider factories
 and custom decorators that change signatures require live checks.
 For third-party functions, keep registration-specific options on the group.
