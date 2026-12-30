@@ -473,7 +473,12 @@ async def repeat(word, times: int):
         )
         for name in ("_actor", "request", "hug_user", "api_version", "password"):
             self.write("bad.py", f"def merge({name}): return 0\n")
-            self.assertIn(name, self.cli("mcp", ".", success=False))
+            error = self.cli("mcp", ".", success=False)
+            if name.startswith("_"):
+                self.assertNotIn(name, error)
+                self.assertIn("Private input: supply a default or provider", error)
+            else:
+                self.assertIn(name, error)
 
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "requires hug[mcp]")
     def test_planning_errors(self):

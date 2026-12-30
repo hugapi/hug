@@ -190,7 +190,7 @@ def _fields(
             )
         if name.startswith("_"):
             if param.default is empty:
-                raise ValueError(f"{name}: private inputs need a default or provider")
+                raise ValueError("Private input: supply a default or provider")
             continue
         if name in overrides:
             param = param.replace(default=overrides[name])
@@ -1735,7 +1735,7 @@ def _adapter(
     # Apply the wire fallback after checking shared converters, providers and
     # directives. Leave the callable and its reported Python types untouched.
     http = binding and binding.kind in _HTTP
-    if http or action in ("run", "command", "mcp", "ui"):
+    if http or action in ("run", "command", "mcp", "ui", "serve"):
         from ._signatures import UnresolvedInput
 
         params = []

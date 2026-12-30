@@ -69,7 +69,8 @@ A report is not a release gate.
    replacing `tools/hope/inventory.json`. The first revision supplies numbered
    decisions and drafts. Later revisions add drafts from other branches.
    To reproduce the current pins, run
-   `python tools/hope_index.py ../HOPE 0e62d12 3b10d5d > proposed.json`.
+   `python tools/hope_index.py ../HOPE c090a50 > proposed.json`.
+   Compare parsed JSON objects because proposal order may differ.
    A checkout of the default branch alone may lack these decisions.
 2. Add a stable ID in `tools/hope/requirements.json`.
    Use the proposal key and exact section heading, a narrow observable promise,
@@ -95,7 +96,7 @@ A report is not a release gate.
 ### Add a working draft
 
 Use disposable sibling Hug and HOPE checkouts for this example. Start
-HOPE at `0e62d12` and follow the header table in
+HOPE at `c090a50` and follow the header table in
 `all/HOPE-9999--Executable-HOPE-Verification.md`.
 Create `all/HOPE-9999--Reading-Labels.md` with number `9999`, title
 `Reading Labels`, status `Draft`, type `Standards Track` and a
@@ -106,7 +107,7 @@ with the new primary commit **in place of** the old one.
 
 ```sh
 python tools/hope_status.py --json > before.json
-python tools/hope_index.py ../HOPE HEAD 3b10d5d > proposed.json
+python tools/hope_index.py ../HOPE HEAD > proposed.json
 diff -u tools/hope/inventory.json proposed.json
 ```
 
@@ -178,14 +179,13 @@ python tools/hope_status.py --verify --changed --baseline passed.json
 python tools/hope_status.py --regressions --baseline passed.json
 ```
 
-For a full `--proposals` comparison the independent execution draft also
-needs to be present. Assemble both pins in a temporary directory. Substitute
-your reviewed primary commit for `0e62d12` after repinning.
+For a full `--proposals` comparison use the combined corpus, including
+the independent execution draft. Substitute the primary commit you just
+reviewed after repinning.
 
 ```sh
 corpus=$(mktemp -d)
-git -C ../HOPE archive 0e62d12 all drafts | tar -x -C "$corpus"
-git -C ../HOPE archive 3b10d5d all/HOPE-9999--Independent-Execution-and-Interaction.md | tar -x -C "$corpus"
+git -C ../HOPE archive c090a50 all drafts | tar -x -C "$corpus"
 python tools/hope_status.py --proposals "$corpus" --changed
 ```
 

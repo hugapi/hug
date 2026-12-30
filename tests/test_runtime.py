@@ -329,6 +329,18 @@ def collect(*, labels: list[str], send: bool = True):
         self.assertEqual(json.loads(result.stdout), ["--no-send", "-"])
         self.assertFalse((self.root / "published").exists())
 
+    def test_serve_one_partial_signature(self):
+        self.script.write_text("def greet(name, excited: bool = False): return name")
+        for target in ("greet", "file.py:greet"):
+            with (
+                self.subTest(target=target),
+                server(self.root, target, api=True) as host,
+            ):
+                self.assertEqual(
+                    api_request(host, "/greet", '{"name":"007"}'), (200, b'"007"')
+                )
+                self.assertEqual(api_request(host, "/greet", '{"name":7}')[0], 400)
+
     def test_server_output_cannot_block_requests(self):
         self.script.write_text(
             "import sys\n"
