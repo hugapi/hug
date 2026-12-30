@@ -128,7 +128,17 @@ def journey(browser, base, width, spanish=False):
             loc("#plus").click()
             assert loc("details").first.evaluate("e=>e.open")
             loc("#minus").click()
-        if mode == "tui":
+        if mode != "cli":
+            assert loc("#command").evaluate("""el => {
+                const text = el.querySelector('code').getBoundingClientRect();
+                const button = el.querySelector('button').getBoundingClientRect();
+                return text.right <= button.left && button.right <= el.getBoundingClientRect().right + 1;
+            }"""), mode
+        if mode == "phone":
+            loc(".handset input").press("ArrowRight")
+            expect(loc("#answer")).to_contain_text("1250")
+            loc(".handset input").press("ArrowLeft")
+        elif mode == "tui":
             loc("#edit").press("Enter")
             loc("#controls input").fill("9")
             page.keyboard.press("Enter")
@@ -223,6 +233,21 @@ def verify():
             for width in (390, 1280, 320, 768):
                 journey(browser, base, width)
                 journey(browser, base, width, True)
+            for width, height in ((320, 568), (390, 664)):
+                page = browser.new_page(
+                    viewport={"width": width, "height": height}, has_touch=True
+                )
+                page.goto(base)
+                page.evaluate("document.fonts.ready")
+                fit(page)
+                assert page.locator(".intro img").bounding_box()["width"] >= 220
+                expect(page.locator(".intro p")).to_be_visible()
+                expect(page.locator("#plus")).to_be_in_viewport()
+                page.screenshot(path=PROOF / f"compact-{width}.png")
+                page.locator("#plus").tap()
+                expect(page.locator("#answer")).to_contain_text("6.25")
+                expect(page.locator("#answer")).to_be_in_viewport()
+                page.close()
             for width in (320, 1280):
                 page = browser.new_page(
                     java_script_enabled=False, viewport={"width": width, "height": 800}

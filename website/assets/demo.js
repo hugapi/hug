@@ -69,7 +69,7 @@ const views = {
   desktop: `<div class="window"><strong>Shipping</strong> <span aria-hidden="true">−　□　×</span><label>${label}${number}</label><button id="go">Shipping</button></div>`,
   web: `<div class="browser"><small>◎　localhost　/　Shipping</small><form><label>${label}${number}</label><button id="go">Shipping →</button></form></div>`,
   tui: `<fieldset><legend>┤ Shipping ├</legend><button id="edit"></button>${number}<button id="go">▸ Shipping</button></fieldset>`,
-  phone: `<div class="handset"><strong>Parcel</strong><label>${label} · <span id="reading"></span> kg<input type="range" min="1" max="20"></label><button id="go">${t("Show cost", "Ver coste")}</button></div>`,
+  phone: `<div class="handset"><strong>Parcel</strong><label>${label} · <span id="reading"></span> kg<input type="range" min="1" max="20"></label></div>`,
   mcp: `<details><summary>tools/list → shipping</summary><code>${JSON.stringify(samples.schema)}</code></details><div class="line"><code>tools/call · shipping <span id="args"></span></code><button id="go">${t("Call", "Llamar")}</button></div>`,
 };
 for (const el of [$(".keys"), $(".weight"), $("#share")]) el.hidden = false;
@@ -156,7 +156,7 @@ function endEdit() {
 }
 function selectMode(key, initial = false) {
   mode = key.dataset.mode;
-  ran = false;
+  ran = mode === "phone";
   for (const button of keys)
     button.setAttribute("aria-pressed", key === button);
   document.documentElement.style.setProperty(
@@ -186,10 +186,9 @@ function selectMode(key, initial = false) {
         ? ""
         : t("CLI output · ", "Resultado CLI · ")) + "Hug 3.0.0a2 · 1–20 kg";
   field = $("#controls input");
-  $("#go").onclick = submit;
+  if ($("#go")) $("#go").onclick = submit;
   if (field) {
     field.oninput = () => {
-      if (mode === "phone") ran = true;
       update(readField(), field);
     };
     field.onkeydown = (event) => {
