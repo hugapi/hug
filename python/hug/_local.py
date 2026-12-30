@@ -612,7 +612,7 @@ def guard(
             with authorized(request) as context:
                 return execute(context, request, authorization, args, kwargs)
         except _Challenge as error:
-            if not binding or binding.kind not in _HTTP:
+            if not binding or binding.http_kind not in _HTTP:
                 raise
             return error.response()
 
@@ -722,7 +722,7 @@ def guard(
                 directives.callback(codec_context.reset, codec_context.set(context))
             return handler(authorization, *args, **kwargs)
 
-    if binding and binding.kind in _HTTP and (checks or http_hooks):
+    if binding and binding.http_kind in _HTTP and (checks or http_hooks):
 
         def check_invalid(path, fields, context, issues):
             # Native field rejection must still pass the same requirements.

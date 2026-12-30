@@ -218,9 +218,9 @@ Replace `directory` and `stock` with application code. The verifier is
 synchronous and receives a bearer token and a tuple of requested scopes.
 Hug documents the authorization code flow. The application supplies the
 authorization and token endpoints, validates tokens and decides access.
-A missing credential, a false verifier result or `PermissionError` denies
-the request. In the native HTTP interface this returns 403. Legacy HTTP
-challenges malformed or invalid credentials with 401.
+Missing or malformed credentials and false verifier results return 401
+with a `WWW-Authenticate` challenge. Raise `PermissionError` to deny access
+with 403. These rules also apply to streams before the first record.
 
 Hug runs outer group checks, inner group checks and route checks in order
 before acquiring private providers. A stream checks access before it emits

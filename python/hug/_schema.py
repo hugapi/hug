@@ -102,15 +102,11 @@ class Schema(metaclass=_SchemaMeta):
         return _record(cls, json, context, force=force)
 
     def __getattr__(self, key):
-        field = key.removeprefix("_")
-        if field not in type(self)._schema_fields:
+        if key not in type(self)._schema_fields:
             raise AttributeError(key)
-        # Hug 2 exposed the stored value under both spellings. Omitted
-        # fields read as None in Python but have no public result slot.
+        # Forced values stay outside public result slots until validated.
         try:
-            return object.__getattribute__(
-                self, field if key.startswith("_") else "_" + field
-            )
+            return object.__getattribute__(self, "_" + key)
         except AttributeError:
             return None
 

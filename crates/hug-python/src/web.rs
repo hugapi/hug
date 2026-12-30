@@ -1103,30 +1103,38 @@ async fn json_response(
             }
             Ok(response)
         }
-        Err(errors) => {
-            let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
-                let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
-                match run_callback(&site, method, move |py, _| {
-                    let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
-                    let reply = check.call1(py, (path, headers, context.as_deref(), issues))?;
-                    if reply.is_none(py) {
-                        Ok(Ok(errors))
-                    } else {
-                        Ok(Err(response::decode(reply.bind(py))?.0))
-                    }
-                })
-                .await
-                {
-                    Ok(Ok(errors)) => errors,
-                    Ok(Err(challenge)) => return Ok(challenge.into_response()),
-                    Err(status) => return callback_failure(status),
-                }
-            } else {
-                errors
-            };
-            Ok(site.binding_errors(errors, &gathered_query))
-        }
+        Err(errors) => rejected_input(&site, method, auth, errors, &gathered_query).await,
     }
+}
+
+async fn rejected_input(
+    site: &Shared,
+    method: &'static str,
+    auth: Caller,
+    errors: hug_core::Errors,
+    gathered_query: &[String],
+) -> Result<Response, StatusCode> {
+    let errors = if let Some(check) = site.app.http_inputs.check_invalid.clone() {
+        let (path, headers, context) = auth.request.ok_or(StatusCode::FORBIDDEN)?;
+        match run_callback(site, method, move |py, _| {
+            let issues: Vec<_> = errors.iter().map(|e| (&e.field, &e.message)).collect();
+            let reply = check.call1(py, (path, headers, context.as_deref(), issues))?;
+            if reply.is_none(py) {
+                Ok(Ok(errors))
+            } else {
+                Ok(Err(response::decode(reply.bind(py))?.0))
+            }
+        })
+        .await
+        {
+            Ok(Ok(errors)) => errors,
+            Ok(Err(challenge)) => return Ok(challenge.into_response()),
+            Err(status) => return callback_failure(status),
+        }
+    } else {
+        errors
+    };
+    Ok(site.binding_errors(errors, gathered_query))
 }
 
 fn endpoint(kind: &str) -> io::Result<(&'static [&'static str], MethodRouter<Shared>)> {

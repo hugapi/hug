@@ -768,7 +768,8 @@ def sample(item:{annotation}{actor}):
 
         item = Item({"count": "2"})
         self.assertIs(Item(item), item)
-        self.assertEqual((item.count, item._count, item.label), (2, 2, None))
+        self.assertEqual((item.count, item.label), (2, None))
+        self.assertFalse(hasattr(item, "_count"))
         self.assertEqual(unpack(item), (2, None))
         self.assertEqual(conversions, [2])
         item.label = "tools"

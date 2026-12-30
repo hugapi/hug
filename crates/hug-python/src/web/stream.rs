@@ -289,7 +289,9 @@ pub(super) async fn serve(
         site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => args,
-        Err(errors) => return Ok(site.binding_errors(errors, &gathered_query)),
+        Err(errors) => {
+            return super::rejected_input(&site, method, caller, errors, &gathered_query).await
+        }
     };
     let (permit, waiting) = site.admit(method).await?;
     let (tx, rx) = mpsc::channel(2);
@@ -323,12 +325,19 @@ pub(super) async fn serve(
                         function.call((caller.authorization, emit), Some(&kwargs))
                     }
                 });
-                result
-                    .map(|_| ())
-                    .map_err(|e| match site.app.rejection(py, &e) {
-                        Some(issues) => site.binding_errors(issues, &gathered_query),
-                        None => application_error(py, e, site.quiet_errors()).into_response(),
-                    })
+                // The producer returns None. A credential challenge arrives
+                // before the first record and uses the ordinary HTTP encoding.
+                let reply = result.and_then(|value| {
+                    if value.is_none() {
+                        Ok(Ok(()))
+                    } else {
+                        Ok(Err(super::response::decode(&value)?.0.into_response()))
+                    }
+                });
+                reply.map_err(|e| match site.app.rejection(py, &e) {
+                    Some(issues) => site.binding_errors(issues, &gathered_query),
+                    None => application_error(py, e, site.quiet_errors()).into_response(),
+                })?
             })
         })
     });

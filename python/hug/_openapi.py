@@ -418,7 +418,26 @@ def _document(entries, title, version, settings, prefix="", *, other_heads=()):
         if entry.openapi_callbacks:
             op["callbacks"] = deepcopy(entry.openapi_callbacks)
         op.update(deepcopy(entry.openapi_extra))
-        declared, required = _security(entry)
+        declared, required, challenges = _security(entry)
+        if challenges:
+            op["responses"]["401"] = {
+                "description": "Missing or invalid credentials",
+                "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+                "content": {
+                    _JSON: {
+                        "schema": {
+                            "type": "object",
+                            "required": ["errors"],
+                            "properties": {
+                                "errors": {
+                                    "type": "object",
+                                    "additionalProperties": {"type": "string"},
+                                }
+                            },
+                        }
+                    }
+                },
+            }
         if declared:
             for name, scheme in declared.items():
                 if schemes.setdefault(name, deepcopy(dict(scheme))) != scheme:

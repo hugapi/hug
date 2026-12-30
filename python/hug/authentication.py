@@ -45,7 +45,7 @@ class _Challenge(PermissionError):
         else:
             title, description = "Authentication Error", self.reason
         scheme = {
-            "basic": "Basic",
+            "basic": 'Basic realm="hug"',
             "bearer": "Bearer",
             "token": "Token",
             "api_key": "ApiKey",
@@ -127,9 +127,11 @@ def _security(entry):
 
     declared = dict(entry.security)
     required = {name: [] for name in declared}
+    challenges = False
     for check in _checks(entry.function, entry):
         if not _marked(check):
             continue
+        challenges = True
         name, schema, scopes = check.__hug_security__
         # Keep the application's name and additional metadata (such as
         # bearerFormat) when it already describes the same credential.
@@ -144,7 +146,7 @@ def _security(entry):
             raise ValueError(f"Conflicting security scheme {name!r}")
         requested = required.setdefault(name, [])
         requested.extend(scope for scope in scopes if scope not in requested)
-    return declared, required
+    return declared, required, challenges
 
 
 _SCHEMES = {

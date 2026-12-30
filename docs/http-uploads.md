@@ -67,7 +67,7 @@ file operations as `multipart/form-data`.
 
 For existing handlers, `body: hug.input_format.upload` receives a mapping
 of unique field names to bytes or text. This form materializes every file
-in memory. See [migration guidance](hug2.md) for the legacy HTTP mode.
+in memory. See [managed HTTP routes](hug2.md) for examples.
 
 ## Consume a request incrementally on ASGI
 

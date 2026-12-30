@@ -22,18 +22,21 @@ class HTTPRequirements(unittest.TestCase):
         app = hug.Group(requires=check)
 
         @app.stream("/feed", requires=hug.auth.bearer(lambda token: token == "reader"))
-        def feed() -> Iterator[int]:
+        def feed(n: int = 3) -> Iterator[int]:
             events.append("stream")
-            yield 3
+            yield n
 
         headers = {"Authorization": "Bearer reader", "X-Office": "north"}
         with hug.TestClient(app) as client:
             self.assertEqual(client.get("/feed").status_code, 403)
-            self.assertEqual(
-                client.get("/feed", headers={"X-Office": "north"}).status_code, 403
-            )
+            for url in ("/feed", "/feed?n=x"):
+                denial = client.get(url, headers={"X-Office": "north"})
+                self.assertEqual(denial.status_code, 401)
+                self.assertEqual(denial.headers["www-authenticate"], "Bearer")
+                self.assertIn("Authentication Required", denial.json()["errors"])
+            self.assertEqual(client.get("/feed?n=x", headers=headers).status_code, 400)
             self.assertEqual(client.get("/feed", headers=headers).content, b"3\n")
-        self.assertEqual(events, ["GET", "GET", "GET", "stream"])
+        self.assertEqual(events, ["GET"] * 5 + ["stream"])
 
     def test_one_verifier_different_scopes_group_guard_and_private_provider(self):
         events = []
@@ -135,7 +138,18 @@ class HTTPRequirements(unittest.TestCase):
 
             doc = hug.openapi(app)
             self.assertEqual(doc["components"]["securitySchemes"], {name: schema})
-            self.assertEqual(doc["paths"]["/read"]["get"]["security"], [{name: []}])
+            operation = doc["paths"]["/read"]["get"]
+            self.assertEqual(operation["security"], [{name: []}])
+            challenge = operation["responses"]["401"]
+            self.assertIn("WWW-Authenticate", challenge["headers"])
+            self.assertIn("application/json", challenge["content"])
+            with hug.TestClient(app) as client:
+                denial = client.get("/read")
+                self.assertEqual(denial.status_code, 401)
+                self.assertEqual(
+                    denial.headers["www-authenticate"],
+                    'Basic realm="hug"' if name == "Basic" else name,
+                )
 
         app = hug.Group(requires=deny)
 
@@ -143,6 +157,7 @@ class HTTPRequirements(unittest.TestCase):
         def protected() -> int:
             self.fail("metadata cannot authorize a request")
 
+        self.assertNotIn("401", hug.openapi(app)["paths"]["/read"]["get"]["responses"])
         with hug.TestClient(app) as client:
             result = client.get("/read", headers={"Authorization": "Bearer reader"})
             self.assertEqual(result.status_code, 403)

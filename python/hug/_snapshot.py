@@ -380,7 +380,7 @@ def _describe(fn, entry, handler, sensitive):
     if entry.http:
         from .authentication import _security
 
-        declared, required = _security(entry)
+        declared, required, _ = _security(entry)
         if declared:
             binding["security_schemes"] = sorted(declared)
         if any(required.values()):
