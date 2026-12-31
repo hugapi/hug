@@ -3,6 +3,7 @@
 import os
 import sys
 from contextvars import ContextVar
+from io import BufferedIOBase
 from pathlib import Path
 from typing import TypeVar, overload
 
@@ -212,7 +213,7 @@ def style(
 
 
 def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
-    """Write and flush one message. Bytes use the stream's binary buffer."""
+    """Write and flush one message. Encode text as UTF-8 on buffered binary streams."""
     stream = file if file is not None else sys.stderr if err else sys.stdout
     if stream is None:
         return
@@ -242,12 +243,20 @@ def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=T
         if (
             (
                 stream.isatty()
+                or (
+                    (stream is sys.stdout or stream is sys.stderr)
+                    and type(stream).__module__ == "ipykernel.iostream"
+                )
                 or any(stream is captured for captured in _color_streams.get())
             )
             and "NO_COLOR" not in os.environ
             and os.getenv("TERM") != "dumb"
         ):
             message = f"\033[{';'.join(codes)}m{message}\033[0m"
+    if isinstance(stream, BufferedIOBase):
+        stream.write(str(message).encode("utf-8") + (b"\n" if nl else b""))
+        stream.flush()
+        return
     print(message, file=stream, end="\n" if nl else "", flush=True)
 
 

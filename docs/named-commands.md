@@ -1658,7 +1658,23 @@ to omit the newline. Bytes go to a binary stream or the binary buffer
 under a text stream. Write text for terminal color, for example
 `hug.echo("Done", fg="green", bold=True)`. Use `bg="red"` for a red
 background. To style just one word, write the prefix with `nl=False`.
-Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
+Hug uses color on terminals and active ipykernel stdout and stderr streams.
+Ordinary redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable
+color in both terminals and notebooks.
+
+For a buffered binary destination such as `io.BytesIO`, `hug.echo` writes
+text as UTF-8 and flushes without closing the stream. Pass bytes to preserve
+the exact encoding. Color settings require text.
+
+```python
+from io import BytesIO
+
+import hug
+
+output = BytesIO()
+hug.echo("café", file=output)
+assert output.getvalue() == "café\n".encode()
+```
 
 For a terminal that needs explicit ANSI text, `hug.style("Done", fg=123)`
 returns a string without writing it. Both `style` and `echo` accept a color

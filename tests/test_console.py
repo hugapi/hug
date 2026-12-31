@@ -486,6 +486,52 @@ class OutputTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             hug.echo("text", bold=1, file=file)
 
+    def test_echo_text_to_buffered_binary_stream(self):
+        from contextlib import redirect_stdout
+        from io import BufferedWriter, BytesIO
+
+        buffer = BytesIO()
+        with BufferedWriter(buffer) as stream:
+            stream.write(b"before ")
+            with redirect_stdout(stream):
+                hug.echo("café", fg="green", nl=False)
+            self.assertEqual(buffer.getvalue(), "before café".encode())
+            hug.echo(42, file=stream)
+            self.assertEqual(buffer.getvalue(), "before café42\n".encode())
+            with self.assertRaises(UnicodeEncodeError):
+                hug.echo("\ud800", file=stream)
+            with self.assertRaises(ValueError):
+                hug.echo(b"bytes", fg="red", file=stream)
+            hug.echo(b"\xff", file=stream)
+            self.assertEqual(buffer.getvalue(), "before café42\n".encode() + b"\xff\n")
+
+    def test_echo_notebook_color_is_local_to_active_streams(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import BytesIO, StringIO
+        from unittest.mock import patch
+
+        class Notebook(StringIO):
+            __module__ = "ipykernel.iostream"
+
+        class BinaryNotebook(BytesIO):
+            __module__ = "ipykernel.iostream"
+
+        with patch.dict(os.environ, TERM="xterm"):
+            os.environ.pop("NO_COLOR", None)
+            out, err, other = Notebook(), BinaryNotebook(), Notebook()
+            with redirect_stdout(out), redirect_stderr(err):
+                hug.echo("ok", fg="green")
+                hug.echo("warn", fg="red", err=True)
+                hug.echo("plain", fg="green", file=other)
+                with patch.dict(os.environ, NO_COLOR=""):
+                    hug.echo("off", fg="green")
+                with patch.dict(os.environ, TERM="dumb"):
+                    hug.echo("off", fg="red", err=True)
+            hug.echo("after", fg="green", file=out)
+            self.assertEqual(out.getvalue(), "\033[32mok\033[0m\noff\nafter\n")
+            self.assertEqual(err.getvalue(), b"\033[31mwarn\033[0m\noff\n")
+            self.assertEqual(other.getvalue(), "plain\n")
+
     def test_flush_in_order(self):
         import io
 
