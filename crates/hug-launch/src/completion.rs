@@ -94,18 +94,24 @@ pub const BASH: &str = r#"_hug_complete() {
                     [[ ${COMP_WORDS[4]} =~ ^[[:alpha:]][[:alnum:]_]*$ ]] || return 0
                     context=(run "${COMP_WORDS[2]}:${COMP_WORDS[4]}")
                 elif [[ ${COMP_WORDS[2]} == *.py && ! -d ${COMP_WORDS[2]} ]]; then
-                    # A possible command path can include positional data. Use
-                    # stdin, stop at options and keep the current word local.
-                    [[ ${COMP_WORDS[2]} != *$'\n'* && ${COMP_WORDS[2]} != *$'\r'* ]] || return 0
-                    for (( i=3; i<COMP_CWORD; i++ )); do
-                        [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ]] || return 0
-                        context+=("${COMP_WORDS[i]}")
+                    # Prior words may include values. Keep them off argv and
+                    # reject line breaks in the line-oriented stdin protocol.
+                    (( COMP_CWORD <= 67 )) || return 0
+                    for (( i=2; i<COMP_CWORD; i++ )); do
+                        [[ ${COMP_WORDS[i]} != *$'\n'* && ${COMP_WORDS[i]} != *$'\r'* ]] || return 0
                     done
+                    # Readline may split --name=value into three words. For
+                    # an intact assignment only send the flag and separator.
                     local kind=
-                    if [[ $current == -* ]]; then kind=-; fi
+                    if [[ $current == -*=* ]]; then
+                        kind=${current%%=*}=
+                    elif [[ $current == -* ]]; then
+                        kind=-
+                    fi
+                    [[ $kind != *$'\n'* && $kind != *$'\r'* ]] || return 0
                     while IFS= read -r word; do
                         if [[ $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
-                    done < <(printf '%s\n' null "${context[@]}" "$kind" | command hug completion --stdin 2>/dev/null)
+                    done < <(printf '%s\n' null "${COMP_WORDS[@]:1:COMP_CWORD-1}" "$kind" | command hug completion --stdin)
                     return 0
                 elif [[ -d ${COMP_WORDS[2]} ]]; then
                     for (( i=3; i<COMP_CWORD; i++ )); do
@@ -170,7 +176,10 @@ pub fn script(shell: &str, program: &str, manifest: &str) -> Option<String> {
     if shell == "bash" && program == "hug" && manifest == "null" {
         return Some(BASH.into());
     }
-    render(shell, program, manifest, "", false)
+    // The launcher discovers opt-in traces at completion time. Standalone
+    // programs already know whether they need stderr when exporting.
+    let launcher = program == "hug" && manifest == "null";
+    render(shell, program, manifest, "", launcher)
 }
 
 /// The application explicitly requested diagnostics on the terminal.

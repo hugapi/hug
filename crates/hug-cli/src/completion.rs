@@ -807,10 +807,9 @@ fn mounted_values(
             }
             // Do not duplicate the vocabulary for unused aliases.
             if !words.is_empty()
-                && (args[end..]
-                    .iter()
-                    .any(|s| s.split('=').next() == Some(flag))
-                    || prefix.split_once('=').is_some_and(|(f, _)| f == flag))
+                && (args[end..].iter().any(|s| {
+                    s.split('=').next() == Some(flag) || (flag.len() == 2 && s.starts_with(flag))
+                }) || prefix.split_once('=').is_some_and(|(f, _)| f == flag))
             {
                 flags.insert(
                     flag.clone(),
@@ -819,7 +818,7 @@ fn mounted_values(
                         descriptions: descriptions.clone(),
                         ignore_case: false,
                         once: option.once.then(|| option.flag.clone()),
-                        trace: None,
+                        trace: option.trace.then(|| option.flag.clone()),
                         diagnostic: None,
                         stem_from: vec![],
                     }),
@@ -830,7 +829,7 @@ fn mounted_values(
     let pending = prefix
         .split_once('=')
         .map(|(key, _)| key)
-        .or_else(|| args.last().map(String::as_str))?;
+        .or_else(|| args.iter().rev().find(|s| *s != "=").map(String::as_str))?;
     if !flags.contains_key(pending) || prefix.starts_with('-') && !prefix.contains('=') {
         return None;
     }

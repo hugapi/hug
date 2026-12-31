@@ -2050,8 +2050,12 @@ suggestions appear as `null`, with their zero-based word indexes in
 Hidden, sensitive, prompted and environment-backed options cannot opt in.
 Unknown flags, ambiguous option values and requests with more than 64
 preceding words suppress tracing. Words longer than 128 bytes are redacted.
-Regenerate the shell script after changing this setting. The shell can
-capture or hide stderr, so use the explicit query above to inspect it.
+The launcher also reads this setting on registered commands. For example,
+Tab after `hug run people.py invite --name Camila --name C` produces the
+same trace without importing people.py. The file name, command path and
+other options stay out of the trace. Regenerate older launcher scripts
+and re-export standalone completion after changing the setting. The shell
+can capture or hide stderr, so use the explicit query above to inspect it.
 
 File parameters, `Path` parameters and
 `hug.Option(path=True)` on text suggest relative file names. The completion

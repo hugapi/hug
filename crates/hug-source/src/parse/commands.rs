@@ -1536,18 +1536,30 @@ fn marked_field(
             }
         }
     }
-    if field["trace_suggestions"] == true && field["suggest"].as_array().is_none_or(Vec::is_empty) {
-        return Err("Use trace_suggestions with public suggestions.".into());
-    }
-    if field["suggest_once"] == true {
+    if field["trace_suggestions"] == true || field["suggest_once"] == true {
         let repeated = matches!(base, Expr::Subscript(s) if
             (name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
             || (variable_tuple(base) && matches!(s.slice.as_ref(), Expr::Tuple(t)
                 if t.elts.len() == 2 && name(&t.elts[0]) == Some("str"))));
-        if !repeated || field["suggest"].as_array().is_none_or(Vec::is_empty) {
+        if field["suggest_once"] == true
+            && (!repeated || field["suggest"].as_array().is_none_or(Vec::is_empty))
+        {
             return Err(
                 "Use suggest_once on a repeated text option with public suggestions.".into(),
             );
+        }
+        if field["trace_suggestions"] == true
+            && (field["suggest"].as_array().is_none_or(Vec::is_empty)
+                || (!repeated && name(base) != Some("str"))
+                || !Names::module_bindings(body).unbound("str")
+                || field["case_sensitive"] == false
+                || field["count"] == true
+                || field["path"] == true
+                || field["path"].is_string()
+                || !field["format"].is_null()
+                || !field["formats"].is_null())
+        {
+            return Err("Use trace_suggestions with public free-text suggestions.".into());
         }
     }
     if field["clamp"] == false {
@@ -1621,6 +1633,7 @@ pub struct OptionSuggestions {
     pub help: String,
     pub words: Vec<(String, String)>,
     pub once: bool,
+    pub trace: bool,
 }
 
 pub fn mounted_option_suggestions(
@@ -1641,6 +1654,7 @@ pub fn mounted_option_suggestions(
             || !public_input(field)
             || !field["prompt"].is_null()
             || !field["env"].is_null()
+            || !field_flags(field).all(valid_flag)
         {
             continue;
         }
@@ -1682,6 +1696,7 @@ pub fn mounted_option_suggestions(
                 help: help.into(),
                 words,
                 once: field["suggest_once"] == true,
+                trace: field["trace_suggestions"] == true,
             });
         }
     }
