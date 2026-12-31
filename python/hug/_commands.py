@@ -2850,7 +2850,13 @@ def run(command, /) -> Never:
 
 
 def debug(
-    command, /, *, show: tuple[str, ...] = (), full: bool = False, rich: bool = True
+    command,
+    /,
+    *,
+    show: tuple[str, ...] = (),
+    full: bool = False,
+    rich: bool = True,
+    context: int = 0,
 ) -> Never:
     """Run a trusted local script with diagnostic tracebacks on unexpected errors.
 
@@ -2866,8 +2872,10 @@ def debug(
         for key in show
     ):
         raise TypeError("Use a tuple of public parameter names for show.")
-    if not rich and (show or full):
-        raise ValueError("Use show and full only with Rich tracebacks.")
+    if type(context) is not int or context < 0:
+        raise ValueError("Use a nonnegative number of source lines for context.")
+    if not rich and (show or full or context):
+        raise ValueError("Use show, full and context only with formatted tracebacks.")
     if sys.stderr is None:
         run(command)
     try:
@@ -2880,7 +2888,7 @@ def debug(
             raise
         from ._debug import render
 
-        render(command, exc, show=show, full=full)
+        render(command, exc, show=show, full=full, context=context)
         status = 1
     raise SystemExit(status)
 

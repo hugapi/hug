@@ -1017,6 +1017,8 @@ Hug rejects hidden, masked, sensitive and environment-backed inputs before
 dispatch. It only displays simple built-in scalar values in the first
 handler frame. This does not sanitize the source line or exception message.
 
+Use `context=1` to include the preceding source line in the handler.
+Larger counts may reveal other code or comments. The default is zero.
 Use `full=True` to include the script call and dispatch frames. With Rich
 installed, Hug styles the selected lines. Without it the same information
 is plain text. These views skip chained errors and avoid formatting

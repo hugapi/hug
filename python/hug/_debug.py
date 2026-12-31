@@ -17,18 +17,24 @@ def _scalar(value):
     return value is None or kind is bool or kind is float
 
 
-def _location(frame, number, *, include_source=True):
+def _location(frame, number, *, include_source=True, context=0):
     code = frame.f_code
     path = code.co_filename
     yield _diagnostic(f'  File "{path}", line {number}, in {code.co_name}'), "cyan"
     if not include_source:
         return
+    if context:
+        for index in range(max(code.co_firstlineno + 1, number - context), number):
+            line = linecache.getline(path, index).rstrip()
+            if line:
+                yield f"    {index:>6}   | " + _diagnostic(line), "dim"
     source = linecache.getline(path, number).strip()
     if source:
-        yield "    " + _diagnostic(source), "bold"
+        prefix = f"    {number:>6} > | " if context else "    "
+        yield prefix + _diagnostic(source), "bold"
 
 
-def _lines(command, exc, show, full):
+def _lines(command, exc, show, full, context):
     # Ignore chained exceptions. Only the first handler invocation
     # owns the allowlist, even if it recurses or a helper reuses a parameter name.
     entered = False
@@ -39,7 +45,7 @@ def _lines(command, exc, show, full):
             and frame.f_globals is command.__globals__
         ):
             entered = True
-            yield from _location(frame, number)
+            yield from _location(frame, number, context=context)
             for name in show:
                 if _hide_default(name):
                     continue
@@ -59,7 +65,7 @@ def _lines(command, exc, show, full):
     yield _diagnostic(label), "bold red"
 
 
-def render(command, exc, *, show: tuple[str, ...], full: bool):
+def render(command, exc, *, show: tuple[str, ...], full: bool, context: int = 0):
     """Print the selected handler's failure to stderr without installing a hook."""
     if sys.stderr is None:
         return
@@ -85,5 +91,5 @@ def render(command, exc, *, show: tuple[str, ...], full: bool):
         caller = sys._getframe(2)
         for line, style in _location(caller, caller.f_lineno):
             write(line, style)
-    for line, style in _lines(command, exc, show, full):
+    for line, style in _lines(command, exc, show, full, context):
         write(line, style)

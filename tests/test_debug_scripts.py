@@ -71,6 +71,21 @@ class DebugScripts(unittest.TestCase):
                 self.assertNotIn("Traceback", err)
         self.assertFalse(calls)
 
+    def test_source_context_is_explicit_and_limited_to_the_handler(self):
+        def fail():
+            # Private neighboring line
+            # Public explanation
+            raise ValueError("stop")
+
+        err = self.invoke(fail, context=1)[1]
+        self.assertIn("Public explanation", err)
+        self.assertNotIn("Private neighboring", err)
+        self.assertNotIn("Public explanation", self.invoke(fail)[1])
+        self.assertNotIn("def fail", self.invoke(fail, context=100)[1])
+        for value in (-1, True, "all"):
+            with self.assertRaises(ValueError):
+                hug.debug(fail, context=value)
+
     def test_standard_mode_leaves_exception_to_python(self):
         def fail():
             raise LookupError("intentional")
