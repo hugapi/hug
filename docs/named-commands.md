@@ -70,6 +70,9 @@ app()
 Help shows the invocation used to run the package. Use the installed
 console script name when generating shell completion.
 
+Within each help panel, commands follow registration order. A subgroup
+appears at its first registration, and aliases follow their command.
+
 The root group controls command discovery. An empty invocation prints
 help and exits successfully by default. Use `require_command=True` to
 print the same help and exit with status 2 for an incomplete command.

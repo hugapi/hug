@@ -12,6 +12,44 @@ import hug
 
 
 class ScriptCommands(unittest.TestCase):
+    def test_command_help_retains_registration_order_without_setup(self):
+        calls = []
+        app = hug.CLI(require_command=True, callback=lambda: calls.append("setup"))
+        child = hug.CLI("users")
+
+        @child.cli(aliases=("remove",))
+        def delete():
+            calls.append("delete")
+
+        @child.cli
+        def create():
+            calls.append("create")
+
+        app.include(child)
+
+        @app.cli
+        def about():
+            calls.append("about")
+
+        runner = hug.CliRunner(app)
+        implicit = runner.invoke([])
+        root = runner.invoke(["--help"])
+        self.assertEqual((implicit.exit_code, root.exit_code), (2, 0))
+        self.assertEqual(implicit.stdout, root.stdout)
+        self.assertLess(root.stdout.index("  users"), root.stdout.index("  about"))
+        nested = runner.invoke(["users", "--help"])
+        self.assertEqual(nested.exit_code, 0, nested)
+        positions = [
+            nested.stdout.index("  " + key) for key in ("delete", "remove", "create")
+        ]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn(
+            "Did you mean 'create'?", runner.invoke(["users", "crate"]).stderr
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["users", "create"]).exit_code, 0)
+        self.assertEqual(calls, ["setup", "create"])
+
     def test_command_name_is_scoped_to_dispatch(self):
         seen = []
 

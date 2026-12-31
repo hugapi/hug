@@ -1,5 +1,8 @@
 # Implementation status
 
+**Command order.** Live help retains registration order within a panel,
+including aliases and nested commands. Help does not run setup.
+
 **Negative-only switches.** Use `positive=False` with explicit negative
 spellings on a defaulted boolean. Named and standalone commands preserve
 the Python default and reject the generated positive switch. Static

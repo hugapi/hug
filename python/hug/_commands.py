@@ -1875,7 +1875,7 @@ def _select(paths, args, prog, flags, group, root_panels):
     while prefix not in paths:
         depth = len(prefix)
         children = {}
-        for parts, entry in sorted(paths.items()):
+        for parts, entry in paths.items():
             if parts[:depth] == prefix:
                 children[parts[depth]] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
