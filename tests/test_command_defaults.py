@@ -444,3 +444,72 @@ class TypedCommandValues(unittest.TestCase):
         self.assertEqual(hug.CliRunner(deploy).invoke(["-d"]).exit_code, 2)
         with self.assertRaises(ValueError):
             hug.Command(deploy)
+
+
+class NegativeOnlySwitches(unittest.TestCase):
+    def test_disable_positive_spellings(self):
+        events = []
+
+        def deploy(
+            in_prod: Annotated[
+                bool, hug.Option(positive=False, negative=("--demo", "-d"))
+            ] = True,
+            verbose: Annotated[bool, hug.Option("-v")] = False,
+        ):
+            events.append((in_prod, verbose))
+
+        runner = hug.CliRunner(deploy)
+        command = hug.Command(deploy)
+        for args, expected in (
+            ([], (True, False)),
+            (["--demo"], (False, False)),
+            (["-dv"], (False, True)),
+            (["-vd"], (False, True)),
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(command.main(args), 0)
+            self.assertEqual(events, [expected, expected])
+            events.clear()
+        for args in (["--help"], ["--completion", "bash"]):
+            result = runner.invoke(args, prog_name="deploy")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("--demo", result.stdout)
+            self.assertIn("-d", result.stdout.replace("--demo", ""))
+            for private in ("--in-prod", "--no-in-prod", "--null-in-prod"):
+                self.assertNotIn(private, result.stdout)
+        for flag in (
+            "--in-prod",
+            "--no-in-prod",
+            "--null-in-prod",
+            "--in-prod=secret",
+            "--demo=yes",
+        ):
+            result = runner.invoke([flag])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("secret", result.stderr)
+        self.assertEqual(events, [])
+        deploy(False)
+        self.assertEqual(events, [(False, False)])
+
+    def test_negative_only_requires_an_unambiguous_flag(self):
+        for settings in (
+            {},
+            {"negative": False},
+            {"negative": "-d", "short": "-p"},
+            {"negative": "--demo", "names": ["--prod"]},
+        ):
+            with self.assertRaises(ValueError):
+                hug.Option(positive=False, **settings)
+        with self.assertRaises(TypeError):
+            hug.Option(positive=0, negative="-d")
+
+        def operation(
+            prod: Annotated[bool, hug.Option(positive=False, negative="-d")] = True,
+        ):
+            print(prod)
+
+        runner = hug.CliRunner(operation)
+        self.assertEqual(runner.invoke(["-d"]).stdout, "False\n")
+        self.assertEqual(runner.invoke(["--no-prod"]).exit_code, 2)
+        self.assertNotIn("--no-prod", runner.invoke(["--help"]).stdout)

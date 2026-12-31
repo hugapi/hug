@@ -418,3 +418,34 @@ def color(value: Annotated[Literal["red", "green"], hug.Option(show_choices={set
     );
     assert!(inspect("compute()").is_err());
 }
+
+#[test]
+fn negative_only_switches_do_not_advertise_generated_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |options: &str, standalone: bool| {
+        let (decorator, registration) = if standalone {
+            ("", "app = hug.Command(deploy)")
+        } else {
+            ("app = hug.CLI()\n@app.cli", "")
+        };
+        fs::write(dir.path().join(file),format!("import hug\nfrom typing import Annotated\nraise AssertionError\n{decorator}\ndef deploy(in_prod: Annotated[bool, hug.Option({options})]=True): raise AssertionError\n{registration}\n")).unwrap();
+        commands(dir.path(), file)
+    };
+    for standalone in [false, true] {
+        let report = inspect("positive=False, negative=('--demo', '-d')", standalone).unwrap();
+        let field = &report["commands"][0]["parameters"][0];
+        assert_eq!(field["positive"], false);
+        assert_eq!(field["negative"], "--demo");
+        assert_eq!(field["negative_short"], "-d");
+        assert!(!field.to_string().contains("--in-prod"));
+        assert!(!field.to_string().contains("--no-in-prod"));
+        for invalid in [
+            "positive=False",
+            "positive=make(), negative='-d'",
+            "positive=False, short='-p', negative='-d'",
+        ] {
+            assert!(inspect(invalid, standalone).is_err(), "{invalid}");
+        }
+    }
+}

@@ -69,6 +69,12 @@ fn metadata(call: &ExprCall, field: &mut Value, imports: &Imports) -> Result<()>
             return Err(format!("Unsupported Argument setting {key}."));
         }
         field[key] = match key {
+            "positive" => {
+                let Expr::BooleanLiteral(setting) = &kw.value else {
+                    return Err("Use a literal boolean for positive.".into());
+                };
+                json!(setting.value)
+            }
             "names" | "short" | "negative" | "aliases" | "exclusive" => value(&kw.value)?,
             "choices" => {
                 let items = match &kw.value {
@@ -448,12 +454,13 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
         }
         if field["positional"] != true {
             let mut names = Vec::new();
+            let only_negative = negative_only(&field)?;
             if let Some(items) = field["names"].as_array().filter(|v| !v.is_empty()) {
                 if field.get("short").is_some() || field.get("aliases").is_some() {
                     return Err(format!("{k}: use names or short and aliases."));
                 }
                 names.extend(items.iter().cloned());
-            } else {
+            } else if !only_negative {
                 if let Some(short) = field.get("short") {
                     names.push(short.clone());
                 }

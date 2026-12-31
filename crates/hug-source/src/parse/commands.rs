@@ -373,6 +373,7 @@ impl Reader<'_> {
             }
             if field["positional"] != true {
                 let flag = key.replace('_', "-");
+                let only_negative = negative_only(&field)?;
                 if let Some(names) = field
                     .get("names")
                     .and_then(Value::as_array)
@@ -391,7 +392,7 @@ impl Reader<'_> {
                         .filter(|name| **name != primary)
                         .collect::<Vec<_>>());
                     field["flag"] = primary;
-                } else {
+                } else if !only_negative {
                     field["flag"] = json!(format!("--{flag}"));
                 }
                 if field["nullable"] == true {
@@ -399,7 +400,8 @@ impl Reader<'_> {
                 }
                 if field["type"] == "bool" && field.get("default").is_some() {
                     split_negative(&mut field)?;
-                    if field["negative"].is_null()
+                    if !only_negative
+                        && field["negative"].is_null()
                         && (field["names"].as_array().is_none_or(Vec::is_empty)
                             || field["negative_short"].is_string())
                     {
@@ -438,6 +440,29 @@ impl Reader<'_> {
             json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields}),
         )
     }
+}
+
+fn negative_only(field: &Value) -> Result<bool> {
+    if field["positive"] != false {
+        return Ok(false);
+    }
+    if field["type"] != "bool"
+        || field["nullable"] == true
+        || field.get("default").is_none()
+        || !(field["negative"].is_string() || field["negative"].is_array())
+        || field["names"]
+            .as_array()
+            .is_some_and(|names| !names.is_empty())
+        || field.get("short").is_some()
+        || field["aliases"]
+            .as_array()
+            .is_some_and(|aliases| !aliases.is_empty())
+    {
+        return Err(
+            "Use positive=False on a defaulted boolean with only explicit negative flags.".into(),
+        );
+    }
+    Ok(true)
 }
 
 /// Expose the two spellings separately so conflict checks see both.
@@ -624,9 +649,9 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             field[key] = json!(true);
             continue;
         }
-        if key == "show_choices" {
+        if key == "show_choices" || (key == "positive" && !positional) {
             let Expr::BooleanLiteral(setting) = &keyword.value else {
-                return Err("Use a literal boolean for show_choices.".into());
+                return Err(format!("Use a literal boolean for {key}."));
             };
             field[key] = json!(setting.value);
             continue;

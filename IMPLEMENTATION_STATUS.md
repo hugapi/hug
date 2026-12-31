@@ -1,5 +1,10 @@
 # Implementation status
 
+**Negative-only switches.** Use `positive=False` with explicit negative
+spellings on a defaulted boolean. Named and standalone commands preserve
+the Python default and reject the generated positive switch. Static
+inspection lists only the selected spellings.
+
 **Public defaults.** A final `{default}` in parameter help or an Args
 description opts into displaying the declared Python default. Runtime
 overrides, masked input and sensitive names stay out of that label.

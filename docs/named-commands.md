@@ -737,6 +737,12 @@ replaces the generated negative spelling. For example,
 accepts `--demo` or `-d` for false and rejects `--no-in-prod`. Earlier builds
 also accepted the unlisted generated spelling when a replacement was set.
 
+For only the negative spellings, omit the generated positive switch
+with `in_prod: Annotated[bool, hug.Option(positive=False, negative=("--demo", "-d"))] = True`.
+The default stays true. Either switch sets it to false. Help, completion
+and parsing omit both `--in-prod` and `--no-in-prod`. This setting needs
+an explicit negative spelling and a defaulted, non-nullable boolean.
+
 For a boolean option such as
 `force: Annotated[bool, hug.Option(prompt="Continue?")] = False`,
 the prompt accepts y, yes, true, n, no or false, ignoring case.

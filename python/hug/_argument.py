@@ -137,6 +137,7 @@ class Option:
     choices: Sequence[str | int] = ()
     atomic: bool = False
     show_choices: bool = True
+    positive: bool = True
 
     @property
     def negative_names(self):
@@ -186,6 +187,12 @@ class Option:
         if isinstance(self.aliases, str):
             raise TypeError("Supply a sequence of option aliases.")
         object.__setattr__(self, "aliases", tuple(self.aliases))
+        if type(self.positive) is not bool:
+            raise TypeError("Use a boolean positive setting.")
+        if not self.positive and (
+            not self.negative_names or self.names or self.aliases or self.short
+        ):
+            raise ValueError("Use positive=False with only explicit negative flags.")
         names = self.aliases + self.negative_names
         if isinstance(self.negative, tuple) and (
             len(self.negative) != 2

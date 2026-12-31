@@ -249,6 +249,7 @@ class Command:
                             "short",
                             "aliases",
                             "negative",
+                            "positive",
                             "group",
                             "exclusive",
                             "choices",
@@ -309,7 +310,11 @@ class Command:
                 raise ValueError(f"{name}: negative requires an optional boolean.")
             if kind is bool and default_true and marker.negative is None:
                 marker = replace(marker, negative="--no-" + name.replace("_", "-"))
-            names = (*names, *marker.negative_names)
+            names = (
+                (*names, *marker.negative_names)
+                if marker.positive
+                else marker.negative_names
+            )
             if marker.implicit is not None and (
                 many or type(marker.implicit) is not kind
             ):
@@ -320,6 +325,7 @@ class Command:
                 marker = replace(
                     marker,
                     names=names,
+                    positive=True,  # names now contains every accepted spelling
                     short=None,
                     aliases=(),
                 )

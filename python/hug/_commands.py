@@ -60,6 +60,8 @@ def _named(kind, keyword, nullable, required, option):
 
 
 def _flag(key, option):
+    if option and not option.positive:
+        return option.negative_names[0]
     if option and option.names:
         return next(
             (word for word in option.names if word.startswith("--")), option.names[0]
@@ -68,7 +70,11 @@ def _flag(key, option):
 
 
 def _exact_flags(options):
-    return {key: _flag(key, option) for key, option in options.items() if option.names}
+    return {
+        key: _flag(key, option)
+        for key, option in options.items()
+        if option.names or not option.positive
+    }
 
 
 def validate_metadata(sig):
@@ -963,6 +969,10 @@ def _plan(function, bridge, entry=None, sig=None):
             options[key] = hint
             flag = "--" + key.replace("_", "-")
             names = list(hint.names or hint.aliases)
+            if not hint.positive:
+                if nullable:
+                    raise _Usage(f"{key}: positive=False needs a non-nullable boolean.")
+                aliases[flag] = None
             if hint.names:
                 if flag in hint.names:
                     names.remove(flag)
@@ -1260,7 +1270,9 @@ def _labels(
                 label += " (repeatable)"
         elif named and kind == "bool" and not required:
             if negatives := _negative_flags(option, flag):
-                label += " / " + ", ".join(negatives)
+                label = (label + " / " if option.positive else "") + ", ".join(
+                    negatives
+                )
         elif option.count:
             label += " (repeat to increase)"
         elif option.format:
@@ -1491,7 +1503,8 @@ def _prompt(option, simulated, *, boolean=False):
 def _negative_flags(option, name):
     flags = option.negative_names
     if (
-        option.negative is False
+        not option.positive
+        or option.negative is False
         or (option.names and option.negative is None)
         or any(flag.startswith("--") for flag in flags)
     ):
@@ -1772,6 +1785,8 @@ def _completion(paths, prog, shell):
                     choices = None
                     for negative in _negative_flags(option, name):
                         flags[negative] = None
+                    if not option.positive:
+                        continue
                 if option.count:
                     choices = None
                 if nullable:
