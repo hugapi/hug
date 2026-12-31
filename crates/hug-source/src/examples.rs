@@ -231,6 +231,13 @@ fn decorated(
                 name = Some(label.trim().to_owned())
             }
             ("returns", _) if expectation == Unspecified => expectation = Returns(literal(arg)?),
+            ("raises", Expr::Attribute(error))
+                if expectation == Unspecified
+                    && error.attr.as_str() == "InputError"
+                    && matches!(error.value.as_ref(),Expr::Name(n) if n.id=="hug") =>
+            {
+                expectation = Raises("InputError".into())
+            }
             ("raises", Expr::Name(error))
                 if expectation == Unspecified && !error.id.starts_with('_') =>
             {
