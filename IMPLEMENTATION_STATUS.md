@@ -1,5 +1,11 @@
 # Implementation status
 
+**CLI input decorators.** `@hug.option` and `@hug.argument` attach
+settings without changing Python signatures or registering commands.
+They share the existing parser, checks and error handling. Static group
+inspection reads literal settings without running a handler. The top-level
+prompt and confirmation helpers share the console's input policy.
+
 **CLI input types.** A fixed tuple of plain scalar defaults can supply
 its own column types. Commands can opt in to Pydantic 2 datetime parsing
 with `hug.PydanticDatetime`. Plain `datetime` retains local time rules.

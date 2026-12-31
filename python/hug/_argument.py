@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeVar
 from weakref import WeakValueDictionary
 
 from ._unset import UNSET
@@ -280,3 +280,38 @@ class Argument:
             raise ValueError("Passthrough arguments come only from the command line.")
         if self.env is not None and not _env_names(self.env):
             raise ValueError("Use an environment variable name or tuple of names.")
+
+
+_Function = TypeVar("_Function", bound=Callable)
+
+
+def _input_decorator(name, marker):
+    if name is not None and (
+        not isinstance(name, str) or not name.isidentifier() or name.startswith("_")
+    ):
+        raise ValueError("Use a public Python parameter name.")
+
+    def decorate(function):
+        if not inspect.isfunction(function):
+            raise TypeError("Apply the input decorator to a Python function.")
+        previous = getattr(function, "__hug_cli_inputs__", ())
+        function.__hug_cli_inputs__ = (*previous, (name, marker))
+        return function
+
+    return decorate
+
+
+def option(
+    name: str | None = None, *flags: str, **settings
+) -> Callable[[_Function], _Function]:
+    """Declare a named CLI input. Explicit flags replace the generated name."""
+    if flags:
+        if "names" in settings:
+            raise TypeError("Use positional flags or names, not both.")
+        settings["names"] = flags
+    return _input_decorator(name, Option(**settings))
+
+
+def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
+    """Describe a positional CLI input without changing the Python signature."""
+    return _input_decorator(name, Argument(**settings))

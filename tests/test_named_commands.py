@@ -495,6 +495,46 @@ class FileCommands(unittest.TestCase):
         self.assertEqual(runner.invoke(["--verbose", "read"]).stdout, "ok\n")
         self.assertEqual(self.events, [("hidden", True, "internal")])
 
+    def test_module_launcher_preserves_decorated_validation(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        with self.runner.isolated_filesystem() as directory:
+            (directory / "team.py").write_text("""
+from pathlib import Path
+import hug
+
+def allowed(value):
+    return value == "Ada"
+
+@hug.cli()
+@hug.option("user_name", "--name", "-n", check=allowed)
+def greet(user_name: str):
+    Path("called").write_text(user_name)
+    return user_name
+""")
+
+            def invoke(*args):
+                return subprocess.run(
+                    [HUG, "run", "team.py", "greet", *args],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            result = invoke("--help")
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn("--name", result.stdout)
+            for args in (["--user-name", "Ada"], ["-n", "denied"], ["Ada"]):
+                self.assertEqual(invoke(*args).returncode, 2)
+            self.assertFalse(Path("called").exists())
+            accepted = invoke("-nAda")
+            self.assertEqual(accepted.returncode, 0, accepted)
+            self.assertEqual(Path("called").read_text(), "Ada")
+
     def test_mounted_path_matches_the_named_entry_point(self):
         import subprocess
 

@@ -211,6 +211,7 @@ impl Reader<'_> {
         function: &StmtFunctionDef,
         selection: Selection,
     ) -> Result<Value> {
+        let mut inputs = input_decorators(function, &self.files[path])?;
         let mut declarations = function
             .decorator_list
             .iter()
@@ -225,10 +226,13 @@ impl Reader<'_> {
                     d.expression.as_call_expr().and_then(|c| member(c, "cli")) != Some("hug")
                 })
                 .any(|d| {
-                    d.expression
-                        .as_call_expr()
-                        .and_then(surfaces::receiver)
-                        .is_none_or(|(owner, _)| owner != "hug")
+                    !inputs
+                        .values()
+                        .any(|(_, call)| call.start() == d.expression.start())
+                        && d.expression
+                            .as_call_expr()
+                            .and_then(surfaces::receiver)
+                            .is_none_or(|(owner, _)| owner != "hug")
                 })
         {
             return Err("Apply @hug.cli outside the wrapper.".into());
@@ -299,13 +303,27 @@ impl Reader<'_> {
             if key.starts_with('_') {
                 continue;
             }
-            let mut field = self.field(
-                path,
-                param
-                    .parameter
-                    .annotation()
-                    .ok_or("Annotate each command parameter.")?,
-            )?;
+            let annotation = param
+                .parameter
+                .annotation()
+                .ok_or("Annotate each command parameter.")?;
+            let mut field = if let Some((positional, call)) = inputs.remove(key) {
+                let body = &self.files[path];
+                // Do not silently replace an Annotated alias with decorator metadata.
+                if name(annotation).is_some_and(|label| {
+                    !matches!(label, "str" | "int" | "float" | "bool" | "Path")
+                        && !body
+                            .iter()
+                            .any(|s| matches!(s,Stmt::ClassDef(c) if c.name.as_str()==label))
+                        && stream_field(annotation, body).is_none()
+                }) || matches!(annotation,Expr::Subscript(sub) if name(&sub.value)==Some("Annotated"))
+                {
+                    return Err(format!("{key}: use one command marker on a direct type."));
+                }
+                marked_field(annotation, body, call, positional, true)?
+            } else {
+                self.field(path, annotation)?
+            };
             field["name"] = json!(key);
             if let Some(v) = defaults.remove(key) {
                 field["default"] = v;
@@ -361,15 +379,26 @@ impl Reader<'_> {
             {
                 field["default"] = json!({"hidden":true});
             }
+            let keyword = function
+                .parameters
+                .kwonlyargs
+                .iter()
+                .any(|p| p.name().as_str() == key);
+            let before_slash = function
+                .parameters
+                .posonlyargs
+                .iter()
+                .any(|p| p.name().as_str() == key);
+            if field["positional"] == true
+                && (keyword || (field.get("default").is_some() && !before_slash))
+            {
+                return Err(format!(
+                    "{key}: put defaulted positional arguments before /."
+                ));
+            }
             if field.get("positional").is_none() {
-                field["positional"] = json!(
-                    field.get("default").is_none()
-                        && !function
-                            .parameters
-                            .kwonlyargs
-                            .iter()
-                            .any(|p| p.name().as_str() == key)
-                );
+                field["positional"] =
+                    json!(before_slash || (field.get("default").is_none() && !keyword));
             }
             if field["positional"] != true {
                 let flag = key.replace('_', "-");
@@ -432,6 +461,9 @@ impl Reader<'_> {
         }
         if fields.len() > 1 && fields.iter().any(|field| field["passthrough"] == true) {
             return Err("Passthrough must be the only public command input.".into());
+        }
+        if let Some((key, _)) = inputs.first_key_value() {
+            return Err(format!("Unknown CLI parameter {key}."));
         }
         if !defaults.is_empty() {
             return Err("Unknown CLI default.".into());
@@ -532,22 +564,73 @@ fn stream_field(annotation: &Expr, body: &[Stmt]) -> Option<Value> {
     Some(json!({"type":key,"nullable":false,"path":true,"file_mode":mode}))
 }
 
+fn imported(body: &[Stmt], module: &str, key: &str) -> bool {
+    Names::collect(body).unique(key)
+        && body.iter().any(|stmt| {
+            matches!(stmt,Stmt::ImportFrom(import) if import.level == 0
+            && import.module.as_deref()==Some(module)
+            && import.names.iter().any(|n| n.name.as_str()==key && n.asname.is_none()))
+        })
+}
+
+/// Read only direct Hug declarations, without evaluating a decorator or its arguments.
+fn input_decorators<'a>(
+    function: &'a StmtFunctionDef,
+    body: &[Stmt],
+) -> Result<BTreeMap<&'a str, (bool, &'a ExprCall)>> {
+    let mut inputs = BTreeMap::new();
+    for decorator in &function.decorator_list {
+        let Some(call) = decorator.expression.as_call_expr() else {
+            continue;
+        };
+        let kind = match surfaces::receiver(call) {
+            Some(("hug", key @ ("option" | "argument"))) => {
+                surfaces::hug_import(body, &mut None, false)
+                    .ok_or("Expected an unambiguous import hug.")?;
+                key
+            }
+            _ => match name(&call.func) {
+                Some(key @ ("option" | "argument")) => {
+                    if !imported(body, "hug", key) {
+                        return Err(format!("Expected an unambiguous import of hug.{key}."));
+                    }
+                    key
+                }
+                _ => continue,
+            },
+        };
+        let positional = kind == "argument";
+        let args = &call.arguments;
+        if positional && args.args.len() > 1 {
+            return Err("Use keyword arguments for positional input settings.".into());
+        }
+        if args.args.iter().any(|a| matches!(a, Expr::Starred(_))) {
+            return Err("Use literal command metadata.".into());
+        }
+        if !args.args.is_empty() && args.find_keyword("name").is_some() {
+            return Err("Supply the parameter name only once.".into());
+        }
+        let key = match args.find_argument_value("name", 0) {
+            None | Some(Expr::NoneLiteral(_)) => {
+                let mut params = function.parameters.iter_non_variadic_params();
+                match (params.next(), params.next()) {
+                    (Some(param), None) => param.name().as_str(),
+                    _ => return Err("Specify the CLI parameter name.".into()),
+                }
+            }
+            Some(expr) => text(expr)?,
+        };
+        if key.starts_with('_') || key.is_empty() {
+            return Err("Use a public CLI parameter name.".into());
+        }
+        if inputs.insert(key, (positional, call)).is_some() {
+            return Err(format!("{key}: declare only one Option or Argument."));
+        }
+    }
+    Ok(inputs)
+}
+
 fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
-    let names = Names::collect(body);
-    let imported = |module: &str, key: &str| {
-        names.unique(key)
-            && body.iter().any(|stmt| {
-                let Stmt::ImportFrom(import) = stmt else {
-                    return false;
-                };
-                import.level == 0
-                    && import.module.as_deref() == Some(module)
-                    && import
-                        .names
-                        .iter()
-                        .any(|n| n.name.as_str() == key && n.asname.is_none())
-            })
-    };
     let Expr::Subscript(sub) = annotation else {
         return Err("Expected an Annotated command field.".into());
     };
@@ -557,17 +640,27 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
     let [base, Expr::Call(call)] = items.elts.as_slice() else {
         return Err("Expected one Option or Argument.".into());
     };
-    if name(&sub.value) != Some("Annotated") || !imported("typing", "Annotated") {
+    if name(&sub.value) != Some("Annotated") || !imported(body, "typing", "Annotated") {
         return Err("Expected Annotated metadata.".into());
     }
     let qualified = || surfaces::hug_import(body, &mut None, false).is_some();
     let positional = match name(&call.func) {
-        Some("Option") if imported("hug", "Option") => false,
-        Some("Argument") if imported("hug", "Argument") => true,
+        Some("Option") if imported(body, "hug", "Option") => false,
+        Some("Argument") if imported(body, "hug", "Argument") => true,
         _ if member(call, "Option") == Some("hug") && qualified() => false,
         _ if member(call, "Argument") == Some("hug") && qualified() => true,
         _ => return Err("Unknown command metadata.".into()),
     };
+    marked_field(base, body, call, positional, false)
+}
+
+fn marked_field(
+    base: &Expr,
+    body: &[Stmt],
+    call: &ExprCall,
+    positional: bool,
+    decorated: bool,
+) -> Result<Value> {
     let (base, nullable) = match base {
         Expr::Subscript(s) if name(&s.value) == Some("Optional") => (s.slice.as_ref(), true),
         Expr::BinOp(b)
@@ -592,10 +685,14 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         json!({"type":kind,"nullable":nullable})
     };
     field["positional"] = json!(positional);
-    if call.arguments.args.len() > 1 {
+    let args = &call.arguments.args;
+    if decorated {
+        if args.len() > 1 {
+            field["names"] = json!(args.iter().skip(1).map(text).collect::<Result<Vec<_>>>()?);
+        }
+    } else if args.len() > 1 {
         return Err("Use keyword arguments for additional command metadata.".into());
-    }
-    if let Some(first) = call.arguments.args.first() {
+    } else if let Some(first) = args.first() {
         field[if positional { "help" } else { "short" }] = json!(text(first)?);
     }
     for keyword in &call.arguments.keywords {
@@ -604,6 +701,31 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             .as_ref()
             .ok_or("Use explicit option metadata.")?
             .as_str();
+        if decorated && key == "name" {
+            continue;
+        }
+        if field.get(key).is_some() {
+            return Err(format!("Supply {key} only once."));
+        }
+        if positional
+            && matches!(
+                key,
+                "short"
+                    | "negative"
+                    | "count"
+                    | "aliases"
+                    | "format"
+                    | "prompt"
+                    | "hide_input"
+                    | "confirmation"
+                    | "group"
+                    | "choices"
+                    | "exclusive"
+                    | "implicit"
+            )
+        {
+            return Err(format!("{key} requires an option."));
+        }
         if field.get("file_mode").is_some()
             && !matches!(
                 key,
@@ -681,24 +803,7 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
             continue;
         }
         if key == "names" && !positional {
-            let words = value(&keyword.value)?;
-            let names = words.as_array().ok_or("Supply a sequence of flag names.")?;
-            let mut seen = BTreeSet::new();
-            for word in names {
-                let flag = word.as_str().ok_or("Use literal flag names.")?;
-                let valid = if let Some(long) = flag.strip_prefix("--") {
-                    long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                        && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-                } else {
-                    flag.starts_with('-')
-                        && flag.len() == 2
-                        && flag.as_bytes()[1].is_ascii_alphabetic()
-                };
-                if !valid || !seen.insert(flag) || flag == "--no-input" {
-                    return Err(format!("Invalid or duplicate option {flag}."));
-                }
-            }
-            field["names"] = words;
+            field["names"] = value(&keyword.value)?;
             continue;
         }
         if matches!(key, "implicit" | "group" | "exclusive" | "choices") {
@@ -753,6 +858,22 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         } else {
             value(&keyword.value)?
         };
+    }
+    if let Some(words) = field.get("names") {
+        let names = words.as_array().ok_or("Supply a sequence of flag names.")?;
+        let mut seen = BTreeSet::new();
+        for word in names {
+            let flag = word.as_str().ok_or("Use literal flag names.")?;
+            let valid = if let Some(long) = flag.strip_prefix("--") {
+                long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                    && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            } else {
+                flag.starts_with('-') && flag.len() == 2 && flag.as_bytes()[1].is_ascii_alphabetic()
+            };
+            if !valid || !seen.insert(flag) || flag == "--no-input" {
+                return Err(format!("Invalid or duplicate option {flag}."));
+            }
+        }
     }
     if field["suggest_once"] == true
         && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))

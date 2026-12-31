@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 __all__ = [
     "CLI",
     "UNSET",
+    "Abort",
     "Argument",
     "BackgroundTasks",
     "BinaryInput",
@@ -46,6 +47,7 @@ __all__ = [
     "Unique",
     "UploadFile",
     "add_middleware",
+    "argument",
     "assets",
     "auth",
     "authentication",
@@ -56,6 +58,7 @@ __all__ = [
     "column",
     "component",
     "config_dir",
+    "confirm",
     "console",
     "context_factory",
     "default_input_format",
@@ -93,6 +96,7 @@ __all__ = [
     "not_found",
     "openapi",
     "openapi_for_python_client",
+    "option",
     "options",
     "page",
     "patch",
@@ -101,6 +105,7 @@ __all__ = [
     "preview_image",
     "preview_table",
     "progress",
+    "prompt",
     "provider",
     "put",
     "pwa",
@@ -146,6 +151,8 @@ _LAZY = {
     "Command": ("_command", "Command"),
     "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
+    "argument": ("_argument", "argument"),
+    "option": ("_argument", "option"),
     "Argument": ("_argument", "Argument"),
     "PydanticDatetime": ("_argument", "PydanticDatetime"),
     **{
@@ -269,6 +276,8 @@ if TYPE_CHECKING:
     from ._argument import Argument as Argument
     from ._argument import Option as Option
     from ._argument import PydanticDatetime as PydanticDatetime
+    from ._argument import argument as argument
+    from ._argument import option as option
     from ._client import TestClient as TestClient
     from ._command import Command as Command
     from ._command import Flag as Flag
@@ -373,10 +382,13 @@ if TYPE_CHECKING:
     from ._table_proof import preview_table
     from ._unique import Unique
     from ._viewer import launch as launch
+    from .console import Abort as Abort
     from .console import CommandError as CommandError
     from .console import Exit as Exit
     from .console import config_dir as config_dir
+    from .console import confirm as confirm
     from .console import echo as echo
+    from .console import prompt as prompt
     from .directives import directive
     from .extensions import progress as progress
     from .input_format import UploadFile
@@ -395,7 +407,16 @@ else:
             )
             globals()[name] = module
             return module
-        if name in ("CommandError", "Exit", "console", "config_dir", "echo"):
+        if name in (
+            "Abort",
+            "CommandError",
+            "Exit",
+            "console",
+            "config_dir",
+            "confirm",
+            "echo",
+            "prompt",
+        ):
             from importlib import import_module
 
             module = import_module(".console", __name__)

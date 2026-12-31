@@ -53,6 +53,13 @@ class CommandError(Exception):
     """An intentional, public diagnostic for a failed command."""
 
 
+class Abort(CommandError):
+    """Stop a command with status 1 and the standard cancellation message."""
+
+    def __init__(self):
+        super().__init__("Aborted!")
+
+
 def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
     """Write and flush one message. Bytes use the stream's binary buffer."""
     stream = file if file is not None else sys.stderr if err else sys.stdout
@@ -144,7 +151,7 @@ def confirm(label: str, *, default: bool = False, abort: bool = False) -> bool:
             echo("Enter yes or no.", err=True)
             continue
         if abort and not accepted:
-            raise CommandError("Aborted!")
+            raise Abort()
         return accepted
 
 

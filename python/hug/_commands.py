@@ -101,10 +101,25 @@ def validate_metadata(sig):
             )
 
 
-def has_command_metadata(sig):
+def _input_markers(function):
+    # functools.wraps may copy all metadata, or just preserve __wrapped__.
+    # Honor both forms without applying a copied declaration twice.
+    seen = set()
+    while function is not None:
+        if id(function) in seen:
+            raise _Usage("Cyclic command wrapper.")
+        seen.add(id(function))
+        for declaration in getattr(function, "__hug_cli_inputs__", ()):
+            if id(declaration) not in seen:
+                seen.add(id(declaration))
+                yield declaration
+        function = getattr(function, "__wrapped__", None)
+
+
+def has_command_metadata(sig, function):
     """Explicit CLI parameters opt a module command into named dispatch."""
     validate_metadata(sig)
-    return any(
+    return any(_input_markers(function)) or any(
         isinstance(item, (Option, Argument, _Mode))
         for param in sig.parameters.values()
         if get_origin(param.annotation) is Annotated
@@ -666,6 +681,16 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     if entry:
         env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
+    for key, marker in _input_markers(function):
+        if key is None:
+            if len(sig.parameters) != 1:
+                raise _Usage("Name the parameter unless the command has exactly one.")
+            key = next(iter(sig.parameters))
+        if key.startswith("_") or key not in sig.parameters:
+            raise _Usage(f"{key}: use a public command parameter.")
+        if key in hints:
+            raise _Usage(f"{key}: declare only one Argument or Option.")
+        hints[key] = marker
     paths = set()
     conversions = {}
     files = _Files()

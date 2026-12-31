@@ -163,6 +163,42 @@ command input and takes no defaults or environment fallback. A synchronous
 `check=` can reject the list before setup. Validate any downstream options
 before using them. Hug never runs the supplied words.
 
+## Keep CLI settings next to an ordinary function
+
+```python
+import hug
+
+
+@hug.argument("name", help="Team member")
+@hug.option("profile", "--profile", "-p", env="TEAM_PROFILE")
+def greet(name: str, profile: str = "guest"):
+    print(f"{name} ({profile})")
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Try `python team.py Ada -p staff`. The first decorator argument identifies
+the Python parameter. Additional positional strings on `@hug.option`
+give the exact spellings. Use `short="-p"` to add a short spelling to
+the generated long one. When there is exactly one parameter, you can
+omit its name, as in `@hug.option(prompt="Email")`. Give the name when
+adding a second parameter.
+
+These decorators return the original function. They neither register
+a command nor alter its Python defaults. `greet("Ada")` always uses
+`"guest"`. The CLI reads `TEAM_PROFILE` when no option was supplied.
+The decorators accept the settings of `hug.Argument` and `hug.Option`.
+Use one declaration per parameter. Keep a defaulted positional before
+`/`. For a named command, put `@app.cli` above the input decorators.
+
+For an interactive step inside the handler, `hug.prompt("Label")` and
+`hug.confirm("Continue?")` use the same streams and input rules as
+`hug.console`. Raise `hug.Abort` to stop with status 1 and print
+`Aborted!` on stderr. A declined `hug.confirm("Continue?", abort=True)`
+raises the same exception.
+
 ## Use options in a single file
 
 Save this as `team.py`. Either `hug.Option` or `hug.Argument` on a parameter
@@ -328,14 +364,15 @@ parameter or `hug.Option` to name the group. For example, this script accepts
 `2 vanilla --topping nuts --topping fudge`.
 
 ```python
-from typing import Annotated, Literal
+from typing import Literal
 
 import hug
 
 
+@hug.option("toppings", "--topping")
 def main(
     scoops: tuple[int, Literal["vanilla", "chocolate"]],
-    toppings: Annotated[list[Literal["nuts", "fudge"]], hug.Option(names=["--topping"])],
+    toppings: list[Literal["nuts", "fudge"]],
 ):
     count, flavor = scoops
     print(f"{count} scoops of {flavor} with {' and '.join(toppings)}")

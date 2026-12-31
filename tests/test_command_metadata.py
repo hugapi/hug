@@ -8,6 +8,133 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_input_decorators_preserve_python_and_validate_before_setup(self):
+        from inspect import signature
+
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        def check(value):
+            calls.append(value)
+            if value == "denied":
+                raise hug.CommandError("Denied")
+
+        def send(user_name: str, verbose: int = 0):
+            calls.append((user_name, verbose))
+
+        original = signature(send)
+        decorated = hug.option("user_name", "--name", "-n", check=check)(send)
+        self.assertIs(hug.option("verbose", short="-v", count=True)(decorated), send)
+        self.assertEqual(signature(send), original)
+        app.cli(send)
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["send", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("--name", help_result.stdout)
+        self.assertNotIn("--user-name", help_result.stdout)
+        for args in ([], ["--user-name", "Ada"], ["--name"]):
+            self.assertEqual(runner.invoke(["send", *args]).exit_code, 2)
+        self.assertEqual(calls, [])
+        self.assertNotEqual(runner.invoke(["send", "-n", "denied"]).exit_code, 0)
+        self.assertEqual(calls, ["denied"])
+        result = runner.invoke(["send", "-vv", "-nAda"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, ["denied", "Ada", "setup", ("Ada", 2)])
+        send(user_name="direct")
+        self.assertEqual(calls[-1], ("direct", 0))
+
+    def test_sole_input_decorator_and_optional_positional(self):
+        calls = []
+
+        @hug.argument(env="VISITOR", metavar="GUEST")
+        def greet(name: str = "World", /):
+            calls.append(name)
+
+        runner = hug.CliRunner(greet)
+        self.assertIn("GUEST", runner.invoke(["--help"]).stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke([], env={"VISITOR": "Lin"}).exit_code, 0)
+        self.assertEqual(runner.invoke(["Ada"], env={"VISITOR": "Lin"}).exit_code, 0)
+        greet()
+        self.assertEqual(calls, ["Lin", "Ada", "World"])
+
+        @hug.option(prompt="Who")
+        def ask(name: str):
+            calls.append(name)
+
+        result = hug.test.invoke(ask, input="Kim\n")
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls[-1], "Kim")
+        with self.assertRaises(TypeError):
+            ask()
+
+    def test_decorated_checks_survive_wraps_and_reject_conflicts(self):
+        from functools import wraps
+
+        for updated in ((), ("__dict__",)):
+
+            @hug.option("value", check=lambda value: False)
+            def original(value: str):
+                self.fail("check bypassed")
+
+            @wraps(original, updated=updated)
+            def wrapped(*args, **kwargs):
+                return original(*args, **kwargs)
+
+            result = hug.test.invoke(wrapped, "--value", "no")
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("value", result.stderr)
+            self.assertNotIn("only one", result.stderr)
+
+        @hug.option("value")
+        def duplicate(value: Annotated[str, hug.Argument()]):
+            self.fail()
+
+        @hug.option("unknown")
+        def missing(value: str):
+            self.fail()
+
+        @hug.argument()
+        def ambiguous(a: str, b: str):
+            self.fail()
+
+        @hug.option("name")
+        @hug.argument("name")
+        def repeated(name: str):
+            self.fail()
+
+        for fn, detail in (
+            (duplicate, "only one"),
+            (missing, "unknown"),
+            (ambiguous, "exactly one"),
+            (repeated, "only one"),
+        ):
+            result = hug.test.invoke(fn, "--help")
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn(detail, result.stderr)
+        with self.assertRaises(ValueError):
+            hug.option("_private")
+        with self.assertRaises(TypeError):
+            hug.option("name", "-n", names=["--name"])
+
+    def test_public_prompt_and_abort(self):
+        self.assertIs(hug.prompt, hug.console.prompt)
+        self.assertIs(hug.confirm, hug.console.confirm)
+        calls = []
+
+        def publish():
+            hug.confirm("Continue?", abort=True)
+            calls.append(hug.prompt("Label"))
+
+        runner = hug.CliRunner(publish)
+        denied = runner.invoke([], input="n\n")
+        self.assertEqual(denied.exit_code, 1, denied)
+        self.assertIn("Aborted!", denied.stderr)
+        self.assertIsInstance(denied.exception, hug.Abort)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke([], input="y\nOK\n").exit_code, 0)
+        self.assertEqual(calls, ["OK"])
+
     def test_command_environment_prefix_and_precedence(self):
         events = []
         app = hug.CLI(callback=lambda: events.append("setup"))
