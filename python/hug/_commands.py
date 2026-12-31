@@ -22,7 +22,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
-from . import _native, console
+from . import _help_layout, _native, console
 from ._argument import _PYDANTIC_DATETIME, Argument, Option, _Count, _env_names, _Parser
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
@@ -1381,6 +1381,7 @@ def _labels(
     markup=None,
     parameters=None,
 ):
+    width = _help_layout.columns(markup)
     positionals = []
     flags = []
     for key, kind, choices, default, keyword, nullable, required in fields:
@@ -1578,7 +1579,7 @@ def _labels(
         rows = flags if named else positionals
         if option.panel:
             rows = panels.setdefault(option.panel, [])
-        rows.append(f"  {label}  {help_text}".rstrip())
+        rows.append(_help_layout.option(width, label, help_text))
     return positionals, flags
 
 
@@ -1594,6 +1595,32 @@ def _print_panels(panels):
             _output(f"\n{title}:", *rows, sep="\n")
 
 
+def _print_options(width, flags, *, completion=False, root=False):
+    if completion:
+        flags.append(
+            _help_layout.option(
+                width,
+                "--completion SHELL [--stdin]",
+                "Print a completion script or query suggestions.",
+            )
+        )
+    if root:
+        flags.append(_help_layout.option(width, "--no-input", "Disable prompts."))
+        flags.append(
+            _help_layout.option(
+                width,
+                "--traceback",
+                "Show application errors (may reveal private data).",
+            )
+        )
+    _output(
+        "\nOptions:",
+        *flags,
+        _help_layout.option(width, "-h, --help", "Show this help."),
+        sep="\n",
+    )
+
+
 def _help(
     plan,
     options,
@@ -1606,12 +1633,16 @@ def _help(
 ):
     _, name, doc, fields = plan
     markup = entry.command_markup
+    width = _help_layout.columns(markup)
     version = entry.command_version
     if entry.command_help is not None:
         doc = entry.command_help
     doc, descriptions = _argument_help(doc.partition("\f")[0].rstrip(), fields)
     doc = _render_help(doc, markup)
     epilog = _render_help(entry.command_epilog, markup)
+    if not markup:
+        doc = _help_layout.prose(width, doc)
+        epilog = _help_layout.prose(width, epilog)
     panels = {}
     positionals, flags = _labels(
         fields,
@@ -1623,10 +1654,8 @@ def _help(
         markup=markup,
     )
     if version is not None:
-        flags.append("  --version  Show the application version.")
-    if standalone:
         flags.append(
-            "  --completion SHELL [--stdin]  Print a completion script or query suggestions."
+            _help_layout.option(width, "--version", "Show the application version.")
         )
     usage = []
     for key, kind, _, _, keyword, nullable, required in fields:
@@ -1642,14 +1671,18 @@ def _help(
         if kind in ("strings", "integers", "floats", "booleans"):
             word += "..."
         usage.append(word)
-    _output("Usage:", prog, *(() if standalone else (name,)), "[OPTIONS]", *usage)
+    _output(
+        _help_layout.usage(
+            width, prog if standalone else f"{prog} {name}", "[OPTIONS]", *usage
+        )
+    )
     if entry.deprecated:
         _output("\n(deprecated)")
     if doc:
         _output("\n" + doc)
     if positionals:
         _output("\nArguments:", *positionals, sep="\n")
-    _output("\nOptions:", *flags, "  -h, --help  Show this help.", sep="\n")
+    _print_options(width, flags, completion=standalone)
     _print_panels(panels)
     if epilog:
         _output("\n" + epilog)
@@ -2220,6 +2253,11 @@ def _select(paths, args, prog, flags, group, root_panels):
             section = sections.get(prefix, empty)
             description = _render_help(section.help, markup)
             epilog = _render_help(group.epilog, markup) if group and not depth else None
+            width = _help_layout.columns(markup)
+            if not markup:
+                description = _help_layout.prose(width, description)
+                epilog = _help_layout.prose(width, epilog)
+            longest = max(map(len, visible), default=0)
             panels = {"Commands": []}
             for key, entry in visible.items():
                 path = (*prefix, key)
@@ -2236,40 +2274,42 @@ def _select(paths, args, prog, flags, group, root_panels):
                     panel, deprecated = child.panel, child.deprecated
                     doc = child.help if child.summary is None else child.summary
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
-                summary = _render_help(
-                    summary, entry.command_markup if leaf else markup
-                )
-                if deprecated:
-                    summary = "(deprecated) " + summary
+                style = entry.command_markup if leaf else markup
+                summary = _render_help(summary, style)
+                warning = "(deprecated) " if deprecated else ""
+                if not style:
+                    summary = _help_layout.summary(
+                        width, longest + len(warning), summary
+                    )
+                summary = warning + summary
                 panels.setdefault(panel or "Commands", []).append(
                     f"  {key}  {summary}".rstrip()
                 )
             _output(
-                "Usage:",
-                prog,
-                *prefix,
-                section.options_metavar,
-                "[COMMAND [ARGS]...]"
-                if not depth and getattr(group, "default", None) is not None
-                else "COMMAND [ARGS]...",
+                _help_layout.usage(
+                    width,
+                    " ".join((prog, *prefix)),
+                    section.options_metavar,
+                    "[COMMAND [ARGS]...]"
+                    if not depth and getattr(group, "default", None) is not None
+                    else "COMMAND [ARGS]...",
+                )
             )
             if description:
                 _output("\n" + description)
             _print_panels(panels)
             if depth:
-                _output("\nOptions:", "  -h, --help  Show this help.", sep="\n")
-            if not depth:
-                if not group or group.completion:
-                    flags.append(
-                        "  --completion SHELL [--stdin]  Print a completion script or query suggestions."
+                _print_options(width, [])
+            else:
+                if group:
+                    flags.insert(
+                        0,
+                        _help_layout.option(
+                            width, "--version", "Show the application version."
+                        ),
                     )
-                _output(
-                    "\nOptions:",
-                    *flags,
-                    "  --no-input  Disable prompts.",
-                    "  --traceback  Show application errors (may reveal private data).",
-                    "  -h, --help  Show this help.",
-                    sep="\n",
+                _print_options(
+                    width, flags, completion=not group or group.completion, root=True
                 )
                 _print_panels(root_panels)
                 if epilog:
@@ -2699,7 +2739,7 @@ def _dispatch(
         return _output(prog, group.version)
     with AsyncBridge() as bridge:
         bridge.provider_overrides = overrides
-        flags = ["  --version  Show the application version."] if root else []
+        flags = []
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
         root_panels = {}

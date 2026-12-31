@@ -142,6 +142,8 @@ their command names. [CLI groups](docs/first-class.md#add-a-second-command)
 support guarded entry calls and bare command decorators with import-free
 inspection. [Command help](docs/named-commands.md#write-help-for-the-command-line)
 can use public descriptions, epilogs and optional Rich or Markdown rendering.
+Plain help wraps prose and usage at the terminal width or an explicit
+`COLUMNS`, retaining preformatted examples and full option spellings.
 The [terminal comparison](research/typer/brevity/help-styles.csv) checks
 the selected words and styles in a Linux terminal and the same text in a pipe.
 [Typed command inputs](docs/named-commands.md#arguments-prompts-and-output)

@@ -678,6 +678,18 @@ def create(name: str):
     print(name)
 ```
 
+Plain help uses the terminal width. Set `COLUMNS` to a positive number
+to choose a width, including when testing or redirecting output. Hug uses
+at least 20 columns. Redirected help keeps the original lines when no
+width is set. Long command summaries end at a word boundary with `...`.
+Open a command’s own help to read the full description.
+
+Keep example lines indented to preserve their spacing. A line containing
+just `\b` (a backspace in a Python string) also preserves the following
+paragraph through the next blank line. Program names, option labels and
+preformatted examples can exceed the available width. Plain wrapping
+counts Python characters, so wide glyphs may occupy more terminal cells.
+
 Help is plain by default. Install `rich` separately and set
 `hug.CLI(markup="rich")` for Rich tags or `markup="markdown"` for Markdown.
 For one script, use `@hug.cli(markup="rich")` on the function passed to
