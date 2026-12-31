@@ -131,6 +131,7 @@ __all__ = [
     "run",
     "run_args",
     "show_argument_default",
+    "show_in_errors",
     "sink",
     "site",
     "startup",
@@ -164,6 +165,7 @@ _LAZY = {
     "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
     "show_argument_default": ("_argument", "show_argument_default"),
+    "show_in_errors": ("_argument", "show_in_errors"),
     "bounds": ("_argument", "bounds"),
     "count": ("_argument", "count"),
     "option": ("_argument", "option"),
@@ -300,6 +302,7 @@ if TYPE_CHECKING:
     from ._argument import parse as parse
     from ._argument import prompts as prompts
     from ._argument import show_argument_default as show_argument_default
+    from ._argument import show_in_errors as show_in_errors
     from ._client import TestClient as TestClient
     from ._command import Command as Command
     from ._command import Flag as Flag

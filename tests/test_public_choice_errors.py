@@ -1,0 +1,191 @@
+"""Only an explicitly public choice may appear in a rejected-input diagnostic."""
+
+import unittest
+from enum import StrEnum
+from typing import Literal
+
+import hug
+
+
+class Network(StrEnum):
+    simple = "simple"
+    conv = "conv"
+    lstm = "lstm"
+
+
+class PublicChoiceErrors(unittest.TestCase):
+    def test_enum_shows_only_explicit_argv_values_and_preserves_types(self):
+        calls = []
+
+        @hug.option(show_in_errors=True)
+        def train(network: Network = Network.simple):
+            calls.append(network)
+
+        runner = hug.CliRunner(train)
+        for word in ("CONV", "capsule", "π\x1b\n\u2028"):
+            result = runner.invoke(["--network", word])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn("Invalid value for '--network'", result.stderr)
+            self.assertIn(f"{word!r} is not one of", result.stderr)
+            for choice in Network:
+                self.assertIn(choice.value, result.stderr)
+            self.assertEqual(len(result.stderr.splitlines()), 1)
+        result = runner.invoke([], default_map={"network": "private"})
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke([]).exit_code, 0)
+        self.assertEqual(runner.invoke(["--network", "conv"]).exit_code, 0)
+        train(Network.lstm)
+        self.assertIs(calls[0], Network.simple)
+        self.assertIs(calls[1], Network.conv)
+        self.assertIs(calls[2], Network.lstm)
+
+    def test_literal_option_does_not_publish_other_fields(self):
+        @hug.option("mode", "--style", show_in_errors=True)
+        def render(title: str, mode: Literal["light", "dark"] = "light"):
+            self.fail("invalid style reached the handler")
+
+        result = hug.CliRunner(render).invoke(["private", "--style=dim"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertIn("Invalid value for '--style'", result.stderr)
+        self.assertIn("'dim' is not one of", result.stderr)
+        self.assertIn("light", result.stderr)
+        self.assertIn("dark", result.stderr)
+        self.assertNotIn("private", result.stderr)
+
+    def test_only_the_failed_collection_member_is_shown(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        @hug.argument("scoops", show_in_errors=True)
+        @hug.option("toppings", "--topping", show_in_errors=True)
+        def order(
+            scoops: tuple[int, Literal["vanilla", "chocolate"]],
+            toppings: list[Literal["nuts", "fudge"]],
+        ):
+            calls.append((scoops, toppings))
+
+        runner = hug.CliRunner(app)
+        for words, label, rejected, choices in (
+            (
+                "39217 mint --topping private",
+                "scoops",
+                "mint",
+                ("vanilla", "chocolate"),
+            ),
+            (
+                "39217 vanilla --topping nuts --topping caramel --topping private",
+                "--topping",
+                "caramel",
+                ("nuts", "fudge"),
+            ),
+        ):
+            result = runner.invoke(["order", *words.split()])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn(f"Invalid value for '{label}'", result.stderr)
+            self.assertIn(f"{rejected!r} is not one of", result.stderr)
+            for choice in choices:
+                self.assertIn(choice, result.stderr)
+            self.assertNotIn("private", result.stderr)
+            self.assertNotIn("39217", result.stderr)
+        for words, defaults in (
+            ("private vanilla --topping nuts", None),
+            ("2 vanilla", {"toppings": ["private"]}),
+            ("--topping nuts", {"scoops": (2, "private")}),
+        ):
+            result = runner.invoke(["order", *words.split()], default_map=defaults)
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [])
+        result = runner.invoke(
+            ["order", "2", "vanilla", "--topping", "nuts", "--topping", "fudge"]
+        )
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, ["setup", ((2, "vanilla"), ["nuts", "fudge"])])
+
+    def test_unmarked_choices_stay_private(self):
+        def train(network: Network = Network.simple):
+            self.fail("invalid choice reached the handler")
+
+        result = hug.CliRunner(train).invoke(["--network", "private"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertNotIn("private", result.stderr)
+
+    def test_sensitive_choices_cannot_opt_in(self):
+        for settings in (
+            {"hidden": True},
+            {"show_choices": False},
+            {"env": "NETWORK"},
+            {"prompt": True},
+            {"default_factory": lambda: Network.simple},
+        ):
+
+            @hug.option(show_in_errors=True, **settings)
+            def train(*, network: Network):
+                self.fail("sensitive choice reached the handler")
+
+            result = hug.CliRunner(train).invoke(["--network", "private"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("show_in_errors", result.stderr)
+            self.assertNotIn("private", result.stderr)
+
+        @hug.option(show_in_errors=True)
+        def login(*, token: Network):
+            self.fail("secret reached the handler")
+
+        result = hug.CliRunner(login).invoke(["--token", "private"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertRegex(result.stderr, "secret|show_in_errors")
+        self.assertNotIn("private", result.stderr)
+
+    def test_named_choices_preserve_binding_and_public_default_help(self):
+        calls = []
+
+        @hug.show_in_errors("network", "modes")
+        @hug.option("modes", "--mode")
+        def train(
+            modes: list[Literal["cpu", "gpu"]], network: Network = Network.simple
+        ):
+            calls.append((modes, network))
+
+        runner = hug.CliRunner(train)
+        self.assertIn("default: simple", runner.invoke(["--help"]).stdout)
+        for words in (["--mode", "bad"], ["--mode", "gpu", "--network", "bad"]):
+            result = runner.invoke(words)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("'bad' is not one of", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--mode", "cpu"]).exit_code, 0)
+        self.assertEqual(calls, [(["cpu"], Network.simple)])
+
+    def test_named_choices_reject_ambiguous_and_sensitive_declarations(self):
+        for names in ((), ("mode", "mode"), ("_mode",), (None,)):
+            with self.assertRaises(ValueError):
+                hug.show_in_errors(*names)
+
+        for marker in (
+            hug.option("mode", env="MODE"),
+            hug.option("mode", hidden=True),
+            hug.option("mode", show_in_errors=True),
+            hug.show_in_errors("mode"),
+            hug.show_in_errors("missing"),
+        ):
+
+            @marker
+            @hug.show_in_errors("mode")
+            def select(mode: Network = Network.simple):
+                self.fail("invalid declaration")
+
+            result = hug.CliRunner(select).invoke(["--mode", "private"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.stderr)
+
+        @hug.show_in_errors("item")
+        def parse(item: int):
+            self.fail("not a choice")
+
+        result = hug.CliRunner(parse).invoke(["private"])
+        self.assertIn("show_in_errors", result.stderr)
+        self.assertNotIn("private", result.stderr)

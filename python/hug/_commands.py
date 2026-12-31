@@ -24,7 +24,15 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _help_layout, _native, console
-from ._argument import _PYDANTIC_DATETIME, Argument, Option, _Count, _env_names, _Parser
+from ._argument import (
+    _PUBLIC_CHOICE,
+    _PYDANTIC_DATETIME,
+    Argument,
+    Option,
+    _Count,
+    _env_names,
+    _Parser,
+)
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._invariants import Range
@@ -219,6 +227,7 @@ class _Scalar:
     convert: object = None
     flag: str = ""
     choices: tuple[str, ...] = ()
+    choice_default: str | None = None
     parse_default: bool = False
     limit: "_Bounded | None" = None
     path: bool = False
@@ -256,6 +265,8 @@ class _Scalar:
                 ) from None
             detail = ""
             if supplied and self.show_in_errors:
+                if self.choices:
+                    raise _invalid_choice(label, values[key], self.choices) from None
                 if isinstance(error, console.CommandError):
                     raise _Usage(f"Invalid value for '{label}': {error}") from None
                 detail = f" Got {values[key]!r}."
@@ -329,6 +340,13 @@ def _words(annotation, key, folded):
     return _Words(tuple(members), lookup, folded)
 
 
+def _invalid_choice(label, word, choices):
+    """Only called for a declared public choice supplied on the command line."""
+    return _Usage(
+        f"Invalid value for '{label}': {word!r} is not one of {', '.join(map(repr, choices))}."
+    )
+
+
 def _choice_label(words):
     return "|".join(
         word if word and word.isprintable() and "|" not in word else repr(word)
@@ -378,7 +396,7 @@ def _empty_false(word):
     return False if word == "" else _native.command_boolean(word)
 
 
-def _scalar(param, hint):
+def _scalar(param, hint, *, public=False):
     if isinstance(hint, Argument) and hint.empty_is_false:
         if (
             param.annotation is not bool
@@ -449,9 +467,16 @@ def _scalar(param, hint):
         if hint.formats:
             raise _Usage(f"{param.name}: formats requires datetime.")
         return None
-    if folded or (
-        get_origin(annotation) is Literal
-        and any(type(v) is not str for v in get_args(annotation))
+    public_choice = (public or (hint and hint.show_in_errors)) and (
+        isinstance(annotation, EnumType) or get_origin(annotation) is Literal
+    )
+    if (
+        folded
+        or public_choice
+        or (
+            get_origin(annotation) is Literal
+            and any(type(v) is not str for v in get_args(annotation))
+        )
     ):
         if hint and hint.formats:
             raise _Usage(f"{param.name}: formats requires datetime.")
@@ -465,8 +490,23 @@ def _scalar(param, hint):
         label = "<" + _choice_label(choices.words) + ">"
         if folded:
             label += " (case insensitive)"
+        # Native string choices display their declared spelling, never a
+        # user-defined repr. Keep that help when the CLI parses a public word.
+        choice_default = None
+        if public_choice and not folded and param.default is not param.empty:
+            if isinstance(annotation, EnumType):
+                choice_default = next(
+                    w for w in choices.words if choices.parse(w) is param.default
+                )
+            elif type(param.default) is str:
+                choice_default = param.default
         return _Scalar(
-            annotation, param.default, label, choices.parse, choices=choices.words
+            annotation,
+            param.default,
+            label,
+            choices.parse,
+            choices=choices.words,
+            choice_default=choice_default,
         )
 
     if hint and hint.formats:
@@ -624,6 +664,13 @@ class _Collection:
     rows: bool = False
     flag: str = ""
     limit: _Bounded | None = None
+    show_in_errors: bool = False
+
+    @property
+    def has_choices(self):
+        return self.members is not None or any(
+            isinstance(c, _Words) for c in self.columns
+        )
 
     def restore(self, values, key):
         if key not in values:
@@ -652,6 +699,10 @@ class _Collection:
                     except _Usage:
                         raise
                     except (ValueError, KeyError, OverflowError):
+                        if self.show_in_errors and isinstance(annotation, _Words):
+                            raise _invalid_choice(
+                                self.flag or key, items[start + index], annotation.words
+                            ) from None
                         raise _Usage(
                             f"Invalid value for '{self.flag or key}': expected {_column_label(annotation)} at position {index + 1}."
                         ) from None
@@ -659,12 +710,19 @@ class _Collection:
             values[key] = self.container(rows) if self.rows else rows[0]
             return
         if self.members:
-            try:
-                items = [self.members.parse(item) for item in items]
-            except KeyError:
-                raise _Usage(
-                    f"Invalid value for '{self.flag or key}': choose from {', '.join(self.members.words)}."
-                ) from None
+            parsed = []
+            for item in items:
+                try:
+                    parsed.append(self.members.parse(item))
+                except KeyError:
+                    if self.show_in_errors:
+                        raise _invalid_choice(
+                            self.flag or key, item, self.members.words
+                        ) from None
+                    raise _Usage(
+                        f"Invalid value for '{self.flag or key}': choose from {', '.join(self.members.words)}."
+                    ) from None
+            items = parsed
         elif self.item is Path:
             items = [Path(item) for item in items]
         if self.limit:
@@ -816,6 +874,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
     declared_arguments = set()
+    public_choices = set()
     for key, marker in _input_markers(function):
         if key is None:
             if len(sig.parameters) != 1:
@@ -823,6 +882,11 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             key = next(iter(sig.parameters))
         if key.startswith("_") or key not in sig.parameters:
             raise _Usage(f"{key}: use a public command parameter.")
+        if marker is _PUBLIC_CHOICE:
+            if key in public_choices:
+                raise _Usage(f"{key}: declare show_in_errors only once.")
+            public_choices.add(key)
+            continue
         if key in hints:
             raise _conflict(
                 key,
@@ -1028,7 +1092,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     f"{param.name}: use format='json' with dict or dict[str, Any]."
                 )
             param = param.replace(annotation=str | None if nullable else str)
-        if entry and (scalar := _scalar(param, hint)):
+        if entry and (
+            scalar := _scalar(param, hint, public=param.name in public_choices)
+        ):
             if (
                 param.name in entry.defaults
                 or getattr(hint, "default", UNSET) is not UNSET
@@ -1192,7 +1258,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         ):
             hint = replace(hint or Option(), env=f"{env_prefix}_{key.upper()}")
         show_extra = entry and entry.command_show_extra
-        show_value = hint and hint.show_in_errors
+        if key in public_choices and hint and hint.show_in_errors:
+            raise _Usage(f"{key}: declare show_in_errors only once.")
+        show_value = key in public_choices or (hint and hint.show_in_errors)
         before_version = hint and hint.check_before_version
         trace = hint and hint.trace_suggestions
         if (show_extra or show_value or before_version or trace) and (
@@ -1236,23 +1304,41 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 f"{key}: check_before_version needs a plain text option on a standalone command with version=."
             )
         if show_value:
+            conversion = conversions.get(key)
             if (
-                hint.atomic
-                or hint.prompt
-                or hint.env
-                or getattr(hint, "sources", ())
-                or hint.default_factory is not None
+                entry
+                and (
+                    entry.command_hidden
+                    or any(section.hidden for section in entry.command_sections)
+                )
+            ) or (
+                hint
+                and (
+                    hint.atomic
+                    or hint.prompt
+                    or hint.env
+                    or getattr(hint, "sources", ())
+                    or hint.default_factory is not None
+                )
             ):
                 raise _Usage(
                     f"{key}: show_in_errors needs a public command-line input without fallbacks."
                 )
+            choice = (
+                isinstance(conversion, _Scalar)
+                and conversion.choices
+                or isinstance(conversion, _Collection)
+                and conversion.has_choices
+            )
+            if key in public_choices and not choice:
+                raise _Usage(f"{key}: @show_in_errors needs an Enum or Literal choice.")
             if key in files:
                 files.public_paths.add(key)
-            elif hint.parser is not None:
-                conversions[key] = replace(conversions[key], show_in_errors=True)
+            elif choice or (hint and hint.parser is not None):
+                conversions[key] = replace(conversion, show_in_errors=True)
             else:
                 raise _Usage(
-                    f"{key}: use show_in_errors on a parser or non-atomic file stream."
+                    f"{key}: use show_in_errors on a choice, parser or non-atomic file stream."
                 )
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
@@ -1835,6 +1921,12 @@ def _labels(
             and (public := _public_default(param, option, conversion)) is not None
         ):
             label += f" [default: {public}]"
+        elif (
+            isinstance(conversion, _Scalar)
+            and conversion.choice_default is not None
+            and _public_hint(key, option)
+        ):
+            label += " [default: " + _choice_label([conversion.choice_default]) + "]"
         elif conversion:
             label += " (default hidden)"
         elif (
@@ -2981,7 +3073,10 @@ def _runner_defaults(
                 # Only an explicit command-line path can be included in an error.
                 files.public_paths.discard(key)
             conversion = conversions.get(key)
-            if isinstance(conversion, _Scalar) and conversion.show_in_errors:
+            if (
+                isinstance(conversion, (_Scalar, _Collection))
+                and conversion.show_in_errors
+            ):
                 conversions[key] = replace(conversion, show_in_errors=False)
             text_input = UNSET
             if (

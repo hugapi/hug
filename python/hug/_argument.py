@@ -428,6 +428,20 @@ def argument(name: str | None = None, **settings) -> Callable[[_Function], _Func
     return _input_decorator({name: Argument(**settings)})
 
 
+_PUBLIC_CHOICE = object()
+
+
+def show_in_errors(*names: str) -> Callable[[_Function], _Function]:
+    """Include rejected command-line choices for these public parameters only."""
+    if (
+        not names
+        or any(type(name) is not str for name in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("Name each public choice parameter once.")
+    return _input_decorator(dict.fromkeys(names, _PUBLIC_CHOICE))
+
+
 def show_argument_default(
     name: str | None = None, *, help: str = "", **settings
 ) -> Callable[[_Function], _Function]:

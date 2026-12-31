@@ -1216,3 +1216,131 @@ fn stem_suggestions_resolve_only_public_named_file_references() {
         );
     }
 }
+
+#[test]
+fn inspect_explicit_public_choice_errors_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
+from enum import StrEnum
+from typing import Annotated, Literal
+raise AssertionError
+class Network(StrEnum):
+    simple = "simple"
+    conv = "conv"
+
+app = hug.CLI()
+@app.cli
+{declaration}
+"#
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    let report = inspect(
+        "@hug.option(show_in_errors=True)\ndef train(network: Network=Network.simple): pass",
+    )
+    .unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["show_in_errors"],
+        true
+    );
+    let report = inspect(
+        "def train(network: Annotated[Literal['conv'], hug.Option(show_in_errors=False)]): pass",
+    )
+    .unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["show_in_errors"],
+        false
+    );
+    let report = inspect(r#"@hug.argument("scoops", show_in_errors=True)
+@hug.option("toppings", "--topping", show_in_errors=True)
+def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Literal["nuts", "fudge"]]): pass"#).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["show_in_errors"], true);
+    assert_eq!(fields[0]["positional"], true);
+    assert_eq!(fields[1]["show_in_errors"], true);
+    assert_eq!(fields[1]["flag"], "--topping");
+    for setting in [
+        "compute()",
+        "1",
+        "True, hidden=True",
+        "True, show_choices=False",
+        "True, env='COLOR'",
+        "True, prompt='Color'",
+        "True, default_factory=make",
+        "True, names=('--color', '--password')",
+        "True, unknown=True",
+    ] {
+        let decl = format!(
+            "@hug.option(show_in_errors={setting})\ndef main(color: Literal['red', 'blue']): pass"
+        );
+        assert!(inspect(&decl).is_err(), "{setting}");
+    }
+    for field in [
+        "password: Network",
+        "label: str",
+        "count: tuple[int, int]",
+        "name: list[str]",
+        "network: Literal[compute()]",
+        "flavor: list[Literal['mint', compute()]]",
+    ] {
+        let decl = format!("@hug.argument(show_in_errors=True)\ndef main({field}): pass");
+        assert!(inspect(&decl).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn public_choice_decorator_preserves_bindings_and_checks_every_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |decorators: &str| {
+        fs::write(dir.path().join(file), format!(r#"import hug
+from typing import Literal
+raise AssertionError
+app = hug.CLI()
+@app.cli
+{decorators}
+def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Literal["nuts", "fudge"]], count: int): pass
+"#)).unwrap();
+        commands(dir.path(), file)
+    };
+    let reveal = "@hug.show_in_errors('scoops', 'toppings')";
+    let flag = "@hug.option('toppings', '--topping')";
+    for decorators in [format!("{reveal}\n{flag}"), format!("{flag}\n{reveal}")] {
+        let report = inspect(&decorators).unwrap();
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["show_in_errors"], true);
+        assert_eq!(fields[0]["positional"], true);
+        assert_eq!(fields[1]["show_in_errors"], true);
+        assert_eq!(fields[1]["flag"], "--topping");
+        assert!(fields[2].get("show_in_errors").is_none());
+    }
+    for decorators in [
+        "@hug.show_in_errors()",
+        "@hug.show_in_errors('scoops', 'unknown')",
+        "@hug.show_in_errors('scoops', 'scoops')",
+        "@hug.show_in_errors('count')",
+        "@hug.show_in_errors('scoops')\n@hug.show_in_errors('scoops')",
+        "@hug.show_in_errors('scoops')\n@hug.argument('scoops', show_in_errors=True)",
+        "@hug.show_in_errors('toppings')\n@hug.option('toppings', hidden=True)",
+        "@hug.show_in_errors('toppings')\n@hug.option('toppings', parser=parse)",
+        "@hug.show_in_errors('toppings')\n@hug.option('toppings', env='SWEET')",
+        "@hug.show_in_errors(key='scoops')",
+        "@hug.show_in_errors(compute())",
+    ] {
+        let mut complete = decorators.to_string();
+        if !decorators.contains("@hug.argument(") {
+            complete.push_str("\n@hug.argument('scoops')");
+        }
+        if !decorators.contains("@hug.option(") {
+            complete.push_str("\n@hug.option('toppings')");
+        }
+        assert!(inspect(&complete).is_err(), "{decorators}");
+    }
+}

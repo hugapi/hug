@@ -216,7 +216,10 @@ impl Reader<'_> {
         selection: Selection,
         parent: Option<&Prose>,
     ) -> Result<Value> {
-        let mut inputs = input_decorators(function, &self.files[path])?;
+        let Inputs {
+            mut markers,
+            mut public_choices,
+        } = input_decorators(function, &self.files[path])?;
         let mut declarations = function
             .decorator_list
             .iter()
@@ -231,9 +234,11 @@ impl Reader<'_> {
                     d.expression.as_call_expr().and_then(|c| member(c, "cli")) != Some("hug")
                 })
                 .any(|d| {
-                    !inputs
+                    !markers
                         .values()
-                        .any(|(_, call)| call.start() == d.expression.start())
+                        .map(|(_, call)| *call)
+                        .chain(public_choices.values().copied())
+                        .any(|call| call.start() == d.expression.start())
                         && d.expression
                             .as_call_expr()
                             .and_then(surfaces::receiver)
@@ -321,7 +326,8 @@ impl Reader<'_> {
                 .parameter
                 .annotation()
                 .ok_or("Annotate each command parameter.");
-            let decorator = inputs.remove(key);
+            let decorator = markers.remove(key);
+            let public_choice = public_choices.remove(key).is_some();
             let mut rule = None;
             let mut field = if self.view == View::Launcher
                 && annotation.is_err()
@@ -382,11 +388,38 @@ impl Reader<'_> {
                     .filter(|label| direct_type(label, &self.files[path]))
                     .ok_or("Annotate a parser with its direct result type.")?;
                 json!({"type":ty,"nullable":nullable,"parser":true})
+            } else if public_choice
+                && decorator.is_none()
+                && !matches!(annotation?,Expr::Subscript(s) if name(&s.value)==Some("Annotated"))
+            {
+                // A disclosure declaration must preserve normal parameter binding.
+                let base = annotation?;
+                let kind = match base {
+                    Expr::Subscript(s) => name(&s.value),
+                    _ => name(base),
+                }
+                .ok_or("Use a direct choice annotation.")?;
+                let mut field = json!({"type":kind, "nullable":false});
+                if matches!(kind, "list" | "set" | "frozenset") || variable_tuple(base) {
+                    field["positional"] = json!(false);
+                }
+                field
             } else {
                 let (field, bounds) = self.field(path, annotation?)?;
                 rule = bounds;
                 field
             };
+            if public_choice {
+                if !has_choice(annotation?, &self.files[path]) {
+                    return Err(format!(
+                        "{key}: show_in_errors needs an Enum or Literal choice."
+                    ));
+                }
+                if field["show_in_errors"] == true {
+                    return Err(format!("{key}: specify show_in_errors only once."));
+                }
+                field["show_in_errors"] = json!(true);
+            }
             field["name"] = json!(key);
             if let Some(v) = defaults.remove(key) {
                 field["default"] = v;
@@ -567,6 +600,16 @@ impl Reader<'_> {
                     "{key}: use a plain positional list[str] without defaults for passthrough."
                 ));
             }
+            if field["show_in_errors"] == true
+                && (!public_input(&field)
+                    || !field["env"].is_null()
+                    || !field["prompt"].is_null()
+                    || field["default_factory"] == true)
+            {
+                return Err(format!(
+                    "{key}: show_in_errors needs a public choice without fallbacks."
+                ));
+            }
             fields.push(field);
         }
         // Resolve references after binding every flag. Only argv order matters.
@@ -582,7 +625,7 @@ impl Reader<'_> {
                 "Use passthrough alone or with explicit defaulted boolean switches.".into(),
             );
         }
-        if let Some((key, _)) = inputs.first_key_value() {
+        if let Some(key) = markers.keys().chain(public_choices.keys()).next() {
             return Err(format!("Unknown CLI parameter {key}."));
         }
         if !defaults.is_empty() {
@@ -596,25 +639,26 @@ impl Reader<'_> {
     }
 }
 
+fn public_input(field: &Value) -> bool {
+    field["hidden"] != true
+        && field["hide_input"] != true
+        && field["show_choices"] != false
+        && field["parser"] != true
+        && field["confirmation"] != true
+        && ["name", "flag", "short", "aliases", "env"]
+            .iter()
+            .flat_map(|key| {
+                let value = &field[key];
+                value
+                    .as_array()
+                    .map_or(std::slice::from_ref(value), Vec::as_slice)
+            })
+            .filter_map(Value::as_str)
+            .all(|name| !super::hide_default(&name.replace(['-', '.'], "_")))
+}
+
 fn validate_stem(fields: &[Value], target: &Value, source: &str) -> Result<()> {
-    let public = |field: &Value| {
-        field["positional"] == false
-            && field["hidden"] != true
-            && field["hide_input"] != true
-            && field["show_choices"] != false
-            && field["parser"] != true
-            && field["confirmation"] != true
-            && ["name", "flag", "short", "aliases", "env"]
-                .iter()
-                .flat_map(|key| {
-                    let value = &field[key];
-                    value
-                        .as_array()
-                        .map_or(std::slice::from_ref(value), Vec::as_slice)
-                })
-                .filter_map(Value::as_str)
-                .all(|name| !super::hide_default(&name.replace(['-', '.'], "_")))
-    };
+    let public = |field: &Value| field["positional"] == false && public_input(field);
     if !public(target)
         || target["type"] != "str"
         || target["path"] == true
@@ -876,17 +920,20 @@ enum Input<'a> {
     Parser,
 }
 
+#[derive(Default)]
+struct Inputs<'a> {
+    markers: BTreeMap<&'a str, (Input<'a>, &'a ExprCall)>,
+    public_choices: BTreeMap<&'a str, &'a ExprCall>,
+}
+
 /// Read only direct Hug declarations, without evaluating a decorator or its arguments.
-fn input_decorators<'a>(
-    function: &'a StmtFunctionDef,
-    body: &[Stmt],
-) -> Result<BTreeMap<&'a str, (Input<'a>, &'a ExprCall)>> {
-    let mut inputs = BTreeMap::new();
+fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<Inputs<'a>> {
+    let mut inputs = Inputs::default();
     let mut add = |key: &'a str, input: Input<'a>, call: &'a ExprCall| -> Result<()> {
         if key.starts_with('_') || key.is_empty() {
             return Err("Use a public CLI parameter name.".into());
         }
-        if inputs.insert(key, (input, call)).is_some() {
+        if inputs.markers.insert(key, (input, call)).is_some() {
             return Err(format!("{key}: declare only one CLI input marker."));
         }
         Ok(())
@@ -901,6 +948,7 @@ fn input_decorators<'a>(
                 key @ ("option"
                 | "argument"
                 | "show_argument_default"
+                | "show_in_errors"
                 | "bounds"
                 | "count"
                 | "parse"),
@@ -914,6 +962,7 @@ fn input_decorators<'a>(
                     key @ ("option"
                     | "argument"
                     | "show_argument_default"
+                    | "show_in_errors"
                     | "bounds"
                     | "count"
                     | "parse"),
@@ -933,6 +982,21 @@ fn input_decorators<'a>(
         }
         if args.args.iter().any(|a| matches!(a, Expr::Starred(_))) {
             return Err("Use literal command metadata.".into());
+        }
+        if kind == "show_in_errors" {
+            if args.args.is_empty() || !args.keywords.is_empty() {
+                return Err("Supply explicit parameter names to show_in_errors.".into());
+            }
+            for arg in &args.args {
+                let key = text(arg)?;
+                if key.starts_with('_')
+                    || key.is_empty()
+                    || inputs.public_choices.insert(key, call).is_some()
+                {
+                    return Err("Supply distinct public parameter names to show_in_errors.".into());
+                }
+            }
+            continue;
         }
         if kind == "bounds" {
             if !args.args.is_empty() || args.keywords.is_empty() {
@@ -1123,6 +1187,64 @@ fn option_flags(call: &ExprCall, field: &mut Value) -> Result<()> {
     Ok(())
 }
 
+fn variable_tuple(base: &Expr) -> bool {
+    let Expr::Subscript(s) = base else {
+        return false;
+    };
+    name(&s.value) == Some("tuple")
+        && matches!(s.slice.as_ref(), Expr::Tuple(items) if matches!(items.elts.last(), Some(Expr::EllipsisLiteral(_))))
+}
+
+// Check the declaration only. Do not evaluate class bodies or expose choice values.
+fn has_choice(base: &Expr, body: &[Stmt]) -> bool {
+    let base = match base {
+        Expr::Subscript(s) if name(&s.value) == Some("Annotated") => {
+            let Expr::Tuple(items) = s.slice.as_ref() else {
+                return false;
+            };
+            let Some(base) = items.elts.first() else {
+                return false;
+            };
+            base
+        }
+        _ => base,
+    };
+    let enums = super::exports::read(body)
+        .map(|exports| super::enums::collect(body, &exports, &mut None))
+        .unwrap_or_default();
+    let word = |expr: &Expr| {
+        matches!(
+            literal(expr),
+            Ok(ExampleValue::Text(_) | ExampleValue::Bool(_) | ExampleValue::Int(_))
+        )
+    };
+    let choice = |item: &Expr| match item {
+        Expr::Subscript(s)
+            if name(&s.value) == Some("Literal") && imported(body, "typing", "Literal") =>
+        {
+            match s.slice.as_ref() {
+                Expr::Tuple(items) => !items.elts.is_empty() && items.elts.iter().all(word),
+                item => word(item),
+            }
+        }
+        _ => enums.get(item).is_some(),
+    };
+    match base {
+        Expr::Subscript(s)
+            if name(&s.value).is_some_and(|kind| {
+                matches!(kind, "tuple" | "list" | "set" | "frozenset")
+                    && Names::module_bindings(body).unbound(kind)
+            }) =>
+        {
+            match s.slice.as_ref() {
+                Expr::Tuple(items) => items.elts.iter().any(choice),
+                item => choice(item),
+            }
+        }
+        item => choice(item),
+    }
+}
+
 fn marked_field(
     base: &Expr,
     body: &[Stmt],
@@ -1216,7 +1338,10 @@ fn marked_field(
             field[key] = json!(true);
             continue;
         }
-        if key == "show_choices"
+        if key == "show_in_errors" && (nullable || !has_choice(base, body)) {
+            return Err("Use show_in_errors on a direct Enum or Literal choice.".into());
+        }
+        if matches!(key, "show_choices" | "show_in_errors")
             || (matches!(key, "positive" | "suggest_once" | "trace_suggestions") && !positional)
         {
             let Expr::BooleanLiteral(setting) = &keyword.value else {

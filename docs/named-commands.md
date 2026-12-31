@@ -564,6 +564,16 @@ without regard to case. Each column keeps its declared type.
 A missing required enum or literal shows its public choices in their
 declared spelling. Set `show_choices=False` to omit them.
 
+By default, an error leaves out the rejected word. When a choice is safe
+to print, name the parameter in `@hug.show_in_errors`. For the example above,
+put `@hug.show_in_errors("scoops", "toppings")` above `@hug.option`. Entering
+`2 mint --topping nuts` then reports that `'mint'` is not one of the allowed
+flavors. Hug quotes only the rejected choice. Other tuple columns, earlier
+list entries and runner defaults stay private. An existing `Option` or
+`Argument` can instead set `show_in_errors=True`. Use only one declaration
+per parameter. Hidden, sensitive, prompted and environment-backed inputs
+cannot opt in.
+
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
 
