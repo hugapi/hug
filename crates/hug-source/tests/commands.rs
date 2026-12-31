@@ -1584,6 +1584,14 @@ fn numeric_markers_and_decorators_share_the_same_inert_bounds() {
             "@hug.argument('a',bounds=(0,5))\n@option('b','-b',gt=-1.5,lt=3)",
             "a:int,b:float=2",
         ),
+        (
+            "",
+            "a:Annotated[int,Argument(minimum=0,maximum=5,clamp=False)], b:Annotated[float,Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "@argument('a',minimum=0,le=5)\n@hug.option('b','-b',gt=-1.5,lt=3,clamp=False)",
+            "a:int,b:float=2",
+        ),
     ] {
         let source = format!(r#"import hug
 from typing import Annotated
@@ -1602,8 +1610,59 @@ def run({params}): raise AssertionError
         assert_eq!(fields[0]["positional"],true);
         assert_eq!(fields[1]["positional"],false);
         assert_eq!(fields[1]["default"],2);
+        for index in [0, 1] {
+            assert!(fields[index].get("clamp").is_none());
+        }
         assert!(check(&dir.path().join(file)).unwrap().is_empty());
     }
+}
+
+#[test]
+fn inclusive_clamping_has_the_same_static_contract_as_a_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |markers: &str, params: &str| {
+        let source = format!(
+            r#"import hug
+from typing import Annotated
+from hug import Argument, Option, argument, option
+raise AssertionError("never import")
+app = hug.CLI()
+@app.cli
+{markers}
+def scale({params}): raise AssertionError
+"#
+        );
+        fs::write(dir.path().join(file), source).unwrap();
+        commands(dir.path(), file).unwrap()
+    };
+    let pair = inspect(
+        "@hug.argument('a',clamp=(1,None))\n@option('b',clamp=(None,2.5))\n@option('c',clamp=(-1,3))",
+        "a:int,b:float=1,c:int=0",
+    );
+    let fields = &pair["commands"][0]["parameters"];
+    assert_eq!(fields[0]["clamp"], serde_json::json!([1, null]));
+    assert_eq!(fields[1]["clamp"], serde_json::json!([null, 2.5]));
+    assert_eq!(fields[2]["clamp"], serde_json::json!([-1, 3]));
+    assert!(fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|f| f.get("bounds").is_none()));
+    assert_eq!(
+        pair,
+        inspect(
+            "@argument('a',minimum=1,clamp=True)\n@hug.option('b',clamp=True,maximum=2.5)\n@option('c',ge=-1,maximum=3,clamp=True)",
+            "a:int,b:float=1,c:int=0",
+        )
+    );
+    assert_eq!(
+        pair,
+        inspect(
+            "",
+            "a:Annotated[int,Argument(clamp=True,ge=1)],b:Annotated[float,hug.Option(maximum=2.5,clamp=True)]=1,c:Annotated[int,Option(minimum=-1,le=3,clamp=True)]=0",
+        )
+    );
 }
 
 #[test]
@@ -1631,6 +1690,27 @@ fn numeric_markers_reject_conflicts_unknown_values_and_invalid_defaults() {
         );
     };
     for settings in [
+        "minimum=1,ge=1",
+        "le=2,maximum=3",
+        "minimum=1,gt=1",
+        "lt=3,maximum=4",
+        "minimum=2,maximum=1,clamp=True",
+        "minimum=1,bounds=(0,2)",
+        "clamp=True,bounds=(0,2)",
+        "maximum=1,clamp=True,bounds=(0,2)",
+        "clamp=(0,1),maximum=2",
+        "minimum=0,clamp=True,clamp=False",
+        "clamp=False,clamp=(0,1)",
+        "clamp=(0,1),clamp=True",
+        "clamp=True",
+        "clamp=True,gt=0",
+        "clamp=True,minimum=0,lt=3",
+        "clamp=1,maximum=1",
+        "clamp=compute(),minimum=1",
+        "minimum=True",
+        "maximum=compute(),clamp=True",
+        "minimum=0.5,clamp=True",
+        "maximum=1e999,clamp=True",
         "bounds=(0,None),ge=1",
         "bounds=(None,1),le=0",
         "gt=0,ge=1",
@@ -1669,4 +1749,18 @@ fn numeric_markers_reject_conflicts_unknown_values_and_invalid_defaults() {
     reject("", "a:Annotated[int,hug.Option(default=0,gt=0)]");
     reject("@hug.bounds(a=(1,5))\n@hug.option(le=3)", "a:int");
     reject("@hug.option(bounds=(None,1))", "a:int=2");
+    for settings in ["clamp=True,minimum=0", "clamp=(0,1)"] {
+        reject(
+            "@hug.bounds(a=(1,5))",
+            &format!("a:Annotated[int,hug.Option({settings})]"),
+        );
+    }
+    reject("@hug.option(minimum=1,clamp=True)", "a:int=0");
+    reject("@hug.option(minimum=1,clamp=True)", "a:str");
+    reject("@hug.option(minimum=1,clamp=True)", "a:bool");
+    reject(
+        "@hug.option(minimum=1,clamp=True)",
+        "a:float=9007199254740993",
+    );
+    reject("@hug.option(minimum=1,clamp=True,count=True)", "a:int");
 }

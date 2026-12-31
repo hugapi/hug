@@ -870,7 +870,14 @@ both command-line and environment values. `hug.Argument` accepts the
 same pair. Choose `bounds` to reject out-of-range values or `clamp` to
 adjust them. Combining the two or adding another range is an error.
 
-For one limit or an exclusive endpoint, use the same names as `hug.Range`
+For inclusive limits you can use the same words as `hug.count`.
+`@hug.option("age", minimum=18, env="AGE")` rejects ages below 18.
+To adjust an input instead, say so explicitly. For example,
+`@hug.option("volume", minimum=0, maximum=100, clamp=True)` turns
+`--volume 110` into 100. A direct Python call still receives 110.
+Clamping needs at least one inclusive limit and cannot use `gt` or `lt`.
+
+For an exclusive endpoint, use the same names as `hug.Range`
 on the CLI declaration. For example, a discount can be zero and must be
 less than 100.
 
@@ -889,8 +896,10 @@ if __name__ == "__main__":
 
 Run `python price.py 20 --discount 25` to print `15.0`. Use `ge` or `gt` for
 the lower limit and `le` or `lt` for the upper limit. These keywords also work
-with `@hug.argument`, `hug.Argument` and `hug.Option`. Choose one spelling per
-side and omit `bounds` and `clamp`. Hug rejects conflicting settings when
+with `@hug.argument`, `hug.Argument` and `hug.Option`. Use one spelling per
+side. For example, `minimum` and `ge` both include the lower limit.
+Keep endpoint keywords separate from `bounds` and `clamp` pairs.
+Hug rejects conflicting settings when
 you declare them. It checks type-specific limits when it plans the command.
 For example, no integer fits between `gt=0` and `lt=1`.
 

@@ -87,25 +87,45 @@ def _suggestion_inputs(callback):
     return parameters
 
 
-def _input_metadata(marker):
-    if marker.lazy is not None and type(marker.lazy) is not bool:
-        raise TypeError("Use a boolean lazy setting.")
-    if type(marker.show_in_errors) is not bool:
-        raise TypeError("Use a boolean show_in_errors setting.")
-    if type(marker.atomic) is not bool:
-        raise TypeError("Use a boolean atomic setting.")
-    for hook in (marker.default_factory, marker.parser):
-        if hook is not None:
-            _validate_hook(hook)
-    if marker.parser is not None and (marker.formats or not marker.case_sensitive):
-        raise ValueError("Use one CLI converter per parameter.")
+def _numeric_limits(marker, minimum, maximum):
+    # Canonicalize once so the planner only sees endpoints or a clamp pair.
+    for key, limit, inclusive, exclusive in (
+        ("minimum", minimum, "ge", "gt"),
+        ("maximum", maximum, "le", "lt"),
+    ):
+        if limit is None:
+            continue
+        for other in (inclusive, exclusive):
+            if getattr(marker, other) is not None:
+                raise ValueError(f"Choose {key} or {other}, not both.")
+        object.__setattr__(marker, inclusive, limit)
+    if marker.clamp is False:
+        object.__setattr__(marker, "clamp", None)
+    elif marker.clamp is True:
+        if marker.gt is not None or marker.lt is not None:
+            exclusive = "gt" if marker.gt is not None else "lt"
+            raise ValueError(
+                f"Choose clamp or {exclusive}. Clamping needs inclusive limits."
+            )
+        if marker.ge is marker.le is None:
+            raise ValueError("Supply a minimum or maximum with clamp=True.")
+        object.__setattr__(marker, "clamp", (marker.ge, marker.le))
+        object.__setattr__(marker, "ge", None)
+        object.__setattr__(marker, "le", None)
     if marker._has_endpoints:
         if marker.bounds is not None or marker.clamp is not None:
             setting = "bounds" if marker.bounds is not None else "clamp"
             endpoint = next(
                 key
-                for key in ("ge", "gt", "le", "lt")
-                if getattr(marker, key) is not None
+                for key, value in (
+                    ("minimum", minimum),
+                    ("maximum", maximum),
+                    ("ge", marker.ge),
+                    ("gt", marker.gt),
+                    ("le", marker.le),
+                    ("lt", marker.lt),
+                )
+                if value is not None
             )
             raise ValueError(f"Choose {setting} or {endpoint}, not both.")
         if marker.ge is not None and marker.gt is not None:
@@ -123,6 +143,21 @@ def _input_metadata(marker):
             raise ValueError("Choose bounds to reject values or clamp to adjust them.")
     if marker.clamp is not None:
         _validate_limits(marker.clamp, "clamp")
+
+
+def _input_metadata(marker, minimum, maximum):
+    if marker.lazy is not None and type(marker.lazy) is not bool:
+        raise TypeError("Use a boolean lazy setting.")
+    if type(marker.show_in_errors) is not bool:
+        raise TypeError("Use a boolean show_in_errors setting.")
+    if type(marker.atomic) is not bool:
+        raise TypeError("Use a boolean atomic setting.")
+    for hook in (marker.default_factory, marker.parser):
+        if hook is not None:
+            _validate_hook(hook)
+    if marker.parser is not None and (marker.formats or not marker.case_sensitive):
+        raise ValueError("Use one CLI converter per parameter.")
+    _numeric_limits(marker, minimum, maximum)
     if any(
         type(value) is not bool
         for value in (
@@ -183,7 +218,10 @@ def _input_metadata(marker):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Endpoints:
-    """CLI-only limits with the same spelling as Range."""
+    """Accept inclusive count limits and the endpoint names used by Range."""
+
+    minimum: InitVar[int | float | None] = None
+    maximum: InitVar[int | float | None] = None
 
     ge: int | float | None = None
     gt: int | float | None = None
@@ -223,7 +261,7 @@ class Option(_Endpoints):
     metavar: str | None = None
     default_label: str | None = None
     case_sensitive: bool = True
-    clamp: _Limits | None = None
+    clamp: _Limits | bool | None = None
     default_factory: Callable[[], object] | None = None
     parser: Callable[[str], object] | None = None
     panel: str | None = None
@@ -260,7 +298,7 @@ class Option(_Endpoints):
                 f"{key}: standalone option settings cannot be used in a group. Use short, aliases or Literal."
             )
 
-    def __post_init__(self):
+    def __post_init__(self, minimum, maximum):
         if type(self.check_before_version) is not bool:
             raise TypeError("Use a boolean check_before_version setting.")
         if self.check_before_version and self.check is None:
@@ -301,7 +339,7 @@ class Option(_Endpoints):
             raise TypeError("Use a scalar or None for an option default.")
         if len(set(self.names)) != len(self.names):
             raise ValueError("Use distinct option names.")
-        _input_metadata(self)
+        _input_metadata(self, minimum, maximum)
         if type(self.count) is not bool:
             raise TypeError("Use count=True for a repeatable switch.")
         if self.count and (
@@ -374,7 +412,7 @@ class Argument(_Endpoints):
     metavar: str | None = None
     default_label: str | None = None
     case_sensitive: bool = True
-    clamp: _Limits | None = None
+    clamp: _Limits | bool | None = None
     default_factory: Callable[[], object] | None = None
     parser: Callable[[str], object] | None = None
     panel: str | None = None
@@ -392,9 +430,9 @@ class Argument(_Endpoints):
     default: InitVar[Never] = field(default=UNSET, kw_only=True)
     _has_default: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self, default):
+    def __post_init__(self, minimum, maximum, default):
         object.__setattr__(self, "_has_default", default is not UNSET)
-        _input_metadata(self)
+        _input_metadata(self, minimum, maximum)
         if type(self.suggest_files) is not bool:
             raise TypeError("Use a boolean suggest_files setting.")
         if self.suggest_files and (self.path or self.exists or self.suggest):

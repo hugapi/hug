@@ -460,7 +460,11 @@ impl Reader<'_> {
                         ));
                     }
                 }
-                field["bounds"] = json!(rule);
+                // An inclusive clamp still validates the Python default. For
+                // supplied inputs it adjusts the value instead of rejecting it.
+                if field.get("clamp").is_none() {
+                    field["bounds"] = json!(rule);
+                }
             }
             if let Some(pair) = field.get("clamp") {
                 let int = field["type"] == "int";
@@ -1366,17 +1370,25 @@ fn marked_field(
             }
             continue;
         }
-        if matches!(key, "ge" | "gt" | "le" | "lt") {
+        let endpoint = match key {
+            "minimum" => "ge",
+            "maximum" => "le",
+            other => other,
+        };
+        if matches!(endpoint, "ge" | "gt" | "le" | "lt") {
             let Value::Number(number) = json!(literal(&keyword.value)?) else {
                 return Err("Use literal numeric limits.".into());
             };
-            if limits.insert(key.to_owned(), number).is_some() {
-                return Err(format!("Supply {key} only once."));
+            if limits.insert(endpoint.to_owned(), number).is_some() {
+                return Err(format!("Supply the {endpoint} endpoint only once."));
             }
             continue;
         }
         if key == "clamp" {
-            field[key] = json!(numeric_pair(&keyword.value, "clamp")?);
+            field[key] = match &keyword.value {
+                Expr::BooleanLiteral(setting) => json!(setting.value),
+                value => json!(numeric_pair(value, "clamp")?),
+            };
             continue;
         }
         if matches!(key, "check" | "parser" | "default_factory" | "on_suggest") {
@@ -1538,7 +1550,20 @@ fn marked_field(
             );
         }
     }
-    let rule = if pair.is_none() && limits.is_empty() {
+    if field["clamp"] == false {
+        field.as_object_mut().unwrap().remove("clamp");
+    }
+    let rule = if field["clamp"] == true {
+        if pair.is_some()
+            || limits.is_empty()
+            || limits.contains_key("gt")
+            || limits.contains_key("lt")
+        {
+            return Err("Use clamp=True with inclusive endpoints only.".into());
+        }
+        field["clamp"] = json!([limits.get("ge"), limits.get("le")]);
+        Some(Bounds::new(bound_scalar(annotation, body)?, limits)?)
+    } else if pair.is_none() && limits.is_empty() {
         None
     } else {
         if field.get("clamp").is_some() || (pair.is_some() && !limits.is_empty()) {

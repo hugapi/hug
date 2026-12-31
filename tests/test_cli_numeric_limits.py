@@ -10,13 +10,26 @@ import hug
 class NumericLimits(unittest.TestCase):
     def test_conflicts_fail_when_declared(self):
         for marker in (hug.Argument, hug.Option):
-            for key in ("ge", "gt", "le", "lt"):
+            for key in ("minimum", "maximum", "ge", "gt", "le", "lt"):
                 self.assertIs(
                     inspect.signature(marker).parameters[key].kind,
                     inspect.Parameter.KEYWORD_ONLY,
                 )
         for declare in (hug.Argument, hug.Option, hug.argument, hug.option):
             for settings in (
+                {"minimum": 1, "ge": 0},
+                {"maximum": 1, "le": 0},
+                {"minimum": 0, "gt": 0},
+                {"maximum": 1, "lt": 1},
+                {"clamp": True},
+                {"clamp": True, "gt": 0},
+                {"clamp": True, "lt": 1, "minimum": 0},
+                {"clamp": True, "bounds": (1, 5)},
+                {"clamp": True, "minimum": False},
+                {"clamp": True, "maximum": float("inf")},
+                {"clamp": True, "minimum": 5, "maximum": 4},
+                {"minimum": 1, "clamp": (0, 2)},
+                {"maximum": 1, "bounds": (0, 2)},
                 {"ge": 0, "bounds": (1, None)},
                 {"le": 1, "bounds": (None, 0)},
                 {"gt": 0, "ge": 1},
@@ -37,6 +50,47 @@ class NumericLimits(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     declare(**settings)
+
+    def test_named_limits_and_explicit_adjustment(self):
+        seen = []
+
+        @hug.argument("size", minimum=0, maximum=8)
+        @hug.option("level", minimum=1, maximum=5, clamp=True)
+        def send(size: int, level: int = 2):
+            seen.append((size, level))
+
+        help_result = hug.test.invoke(send, "--help")
+        self.assertIn("0<=x<=8", help_result.stdout)
+        self.assertIn("clamp to min 1, max 5", help_result.stdout)
+        self.assertEqual(hug.test.invoke(send, "9").exit_code, 2)
+        self.assertEqual(hug.test.invoke(send, "1", "--level=no").exit_code, 2)
+        self.assertEqual(seen, [])
+        for size, level in [(0, 0), (8, 6), (4, 3)]:
+            result = hug.test.invoke(send, str(size), f"--level={level}")
+            self.assertEqual(result.exit_code, 0, result)
+        send(9, 7)
+        self.assertEqual(seen, [(0, 1), (8, 5), (4, 3), (9, 7)])
+
+    def test_one_sided_limits_share_existing_conversion_rules(self):
+        for marker in (hug.Option, hug.Argument):
+            self.assertEqual(marker(minimum=0, clamp=False), marker(ge=0))
+            self.assertEqual(marker(maximum=1, clamp=True), marker(clamp=(None, 1)))
+            self.assertEqual(marker(ge=1, clamp=True), marker(clamp=(1, None)))
+            with self.assertRaises(TypeError):
+                marker(clamp=1)
+
+        seen = []
+
+        def scale(
+            value: Annotated[float, hug.Argument(maximum=1.5, clamp=True)],
+            factor: Annotated[int, hug.Option(minimum=0, lt=4)] = 1,
+        ):
+            seen.append((value, factor))
+
+        self.assertEqual(hug.test.invoke(scale, "3", "--factor=4").exit_code, 2)
+        self.assertEqual(hug.test.invoke(scale, "3", "--factor=0").exit_code, 0)
+        self.assertEqual(hug.test.invoke(scale, "0.25").exit_code, 0)
+        self.assertEqual(seen, [(1.5, 0), (0.25, 1)])
 
     def test_decorators_apply_after_parsing_and_before_setup(self):
         seen = []
