@@ -25,8 +25,8 @@ Adding an extra cannot reduce the files in that wheel.
 
 ### Ship a command
 
-The [counter project](../packaging/runtimes/counter/pyproject.toml) builds a
-real console script. Its [Python module](../packaging/runtimes/counter/counter.py)
+The project in `packaging/runtimes/counter` builds a real console
+script. Its `counter.py` module
 also exports the calculation for other interfaces.
 
 ```toml
@@ -77,9 +77,8 @@ tree requires the full runtime.
 
 ### Ship a terminal
 
-See the [display project](../packaging/runtimes/display/pyproject.toml) and
-[page](../packaging/runtimes/display/display.py). Use `from hug_tui import ui,
-run` and `run(page)` in the launcher. A page decorator records its state
+See the project and page in `packaging/runtimes/display`. Use
+`from hug_tui import ui, run` and `run(page)` in the launcher. A page decorator records its state
 factory locally. Pass the desired page explicitly. It does not publish a
 web route. Port the [keypad and clock](terminal-composition.md) by changing
 imports and keeping full-only registrations outside the business module.
@@ -177,7 +176,7 @@ an sdist then builds its wheel from that archive. To edit canonical code,
 change the runtime facade or the original module under python/hug,
 then restage. Never maintain a second parser or renderer in the build
 output. CI compares every staged module with the wheel and repeats the
-build. The full build still follows [native packaging](../packaging/README.md).
+build. The full build still follows `packaging/README.md`.
 
 Bump the root project version and both example pins together. Rebuild all
 five. Each adapter requires that exact core version and checks it at
@@ -190,7 +189,7 @@ Do not rely on full and standalone classes having object identity or
 mix raw component nodes from different factories. Use a session from
 the originating factory. Full applications should raise full Hug errors.
 
-See [qualification evidence](../research/standalone-runtimes.md) and the
-[proposed amendment](standalone-runtimes.patch) to HOPE 321. The existing
-native packaging decision and [terminal proposal](terminal-interop.patch)
+See `research/standalone-runtimes.md` and the proposed HOPE 321 amendment
+in `docs/standalone-runtimes.patch`. The existing native packaging decision
+and the terminal proposal in `docs/terminal-interop.patch`
 continue to govern full applications.

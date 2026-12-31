@@ -121,6 +121,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/signature-evolution.md",
     "docs/site-authoring.md",
     "docs/six-interfaces.md",
+    "docs/standalone-runtimes.md",
     "docs/static-sites.md",
     "docs/stdlib-eligibility.md",
     "docs/stdlib-inputs.md",
