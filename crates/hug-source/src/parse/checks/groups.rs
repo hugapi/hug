@@ -85,7 +85,7 @@ impl<'a> Checks<'a> {
             owner,
             Group {
                 prefix,
-                name: name(call.arguments.find_argument_value("name", 0)),
+                name: name(super::surfaces::group_label(call)),
                 ..Group::default()
             },
         );

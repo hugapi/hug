@@ -58,6 +58,371 @@ class StaticCliTests(unittest.TestCase):
             self.assertTrue(result.stderr)
         return result
 
+    def test_command_markdown_is_static_and_redacted(self):
+        self.file.write_text(
+            SHIPPING
+            + '''
+import hug
+app = hug.CLI(cli_help="Demo", epilog="The end")
+admin = hug.CLI("admin")
+
+@admin.cli
+@hug.option("internal", hidden=True)
+def create(name: str, internal: str = "private", key: str = "secret"):
+    """Create a user <script>alert(1)</script>."""
+    raise AssertionError
+
+app.include(admin)
+''',
+            encoding="utf-8",
+        )
+        args = ("docs", "file.py", "--commands", "--name", "tool", "--title", "My CLI")
+        body = self.cli(*args).stdout
+        for text in (
+            "# My CLI",
+            "Demo",
+            "The end",
+            "tool admin create",
+            "Create a user",
+            "--key",
+        ):
+            self.assertIn(text, body)
+        for text in ("<script>", "secret", "internal", "private", "calculate_shipping"):
+            self.assertNotIn(text, body)
+        path = self.root / "commands.md"
+        saved = self.cli(*args, "--output", path.name)
+        self.assertIn("Docs saved", saved.stdout)
+        self.assertEqual(path.read_text(encoding="utf-8"), body)
+        path.write_text("keep", encoding="utf-8")
+        self.cli(*args, "--output", path.name, status=2)
+        self.assertEqual(path.read_text(encoding="utf-8"), "keep")
+        if os.name != "nt":
+            link = self.root / "link.md"
+            link.symlink_to("missing.md")
+            self.cli(*args, "--output", link.name, status=2)
+            self.assertFalse((self.root / "missing.md").exists())
+
+    def test_command_markdown_refuses_ambiguous_or_invalid_exports(self):
+        cmd = ("docs", "file.py", "--commands", "--output", "guide.md")
+        self.cli(*cmd, status=2)
+        self.file.write_text(
+            "import hug\napp = hug.CLI()\n@app.cli\ndef greet(): pass\n",
+            encoding="utf-8",
+        )
+        for args in (
+            ("--name", "unsafe;command"),
+            ("--title", "bad\nheading"),
+            ("--output", "other.md"),
+            ("--title", "--name"),
+            ("--extra",),
+        ):
+            self.cli(*cmd, *args, status=2)
+        self.cli(*cmd[:-1], "script.py", status=2)
+        self.file.write_text(
+            'import hug\napp = hug.CLI()\n@app.cli("hi;whoami")\ndef greet(): pass\n',
+            encoding="utf-8",
+        )
+        self.cli(*cmd, status=2)
+        self.assertEqual(list(self.root.glob("*.md")), [])
+        self.assertFalse((self.root / "script.py").exists())
+
+    def test_initial_commands_keep_text_and_suggestions_without_import(self):
+        self.file.write_text(
+            """from pathlib import Path
+import hug
+Path("imported").touch()
+
+@hug.argument("username", suggest_files=True)
+def delete(username: str):
+    raise AssertionError
+
+app = hug.CLI(commands=[delete, lambda: None])
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        (command,) = json.loads(result.stdout)["commands"]
+        self.assertEqual(command["name"], "delete")
+        (username,) = command["parameters"]
+        self.assertEqual(username["type"], "str")
+        self.assertTrue(username["suggest_files"])
+        self.assertFalse(username.get("path"))
+
+    def test_script_group_bare_decorators_are_static(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def create(name: Annotated[str, hug.Argument(check=missing_check, suggest=("A", ("image:dev", "Local build")))], verbose: Annotated[int, hug.Option("-v", count=True)] = 0):
+    raise AssertionError
+
+@app.cli("remove")
+def delete(force: Annotated[bool, hug.Option("-f", negative="-F")] = False):
+    raise AssertionError
+
+if __name__ == "__main__":
+    app()
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        rows = json.loads(result.stdout)["commands"]
+        self.assertEqual([row["name"] for row in rows], ["create", "remove"])
+        self.assertTrue(rows[0]["parameters"][0]["check"])
+        self.assertEqual(
+            rows[0]["parameters"][0]["suggest"], ["A", ["image:dev", "Local build"]]
+        )
+        self.assertTrue(rows[0]["parameters"][1]["count"])
+        force = rows[1]["parameters"][0]
+        self.assertEqual(force["negative"], "--no-force")
+        self.assertEqual(force["negative_short"], "-F")
+
+    def test_repeat_suggestions_are_static(self):
+        source = (
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ada"], suggest_once=True, trace_suggestions=True)] = None):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        field = json.loads(result.stdout)["commands"][0]["parameters"][0]
+        self.assertTrue(field["suggest_once"])
+        self.assertTrue(field["trace_suggestions"])
+        self.assertEqual(field["suggest"], ["Amy", "Ada"])
+        self.file.write_text(source.replace("list[str]", "str"))
+        self.assertIn(
+            "suggest_once",
+            self.cli("inspect", "file.py", "--commands", "--json", status=2).stderr,
+        )
+
+    def test_prompt_decorators_are_static_options(self):
+        source = """
+from pathlib import Path
+import hug
+from hug import prompts
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+@prompts(city="City", confirmation="Receipt")
+@hug.prompts("password", "Password", hide_input=True, confirmation=True)
+def join(city: str, confirmation: str, password: str = "private"):
+    raise AssertionError
+"""
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        self.assertNotIn("private", result.stdout)
+        fields = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual(
+            [(f["flag"], f["prompt"]) for f in fields],
+            [
+                ("--city", "City"),
+                ("--confirmation", "Receipt"),
+                ("--password", "Password"),
+            ],
+        )
+        self.assertTrue(fields[-1]["hide_input"])
+        self.assertTrue(fields[-1]["confirmation"])
+        for change in (
+            'password="Password"',
+            '"password", "Password"',
+            '"password", "Password", hide_input=1',
+            '"password", "Password", hide_input=True, extra=True',
+            'other="Unknown"',
+            'city="Duplicate"',
+            "label=make_label()",
+            "**labels",
+            "",
+        ):
+            with self.subTest(change=change):
+                declaration = source.split("@hug.prompts(")[1].split(")")[0]
+                self.file.write_text(source.replace(declaration, change))
+                self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
+    def test_exact_positive_forms_are_static(self):
+        self.file.write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+def lookup(user_name: Annotated[str, hug.Option(names=["-n", "--name"])],
+           limit: Annotated[int, hug.Option(names=("-l",))]):
+    raise AssertionError
+""")
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        user, limit = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual((user["flag"], user["aliases"]), ("--name", ["-n"]))
+        self.assertEqual(limit["flag"], "-l")
+        self.assertNotIn("--user-name", result.stdout)
+        self.assertNotIn("--limit", result.stdout)
+
+    def test_exact_negative_forms_are_static(self):
+        self.file.write_text("""
+from pathlib import Path
+from typing import Annotated
+import hug
+Path("imported").touch()
+app = hug.CLI()
+
+@app.cli
+def deploy(force: Annotated[bool, hug.Option(negative=False)]=False,
+           prod: Annotated[bool, hug.Option(negative=("--demo", "-d"))]=True):
+    raise AssertionError
+""")
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        force, prod = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertNotIn("negative", force)
+        self.assertEqual((prod["negative"], prod["negative_short"]), ("--demo", "-d"))
+
+    def test_help_settings_are_inspected_without_imports(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def search(name: Annotated[str, hug.Argument(panel="People", metavar="USER", env="WHO", show_env=False)],
+           area: Annotated[str, hug.Option("-s", aliases=["-x"], panel="Location", default_label="working area")] = "internal",
+           old: Annotated[bool, hug.Option(hidden=True)] = False,
+           rank: Annotated[int, hug.Option(clamp=(-1, None))] = 0):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        name, area, old, rank = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual(name["panel"], "People")
+        self.assertEqual(area["panel"], "Location")
+        self.assertEqual(name["metavar"], "USER")
+        self.assertFalse(name["show_env"])
+        self.assertEqual(area["aliases"], ["-x"])
+        self.assertEqual(area["default_label"], "working area")
+        self.assertTrue(old["hidden"])
+        self.assertEqual(rank["clamp"], [-1, None])
+
+    def test_hook_metadata_without_executing_user_functions(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+from typing import Annotated
+import hug
+app = hug.CLI()
+
+@app.cli
+def search(name: Annotated[str, hug.Argument(default_factory=unresolved)],
+           count: Annotated[int, hug.Option(parser=another_missing_name)]):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        name, count = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertTrue(name["default_factory"])
+        self.assertTrue(count["parser"])
+
+    def test_file_stream_metadata_does_not_open_files(self):
+        self.file.write_text(
+            SHIPPING
+            + """
+import hug
+from hug import BinaryInput, TextAppend
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+def copy(source: BinaryInput, *, dest: Annotated[hug.BinaryOutput, hug.Option("-d")]):
+    raise AssertionError
+
+@app.cli
+def log(source: hug.TextInput, *, out: hug.TextOutput, audit: TextAppend):
+    raise AssertionError
+""",
+            encoding="utf-8",
+        )
+        rows = json.loads(
+            self.cli("inspect", "file.py", "--commands", "--json").stdout
+        )["commands"]
+        fields = [field for row in rows for field in row["parameters"]]
+        self.assertEqual([p["file_mode"] for p in fields], ["rb", "wb", "r", "w", "a"])
+        self.assertTrue(fields[0]["positional"])
+        self.assertEqual(fields[1]["short"], "-d")
+        self.assertEqual(fields[3]["flag"], "--out")
+        self.file.write_text(self.file.read_text() + "\nBinaryInput = str\n")
+        self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
+    def test_atomic_file_metadata(self):
+        source = (
+            SHIPPING
+            + """
+import hug
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+def save(out: Annotated[hug.BinaryOutput, hug.Option(atomic=True)]):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        (field,) = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertTrue(field["atomic"])
+        self.assertEqual(field["file_mode"], "wb")
+        for kind in ("TextInput", "TextAppend", "TextExclusive"):
+            self.file.write_text(source.replace("BinaryOutput", kind))
+            self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
+    def test_stream_checks_require_atomic_output_without_resolving_callbacks(self):
+        source = (
+            SHIPPING
+            + """
+import hug
+from typing import Annotated
+app = hug.CLI()
+
+@app.cli
+@hug.argument("out", check=missing_check, atomic=True)
+def save(out: hug.TextOutput, *, other: Annotated[hug.BinaryOutput, hug.Option(atomic=True, check=missing_check)]):
+    raise AssertionError
+"""
+        )
+        self.file.write_text(source)
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        fields = json.loads(result.stdout)["commands"][0]["parameters"]
+        self.assertEqual([field["file_mode"] for field in fields], ["w", "wb"])
+        for field in fields:
+            self.assertIs(field["atomic"], True)
+            self.assertIs(field["check"], True)
+        self.assertNotIn("missing_check", result.stdout)
+        for invalid in (
+            source.replace(", atomic=True", ""),
+            source.replace("atomic=True,", "atomic=False,"),
+            source.replace("TextOutput", "TextInput"),
+            source.replace("BinaryOutput", "BinaryInput"),
+            source.replace("TextOutput", "TextAppend"),
+            source.replace("TextOutput", "TextExclusive"),
+            source.replace("check=missing_check", "parser=missing_check"),
+        ):
+            with self.subTest(invalid=invalid):
+                self.file.write_text(invalid)
+                self.cli("inspect", "file.py", "--commands", "--json", status=2)
+
     def test_live_commands_are_not_discarded_decorators(self):
         package = self.root / "pkg"
         package.mkdir()

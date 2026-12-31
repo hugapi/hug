@@ -39,6 +39,10 @@ provider = "fake"
 ```
 
 The names select AGENTS.md, CLAUDE.md and .agents/skills/hug/SKILL.md.
+To install the skill for Claude Code, use `hug agents init --target claude-skill`.
+This writes `.claude/skills/hug/SKILL.md` and leaves CLAUDE.md alone.
+Add `--target skill` to install both skills.
+
 Only AGENTS.md is selected by default. A new skill gets front matter.
 Keep local instructions and skill metadata outside the Hug markers.
 Check and instructions never write. After upgrading the wheel use

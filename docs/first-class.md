@@ -36,6 +36,114 @@ file that imports Hug and the function, then run it with `hug run`.
 Explicitly selecting an imported command grants no HTTP or UI exposure.
 The inventory project below adds independent groups and an HTTP contract.
 
+## Write a standalone script
+
+Save this as `hello.py`. Run `python hello.py Ada` or
+`python hello.py --help`. No subcommand is needed.
+
+```python
+import hug
+
+
+def greet(name: str, loud: bool = False):
+    message = f"Hello {name}"
+    print(message.upper() if loud else message)
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+The guard keeps imports quiet. Calling `greet("Ada")` in Python still
+prints once and returns `None`. The script keeps ordinary prints on
+stdout and renders a non-None return value too. Choose one for your
+answer. A declared JSON command keeps progress on stderr. Help and
+invalid input skip the handler. `hug.run` raises `SystemExit` with
+the command status, including on success.
+
+Test the same function without starting a subprocess.
+
+```python
+from hello import greet
+from hug import CliRunner
+
+
+def test_greet():
+    result = CliRunner(greet).invoke(["Ada", "--loud"])
+    assert result.exit_code == 0
+    assert result.stdout == "HELLO ADA\n"
+```
+
+For [named commands](named-commands.md), pass the whole group to
+`hug.run(app)` or `CliRunner(app)`. The group retains its command
+names, setup and stdout policy even with only one command. Keep
+`app.main` for an installed console entry point or when you want an
+integer status instead of exiting.
+
+## Add a second command
+
+Use `hug.CLI()` when a script has named commands. Save this as
+`users.py` and try `python users.py create Ada` or
+`python users.py remove --help`.
+
+```python
+import hug
+
+app = hug.CLI()
+
+
+@app.cli
+def create(name: str):
+    print(f"Creating {name}")
+
+
+@app.cli("remove")
+def delete(name: str):
+    print(f"Removing {name}")
+
+
+if __name__ == "__main__":
+    app()
+```
+
+A bare `@app.cli` uses the function's name. You can also register several
+plain functions together with `app.cli(create, delete)` if both Python
+names fit. Calling the app exits with the command status. Use
+`app.main(argv)` to get the status as an integer, or `hug.run(app, argv=...)`
+to pass explicit arguments. A CLI keeps ordinary prints on stdout and
+redirects prints to stderr for JSON commands. The existing `hug.Group()`
+sends prints to stderr by default.
+
+## Group commands and report errors clearly
+
+Organize related commands in a named `hug.CLI("users")` subgroup and raise
+`hug.CommandError` for user-facing failures. Unexpected exceptions and raw
+`sys.exit("...")` strings stay private by default.
+
+```python
+import hug
+
+app = hug.CLI()
+users = hug.CLI("users")
+
+
+@users.cli
+def invite(email: str, seats: int = 1):
+    if seats < 1:
+        raise hug.CommandError("Choose at least one seat.")
+    print(f"Invited {email} ({seats})")
+
+
+app.include(users)
+
+if __name__ == "__main__":
+    app()
+```
+
+Run `python team.py users invite ada@example.com --seats 0` to see
+`Error: Choose at least one seat.` on stderr with exit code 1. Calling
+`invite("ada@example.com", 0)` in Python raises the same `CommandError`.
+
 ## Five minutes with inventory
 
 Use a fresh environment with the matching Hug 3 wheel installed. From the
@@ -277,6 +385,28 @@ main = app.main
 Here `changed` exits 1 without printing its return value. The same function
 registered as `query` prints `false` and exits 0. The `count` command prints
 `3` and exits 0. Direct calls and HTTP responses are unaffected.
+
+For a file of plain functions, publish the ones you want as commands.
+The variable name is yours to choose.
+
+```python
+import hug
+
+
+def greet(name: str = "World"):
+    print("Hello", name)
+
+
+application = hug.CLI.publish(greet)
+```
+
+Save this as `hello.py` and run `hug run hello.py greet --name Camila`.
+The greeting goes to stdout. A returned value renders there too. Calling `greet("Camila")` still prints it once.
+Pass several names in one call, such as `hug.CLI.publish(greet, bye)`.
+This mounts a finished text CLI and returns it for testing or a console
+entry point. It does not run the commands. Use top-level functions from
+this file. For setup, shared checks or existing registrations, build
+a group and mount it explicitly so its policies stay in force.
 
 Use `app.cli(ready)` for one function or pass several in declaration order.
 A failure leaves the whole batch unregistered. Both `app.cli(function)` and

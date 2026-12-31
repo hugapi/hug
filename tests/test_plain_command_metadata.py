@@ -42,6 +42,27 @@ def show(item: Annotated[str, hug.Argument(help="Item to show")]):
 def invalid(value: Annotated[str, hug.Argument(), hug.Option("-v")]):
     Path("called").touch()
 
+@hug.cli(result="stdout")
+def greet(name="World", formal=False):
+    print("Good morning" if formal else "Hello", name)
+    return "not printed"
+
+@hug.cli()
+def announce() -> None:
+    print("ready")
+
+@hug.cli(output="json")
+def record() -> None:
+    pass
+
+@hug.cli(result="data")
+def data() -> None:
+    pass
+
+@hug.cli(show_extra="--name")
+def welcome(name: str = "World") -> None:
+    print("Hello", name)
+
 @hug.cli()
 def legacy():
     print("progress")
@@ -83,7 +104,7 @@ def legacy():
         self.assertFalse((self.root / "imported").exists())
         help_text = self.cli("run", "team.py", "choose", "-h")
         self.assertIn("-p, --profile", help_text)
-        self.assertIn("[env TEAM_PROFILE]", help_text)
+        self.assertIn("[env var: TEAM_PROFILE]", help_text)
         self.assertIn("Item to show", self.cli("run", "team.py", "show", "--help"))
         self.assertIn("Product name", self.cli("run", "team.py", "order", "--help"))
         self.assertFalse((self.root / "called").exists())
@@ -102,6 +123,26 @@ def legacy():
         error = self.cli("run", "team.py", "invalid", "text", status=2)
         self.assertIn("value: declare only one Argument or Option", error)
         self.assertFalse((self.root / "called").exists())
+
+    def test_command_owns_stdout_without_a_rendered_result(self):
+        args = ("run", "team.py", "greet")
+        self.assertEqual(self.cli(*args), "Hello World\n")
+        self.assertEqual(
+            self.cli(*args, "--name", "Ada", "--formal"), "Good morning Ada\n"
+        )
+        self.assertIn("--name", self.cli(*args, "--help"))
+        self.assertIn("--name", self.cli(*args, "--name", status=2))
+
+    def test_explicit_none_output_and_public_option_error(self):
+        run = ("run", "team.py")
+        self.assertEqual(self.cli(*run, "announce"), "ready\n")
+        for command in ("record", "data"):
+            self.assertEqual(self.cli(*run, command), "null\n")
+        self.assertEqual(self.cli(*run, "welcome", "--name", "Ada"), "Hello Ada\n")
+        error = self.cli(*run, "welcome", "--", "--name", "Ada", status=2)
+        self.assertIn("--name Ada", error)
+        error = self.cli(*run, "welcome", "--", "--other", "private", status=2)
+        self.assertNotIn("private", error)
 
     def test_legacy_stdout_is_unchanged(self):
         self.assertEqual(self.cli("run", "team.py", "legacy"), "progress\nnull\n")

@@ -89,7 +89,31 @@ pub const BASH: &str = r#"_hug_complete() {
                 done ;;
             run)
                 context+=("${COMP_WORDS[2]}")
-                if [[ -d ${COMP_WORDS[2]} ]]; then
+                if [[ ${COMP_WORDS[2]} == *.py && ${COMP_WORDS[3]-} == : ]] && (( COMP_CWORD > 4 )); then
+                    # Bash may split file.py:function at its default colon break.
+                    [[ ${COMP_WORDS[4]} =~ ^[[:alpha:]][[:alnum:]_]*$ ]] || return 0
+                    context=(run "${COMP_WORDS[2]}:${COMP_WORDS[4]}")
+                elif [[ ${COMP_WORDS[2]} == *.py && ! -d ${COMP_WORDS[2]} ]]; then
+                    # Prior words may include values. Keep them off argv and
+                    # reject line breaks in the line-oriented stdin protocol.
+                    (( COMP_CWORD <= 67 )) || return 0
+                    for (( i=2; i<COMP_CWORD; i++ )); do
+                        [[ ${COMP_WORDS[i]} != *$'\n'* && ${COMP_WORDS[i]} != *$'\r'* ]] || return 0
+                    done
+                    # Readline may split --name=value into three words. For
+                    # an intact assignment only send the flag and separator.
+                    local kind=
+                    if [[ $current == -*=* ]]; then
+                        kind=${current%%=*}=
+                    elif [[ $current == -* ]]; then
+                        kind=-
+                    fi
+                    [[ $kind != *$'\n'* && $kind != *$'\r'* ]] || return 0
+                    while IFS= read -r word; do
+                        if [[ $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+                    done < <(printf '%s\n' null "${COMP_WORDS[@]:1:COMP_CWORD-1}" "$kind" | command hug completion --stdin)
+                    return 0
+                elif [[ -d ${COMP_WORDS[2]} ]]; then
                     for (( i=3; i<COMP_CWORD; i++ )); do
                         [[ ${COMP_WORDS[i]} =~ ^[[:alnum:]_-]+$ ]] || return 0
                         context+=("${COMP_WORDS[i]}")
@@ -149,21 +173,173 @@ complete -F _hug_complete hug
 "#;
 
 pub fn script(shell: &str, program: &str, manifest: &str) -> Option<String> {
-    render(shell, program, manifest, "")
+    if shell == "bash" && program == "hug" && manifest == "null" {
+        return Some(BASH.into());
+    }
+    // The launcher discovers opt-in traces at completion time. Standalone
+    // programs already know whether they need stderr when exporting.
+    let launcher = program == "hug" && manifest == "null";
+    render(shell, program, manifest, "", launcher)
+}
+
+/// The application explicitly requested diagnostics on the terminal.
+pub fn traced_script(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    render(shell, program, manifest, "", true)
 }
 
 /// Keep the public command snapshot separate from the process arguments.
 pub fn extension_script(shell: &str, manifest: &str) -> Option<String> {
-    render(shell, "hug", manifest, " --extensions")
+    render(shell, "hug", manifest, " --extensions", false)
 }
 
-fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<String> {
-    if !program.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !program
+fn valid_program(program: &str) -> bool {
+    program.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && program
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-        || manifest.contains(['\'', '\r', '\n', '\\'])
-    {
+}
+
+/// A tool manager may expose the application without exposing its dependencies.
+/// For a tree with no parameter grammar, compile each edge once at export.
+/// The adapters only look up an exact parent and a literal word prefix.
+pub fn command_script<'a>(
+    shell: &str,
+    program: &str,
+    commands: impl Iterator<Item = (&'a str, &'a str, bool)>,
+) -> Option<String> {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    if !valid_program(program) {
+        return None;
+    }
+    let mut edges = BTreeMap::new();
+    for (path, label, help) in commands {
+        if label.len() > 240
+            || !label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " .,!?_:/-".contains(c))
+            || path.split(' ').count() > 32
+        {
+            return None;
+        }
+        let mut parent = "";
+        for word in path.split(' ') {
+            if !valid_program(word) {
+                return None;
+            }
+            let end = parent.len() + usize::from(!parent.is_empty()) + word.len();
+            let next = &path[..end];
+            let edge = edges.entry((parent, word)).or_insert("");
+            if next == path {
+                *edge = label;
+            }
+            parent = next;
+        }
+        if help {
+            edges.insert((path, "--help"), "");
+        }
+    }
+    let mut table = String::new();
+    for ((parent, word), label) in edges {
+        writeln!(table, "{parent}|{word}|{label}").ok()?;
+        if table.len() > 1_048_576 {
+            return None;
+        }
+    }
+    if table.is_empty() {
+        return None;
+    }
+    let template = match shell {
+        "bash" => {
+            r#"_hug_@id@() {
+    local parent word label context= current="${COMP_WORDS[COMP_CWORD]-}" i
+    COMPREPLY=()
+    for ((i=1; i<COMP_CWORD; i++)); do
+        [[ ${COMP_WORDS[i]} != *' '* && -n ${COMP_WORDS[i]} ]] || return 0
+        context+=${context:+" "}${COMP_WORDS[i]}
+    done
+    while IFS='|' read -r parent word label; do
+        if [[ $parent == "$context" && $word == "$current"* ]]; then COMPREPLY+=("$word"); fi
+    done <<< '@data@'
+}
+complete -F _hug_@id@ @prog@"#
+        }
+        "zsh" => {
+            r#"_hug_@id@() {
+    local -a replies labels
+    local parent word label context= i
+    local -i described=0
+    for ((i=2; i<CURRENT; i++)); do
+        [[ $words[i] != *' '* && -n $words[i] ]] || return 1
+        context+=${context:+" "}$words[i]
+    done
+    while IFS='|' read -r parent word label; do
+        if [[ $parent == "$context" && $word == "$PREFIX"* ]]; then
+            replies+=("$word")
+            labels+=("$word${label:+ -- $label}")
+            if [[ -n $label ]]; then described=1; fi
+        fi
+    done <<< '@data@'
+    (( ${#replies} )) || return 1
+    if (( described )); then compadd -d labels -- "${replies[@]}"; else compadd -- "${replies[@]}"; fi
+}
+compdef _hug_@id@ @prog@"#
+        }
+        "fish" => {
+            r#"function _hug_@id@
+    set -l args (commandline -opc)
+    set -l current (commandline -ct)
+    set -l length (string length -- "$current")
+    set -l context ''
+    if test (count $args) -gt 1
+        string match -qr ' |^$' -- $args[2..-1]; and return
+        set context (string join ' ' -- $args[2..-1])
+    end
+    for row in (string split \n -- '@data@')
+        set -l fields (string split '|' -- "$row")
+        if test "$fields[1]" = "$context"
+            if test "$length" -gt 0
+                test (string sub -l "$length" -- "$fields[2]") = "$current"; or continue
+            end
+            if test -n "$fields[3]"
+                printf '%s\t%s\n' "$fields[2]" "$fields[3]"
+            else
+                printf '%s\n' "$fields[2]"
+            end
+        end
+    end
+end
+complete -c @prog@ -f -a '(_hug_@id@)'"#
+        }
+        "powershell" => {
+            r#"Register-ArgumentCompleter -Native -CommandName '@prog@' -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $prior = foreach ($item in ($commandAst.CommandElements | Select-Object -Skip 1)) {
+        if ($item.Extent.EndOffset -lt $cursorPosition) { $item.Extent.Text }
+    }
+    $context = $prior -join ' '
+    foreach ($row in ('@data@' -split '\r?\n')) {
+        $parent, $word, $label = $row.Split('|')
+        if ($parent -ceq $context -and $word.StartsWith([string]$wordToComplete, [StringComparison]::Ordinal)) {
+            if (!$label) { $label = $word }
+            [System.Management.Automation.CompletionResult]::new($word, $word, 'ParameterValue', $label)
+        }
+    }
+}"#
+        }
+        _ => return None,
+    };
+    Some(
+        template
+            .replace("@id@", &program.replace(['-', '.'], "_"))
+            .replace("@prog@", program)
+            .replace("@data@", table.trim_end_matches('\n')),
+    )
+}
+
+fn render(shell: &str, program: &str, manifest: &str, mode: &str, trace: bool) -> Option<String> {
+    if !valid_program(program) || manifest.contains(['\'', '\r', '\n', '\\']) {
         return None;
     }
     // Preserve the core Bash adapter's word breaks and destination filtering.
@@ -184,26 +360,51 @@ fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<Stri
         "bash" => {
             r#"@base@_hug_@id@() {
     local catalog='@data@'
-@fallback@    local word
+@fallback@    local word strip= index=$COMP_CWORD current="${COMP_WORDS[COMP_CWORD]-}"
+    if (( index > ${#COMP_WORDS[@]} )); then index=1; current=; fi
+    # Readline replaces only the suffix after a colon when it is a word break.
+    if [[ $COMP_WORDBREAKS == *:* ]]; then
+        if (( index >= 2 )) && [[ $current == : ]]; then
+            strip="${COMP_WORDS[index-1]}:"
+            current=
+            index=$((index-1))
+        fi
+        while (( index >= 3 )) && [[ ${COMP_WORDS[index-1]} == : ]]; do
+            strip="${COMP_WORDS[index-2]}:$strip"
+            index=$((index-2))
+        done
+    fi
     COMPREPLY=()
-    while IFS= read -r word; do COMPREPLY+=("$word"); done < <(
-        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:COMP_CWORD-1}" "${COMP_WORDS[COMP_CWORD]-}" | command hug completion --stdin@mode@ 2>/dev/null
+    while IFS= read -r word; do COMPREPLY+=("${word#"$strip"}"); done < <(
+        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:index-1}" "$strip$current" | command hug completion --stdin@mode@@quiet@
     )
 }
 complete -F _hug_@id@ @prog@"#
         }
         "zsh" => {
             r#"_hug_@id@() {
-    local -a replies
-    replies=("${(@f)$(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@mode@ 2>/dev/null)}")
-    [[ -n $replies[1] ]] && compadd -- "${replies[@]}"
+    local -a replies labels
+    local word label
+    local -i described=0
+    while IFS=$'\t' read -r word label; do
+        replies+=("$word")
+        if [[ -n $label ]]; then
+            described=1
+            labels+=("$word -- $label")
+        else
+            labels+=("$word")
+        fi
+    done < <(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@details@@quiet@)
+    (( ${#replies} )) || return 1
+    if (( described )); then compadd -d labels -- "${replies[@]}"; else compadd -- "${replies[@]}"; fi
 }
 compdef _hug_@id@ @prog@"#
         }
         "fish" => {
             r#"function _hug_@id@
     set -l args (commandline -opc)
-    printf '%s\n' '@data@' $args[2..-1] (commandline -ct | string collect -N | string trim -r -c \n) | command hug completion --stdin@mode@ 2>/dev/null
+    set -l current (commandline -ct)
+    printf '%s\n' '@data@' $args[2..-1] "$current" | command hug completion --stdin@details@@quiet@
 end
 complete -c @prog@ -f -a '(_hug_@id@)'"#
         }
@@ -212,11 +413,16 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = @('@data@')
     foreach ($item in ($commandAst.CommandElements | Select-Object -Skip 1)) {
+        # A host replacing just the separator cannot insert a whole --name=value.
+        if ($wordToComplete -eq '=' -and $item.Extent.EndOffset -eq $cursorPosition -and
+            $item.Extent.Text -match '^--[^=]+=$') { return }
         if ($item.Extent.EndOffset -lt $cursorPosition) { $tokens += $item.Extent.Text }
     }
     $tokens += [string]$wordToComplete
-    $tokens | & hug completion --stdin@mode@ 2>$null | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    $tokens | & hug completion --stdin@details@@quiet@ | ForEach-Object {
+        $pair = $_ -split "`t", 2
+        $tip = if ($pair.Length -eq 2) { $pair[1] } else { $pair[0] }
+        [System.Management.Automation.CompletionResult]::new($pair[0], $pair[0], 'ParameterValue', $tip)
     }
 }"#
         }
@@ -229,6 +435,24 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
             .replace("@id@", &program.replace(['-', '.'], "_"))
             .replace("@prog@", program)
             .replace("@mode@", mode)
+            .replace(
+                "@details@",
+                if mode.is_empty() {
+                    " --descriptions"
+                } else {
+                    mode
+                },
+            )
+            .replace(
+                "@quiet@",
+                if trace {
+                    ""
+                } else if shell == "powershell" {
+                    " 2>$null"
+                } else {
+                    " 2>/dev/null"
+                },
+            )
             .replace("@data@", manifest),
     )
 }

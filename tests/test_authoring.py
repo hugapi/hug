@@ -47,6 +47,24 @@ class Authoring(unittest.TestCase):
         self.assertEqual(starter.read_text(), "def local(): pass")
         self.assertFalse(self.agents.exists())
 
+    def test_claude_skill_is_an_independent_target(self):
+        skill = self.root / ".claude/skills/hug/SKILL.md"
+        shared = self.root / ".agents/skills/hug/SKILL.md"
+        target = ("--target", "claude-skill")
+        self.cli("agents", "init", *target, "--dry-run")
+        self.assertFalse(list(self.root.iterdir()))
+        self.cli("agents", "init", *target)
+        self.assertTrue(skill.read_text().startswith("---\nname: hug"))
+        self.assertFalse(shared.exists())
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+        self.cli("agents", "init", *target, "--target", "skill")
+        self.assertEqual(skill.read_bytes(), shared.read_bytes())
+        self.cli("agents", "check", *target)
+        edited = skill.read_text().replace("# Hug 3 authoring", "# local")
+        skill.write_text(edited)
+        self.assertIn("conflict", self.cli("agents", "update", *target, success=False))
+        self.assertEqual(skill.read_text(), edited)
+
     def test_lifecycle(self):
         self.config.write_text(
             '[tool.hug.authoring.agents]\ntargets=["agents","claude","skill"]'
@@ -149,6 +167,9 @@ def forward(x):
         self.cli("init", "--agents", success=False)
         (self.root / ".agents").symlink_to(self.root)
         self.cli("agents", "init", "--target", "skill", success=False)
+        (self.root / ".claude").symlink_to(self.root)
+        self.cli("agents", "init", "--target", "claude-skill", success=False)
+        self.assertFalse((self.root / "skills").exists())
         (self.root / "link.py").symlink_to(self.source)
         for file in (
             "../app.py",

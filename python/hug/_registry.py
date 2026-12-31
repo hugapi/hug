@@ -17,20 +17,10 @@ from typing import (
     get_args,
     get_origin,
 )
-from weakref import WeakValueDictionary, ref
+from weakref import ref
 
-
-class _Unset:
-    __slots__ = ()
-
-    def __repr__(self):
-        return "hug.UNSET"
-
-    def __reduce__(self):
-        return "UNSET"
-
-
-UNSET: Any = _Unset()
+from ._argument import Argument, Option, _declared_cli, _grouped_cli
+from ._unset import UNSET
 
 _F = TypeVar("_F", bound=Callable)
 _Output = Literal["json"] | Callable[[Any], str | Awaitable[str]] | None
@@ -86,6 +76,63 @@ class _Operation(_StreamOptions, total=False):
     auto_head: bool
     response_headers: Mapping[str, str]
     media_type: str | None
+
+
+_Markup = Literal["rich", "markdown"]
+
+
+def _validate_env_prefix(prefix):
+    if prefix is not None and (
+        not isinstance(prefix, str) or not prefix.isascii() or not prefix.isidentifier()
+    ):
+        raise ValueError("Use an environment prefix such as APP.")
+
+
+def _validate_options_metavar(options_metavar):
+    if (
+        not isinstance(options_metavar, str)
+        or not options_metavar.strip()
+        or not options_metavar.isprintable()
+    ):
+        raise ValueError("Use a printable options_metavar.")
+
+
+def _validate_help(description, epilog, markup):
+    if any(
+        value is not None and not isinstance(value, str)
+        for value in (description, epilog)
+    ):
+        raise TypeError("Use text for command help and epilog.")
+    if markup not in (None, "rich", "markdown"):
+        raise ValueError("Choose markup='rich', 'markdown' or None.")
+
+
+def _validate_presentation(hidden, deprecated, panel, short_help):
+    if short_help is not None and (
+        not isinstance(short_help, str) or not short_help.isprintable()
+    ):
+        raise ValueError("Use a single printable line for short_help.")
+    if type(hidden) is not bool:
+        raise TypeError("Use a boolean hidden setting.")
+    if type(deprecated) is not bool:
+        raise TypeError("Use a boolean deprecated setting.")
+    if panel is not None and (
+        type(panel) is not str or not panel.strip() or not panel.isprintable()
+    ):
+        raise ValueError("Use a printable, single-line command panel name.")
+
+
+@dataclass(frozen=True, slots=True)
+class _CommandSection:
+    help: str = ""
+    epilog: str | None = None
+    markup: _Markup | None = None
+    reflow: bool = False
+    summary: str | None = None
+    hidden: bool = False
+    options_metavar: str = "[OPTIONS]"
+    panel: str | None = None
+    deprecated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,12 +194,31 @@ class Registration:
     args: Mapping[str, Any] = field(default_factory=dict, repr=False)
     command_options: Mapping = field(default_factory=dict, repr=False)
     command_result: str | None = None
+    command_inherit_stdout: bool = False
     result_origin: str = "result='status'"
     command_version: str | None = None
+    command_panel: str | None = None
+    command_help: str | None = None
+    command_help_option: bool = True
+    command_short_help: str | None = None
+    command_options_metavar: str | None = None
+    command_epilog: str | None = None
+    command_markup: _Markup | None = None
+    command_reflow: bool = False
+    command_env_prefix: str | None = None
+    command_hidden: bool = False
+    command_show_extra: bool | str = False
+    command_sections: tuple[_CommandSection, ...] = ()
+    # Negative indexes count from the selected command. Prefixing a path
+    # therefore keeps each included group's hooks on the same context.
+    callback_scopes: tuple[int, ...] = ()
+    finishers: tuple[tuple[int, Callable], ...] = field(default=(), repr=False)
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
     )
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
+    command_positional_collections: bool = False
+    command_public_choices: tuple[str, ...] | None = None
 
     @property
     def version_prefix(self):
@@ -344,12 +410,6 @@ def with_automatic_heads(plans, *, other_heads=()):
             )
 
 
-# Detect declarations made outside the defining module without retaining
-# applications or adding attributes to ordinary library functions. Only
-# the declaring module owns the registration and its authority.
-_declared_cli = WeakValueDictionary()
-
-
 def _remember_providers(function, providers):
     # Retain required names across module and group boundaries, never the
     # provider itself. Each CLI still needs its own explicit authority.
@@ -358,7 +418,7 @@ def _remember_providers(function, providers):
     target.__hug_provider_inputs__ = previous.union(providers)
 
 
-def _declared_command(function, registration=None, *, rename=False):
+def _declared_command(function, registration=None, *, rename=False, standalone=False):
     """Select the original CLI policy before applying any group defaults."""
     from ._surfaces import check_policy
 
@@ -402,7 +462,7 @@ def _declared_command(function, registration=None, *, rename=False):
         return registration
     original = matches[0]
     check_policy(module, function, original)
-    if registration is None:
+    if registration is None or standalone:
         return original
     if any(
         original.provide[key] is not registration.provide[key]
@@ -425,6 +485,13 @@ def _declared_command(function, registration=None, *, rename=False):
         if override
         else original.command_result,
         aliases=registration.aliases or original.aliases,
+        command_env_prefix=registration.command_env_prefix
+        or original.command_env_prefix,
+        command_hidden=registration.command_hidden or original.command_hidden,
+        command_help_option=original.command_help_option
+        and registration.command_help_option,
+        # Re-registering a function requires a fresh disclosure opt-in.
+        command_show_extra=registration.command_show_extra,
         callbacks=registration.callbacks + original.callbacks,
     )
 
@@ -509,10 +576,39 @@ def _register(
     command_result=None,
     command_batch=None,
     command_version=None,
+    command_panel=None,
+    command_env_prefix=None,
+    command_hidden=False,
+    command_show_extra=False,
+    command_help=None,
+    command_help_option=True,
+    command_short_help=None,
+    command_options_metavar=None,
+    command_epilog=None,
+    command_markup=None,
     args=None,
     examples=None,
     deprecated=False,
 ):
+    if kind == "cli":
+        if type(command_help_option) is not bool:
+            raise TypeError("Use a boolean help_option setting.")
+        if type(command_show_extra) is not bool:
+            import re
+
+            if type(command_show_extra) is not str or not re.fullmatch(
+                r"--[a-zA-Z][a-zA-Z0-9]*(?:-[a-zA-Z0-9]+)*", command_show_extra
+            ):
+                raise TypeError(
+                    "Use a boolean or one public long option for show_extra."
+                )
+        if command_options_metavar is not None:
+            _validate_options_metavar(command_options_metavar)
+        _validate_help(command_help, command_epilog, command_markup)
+        _validate_env_prefix(command_env_prefix)
+        _validate_presentation(
+            command_hidden, deprecated, command_panel, command_short_help
+        )
     inherit_limit = max_body_size is UNSET
     if inherit_limit:
         max_body_size = (
@@ -638,20 +734,20 @@ def _register(
         ):
             raise ValueError("Use parameter names and scalar values for CLI defaults.")
     overrides = MappingProxyType(values)
-    if command_result not in (None, "status", "silent", "data") or (
+    if command_result not in (None, "status", "silent", "stdout", "data") or (
         command_result is not None and output is not None
     ):
         raise ValueError(
-            "Choose one result policy ('status', 'silent', 'data') or an output formatter."
+            "Choose one result policy ('status', 'silent', 'stdout', 'data') or an output formatter."
         )
-    if command_options is not None:
-        from ._commands import Argument, Option
-
-        if not isinstance(command_options, Mapping) or any(
+    if command_options is not None and (
+        not isinstance(command_options, Mapping)
+        or any(
             not isinstance(key, str) or not isinstance(option, (Argument, Option))
             for key, option in command_options.items()
-        ):
-            raise TypeError("Map CLI parameter names to Option or Argument.")
+        )
+    ):
+        raise TypeError("Map CLI parameter names to Option or Argument.")
     command_options = MappingProxyType(dict(command_options or {}))
 
     from ._local import hooks, raw
@@ -733,11 +829,14 @@ def _register(
             raise ValueError("Provide a nonempty command name or path without spaces.")
 
         # Imported functions belong to the app that binds them. Do not retain frames.
-        caller = sys._getframe(1 if command_batch is None else 2)
-        line = caller.f_lineno
+        if command_batch is None:
+            caller = sys._getframe(1)
+            namespace, line = caller.f_globals, caller.f_lineno
+        else:
+            batch, namespace, line = command_batch
         formatter = output
         if kind in _HTTP and formatter is None and media_type is None:
-            formatter = caller.f_globals.get("__hug_output__")
+            formatter = namespace.get("__hug_output__")
         declared = media_type
         if (
             kind in _HTTP
@@ -756,11 +855,11 @@ def _register(
             formatter,
             line,
             template,
-            caller.f_globals.get("__file__"),
+            namespace.get("__file__"),
             MappingProxyType(providers),
             command_options=command_options,
             command_result=command_result,
-            declaring_namespace=caller.f_globals,
+            declaring_namespace=namespace,
             static=static,
             generate=generate,
             timeout_ms=timeout_ms,
@@ -797,12 +896,21 @@ def _register(
             stream_format=stream_format,
             args=annotations,
             command_version=command_version,
+            command_panel=command_panel,
+            command_help=command_help,
+            command_help_option=command_help_option,
+            command_short_help=command_short_help,
+            command_env_prefix=command_env_prefix,
+            command_hidden=command_hidden,
+            command_show_extra=command_show_extra,
+            command_options_metavar=command_options_metavar,
+            command_epilog=command_epilog,
+            command_markup=command_markup,
             examples=examples,
             deprecated=deprecated,
         )
         if kind == "cli" and (group is not None or command_batch is not None):
             entry = _declared_command(function, entry, rename=name is not None)
-        namespace = caller.f_globals
         entries = (
             [entry]
             if paths is None
@@ -819,7 +927,7 @@ def _register(
                 for item in entries
             ]
         if command_batch is not None:
-            command_batch.extend(entries)
+            batch.extend(entries)
             return original
         if group is None:
             if entry.command_result == "status":
@@ -836,6 +944,17 @@ def _register(
                 or callback is not None
                 or formatter is not None
                 or command_version
+                or command_panel
+                or command_env_prefix
+                or command_hidden
+                or command_show_extra
+                or command_help is not None
+                or not command_help_option
+                or command_short_help is not None
+                or command_options_metavar
+                or command_epilog
+                or command_markup
+                or deprecated
                 or aliases
             )
             if remember:
@@ -883,15 +1002,41 @@ def cli(
     *,
     provide: Mapping[str, Callable] | None = None,
     requires: Callable | tuple[Callable, ...] | None = None,
+    panel: str | None = None,
+    help: str | None = None,
+    help_option: bool = True,
+    short_help: str | None = None,
+    options_metavar: str | None = None,
+    epilog: str | None = None,
+    markup: _Markup | None = None,
+    deprecated: bool = False,
+    env_prefix: str | None = None,
+    hidden: bool = False,
+    show_extra: bool | str = False,
     version: str | None = None,
-    result: Literal["status", "silent", "data"] | None = None,
+    result: Literal["status", "silent", "stdout", "data"] | None = None,
 ) -> Callable[[_F], _F]:
     """Register a command. By default its name is the Python function name."""
+    if version is not None and (
+        not isinstance(version, str) or not version.strip() or not version.isprintable()
+    ):
+        raise ValueError("Use a nonempty printable version.")
     return _register(
         "cli",
         name,
         command_result=result,
-        command_version=_word(version) if version is not None else None,
+        command_version=version,
+        command_panel=panel,
+        command_help=help,
+        command_help_option=help_option,
+        command_short_help=short_help,
+        command_env_prefix=env_prefix,
+        command_hidden=hidden,
+        command_show_extra=show_extra,
+        command_options_metavar=options_metavar,
+        command_epilog=epilog,
+        command_markup=markup,
+        deprecated=deprecated,
         defaults=defaults,
         output=output,
         provide=provide,
@@ -1316,8 +1461,15 @@ class Group:
         title="Hug",
         version="1.0",
         cli_help="",
+        require_command: bool | Literal["stderr"] = False,
+        suggest_commands: bool = True,
+        completion: bool = True,
+        reflow: bool = False,
+        epilog: str | None = None,
+        markup: _Markup | None = None,
         cli_stdout="stderr",
         cli_result=None,
+        finish: Callable | None = None,
         docs=True,
         openapi_url="/openapi.json",
         validation_status=UNSET,
@@ -1336,11 +1488,32 @@ class Group:
             raise ValueError(
                 "Use text for cli_help and 'inherit' or 'stderr' for cli_stdout."
             )
+        _validate_help(cli_help, epilog, markup)
+        self.epilog = epilog
+        self.markup = markup
+        if type(reflow) is not bool:
+            raise TypeError("Use a boolean for reflow.")
+        self.reflow = reflow
+        if type(require_command) is not bool and require_command != "stderr":
+            raise TypeError("Use True, False or 'stderr' for require_command.")
+        if type(suggest_commands) is not bool or type(completion) is not bool:
+            raise TypeError("Use booleans for suggest_commands and completion.")
+        self.require_command = require_command
+        self.suggest_commands = suggest_commands
+        self.completion = completion
         self.cli_help = cli_help
         self.cli_stdout = cli_stdout
-        if cli_result not in (None, "data", "status", "silent"):
-            raise ValueError("Use cli_result='data', 'status' or 'silent'.")
+        if cli_result not in (None, "data", "status", "silent", "stdout"):
+            raise ValueError("Use cli_result='data', 'status', 'silent' or 'stdout'.")
         self.cli_result = cli_result
+        if finish is not None:
+            try:
+                inspect.signature(finish).bind(None)
+            except (TypeError, ValueError):
+                raise TypeError(
+                    "Use finish= with a callable accepting one result."
+                ) from None
+        self.finish = finish
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
         self.tags = _tags(tags)
@@ -1409,15 +1582,36 @@ class Group:
             raise ValueError("Declare lifespans before including or mounting a group.")
         return register(function, vars(self))
 
-    def _add(self, entries, prefix="", name=""):
+    def _section(self):
+        return _CommandSection(
+            self.cli_help, epilog=self.epilog, markup=self.markup, reflow=self.reflow
+        )
+
+    def _add(self, entries, prefix="", name="", section=None):
         if self._sealed:
             raise ValueError(
                 "Declare all operations before including or mounting a group."
             )
         additions = []
         command = " ".join(filter(None, (self.name, name)))
+        sections = ((self._section(),) if self.name else ()) + (
+            (section or _CommandSection(),) if name else ()
+        )
         for entry in entries:
             if entry.kind == "cli":
+                from ._signatures import forward_signature, shape
+
+                for key, option in entry.command_options.items():
+                    if isinstance(option, Option):
+                        option.check_group(key)
+                # Built-ins may not expose a Python signature. Resolved
+                # annotations are checked again when the group builds its plan.
+                if inspect.isfunction(entry.function):
+                    for param in forward_signature(entry.function).parameters.values():
+                        if get_origin(param.annotation) is Annotated:
+                            for marker in get_args(param.annotation)[1:]:
+                                if isinstance(marker, Option):
+                                    marker.check_group(param.name)
                 if (
                     entry.command_result is None
                     and entry.output is None
@@ -1429,8 +1623,6 @@ class Group:
                         result_origin=f"group {self.name or self.title!r} cli_result={self.cli_result!r}",
                     )
                 if entry.command_result == "status":
-                    from ._signatures import shape
-
                     _check_status(
                         entry,
                         shape(entry.function).return_annotation,
@@ -1451,16 +1643,36 @@ class Group:
                 def nested(label):
                     return f"{command} {label}" if command else label
 
+                prefix_env = entry.command_env_prefix
+                if prefix_env is None and isinstance(self, CLI) and self.env_prefix:
+                    suffix = (
+                        nested(entry.name).replace(" ", "_").replace("-", "_").upper()
+                    )
+                    prefix_env = f"{self.env_prefix}_{suffix}"
+                    _validate_env_prefix(prefix_env)
+                scope = -1 - len(entry.name.split()) - bool(name)
                 entry = replace(
                     entry,
                     grouped=True,
+                    command_env_prefix=prefix_env,
                     # Loaders may be declared above this registration. Recheck
                     # group requirements on the final expanded command plan.
                     command_requires=entry.command_requires.union(unbound),
                     group_checks=self.group_checks + entry.group_checks,
                     name=nested(entry.name),
+                    command_sections=sections + entry.command_sections,
+                    command_hidden=entry.command_hidden
+                    or bool(section and not name and section.hidden),
+                    command_markup=entry.command_markup or self.markup,
+                    command_options_metavar=entry.command_options_metavar
+                    or (self.options_metavar if isinstance(self, CLI) else None),
+                    command_reflow=entry.command_reflow or self.reflow,
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
+                    callback_scopes=(scope,) * len(self.callbacks)
+                    + entry.callback_scopes,
+                    finishers=entry.finishers
+                    + (((scope, self.finish),) if self.finish is not None else ()),
                 )
             else:
                 path = self.prefix + prefix
@@ -1490,9 +1702,38 @@ class Group:
         _extend(vars(self), additions)
         for registered in additions:
             target = getattr(registered.function, "__func__", registered.function)
-            if (registered.callbacks or registered.group_checks) and inspect.isfunction(
-                target
+            if (
+                registered.kind == "cli"
+                and inspect.isfunction(target)
+                and (
+                    registered.defaults
+                    or registered.output is not None
+                    or registered.command_result
+                    or registered.command_options
+                    or registered.command_requires
+                    or registered.command_version
+                    or registered.command_panel
+                    or registered.command_env_prefix
+                    or registered.command_hidden
+                    or registered.command_show_extra
+                    or registered.command_help is not None
+                    or not registered.command_help_option
+                    or registered.command_short_help is not None
+                    or registered.command_epilog
+                    or registered.command_markup
+                    or registered.command_reflow
+                    or registered.deprecated
+                    or registered.aliases
+                    or registered.provide
+                    or registered.callbacks
+                    or registered.finishers
+                    or registered.group_checks
+                )
             ):
+                _grouped_cli[id(target)] = target
+            if (
+                registered.callbacks or registered.finishers or registered.group_checks
+            ) and inspect.isfunction(target):
                 target.__hug_protected__ = True
             if registered.provide:
                 _remember_providers(target, registered.provide)
@@ -1515,10 +1756,24 @@ class Group:
         if group is self:
             raise ValueError("A group cannot include itself.")
         selected = _selected(group, http, cli)
+        if (
+            not self._sealed
+            and cli
+            and group.callbacks
+            and not any(entry.kind == "cli" for entry in selected)
+        ):
+            from warnings import warn
+
+            warn(
+                "This group has no commands to run its callback in the parent. "
+                "Register commands before including the group.",
+                stacklevel=2,
+            )
         self._add(
             selected,
             _prefix(prefix),
             _word(name) if name is not None else "",
+            group._section() if not group.name else None,
         )
         if any(entry.http for entry in selected):
             from ._lifespan import include
@@ -1535,12 +1790,53 @@ class Group:
     ) -> Callable[[_F], _F]:
         return _operation(self, method, path, include, options)
 
+    def _register_functions(
+        self, functions, caller, *, named_only=False, publish=False
+    ):
+        batch = []
+        namespace = caller.f_globals
+        collect = _register(
+            "cli", None, command_batch=(batch, namespace, caller.f_lineno)
+        )
+        for function in functions:
+            if inspect.ismethod(function) or not inspect.isfunction(
+                inspect.unwrap(function)
+            ):
+                raise TypeError(
+                    "Pass Python functions to app.cli. Adapt bound methods with a function."
+                )
+            if named_only and function.__name__ in ("", "<lambda>"):
+                continue
+            collect(function)
+        if batch:
+            if publish:
+                # Check module conflicts before _add remembers command policies.
+                _extend(
+                    {"__hug_bindings__": list(namespace.get("__hug_bindings__", ()))},
+                    batch,
+                )
+            self._add(batch)
+            namespace.setdefault("__hug_group_entries__", []).extend(
+                self.__hug_bindings__[-len(batch) :]
+            )
+
     def cli(
         self,
         name=None,
         *functions,
         defaults=None,
         options=None,
+        panel: str | None = None,
+        help: str | None = None,
+        help_option: bool = True,
+        short_help: str | None = None,
+        options_metavar: str | None = None,
+        epilog: str | None = None,
+        markup: _Markup | None = None,
+        deprecated: bool = False,
+        env_prefix: str | None = None,
+        hidden: bool = False,
+        show_extra: bool | str = False,
         result=None,
         output=None,
         aliases=(),
@@ -1556,6 +1852,12 @@ class Group:
                     for value in (
                         defaults,
                         options,
+                        panel,
+                        help,
+                        short_help,
+                        epilog,
+                        options_metavar,
+                        markup,
                         result,
                         output,
                         callback,
@@ -1563,26 +1865,17 @@ class Group:
                         requires,
                     )
                 )
+                or env_prefix is not None
+                or help_option is not True
+                or show_extra is not False
+                or hidden is not False
+                or deprecated is not False
                 or aliases
             ):
                 raise TypeError(
                     "Use app.cli(...)(function) for command-specific options."
                 )
-            batch = []
-            collect = _register("cli", None, command_batch=batch)
-            for function in (name, *functions):
-                if inspect.ismethod(function) or not inspect.isfunction(
-                    inspect.unwrap(function)
-                ):
-                    raise TypeError(
-                        "Pass Python functions to app.cli. Adapt bound methods with a function."
-                    )
-                collect(function)
-            self._add(batch)
-            namespace = sys._getframe(1).f_globals
-            namespace.setdefault("__hug_group_entries__", []).extend(
-                self.__hug_bindings__[-len(batch) :]
-            )
+            self._register_functions((name, *functions), sys._getframe(1))
             return name if not functions else None
         return _register(
             "cli",
@@ -1592,6 +1885,17 @@ class Group:
             provide=provide,
             defaults=defaults,
             command_options=options,
+            command_panel=panel,
+            command_help=help,
+            command_help_option=help_option,
+            command_short_help=short_help,
+            command_env_prefix=env_prefix,
+            command_hidden=hidden,
+            command_show_extra=show_extra,
+            command_options_metavar=options_metavar,
+            command_epilog=epilog,
+            command_markup=markup,
+            deprecated=deprecated,
             command_result=result,
             output=output,
             aliases=aliases,
@@ -1680,6 +1984,222 @@ def _prefix(value):
         if value.endswith("/"):
             raise ValueError("Omit the trailing slash from a prefix.")
     return value
+
+
+class CLI(Group):
+    """A script group. Print text normally and call the group to exit with its status."""
+
+    def __init__(
+        self,
+        name=None,
+        *,
+        commands: list[Callable] | tuple[Callable, ...] | None = None,
+        callback=None,
+        default=None,
+        cli_help="",
+        short_help: str | None = None,
+        env_prefix: str | None = None,
+        hidden: bool = False,
+        panel: str | None = None,
+        deprecated: bool = False,
+        options_metavar: str = "[OPTIONS]",
+        require_command: bool | Literal["stderr"] = False,
+        case_sensitive: bool = True,
+        suggest_commands: bool = True,
+        completion: bool = True,
+        reflow: bool = False,
+        epilog: str | None = None,
+        markup: _Markup | None = None,
+        version="1.0",
+        requires=None,
+        cli_result=None,
+        finish: Callable | None = None,
+    ):
+        if type(case_sensitive) is not bool:
+            raise TypeError("Use a boolean for case_sensitive.")
+        self.case_sensitive = case_sensitive
+        if default is not None:
+            if require_command:
+                raise ValueError("Choose default= or require_command.")
+            if not inspect.isfunction(default) or inspect.signature(default).parameters:
+                raise TypeError("Use a function without parameters for default=.")
+        _validate_presentation(hidden, deprecated, panel, short_help)
+        _validate_options_metavar(options_metavar)
+        _validate_env_prefix(env_prefix)
+        self.env_prefix = env_prefix
+        self.hidden = hidden
+        self.panel = panel
+        self.deprecated = deprecated
+        self.short_help = short_help
+        self.options_metavar = options_metavar
+        self.default = default
+        super().__init__(
+            name,
+            callback=callback,
+            cli_help=cli_help,
+            require_command=require_command,
+            suggest_commands=suggest_commands,
+            completion=completion,
+            reflow=reflow,
+            epilog=epilog,
+            markup=markup,
+            version=version,
+            requires=requires,
+            cli_result=cli_result,
+            finish=finish,
+            cli_stdout="inherit",
+        )
+
+        if commands is not None:
+            self._initial_commands(commands, sys._getframe(1))
+
+    @classmethod
+    def publish(cls, first: Callable, /, *others: Callable) -> "CLI":
+        """Mount named functions as a text CLI in their defining module."""
+        caller = sys._getframe(1)
+        namespace = caller.f_globals
+        functions = (first, *others)
+        if caller.f_locals is not namespace or any(
+            not inspect.isfunction(fn)
+            or fn.__globals__ is not namespace
+            or namespace.get(fn.__name__) is not fn
+            for fn in functions
+        ):
+            raise ValueError(
+                "Publish named functions at module level in their defining file."
+            )
+        declared = (
+            *namespace.get("__hug_group_entries__", ()),
+            *namespace.get("__hug_bindings__", ()),
+        )
+        if any(
+            _grouped_cli.get(id(fn)) is fn
+            or hasattr(fn, "__wrapped__")
+            or any(item.function is fn for item in declared)
+            for fn in functions
+        ):
+            raise ValueError(
+                "Publish plain functions only. Mount the original group to preserve its policy."
+            )
+        app = cls()
+        app._register_functions(functions, caller, publish=True)
+        # Preserve ordinary prints for this file launcher just as CLI.main
+        # does. A stdout-only result policy would drop return values.
+        _extend(
+            namespace,
+            [replace(entry, command_inherit_stdout=True) for entry in bindings(app)],
+        )
+        app._sealed = True
+        return app
+
+    def _initial_commands(self, functions, caller):
+        if not isinstance(functions, (list, tuple)):
+            raise TypeError("Use a list or tuple of Python functions for commands.")
+        self._register_functions(functions, caller, named_only=True)
+
+    def callback(self, function: _F) -> _F:
+        """Declare setup before registering commands. Direct calls stay ordinary."""
+        if not callable(function):
+            raise TypeError("Use a callable group callback.")
+        if self.callbacks:
+            raise ValueError("Declare the group callback only once.")
+        if self.commands or (self._sealed and self.default is not None):
+            raise ValueError(
+                "Declare the callback before registering commands or including the group."
+            )
+        if self._sealed:
+            from warnings import warn
+
+            warn(
+                "This empty group was already included or mounted. "
+                "Its callback cannot run and was not registered.",
+                stacklevel=2,
+            )
+            return function
+        self.callbacks = (function,)
+        return function
+
+    @property
+    def commands(self) -> Mapping[str, Callable]:
+        """Snapshot of canonical names relative to this group, including nested paths."""
+        prefix = self.name + " " if self.name else ""
+        return MappingProxyType(
+            {
+                entry.name.removeprefix(prefix): entry.function
+                for entry in self.__hug_bindings__
+                if entry.kind == "cli"
+            }
+        )
+
+    def resolve_command(self, words):
+        """Inspect a registered command path without parsing options or dispatching."""
+        from ._commands import _command_paths, _command_words
+
+        if isinstance(words, (str, bytes)):
+            raise TypeError("Pass a sequence of command words.")
+        paths, folded = _command_paths(
+            bindings(self), case_sensitive=self.case_sensitive
+        )
+        args = _command_words(list(words), folded)
+        for path, entry in paths.items():
+            if tuple(args[: len(path)]) == path:
+                return entry.name, entry.function, args[len(path) :]
+        raise LookupError("No such command.")
+
+    def _section(self):
+        return _CommandSection(
+            help=self.cli_help,
+            epilog=self.epilog,
+            markup=self.markup,
+            reflow=self.reflow,
+            summary=self.short_help,
+            hidden=self.hidden,
+            options_metavar=self.options_metavar,
+            panel=self.panel,
+            deprecated=self.deprecated,
+        )
+
+    def __call__(self):
+        """Run the selected command using sys.argv, just like hug.run(app)."""
+        raise SystemExit(self.main())
+
+
+def commands(
+    name: str | None = None,
+    *,
+    callback=None,
+    default=None,
+    **settings,
+) -> CLI:
+    """Group commands with optional setup and a default action.
+
+    The optional positional argument is the group name, matching hug.CLI(name)
+    and hug.Group(name). Pass callback= for setup or commands=[...] to register
+    functions up front. A command is required unless a default action is
+    supplied. Explicit help succeeds without setup. Setup runs after
+    validation, before the selected command. A function used for both setup
+    and the default runs only once.
+    """
+    if name is not None and not isinstance(name, str):
+        if callable(name):
+            raise TypeError(
+                "Pass callback= for group setup or commands=[...] to register commands. "
+                "The optional positional argument to hug.commands() is the group name."
+            )
+        raise TypeError("Use a string for the group name in hug.commands().")
+    if "require_command" in settings:
+        raise TypeError("Use CLI() to set require_command explicitly.")
+    functions = settings.pop("commands", None)
+    app = CLI(
+        name,
+        callback=callback,
+        default=default,
+        require_command=default is None,
+        **settings,
+    )
+    if functions is not None:
+        app._initial_commands(functions, sys._getframe(1))
+    return app
 
 
 def _selected(group, http, cli):

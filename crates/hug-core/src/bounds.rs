@@ -79,8 +79,12 @@ impl Bounds {
     }
 
     pub fn accepts(&self, value: &Value) -> bool {
+        self.violation(value).is_none()
+    }
+
+    pub(crate) fn violation(&self, value: &Value) -> Option<&str> {
         let length = value.as_str().map(|s| s.chars().count() as i64);
-        self.limits.iter().all(|(key, bound)| {
+        self.limits.iter().find_map(|(key, bound)| {
             let order = match self.scalar {
                 "float" => value
                     .as_f64()
@@ -89,13 +93,25 @@ impl Bounds {
                 "int" => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),
                 _ => length.map(|v| v.cmp(&bound.as_i64().unwrap())),
             };
-            order.is_some_and(|o| match key.as_str() {
+            let valid = order.is_some_and(|o| match key.as_str() {
                 "gt" => o.is_gt(),
                 "lt" => o.is_lt(),
                 "ge" | "min" => o.is_ge(),
                 _ => o.is_le(),
-            })
+            });
+            (!valid).then_some(key.as_str())
         })
+    }
+
+    pub(crate) fn correction(&self, key: &str) -> String {
+        let comparison = match key {
+            "gt" => "greater than",
+            "lt" => "less than",
+            "ge" => "greater than or equal to",
+            "le" => "less than or equal to",
+            _ => return self.requirement(),
+        };
+        format!("Input should be {comparison} {}.", self.limits[key])
     }
 
     pub fn requirement(&self) -> String {

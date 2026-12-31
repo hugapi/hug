@@ -25,6 +25,13 @@ def shape(fn) -> inspect.Signature:
     return inspect.signature(fn)
 
 
+def forward_signature(fn) -> inspect.Signature:
+    """Inspect runtime annotations while tolerating unresolved forward references."""
+    if sys.version_info >= (3, 14):
+        return inspect.signature(fn, annotation_format=Format.FORWARDREF)
+    return inspect.signature(fn)
+
+
 class _MissingAnnotation(NameError):
     """A public annotation was a single unresolved name."""
 
@@ -65,12 +72,9 @@ def _description(value):
 
 def _runtime_signature(fn, *, command_help=False) -> inspect.Signature:
     """Keep private parameters for binding while ignoring their annotations."""
-    if sys.version_info >= (3, 14):
-        # Preserve actual types (including local aliases) when available.
-        # Unresolved private names may become ForwardRefs, which we discard.
-        sig = inspect.signature(fn, annotation_format=Format.FORWARDREF)
-    else:
-        sig = inspect.signature(fn)
+    # Preserve actual types (including local aliases) when available.
+    # Unresolved private names may become ForwardRefs, which we discard.
+    sig = forward_signature(fn)
 
     replacements = {}
     strings = {}

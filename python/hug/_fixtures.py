@@ -526,6 +526,13 @@ def _cli_matches(proc, case, name):
         stderr = proc.stderr.removeprefix(
             "Decorators may change the signature at runtime.\n"
         )
+        # The plain launcher prefixes missing-input errors with usage and help.
+        command = f"hug run [FILE.py]:{name}"
+        if stderr.startswith(f"Usage: {command} [OPTIONS]"):
+            _, _, rest = stderr.partition("\n")
+            hint, _, stderr = rest.partition("\n")
+            if hint != f"Try '{command} --help' for help.":
+                return False
         if not stderr.startswith(header):
             return False
         diagnostics = stderr[len(header) :]

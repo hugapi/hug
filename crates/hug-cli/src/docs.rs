@@ -13,6 +13,94 @@ use std::{
     path::Path,
 };
 
+/// Export only after the complete application has been read without imports.
+pub(super) fn commands(file: &Path, mut args: impl Iterator<Item = String>) -> Result<u8, String> {
+    use std::io::Write;
+
+    let (mut name, mut title, mut output) = (None, None, None);
+    while let Some(flag) = args.next() {
+        let slot = match flag.as_str() {
+            "--name" if name.is_none() => &mut name,
+            "--title" if title.is_none() => &mut title,
+            "--output" if output.is_none() => &mut output,
+            _ => return Err(super::help::command("docs").to_owned()),
+        };
+        *slot = Some(
+            args.next()
+                .filter(|value| {
+                    !value.starts_with('-')
+                        && !value.trim().is_empty()
+                        && !value.contains(char::is_control)
+                })
+                .ok_or_else(|| format!("Supply a value after {flag}."))?,
+        );
+    }
+
+    let root = std::env::current_dir().map_err(|err| err.to_string())?;
+    let report = hug_source::command_docs(&root, file)?;
+    let default_name = if report["standalone"] == true {
+        report["commands"][0]["name"].as_str()
+    } else {
+        file.file_stem().and_then(|stem| stem.to_str())
+    };
+    let name = name
+        .as_deref()
+        .or(default_name)
+        .ok_or("Choose a command name with --name.")?;
+    // Command paths are printed verbatim in console examples.
+    let safe_word = |word: &str| {
+        word.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            && word
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_.".contains(c))
+    };
+    if !safe_word(name) {
+        return Err("Choose a simple command name with --name, such as my-tool.".into());
+    }
+    let groups: BTreeSet<_> = report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|group| group["name"].as_str())
+        .collect();
+    for key in ["commands", "groups"] {
+        for entry in report[key].as_array().unwrap() {
+            let path = entry["name"].as_str().unwrap();
+            if key == "groups" && path.is_empty() {
+                continue;
+            }
+            let (parent, leaf) = path.rsplit_once(' ').unwrap_or(("", path));
+            if !groups.contains(parent) || !safe_word(leaf) {
+                return Err("Use simple command and group names in console examples.".into());
+            }
+        }
+    }
+    let markdown = super::command_docs::render(&report, name, title.as_deref());
+    if markdown.trim().is_empty() {
+        return Err("No visible CLI documentation found.".into());
+    }
+    if let Some(path) = output {
+        let file = Path::new(&path);
+        if file.extension().is_none_or(|ext| ext != "md") {
+            return Err("Choose a new Markdown file ending in .md.".into());
+        }
+        let mut staged = tempfile::NamedTempFile::new_in(root.join(file).parent().unwrap())
+            .map_err(|err| format!("Cannot create Markdown file: {err}"))?;
+        staged
+            .write_all(markdown.as_bytes())
+            .map_err(|err| err.to_string())?;
+        staged
+            .persist_noclobber(file)
+            .map_err(|err| format!("Choose a new Markdown file: {}", err.error))?;
+        println!("Docs saved to: {path}");
+    } else {
+        std::io::stdout()
+            .write_all(markdown.as_bytes())
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(0)
+}
+
 type Files = BTreeMap<String, Vec<u8>>;
 
 pub(super) const FILE_GUIDANCE: &str = "File selection requires a standalone hug ui or hug web form. \

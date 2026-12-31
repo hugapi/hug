@@ -133,6 +133,11 @@ class Source:
     managed: frozenset = frozenset()
 
 
+def _qualified(expr, aliases):
+    root, _, tail = ast.unparse(expr).partition(".")
+    return aliases.get(root, root) + ("." + tail if tail else "")
+
+
 def scan(path, *, tree=None, imported=None):
     """Read the file once, recording unpublished handlers before selection."""
     tree = tree or ast.parse(path.read_bytes(), filename=str(path))
@@ -152,6 +157,23 @@ def scan(path, *, tree=None, imported=None):
     aliases = {}
     for node in tree.body:
         value = getattr(node, "value", None)
+        if (
+            isinstance(value, ast.Call)
+            and _qualified(value.func, aliases) == "hug.CLI.publish"
+        ):
+            if not value.args or value.keywords:
+                raise ValueError("Publish previously defined local functions by name.")
+            for arg in value.args:
+                if not isinstance(arg, ast.Name) or arg.id not in functions:
+                    raise ValueError(
+                        "Publish previously defined local functions by name."
+                    )
+                fn = functions[arg.id]
+                blocked[arg.id] = "Hug declaration"
+                entries.append(
+                    Entry("cli", arg.id, arg.id, (fn.decorator_list or [fn])[0].lineno)
+                )
+            continue
         if isinstance(value, ast.Call) and isinstance(value.func, ast.Call):
             arg = (
                 value.args[0]
@@ -210,11 +232,15 @@ def scan(path, *, tree=None, imported=None):
                         exports = list(value)
                 if isinstance(node.value, ast.Call):
                     call = node.value
-                    if ast.unparse(call.func).split(".")[-1] == "Group":
+                    constructor = _qualified(call.func, aliases)
+                    if constructor == "hug.commands" or constructor.split(".")[-1] in (
+                        "Group",
+                        "CLI",
+                    ):
                         opts = {k.arg: literal(k.value) for k in call.keywords}
                         groups[target.id] = (
                             literal(call.args[0])
-                            if call.args
+                            if call.args and constructor != "hug.commands"
                             else opts.get("name", ""),
                             opts.get("prefix", ""),
                         )
@@ -243,13 +269,18 @@ def scan(path, *, tree=None, imported=None):
                 )
             elif (
                 isinstance(call.func, ast.Attribute)
-                and call.func.attr == "cli"
+                and call.func.attr in ("cli", "callback")
                 and isinstance(call.func.value, ast.Name)
                 and call.func.value.id in groups
                 and call.args
                 and not call.keywords
                 and all(isinstance(arg, ast.Name) for arg in call.args)
             ):
+                if call.func.attr == "callback":
+                    # The callback pass also follows simple aliases.
+                    if len(call.args) != 1:
+                        incomplete = True
+                    continue
                 # A literal batch is equivalent to a sequence of @group.cli()
                 # registrations. Reuse the same origin and mount checks.
                 factory = ast.copy_location(
@@ -263,7 +294,7 @@ def scan(path, *, tree=None, imported=None):
         elif not isinstance(node, (ast.Expr, ast.ClassDef)):
             incomplete = True
 
-    _callbacks(tree, functions, blocked, aliases)
+    _callbacks(tree, functions, blocked, aliases, groups)
     reviews = {}
     if any(
         isinstance(d, ast.Call) and ast.unparse(d.func) == "hug.inject"
@@ -287,9 +318,7 @@ def scan(path, *, tree=None, imported=None):
             incomplete = True
             continue
         call = decorator if isinstance(decorator, ast.Call) else None
-        expr = ast.unparse(call.func if call else decorator)
-        root, _, tail = expr.partition(".")
-        qualified = aliases.get(root, root) + ("." + tail if tail else "")
+        qualified = _qualified(call.func if call else decorator, aliases)
         if qualified == "hug.ui.page":
             qualified = "hug.page"
         owner, _, kind = qualified.rpartition(".")
@@ -299,6 +328,13 @@ def scan(path, *, tree=None, imported=None):
             incomplete = True
             if node and decorator in node.decorator_list or kind in _METHODS:
                 blocked[name] = "unresolved decorator or registration"
+            continue
+        if owner in groups and kind == "callback":
+            # Never infer setup as an operation, even if the group was
+            # already included and could no longer register this callback.
+            blocked[name] = "provider or callback"
+            if call:
+                incomplete = True
             continue
         if qualified == "hug.effects":
             managed.add(name)
@@ -349,11 +385,11 @@ def scan(path, *, tree=None, imported=None):
                 incomplete = True
             continue
         blocked[name] = "Hug declaration"
-        if not call:
+        if not call and not (owner in groups and kind == "cli"):
             incomplete = True
             continue
-        opts = {k.arg: literal(k.value) for k in call.keywords}
-        args = list(call.args)
+        opts = {k.arg: literal(k.value) for k in call.keywords} if call else {}
+        args = list(call.args) if call else []
         if kind == "stream":
             method = opts.get("method", "GET")
             if not isinstance(method, str) or method.upper() not in ("GET", "POST"):
@@ -529,7 +565,7 @@ def scan(path, *, tree=None, imported=None):
     )
 
 
-def _callbacks(tree, functions, blocked, aliases):
+def _callbacks(tree, functions, blocked, aliases, groups):
     """Keep callback arguments out of inference, including simple aliases."""
     targets = {}
     for node in tree.body:
@@ -573,9 +609,9 @@ def _callbacks(tree, functions, blocked, aliases):
                         pending.append(targets[ref.id])
 
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
-        expr = ast.unparse(call.func)
-        root, _, tail = expr.partition(".")
-        qualified = aliases.get(root, root) + ("." + tail if tail else "")
+        qualified = _qualified(call.func, aliases)
+        owner, _, method = qualified.rpartition(".")
+        group_callback = owner in groups and method == "callback"
         components = {
             "hug.form": "function",
             "hug.table": "reader",
@@ -584,9 +620,12 @@ def _callbacks(tree, functions, blocked, aliases):
         reason = (
             "refresh operation" if qualified == "hug.refresh" else "component operation"
         )
-        if call.args and qualified in components:
+        if group_callback and call.args:
+            protect(call.args[0])
+        elif call.args and qualified in components:
             protect(call.args[0], reason)
         elif call.args and qualified in (
+            "hug.commands",
             "hug.handle",
             "hug.action",
             "hug.button",
@@ -605,6 +644,7 @@ def _callbacks(tree, functions, blocked, aliases):
                 protect(kw.value, reason)
             elif (
                 qualified == "hug.handle"
+                or (group_callback and kw.arg == "function")
                 or (
                     qualified == "hug.effect_policy"
                     and kw.arg in ("authorize", "audit", "revision")

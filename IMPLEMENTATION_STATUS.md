@@ -1,5 +1,290 @@
 # Implementation status
 
+**File launcher.** Tab after `hug run team.py ` offers statically
+registered commands and their public flags without importing the file.
+When static review confirms that a file has no commands, `hug run team.py -h`
+and `--help` give guidance without importing it. The installed launcher
+tests also check that trying to execute the empty file still fails.
+`hug run FILE.py --group NAME` restricts selection to a public mounted
+group and preserves the parent command's validation and setup.
+A module command annotated `-> None` can print without a trailing `null`.
+A command with only named options can use `show_extra="--name"` to identify
+one misplaced public option and value after `--`. The default keeps
+surplus words private.
+For commands that print their own output, `result="stdout"` suppresses
+the returned value and keeps the command’s writes on stdout.
+
+**Repeated switches.** Paired switches on a boolean list preserve order
+and duplicates, including combined short flags. Scalar pairs still reject
+conflicting choices.
+
+**Command groups.** [Named commands](docs/named-commands.md) support
+invocation-local parent state, public result transformations and optional
+case-insensitive command lookup. Tests can inspect the final public value
+without parsing stdout. Construct a CLI from a list of named functions
+and inspect its read-only command snapshot. Explicit registration still
+rejects empty names.
+Individual commands can disable their help switches without removing
+parent help. The runner can capture rejected options as typed errors.
+Declare setup with `@app.callback` before adding commands. Including
+an empty group warns if its setup has no command to run it. A late
+callback cannot change an included group.
+
+**Command inputs.** Positional and named numeric CLI inputs accept the
+same endpoint names as `hug.Range`. Contradictory declarations fail
+before dispatch. Two installed Zsh tutorial replays verified local
+filename suggestions for an ordinary text argument. This requires
+`suggest_files=True`. Help and the value passed to Python stay unchanged.
+For fixed tuples, a missing item in the default now fails on omission,
+so help and a complete replacement remain available. Other invalid
+tuple declarations still fail during planning.
+An invalid positional default inside `Argument` reports the parameter
+name and `argument_default` without retaining the supplied value.
+
+**Terminal output.** `hug.style` builds ANSI strings. `hug.echo` also
+accepts indexed and RGB colors while respecting terminal detection.
+Tests can opt in to capturing public text exits on one chosen stream.
+
+**Atomic output checks.** A synchronous `check` on an atomic command
+output receives the staged stream after authorization. An explicit
+rejection discards the temporary file before repeating a prompted input.
+Arguments and environment values fail without a retry.
+
+**Filename suggestions.** A free-text option can use `suggest_stem` to
+offer the stem of an explicitly supplied public file or path. Completion
+uses only the argument spelling and runs no application hooks.
+
+**Completion diagnostics.** An explicit `--completion SHELL --stdin`
+query can invoke `on_suggest` for a matching public suggestion. The
+native parser returns numeric coordinates. The hook receives a prefix
+from the declared words. Tab stays native and cannot run the hook.
+This does not provide arbitrary live Python candidate generation.
+
+**Shell completion.** On POSIX, an explicit `--install-completion`
+writes a completion file for Fish, Bash with bash-completion, Zsh or
+PowerShell. The last two need the printed profile setup.
+It never updates a profile or replaces an existing file. While waiting
+for a positional value, suggestions offer options once you type a dash.
+
+**Command guides.** `hug docs FILE.py --commands` writes Markdown to
+stdout or a new `.md` file. It reads literal CLI declarations without
+imports and accepts a console name and document title.
+
+**Prompt output.** `hug.prompt(err=False)` keeps the question and retries on
+stdout. Both default to stderr. Invalid choices stay out of retry messages.
+
+**CLI help paragraphs.** Groups can opt into `reflow=True` for wrapped
+source paragraphs. Plain descriptions and epilogs reflow before terminal
+wrapping. Rich joins the opening paragraph. Existing line breaks remain
+the default and Markdown markup keeps its own layout.
+
+**CLI declaration conflicts.** The runner reports conflicting input
+markers and factories through `ParameterConflict`. Tests can inspect
+the parameter, code and marker classes without parsing stderr or retaining
+a private default or a traceback. These declarations still exit with 2.
+
+**Typed CLI arguments.** A positional list can precede a required fixed
+tuple without changing the Python signature. The parser reserves trailing
+words after processing switches. Environment fallbacks for collections
+stay data and only fill omitted inputs. Missing required choices use their
+public spellings. In tests, `CliRunner.invoke` accepts a POSIX-quoted string
+or an exact argument list.
+
+**Grouped CLI declarations.** `hug.commands(callback=prepare)` requires a
+command unless a default action is given; the optional positional argument is
+the group name, matching `hug.CLI("name")` and `hug.Group("name")`. `@hug.bounds` applies inclusive CLI limits
+to named numeric parameters. `@hug.parse` shares a synchronous converter
+across parameters. Static inspection reads these declarations without
+executing the converter or setup. Direct calls keep Python defaults.
+
+**CLI input decorators.** `@hug.option` and `@hug.argument` attach
+settings without changing Python signatures or registering commands.
+They share the existing parser, checks and error handling. Static group
+inspection reads literal settings without running a handler. The top-level
+prompt and confirmation helpers share the console's input policy.
+An explicit argument decorator preserves keyword calls for defaulted
+positionals. The optional progress bar loads Click only when called.
+
+**CLI input types.** A fixed tuple of plain scalar defaults can supply
+its own column types. Commands can opt in to Pydantic 2 datetime parsing
+with `hug.PydanticDatetime`. Plain `datetime` retains local time rules.
+Help does not require Pydantic or run a validator.
+
+**CLI environment settings.** A command or group can opt in to an
+environment prefix. A named option can override it with an ordered
+tuple of names. Prompts and file streams require explicit names.
+
+**CLI discovery.** A hidden command or mounted CLI stays callable by name
+and keeps its checks. Help, suggestions and completion omit it. A subgroup
+can supply a short summary and a local options placeholder. Individual
+commands can set `short_help` for listings and completion while retaining
+their detailed help. Named CLI
+groups can also declare a help panel and mark the branch deprecated.
+A warning follows valid child selection, including requests for leaf help.
+Static inspection records group presentation separately from leaf settings.
+
+**Repeated CLI values.** `@hug.count` declares a repeatable integer switch
+with inclusive limits, an optional short flag and an optional environment
+source. It uses the same CLI validation as annotated options. Counting switches can be required and use
+`hug.Range` on the total. Group inspection records literal limits without
+running the command. Numeric lists accept per-item clamp limits.
+A synchronous check can reject a complete list of plain scalar values
+before command setup. Direct Python calls keep their original arguments.
+
+**Local desktop actions.** CLI handlers can explicitly open a trusted
+URL or file with `hug.launch`, or reveal its location with `locate=True`.
+Viewer tests isolate the OS calls. Real desktop behavior remains unverified.
+
+**Required confirmation.** A boolean option with a prompt and no default
+accepts either switch or a yes/no answer. With no answer or fallback it
+stops before setup. Direct Python calls still require the argument.
+
+**Constrained command inputs and output.** Pydantic 2 versioned UUID
+and file, directory and new-path aliases validate before command setup.
+Help describes them without running validators. `hug.echo` supports bold
+and background colors. `color=True` captures Hug styles in runner tests
+without making the streams interactive.
+
+**Completion checks.** `--completion SHELL --stdin` queries the installed
+native engine with the same public snapshot used by the shell. Repeated
+text options can set `suggest_once=True` to omit previous selections
+across aliases. Public options may trace earlier declared suggestions
+to stderr while masking other values. Explicit duplicates still reach the handler. Interactive
+Tab retains the static export and never calls application code.
+
+**One-shot command tests.** `hug.test.invoke(main, "Ada Lovelace")`
+passes each argument unchanged through the existing runner. It keeps
+separate streams and exit status, including on failure. This removes
+repeated runner setup in tests that supply a different command per case.
+
+**Interactive commands.** Confirmation mismatches restart the question
+before setup, and EOF stops dispatch. `console.confirm(abort=True)`
+stops on refusal. An opt-in `echo_prompts=True` runner transcript records
+visible Hug answers while leaving masked input out.
+
+**Command order.** Live help retains registration order within a panel,
+including aliases and nested commands. Help does not run setup.
+
+**Local diagnostics.** `hug.debug(main)` explicitly requests script
+tracebacks. It can show selected public scalar inputs, include dispatch
+frames or defer to Python. The default `hug.run` behavior stays private.
+Commands still execute once, and denials keep their short diagnostic.
+
+**Exact switches.** A one-parameter function can declare
+`@hug.option("--force")`, `@hug.option("--accept/--reject")` or
+`@hug.option("/--demo", "/-d")`. Paired short flags such as `-f/-F`
+expose only the declared spellings in live and static inspection.
+
+**Negative-only switches.** Use `positive=False` with explicit negative
+spellings on a defaulted boolean. Named and standalone commands preserve
+the Python default and reject the generated positive switch. Static
+inspection lists only the selected spellings.
+
+**Positional collections and composable launcher.** Standalone scripts compose
+explicit `argv=`, `positional_collections=True`, `public_choices=...` and
+`markup="rich"|"markdown"` through `hug.run`, matching `CliRunner` and
+`hug.test.invoke`. Explicit options and keyword-only inputs stay named.
+
+**Public defaults.** `@hug.argument(env="AWESOME_NAME", help="{default}")`
+requests a positional default label under the same redaction rules.
+A final `{default}` in parameter help or an Args
+description opts into displaying the declared Python default. Runtime
+overrides, masked input and sensitive names stay out of that label.
+Fixed positional tuples show a repeated slot and the exact count.
+
+**Launcher help.** Native `hug --help` frames the command list in a
+terminal. `HUG_HELP_PANELS` controls the presentation independently of
+Python, project discovery and application markup. Redirected output stays
+plain by default.
+
+**Input diagnostics.** Named command binding errors can list public
+environment fallback names. Checks can supply a public label, reject
+a validated string Literal and signal a missing parameter before setup.
+The runner retains the typed public reason separately from the formatted
+diagnostic.
+
+**Typed CLI help.** Command help describes collections, streams and date
+formats. Boolean `show_choices` controls choice labels and automatic
+suggestions. Explicit help can warn and describe inputs with incompatible
+text defaults. Command execution and completion still require a valid plan.
+
+**CLI numeric inputs.** Repeated numbers, typed tuple columns and custom
+numeric parsers use the same scalar range rules. Optional parsers may
+return `None`. Validation finishes before command setup.
+
+**CLI context.** Named dispatch exposes the registered path through
+`hug.console.command_name()`. A sole positional `list[str]` can accept
+unrecognized flags with `hug.Argument(passthrough=True)`. Static command
+inspection records this choice without running application code.
+
+**CLI entry points.** Installed packages display the module invocation in
+help when started with `python -m`. Root CLI groups can require a command,
+disable shell completion and suppress command suggestions. Close matches
+are listed without invoking them. An explicit `hug.CLI(default=welcome)`
+runs a zero-argument root action when no command is given. Sharing the
+function with `callback=` runs it once on either invocation path.
+
+**CLI names.** [Named options](docs/named-commands.md) support explicit
+spellings with `names=` in functions and groups. Help distinguishes required
+arguments from optional ones. Missing inputs identify an argument or the
+public option spelling. Direct Python calls keep their parameter names.
+
+**Completion.** [Shell scripts](docs/named-commands.md#completion-without-imports-on-tab)
+export static descriptions, tagged names, file suggestions and case-insensitive
+choice matching without running application code on Tab. Bare
+`--completion` on an application selects a script from the basename of
+`SHELL`. Explicit names override this hint. Queries require the shell name
+and export never edits a profile.
+
+**Installed scripts.** [Synchronous Command](docs/named-commands.md#ship-one-installed-command)
+supports sparse typed overrides, exact names, implicit values, exclusive
+flags and help sections. It shares parameter metadata with the native
+runner. Help panels work across both. Grouped command deprecation labels
+appear in listings and detail help.
+
+**Standalone commands.** [Script entry points](docs/first-class.md#write-a-standalone-script)
+and the function-bound runner share command dispatch. Named groups preserve
+their command names. [CLI groups](docs/first-class.md#add-a-second-command)
+support guarded entry calls and bare command decorators with import-free
+inspection. [Command help](docs/named-commands.md#write-help-for-the-command-line)
+can use public descriptions, epilogs and optional Rich or Markdown rendering.
+Formatted sections use borders when the rows fit without splitting labels.
+Plain help wraps prose and usage at the terminal width or an explicit
+`COLUMNS`, retaining preformatted examples and full option spellings.
+[Typed command inputs](docs/named-commands.md#arguments-prompts-and-output)
+include counting switches, explicit datetime patterns, durations, path checks and
+selected Pydantic scalars. Explicit boolean values share a CLI parser across
+arguments, environment variables, tuple columns and runner defaults.
+A command can omit the negative switch or give it both long and short names.
+Custom long forms replace the generated negative spelling in parsing as well as help.
+Range help includes endpoint notation and errors identify the failed bound.
+Commands can clamp numeric inputs, match string
+choices without regard to case and customize help without changing direct
+Python calls. Scripts support public completion suggestions,
+synchronous scalar checks, parsers, default factories and an eager version label.
+Public text options can opt in to checks in argument order before the
+first version flag, after syntax validation. Typed input and
+output streams support files and pipes. Commands can opt in to displaying
+public parser inputs, file paths or the first surplus positional word in
+escaped diagnostics. Text append streams can opt into opening after
+authorization and before dispatch. File outputs support explicit atomic
+replacement after successful command dispatch and exclusive text creation. `hug.config_dir` locates user
+configuration without creating directories. Fixed tuples and repeated rows
+validate each column before setup. Typed literal choices work in repeated
+options and tuple columns. Ambiguous spellings fail during planning. The runner captures exact bytes and
+accepts per-invocation defaults including borrowed streams, single numeric
+list items and byte defaults decoded for text inputs. Live commands can
+opt into empty positional words as false and skipping empty environment
+variables independently. Boolean prompts
+accept yes and no answers. Explicit prompt suffixes can display public
+text choices or offer a declared scalar default on an empty line. Plain
+boolean prompts still reject empty answers. Group help includes explicit child summaries. The
+native binder accepts defaulted scalar positionals before Python's slash
+and ordered environment fallbacks in the named command parser. Existing
+defaulted positional-only parameters can use Option to retain a named flag.
+See [the Typer comparison checkpoint](research/typer/CHECKPOINT.md) for the
+recorded comparison methodology and boundaries.
+
 **Family apps, first local trial.** The [chore board](examples/family_board/README.md)
 uses the existing native form planner, Flutter draft editor and SQLite store.
 Component trees with scalar forms or checkboxes use version 2. On Linux

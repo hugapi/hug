@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_runtime import HUG
 
@@ -34,6 +35,62 @@ class Manual(unittest.TestCase):
         )
         self.assertEqual(result.returncode == 0, succeeds, result.stderr)
         return (result.stdout + result.stderr).decode()
+
+    def test_launcher_help_panels_are_optional_without_python(self):
+        def help_text(setting, width="80", term="xterm"):
+            with patch.dict(
+                os.environ, HUG_HELP_PANELS=setting, COLUMNS=width, TERM=term
+            ):
+                return self.cli("--help")
+
+        plain = help_text("0")
+        self.assertNotIn("╭", plain)
+        self.assertIn("hug run double 21", plain)
+        for setting in ("off", "FALSE", " no ", ""):
+            self.assertEqual(help_text(setting), plain)
+        self.assertEqual(help_text("true", "42"), plain)
+        self.assertEqual(help_text("true", term="dumb"), plain)
+        for setting in ("1", "True", "unknown"):
+            panel = help_text(setting)
+            self.assertIn("╭─ Commands", panel)
+            self.assertIn("hug run double 21", panel)
+            self.assertNotIn("\x1b", panel)
+            self.assertIn("Only run or open trusted files.", panel)
+
+    @unittest.skipUnless(os.name == "posix", "requires a pseudo-terminal")
+    def test_launcher_reads_terminal_width(self):
+        import select
+        import termios
+
+        for columns in (42, 60, 79, 105, 132):
+            with self.subTest(columns=columns):
+                master, slave = os.openpty()
+                self.addCleanup(os.close, master)
+                self.addCleanup(os.close, slave)
+                termios.tcsetwinsize(slave, (24, columns))
+                with subprocess.Popen(
+                    [HUG, "--help"],
+                    cwd=self.work,
+                    stdout=slave,
+                    env=dict(
+                        os.environ, TERM="xterm", COLUMNS="80", HUG_HELP_PANELS="1"
+                    ),
+                ) as process:
+                    data = bytearray()
+                    try:
+                        while b"hug studio." not in data:
+                            self.assertTrue(select.select([master], [], [], 5)[0])
+                            data.extend(os.read(master, 8192))
+                        self.assertEqual(process.wait(timeout=5), 0)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                widths = {
+                    len(line)
+                    for line in data.decode().splitlines()
+                    if line.startswith(("╭", "│", "╰"))
+                }
+                self.assertEqual(widths, set() if columns < 60 else {min(106, columns)})
 
     def test_same_searchable_site_without_checkout(self):
         # Both renders share the checkout. CRLF can add a second space inside

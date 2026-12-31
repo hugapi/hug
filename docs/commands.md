@@ -749,6 +749,10 @@ to print the local URL without opening a browser, or `--build manual` to
 save an offline copy in a fresh directory. The command renders its own
 inputs in memory and never imports Python or scans your project.
 
+Use `hug docs FILE.py --commands` to print a [command guide](named-commands.md)
+from literal CLI definitions. Set `--name` for the installed program name,
+`--title` for the heading and `--output guide.md` to create a new file.
+
 `hug docs TARGET` prints Markdown for one public function. For a site,
 use `hug docs DIRECTORY [--no-open | --explain | --build OUTPUT]`.
 The preview opens a browser by default. Try `hug docs . --no-open` to
@@ -800,6 +804,14 @@ and press Tab. Try `hug web calc` or `hug design --web calc` for
 the browser. Completing `hug ui --` suggests only compatible
 options. Type the path after `--page` yourself. Completion does not
 enumerate routes.
+
+For a local file with literal `@hug.cli(...)` registrations or one
+`hug.mount(app)`, try `hug run team.py ` and press Tab to list commands.
+After `hug run team.py greet --`, Tab offers the command’s public option
+names. Bash also recognizes `team.py:greet` for a plain function when
+the shell splits the selector at the colon. For dynamic registrations,
+use the application’s own completion script. File discovery reads the
+saved source without importing it and skips ambiguous declarations.
 
 Try `hug run calculate_shipping 10 --int` and press Tab. For a function with a literal speed choice, try completing
 `--speed=e` to see matching choices. Suggestions read saved Python source without starting Python.
