@@ -897,6 +897,11 @@ an open end. The bounds apply only to plain `int` and `float` CLI inputs.
 Direct calls such as `rate(25, age=17)` keep Python behavior. Keep domain
 constraints shared by other interfaces in the function or use `hug.Range`.
 
+If you also register the function as an HTTP route, `hug check` can flag
+CLI-only limits with a nonblocking note (`HUG-CLI-002`). For example,
+`age: Annotated[int, hug.Range(ge=18)]` checks both CLI and HTTP inputs.
+Validate inside the function if direct callers must follow the same rule.
+
 When the same input needs other settings, keep them together.
 For example, `@hug.option("age", bounds=(18, None), env="AGE")` checks
 both command-line and environment values. `hug.Argument` accepts the
