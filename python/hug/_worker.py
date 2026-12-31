@@ -168,6 +168,7 @@ def _fields(
     *,
     patch=False,
     cli=False,
+    object_defaults=None,
     codec_context=None,
     field_path=None,
     http=False,
@@ -531,9 +532,25 @@ def _fields(
                 f"{name}: bytes need an explicit hug.File(max_bytes=...) in a standalone hug ui or hug web form"
             )
         if annotation not in (str, int, float, bool):
-            raise ValueError(
-                f"{name}: choose a supported Python type such as {name}: str"
-            )
+            # Only a CLI plan can restore an existing application object and
+            # reject a supplied word before setup. Never send it to Rust.
+            if (
+                object_defaults is not None
+                and name not in overrides
+                and type(annotation) is type
+                and annotation.__module__ != "builtins"
+                and type(param.default) is annotation
+                and (param.annotation is empty or param.annotation is annotation)
+                and not callable(param.default)
+            ):
+                object_defaults[name] = param.default
+                annotation = str
+                param = param.replace(default=empty)
+                nullable = True
+            else:
+                raise ValueError(
+                    f"{name}: choose a supported Python type such as {name}: str"
+                )
         if param.default is not empty:
             value = param.default
             if annotation is float and type(value) is int:
@@ -1421,6 +1438,7 @@ def _handler(
     local_form=False,
     telemetry=None,
     command_files=None,
+    object_defaults=None,
 ):
     from ._local import guard, raw
     from ._providers import bind
@@ -1602,6 +1620,7 @@ def _handler(
         binding,
         await_result,
         execute=composed,
+        object_defaults=object_defaults,
         binary_body=bool(body_route and body_fields),
         codec_context=request_context,
         scoped=bool(asynchronous),
@@ -1752,6 +1771,7 @@ def _adapter(
     await_result,
     *,
     execute=None,
+    object_defaults=None,
     binary_body=False,
     scoped=False,
     telemetry=None,
@@ -1827,6 +1847,7 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
+        object_defaults=object_defaults,
         http=bool(binding and binding.http and binding.kind not in ("page", "ui")),
         codec_context=codec_context,
     ):

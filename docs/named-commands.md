@@ -488,6 +488,38 @@ and uses callback defaults. For a required root option such as `--env`,
 use the installed entry point, for example `inventory --env dev users list`
 if you add that option. A group with one command still uses its name.
 
+For an optional word before a named command, declare a single plain
+text argument on the root callback. In this script `python tool.py run Ada`
+uses the default. `python tool.py staging run Ada` selects staging.
+
+```python
+import hug
+
+
+@hug.argument()
+def prepare(profile: str | None = None):
+    if profile:
+        print(f"Using {profile}")
+
+
+app = hug.commands(prepare)
+
+
+@app.cli
+def run(name: str):
+    print(f"Hello {name}")
+
+
+if __name__ == "__main__":
+    app()
+```
+
+A command name or alias takes priority over the optional word. To select
+a profile literally named `run`, use `python tool.py -- run run Ada`.
+Put root options before the optional word. This form requires named
+commands without a default action. The callback runs only after the child
+inputs validate. Help and errors use `[profile]` in the usage line.
+
 ## Arguments, prompts and output
 
 Required parameters are positional in declaration order. Keyword-only,
@@ -771,6 +803,14 @@ with the type it returns. Required parameters stay positional and
 defaulted parameters stay options unless the signature specifies
 `/` or `*`. Help and completion do not run the converter. Use a single
 input declaration per parameter.
+
+A function like `def view(val=Widget(42))` can keep its existing Python
+object on the CLI. Without a converter, Hug passes the same instance
+when the caller omits `--val`. Help labels it as a Python default only.
+Hug rejects a supplied word before setup and never treats the class as
+a text parser. To accept new values, annotate `val: Widget` and declare
+`@hug.option(parser=parse_widget)`. Use a factory for fresh mutable state
+on each invocation.
 
 A numeric parser can preserve a custom type, as in
 `Annotated[Port, hug.Option(parser=Port), hug.Range(gt=0, le=65535)]`

@@ -603,6 +603,100 @@ class CommandDuration(unittest.TestCase):
 
 
 class TypedCommandValues(unittest.TestCase):
+    def test_opaque_python_default_is_never_formatted_or_constructed_from_text(self):
+        calls = []
+
+        class Widget:
+            def __init__(self, value):
+                calls.append("constructor")
+                self.value = value
+
+            def __repr__(self):
+                raise AssertionError("private object")
+
+            __str__ = __repr__
+
+        original = Widget(42)
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def view(val=original):
+            calls.append(val is original)
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["view", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("--val Widget (Python default only)", help_result.stdout)
+        completion = runner.invoke(["--completion", "bash"], prog_name="demo")
+        self.assertEqual(completion.exit_code, 0, completion)
+        self.assertNotIn("private object", completion.stdout)
+        for args in (["--val", "private"], ["--val="], ["--val=private"]):
+            result = runner.invoke(["view", *args])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn("is not a valid Widget", result.stderr)
+            self.assertIn("declare a parser", result.stderr)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(runner.invoke(["view", "--null-val"]).exit_code, 2)
+        self.assertEqual(calls, ["constructor"])
+        self.assertEqual(runner.invoke(["view"]).exit_code, 0)
+        view()
+        self.assertEqual(calls, ["constructor", "setup", True, True])
+
+    def test_custom_default_has_no_implicit_parser_for_alternate_sources(self):
+        class Widget:
+            pass
+
+        original = Widget()
+
+        @hug.option("val", "-v", env="WIDGET")
+        def view(val: Widget = original):
+            self.fail("invalid override reached handler")
+
+        runner = hug.CliRunner(view)
+        for result in (
+            runner.invoke(["-v", "private"]),
+            runner.invoke([], env={"WIDGET": "private"}),
+            runner.invoke([], default_map={"val": "private"}),
+        ):
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("is not a valid Widget", result.stderr)
+            self.assertNotIn("private", result.stderr)
+
+        @hug.option(prompt="New value")
+        def ask(val=original):
+            self.fail("unsupported prompt reached handler")
+
+        result = hug.CliRunner(ask).invoke([], input="private\n")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIn("New value", result.stderr)
+        self.assertIn("declare a parser", result.stderr)
+
+    def test_explicit_parser_takes_precedence_over_object_default(self):
+        seen = []
+
+        class Widget:
+            def __init__(self, value):
+                self.value = value
+
+        original = Widget(42)
+
+        @hug.option(parser=lambda word: Widget(int(word)))
+        def view(val: Widget = original):
+            seen.append(val)
+
+        runner = hug.CliRunner(view)
+        self.assertEqual(runner.invoke([]).exit_code, 0)
+        self.assertEqual(runner.invoke(["--val", "7"]).exit_code, 0)
+        self.assertIs(seen[0], original)
+        self.assertEqual(seen[1].value, 7)
+
+        def wrong(val: Widget = "private"):
+            self.fail("bad default")
+
+        result = hug.CliRunner(wrong).invoke([])
+        self.assertEqual(result.exit_code, 2)
+        self.assertNotIn("private", result.stderr)
+
     def test_explicit_boolean_words_share_conversion(self):
         seen = []
 

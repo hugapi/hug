@@ -16,6 +16,7 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import dataclass, field, replace
+from dataclasses import fields as dataclass_fields
 from enum import EnumType
 from functools import partial
 from pathlib import Path
@@ -237,9 +238,15 @@ class _Scalar:
     limit: "_Bounded | None" = None
     path: bool = False
     show_in_errors: bool = False
+    default_only: bool = False
 
     def restore(self, values, key):
         supplied = key in values
+        if supplied and self.default_only:
+            raise _Usage(
+                f"Invalid value for '{self.flag or key}': input is not a valid {self.label}. "
+                "Omit this input or declare a parser."
+            )
         if not supplied:
             if self.default is inspect.Parameter.empty:
                 return
@@ -1013,6 +1020,23 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        # A word before the command must not need conversion or a
+        # callback to determine the boundary during discovery.
+        if (
+            entry is None
+            and isinstance(hint, Argument)
+            and (
+                param.annotation != (str | None)
+                or param.default is not None
+                or any(
+                    getattr(hint, field.name) is not field.default
+                    for field in dataclass_fields(Argument)
+                )
+            )
+        ):
+            raise _Usage(
+                "Use a plain Argument() on an optional str | None = None root parameter."
+            )
         if hint and hint.bounds is not None:
             low, high = hint.bounds
             param = _with_bounds(param, Range(ge=low, le=high))
@@ -1189,6 +1213,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if entry is None:
             raise _Usage("Use Option(default=...) on a command parameter.")
         entry = replace(entry, defaults={**option_defaults, **entry.defaults})
+    object_defaults = {} if entry else None
     handler, name, doc, fields = _handler(
         function,
         sig.replace(parameters=params),
@@ -1196,7 +1221,17 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         entry,
         bridge,
         command_files=files,
+        object_defaults=object_defaults,
     )
+    if object_defaults:
+        for key, value in object_defaults.items():
+            marker = hints.get(key)
+            if marker and (getattr(marker, "prompt", None) or marker.suggest):
+                raise _Usage(
+                    f"{key}: declare a parser before prompting or suggesting values."
+                )
+            label = console._diagnostic(type(value).__name__)
+            conversions[key] = _Scalar(type(value), value, label, default_only=True)
     if unknown := hints.keys() - {f[0] for f in fields}:
         raise _Usage(
             f"{min(unknown)}: use Argument or Option on a public command field."
@@ -1232,7 +1267,11 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             if isinstance(conversion, _Collection):
                 choices = list(conversion.members.words) if conversion.members else []
         hint = hints.get(key)
-        keyword = keyword or isinstance(hint, Option) or entry is None
+        keyword = (
+            keyword
+            or isinstance(hint, Option)
+            or (entry is None and not isinstance(hint, Argument))
+        )
         positional = sig.parameters.get(key)
         before_slash = (
             positional is not None and positional.kind == positional.POSITIONAL_ONLY
@@ -1957,6 +1996,8 @@ def _labels(
             and _public_hint(key, option)
         ):
             label += " [default: " + _choice_label([conversion.choice_default]) + "]"
+        elif isinstance(conversion, _Scalar) and conversion.default_only:
+            label += " (Python default only)"
         elif conversion:
             label += " (default hidden)"
         elif (
@@ -2034,6 +2075,26 @@ def _print_options(
     write(_help_layout.section("Options", flags, markup))
 
 
+def _command_usage(width, program, entry, fields, options):
+    usage = []
+    for key, kind, _, _, keyword, nullable, required in fields:
+        option = options.get(key)
+        if _named(kind, keyword, nullable, required, option):
+            continue
+        word = option.metavar if option and option.metavar else key
+        if not required or option and option.default_factory is not None:
+            if not (word.startswith("[") and word.endswith("]")):
+                word = f"[{word}]"
+        elif not (option and option.metavar):
+            word = "{" + word + "}"
+        if kind in ("strings", "integers", "floats", "booleans"):
+            word += "..."
+        usage.append(word)
+    return _help_layout.usage(
+        width, program, entry.command_options_metavar or "[OPTIONS]", *usage
+    )
+
+
 def _help(
     plan,
     options,
@@ -2068,28 +2129,8 @@ def _help(
         flags.append(
             _help_layout.option(width, "--version", "Show the application version.")
         )
-    usage = []
-    for key, kind, _, _, keyword, nullable, required in fields:
-        option = options.get(key)
-        if _named(kind, keyword, nullable, required, option):
-            continue
-        word = option.metavar if option and option.metavar else key
-        if not required or option and option.default_factory is not None:
-            if not (word.startswith("[") and word.endswith("]")):
-                word = f"[{word}]"
-        elif not (option and option.metavar):
-            word = "{" + word + "}"
-        if kind in ("strings", "integers", "floats", "booleans"):
-            word += "..."
-        usage.append(word)
-    _output(
-        _help_layout.usage(
-            width,
-            prog if standalone else f"{prog} {name}",
-            entry.command_options_metavar or "[OPTIONS]",
-            *usage,
-        )
-    )
+    program = prog if standalone else f"{prog} {name}"
+    _output(_command_usage(width, program, entry, fields, options))
     if entry.deprecated:
         _output("\n(deprecated)")
     if doc:
@@ -2666,13 +2707,21 @@ def _root_options(callback):
                 yield param
 
 
-def _split_root(args, plan, aliases, options):
+def _split_root(args, plan, aliases, options, paths, folded):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
     public = set()
+    argument = None
     for key, kind, _, _, _, nullable, required in plan[3]:
         name = key.replace("_", "-")
         marker = options.get(key, Option())
+        if isinstance(marker, _Positional):
+            if argument is not None:
+                raise _Usage(
+                    "Use at most one optional root argument before the command."
+                )
+            argument = key
+            continue
         switch = _switch(kind, required, options.get(key))
         if _public_hint(key, marker):
             if marker.positive:
@@ -2700,7 +2749,7 @@ def _split_root(args, plan, aliases, options):
     while index < len(args) and (
         args[index].startswith("-") or args[index].partition("=")[0] in aliases
     ):
-        if args[index] in ("--help", "-h"):
+        if args[index] in ("--help", "-h") or (argument and args[index] == "--"):
             break
         flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
         if flag not in flags:
@@ -2714,10 +2763,22 @@ def _split_root(args, plan, aliases, options):
             ):
                 raise _Usage(f"Missing value for {_public_flag(flag, options)}.")
             index += 1
-    return args[:index], args[index:], public
+    if argument and index < len(args):
+        word = args[index]
+        # Known commands (including aliases) win over the optional value.
+        # An explicit separator quotes one word, even a command name.
+        if word == "--":
+            if index + 2 >= len(args):
+                raise _Usage("Supply a root argument and command after --.")
+            index += 2
+        elif word not in ("--help", "-h") and index + 1 < len(args):
+            first = folded.get(((), word.casefold()), word)
+            if not any(path[0] == first for path in paths):
+                index += 1
+    return args[:index], args[index:], public, argument
 
 
-def _select(paths, args, prog, flags, group, root_panels):
+def _select(paths, args, prog, flags, group, root_panels, root_argument):
     from ._registry import _CommandSection
 
     markup = group.markup if group else None
@@ -2791,11 +2852,17 @@ def _select(paths, args, prog, flags, group, root_panels):
                 )
             missing = len(args) == depth and group is not None and group.require_command
             write = partial(print, file=sys.stderr) if missing == "stderr" else _output
+            usage = [section.options_metavar]
+            if root_argument:
+                if depth:
+                    prog = f"{prog} {root_argument}"
+                else:
+                    usage.append(root_argument)
             write(
                 _help_layout.usage(
                     width,
                     " ".join((prog, *prefix)),
-                    section.options_metavar,
+                    *usage,
                     "[COMMAND [ARGS]...]"
                     if not depth and getattr(group, "default", None) is not None
                     else "COMMAND [ARGS]...",
@@ -3437,15 +3504,28 @@ def _dispatch(
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
         root_flags = ()
+        root_argument = None
         root_panels = {}
         try:
-            if any(_root_options(callback)):
+            if any(_root_options(callback)) or (
+                (inspect.isfunction(callback) or inspect.ismethod(callback))
+                and any(
+                    isinstance(marker, Argument)
+                    for _, marker in _input_markers(callback)
+                )
+            ):
                 root_plan, settings, aliases, _, _ = _plan(
                     callback, bridge, env_prefix=getattr(group, "env_prefix", None)
                 )
-                root_args, args, root_flags = _split_root(
-                    args, root_plan, aliases, settings
+                root_args, args, root_flags, root_argument = _split_root(
+                    args, root_plan, aliases, settings, paths, folded
                 )
+                if root_argument and (
+                    not paths or getattr(group, "default", None) is not None
+                ):
+                    raise _Usage(
+                        "Use a root argument with named commands and no default action."
+                    )
                 if not args or args[0] in ("--help", "-h"):
                     flags.extend(
                         _labels(
@@ -3470,6 +3550,7 @@ def _dispatch(
                     flags,
                     group if root else None,
                     root_panels,
+                    f"[{root_argument}]" if root_argument else None,
                 )
             if isinstance(selected, int):
                 return selected
@@ -3485,6 +3566,8 @@ def _dispatch(
             raise
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
+        if root_argument:
+            prog = f"{prog} [{root_argument}]"
         if args in (["--help"], ["-h"]):
             return _command_help(entry, bridge, sig, prog, standalone)
         plan, options, command_aliases, conversions, files = _command_plan(
@@ -3563,6 +3646,7 @@ def _dispatch(
                 (collect, prog, "", root_plan[3]),
                 root_tokens,
                 False,
+                [(root_argument, None)] if root_argument else [],
                 spellings=_exact_flags(settings),
                 **_binding_hints(root_plan[3], settings, entry, {}),
                 defaults=_runner_defaults(
@@ -3699,6 +3783,19 @@ def _dispatch(
                 files.publish()
     if failed and not code:
         return 1
+    if (
+        root_argument
+        and code == 2
+        and not args
+        and any(
+            required and not _named(kind, keyword, nullable, required, options.get(key))
+            for key, kind, _, _, keyword, nullable, required in plan[3]
+        )
+    ):
+        program = console._diagnostic(f"{prog} {entry.name}")
+        usage = _command_usage(None, program, entry, plan[3], options)
+        print(usage, file=sys.stderr)
+        print(f"Try '{program} --help' for help.", file=sys.stderr)
     status = _print_command(bridge, code, text, silent)
     if not status and capture is not None:
         capture.append(returned)
