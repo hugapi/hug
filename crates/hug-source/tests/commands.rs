@@ -1344,3 +1344,45 @@ def main(scoops: tuple[int, Literal["vanilla", "chocolate"]], toppings: list[Lit
         assert!(inspect(&complete).is_err(), "{decorators}");
     }
 }
+
+#[test]
+fn readable_file_expands_without_opening_a_path_or_importing_the_script() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                r#"import hug
+from pathlib import Path
+from typing import Annotated
+raise AssertionError
+app = hug.CLI()
+@app.cli
+{declaration}
+"#
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    for declaration in [
+        "@hug.option(path='readable_file', resolve=True, show_in_errors=True)\ndef read(config: Path): pass",
+        "def read(config: Annotated[Path,hug.Option(show_in_errors=True, resolve=True, path='readable_file')]): pass",
+    ] {
+        let report = inspect(declaration).unwrap();
+        let field = &report["commands"][0]["parameters"][0];
+        assert_eq!(field["path"], "file");
+        for setting in ["exists", "readable", "resolve", "show_in_errors"] {
+            assert_eq!(field[setting],true);
+        }
+    }
+    for declaration in [
+        "@hug.option(path='readable_file', show_in_errors=True, env='CONFIG')\ndef read(config: Path): pass",
+        "@hug.option(path='readable_file', show_in_errors=True)\ndef read(config: Path='hidden'): pass",
+        "@hug.option(path='readable_file', show_in_errors=True)\ndef read(config: int): pass",
+        "@hug.option(path='readable_file', show_in_errors=True)\ndef read(password: Path): pass",
+    ] {
+        assert!(inspect(declaration).is_err(),"{declaration}");
+    }
+}

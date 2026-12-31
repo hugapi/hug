@@ -1187,11 +1187,19 @@ two `Path` objects. Validation runs before setup and does not create the
 target. A successful check cannot reserve a name or guarantee future
 access. Handle creation errors in the command.
 
-Use `hug.Option(path="file", exists=True, readable=True, resolve=True)`
-to check an existing input file and receive the resolved path. Add
+Use `hug.Option(path="readable_file", resolve=True)` for an existing
+readable regular file. This combines `path="file"`, `exists=True` and
+`readable=True`. The separate `resolve=True` passes the resolved path to
+the function. Add
 `writable=True` for a write check. These checks use the process's current
 access to existing paths. The application still controls authorization
 and must handle errors when opening the file. No file is opened for help.
+
+For a required path that is safe to print, add `show_in_errors=True`.
+Hug quotes the original command-line word on a failed path check and
+keeps the resolved location private. For example, `--config ./` reports
+`file './' is a directory.` Runner overrides stay private. Inputs with
+defaults, environment fallbacks, prompts or hidden names cannot opt in.
 
 For a script that works with streams, declare the direction in the type.
 This example reads a UTF-8 text file and writes only nonempty lines.

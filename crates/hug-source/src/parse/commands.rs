@@ -604,10 +604,12 @@ impl Reader<'_> {
                 && (!public_input(&field)
                     || !field["env"].is_null()
                     || !field["prompt"].is_null()
-                    || field["default_factory"] == true)
+                    || field["default_factory"] == true
+                    || (matches!(field["type"].as_str(), Some("Path" | "str"))
+                        && field.get("default").is_some()))
             {
                 return Err(format!(
-                    "{key}: show_in_errors needs a public choice without fallbacks."
+                    "{key}: show_in_errors needs a public input without fallbacks."
                 ));
             }
             fields.push(field);
@@ -1338,9 +1340,6 @@ fn marked_field(
             field[key] = json!(true);
             continue;
         }
-        if key == "show_in_errors" && (nullable || !has_choice(base, body)) {
-            return Err("Use show_in_errors on a direct Enum or Literal choice.".into());
-        }
         if matches!(key, "show_choices" | "show_in_errors")
             || (matches!(key, "positive" | "suggest_once" | "trace_suggestions") && !positional)
         {
@@ -1430,6 +1429,22 @@ fn marked_field(
         } else {
             value(&keyword.value)?
         };
+    }
+    if field["path"] == "readable_file" {
+        field["path"] = json!("file");
+        field["exists"] = json!(true);
+        field["readable"] = json!(true);
+    }
+    if field["show_in_errors"] == true {
+        let checked_path = (name(base) == Some("str")
+            || (name(base) == Some("Path") && imported(body, "pathlib", "Path")))
+            && (matches!(field["path"].as_str(), Some("file" | "directory"))
+                || ["exists", "readable", "writable"]
+                    .iter()
+                    .any(|key| field[*key] == true));
+        if nullable || !(checked_path || has_choice(base, body)) {
+            return Err("Use show_in_errors on a direct choice or checked path.".into());
+        }
     }
     if field.get("file_mode").is_some() && field["check"] == true && field["atomic"] != true {
         return Err("Use check with atomic=True on TextOutput or BinaryOutput.".into());

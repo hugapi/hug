@@ -161,3 +161,74 @@ class DiagnosticTests(unittest.TestCase):
                 self.assertNotIn(path, result.stderr)
             self.assertEqual(writer.invoke(["--target", path]).exit_code, 0)
             self.assertEqual(reader.invoke([path]).stdout.strip(), "hello")
+
+    def test_checked_public_paths_show_only_the_supplied_word(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        @hug.option("--config", path="readable_file", resolve=True, show_in_errors=True)
+        def read(config: Path):
+            calls.append(config)
+
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["read", "--config", "./"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertIn(
+            "Invalid value for '--config': file './' is a directory.", result.stderr
+        )
+        self.assertNotIn(str(Path.cwd()), result.stderr)
+        with TemporaryDirectory() as tmp:
+            file = Path(tmp, "example.txt")
+            result = runner.invoke(
+                ["read"], default_map={"read": {"config": str(file)}}
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("does not exist", result.stderr)
+            self.assertNotIn(tmp, result.stderr)
+            invalid = str(file) + "\n\x1b"
+            result = runner.invoke(["read", "--config", invalid])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn(repr(invalid), result.stderr)
+            self.assertEqual(len(result.stderr.splitlines()), 1)
+            file.write_text("data")
+            with patch("os.access", return_value=False):
+                result = runner.invoke(["read", "--config", str(file)])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("not readable", result.stderr)
+            self.assertEqual(calls, [])
+            result = runner.invoke(["read", "--config", str(file)])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(calls, ["setup", file.resolve()])
+
+    def test_checked_paths_reject_private_sources_and_hide_by_default(self):
+        @hug.argument(path="readable_file")
+        def read(config: Path):
+            self.fail("invalid input reached handler")
+
+        result = hug.CliRunner(read).invoke(["private/path"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertNotIn("private", result.stderr)
+        for settings in (
+            {"env": "CONFIG"},
+            {"hidden": True},
+            {"prompt": "Config"},
+            {"prompt": "Config", "hide_input": True},
+        ):
+
+            @hug.option(path="readable_file", show_in_errors=True, **settings)
+            def private(config: Path):
+                self.fail("invalid declaration reached handler")
+
+            result = hug.CliRunner(private).invoke(["--config", "sensitive/path"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("sensitive", result.stderr)
+
+        @hug.option(path="readable_file", show_in_errors=True)
+        def fallback(config: str = "sensitive/path"):
+            self.fail("fallback was used")
+
+        result = hug.CliRunner(fallback).invoke([])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("required command-line path", result.stderr)
+        self.assertNotIn("sensitive", result.stderr)

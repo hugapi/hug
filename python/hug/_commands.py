@@ -1332,13 +1332,25 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             )
             if key in public_choices and not choice:
                 raise _Usage(f"{key}: @show_in_errors needs an Enum or Literal choice.")
-            if key in files:
+            if key in files or (
+                hint
+                and (
+                    hint.exists
+                    or hint.path in ("file", "directory")
+                    or hint.readable
+                    or hint.writable
+                )
+            ):
+                if not entry or not required or nullable:
+                    raise _Usage(
+                        f"{key}: show_in_errors needs a required command-line path."
+                    )
                 files.public_paths.add(key)
             elif choice or (hint and hint.parser is not None):
                 conversions[key] = replace(conversion, show_in_errors=True)
             else:
                 raise _Usage(
-                    f"{key}: use show_in_errors on a choice, parser or non-atomic file stream."
+                    f"{key}: use show_in_errors on a choice, parser, checked path or non-atomic file stream."
                 )
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
@@ -2868,7 +2880,7 @@ def _check_before_version(tokens, options):
             _check_option(option, key, value, _flag(key, option))
 
 
-def _validate(values, options, fields, conversions=None):
+def _validate(values, options, fields, conversions=None, *, public_paths=()):
     """Validate bound inputs before resources, callbacks or handlers run."""
     for key, _, choices, default, *_ in fields:
         option = options.get(key)
@@ -2911,6 +2923,9 @@ def _validate(values, options, fields, conversions=None):
             or option.writable
             or option.resolve
         ):
+            # Capture only the caller's word. Resolving a relative path or a
+            # symlink must never put local directory names in diagnostics.
+            supplied = f" {value!r}" if key in public_paths and key in values else ""
             path = Path(value)
             try:
                 if option.resolve:
@@ -2919,21 +2934,33 @@ def _validate(values, options, fields, conversions=None):
                 exists = path.exists()
                 if option.exists and not exists:
                     kind = option.path if isinstance(option.path, str) else "path"
-                    raise _Usage(f"Invalid value for '{flag}': {kind} does not exist.")
+                    raise _Usage(
+                        f"Invalid value for '{flag}': {kind}{supplied} does not exist."
+                    )
                 if exists and option.path == "file" and not path.is_file():
+                    subject = f"file{supplied}" if supplied else "path"
                     reason = (
-                        "path is a directory" if path.is_dir() else "expected a file"
+                        f"{subject} is a directory"
+                        if path.is_dir()
+                        else "expected a file"
                     )
                     raise _Usage(f"Invalid value for '{flag}': {reason}.")
                 if exists and option.path == "directory" and not path.is_dir():
+                    subject = f"directory{supplied}" if supplied else "path"
                     reason = (
-                        "path is a file" if path.is_file() else "expected a directory"
+                        f"{subject} is a file"
+                        if path.is_file()
+                        else "expected a directory"
                     )
                     raise _Usage(f"Invalid value for '{flag}': {reason}.")
                 if exists and option.readable and not os.access(path, os.R_OK):
-                    raise _Usage(f"Invalid value for '{flag}': path is not readable.")
+                    raise _Usage(
+                        f"Invalid value for '{flag}': path{supplied} is not readable."
+                    )
                 if exists and option.writable and not os.access(path, os.W_OK):
-                    raise _Usage(f"Invalid value for '{flag}': path is not writable.")
+                    raise _Usage(
+                        f"Invalid value for '{flag}': path{supplied} is not writable."
+                    )
             except (OSError, RuntimeError):
                 raise _Usage(f"{flag}: cannot inspect path.") from None
 
@@ -3069,7 +3096,7 @@ def _runner_defaults(
             named = _named(kind, keyword, nullable, required, options.get(key))
             label = _flag(key, options.get(key)) if named else key
             value = defaults[key] if key in defaults else factories[key]()
-            if key in files:
+            if isinstance(files, _Files):
                 # Only an explicit command-line path can be included in an error.
                 files.public_paths.discard(key)
             conversion = conversions.get(key)
@@ -3527,7 +3554,9 @@ def _dispatch(
             kwargs.update(typed)
             if passthrough:
                 kwargs.setdefault(passthrough, [])
-            _validate(kwargs, options, plan[3], conversions)
+            _validate(
+                kwargs, options, plan[3], conversions, public_paths=files.public_paths
+            )
             console._env_prefix.set(entry.command_env_prefix)
             if not standalone and not default_action:
                 console._command_name.set(entry.name)

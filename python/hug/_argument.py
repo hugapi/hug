@@ -98,6 +98,10 @@ def _input_metadata(marker):
         type(x) is not bool for x in (marker.readable, marker.writable, marker.resolve)
     ):
         raise TypeError("Use boolean path settings.")
+    if marker.path == "readable_file":
+        object.__setattr__(marker, "path", "file")
+        object.__setattr__(marker, "exists", True)
+        object.__setattr__(marker, "readable", True)
     if (marker.readable or marker.writable or marker.resolve) and not marker.path:
         object.__setattr__(marker, "path", True)
     if marker.check is not None and (
@@ -135,7 +139,7 @@ class Option:
     prompt: str | None = None
     hide_input: bool = False
     confirmation: bool = False
-    path: bool | Literal["file", "directory"] = False
+    path: bool | Literal["file", "directory", "readable_file"] = False
     exists: bool = False
     aliases: Sequence[str] = ()
     negative: str | tuple[str, str] | Literal[False] | None = None
@@ -290,7 +294,7 @@ class Argument:
     env: str | tuple[str, ...] | None = None
     check: Callable[..., bool | None] | None = None
     suggest: Sequence[str | tuple[str, str]] = ()
-    path: bool | Literal["file", "directory"] = False
+    path: bool | Literal["file", "directory", "readable_file"] = False
     exists: bool = False
     readable: bool = False
     writable: bool = False
