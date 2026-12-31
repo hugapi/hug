@@ -1,0 +1,40 @@
+  hug   /   Timeline
+         1 Home                 2 Journal              3 Timeline              4 Activities
+   ▸ Back                                                                                       ›
+
+  Timeline  ─────────────────────────────────────────────────────────────────────────────────────
+
+  Timeline  ─────────────────────────────────────────────────────────────────────────────────────
+     Period · Day                                                                               ›
+     Window · Current                                                                           ›
+     Notes · All                                                                                ›
+     Review · All                                                                               ›
+     Find on page                                                                               ›
+     Chart this page                                                                            ›
+  Time        Activity   Logs   Amount   Unit  ──────────────────────────────────────────────────
+    03:00 PST   Paint      4      480      ml
+     Refresh                                                                                    ›
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Completed · Record
+ F1 Help   q Quit   / Find   F5 Refresh   ← Prev   → Next

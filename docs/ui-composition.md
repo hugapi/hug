@@ -147,8 +147,8 @@ bold, alignment and pressed, disabled and focus colors. The native client
 owns focus, gestures, animation and text scaling. Provide readable
 labels and verify contrast at the intended brightness and zoom. Focused
 buttons retain Enter and Space. Shortcuts are local to the component view.
-CSS only applies to HTML. HTML and terminal clients receive explicit
-fallback text for these pages. Studio can review and save literal
+CSS only applies to HTML. HTML receives explicit fallback text. The
+[terminal host](terminal.md) renders the same session with cell controls. Studio can review and save literal
 `ui.display` text in direct `ui.row` and `ui.column` return expressions.
 Computed trees, callbacks, extension internals and state remain in Python.
 Static discovery and Studio never open a model to inspect its values.

@@ -1,0 +1,23 @@
+--- a/all/HOPE-336--First-Class-Terminal-Applications.md
++++ b/all/HOPE-336--First-Class-Terminal-Applications.md
+@@ -93,1 +93,20 @@
++## Portable controls and host ownership
++
++A portable interactive page may expose a versioned public tree and
++synchronous changes. Keep stable control identities, observed revision,
++binding identity, enabled state and an explicit change schema. Accept at
++most one action per revision. Do not treat the session identifier as
++authorization. A local clock, layout pass, resize or synthetic Studio
++preview never sends an application change. A single terminal view owns
++its session until close. A lease for disconnected clients must not
++discard a live local timer.
++
++The embedding host alone owns input, drawing and terminal restoration.
++Offer input to the active editor or control before shortcuts. Let foreign
++shells recover focus and unhandled commands. Trust a custom painter only
++through an explicit application binding. Provide a bounded cell canvas,
++portable public fallback and deterministic disposal. Never load a painter
++for discovery or preview. Record actual terminal evidence separately
++from host simulations and graphical tests.
++
+ ## Studio

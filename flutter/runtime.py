@@ -2300,12 +2300,14 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             session.destinations = entries
             return
         view = getattr(binding.function, "__hug_view__", None)
-        if view is not None and session.widget_host == "flutter":
+        if view is not None and session.widget_host in ("flutter", "tui"):
             if COMPONENT_VERSION != 2 or not hasattr(hug.ui, "windows"):
                 raise Unsupported(
                     "Install matching hug[ui] wheels with component version 2."
                 )
-            session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
+            session.terminal_options = getattr(view, "__hug_terminal__", None)
+            factory = hug.ui.session if session.widget_host == "tui" else hug.ui.windows
+            session.windows = factory(view, state=binding.function.__hug_state__)
             return
         if params:
             raise Unsupported(

@@ -138,6 +138,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/telemetry.md",
     "docs/temporal.md",
     "docs/terminal-acceptance.md",
+    "docs/terminal-composition.md",
     "docs/terminal-explorer.md",
     "docs/terminal.md",
     "docs/troubleshooting.md",

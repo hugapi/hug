@@ -4,6 +4,9 @@ Install the Linux hug development wheel from this branch. The wheel includes
 the shared Python application runtime. No display server or Flutter binaries
 are needed. Use Python with curses and a real, interactive terminal.
 
+See [terminal composition](terminal-composition.md) for a keypad, live clock,
+keyboard overrides, widgets and embedding in Textual.
+
 In a disposable directory, create `app.py`.
 
 ```python
