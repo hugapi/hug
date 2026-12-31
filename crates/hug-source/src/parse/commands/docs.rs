@@ -166,64 +166,33 @@ pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
             && text(&test.operands[1]) == Ok("__main__"))
         .then_some(guard)
     });
-    let names = Names::module_bindings(body);
-    let mut shortcuts = body
-        .iter()
-        .filter_map(surfaces::outer)
-        .filter(|call| surfaces::receiver(call) == Some(("hug", "run_if_main")));
-    let (call, target, rich) = if let Some(call) = shortcuts.next() {
-        if shortcuts.next().is_some() || guards.next().is_some() {
-            return Err("Select one script entry point.".into());
-        }
-        let [module, target] = call.arguments.args.as_ref() else {
-            return Err("Pass __name__ and one command to hug.run_if_main.".into());
-        };
-        if name(module) != Some("__name__")
-            || !names.unbound("__name__")
-            || !call.arguments.keywords.is_empty()
-            || !matches!(body.last(), Some(Stmt::Expr(s)) if s.value.start() == call.start())
-        {
-            return Err("End the module with hug.run_if_main(__name__, command).".into());
-        }
-        (call, target, false)
-    } else {
-        let guard = guards.next().ok_or(NO_APP)?;
-        if guards.next().is_some() || !guard.elif_else_clauses.is_empty() || guard.body.len() != 1 {
-            return Err("Select one hug.run or hug.run_rich call under __main__.".into());
-        }
-        let Stmt::Expr(stmt) = &guard.body[0] else {
-            return Err(NO_APP.into());
-        };
-        let call = stmt.value.as_call_expr().ok_or(NO_APP)?;
-        let rich = match surfaces::receiver(call) {
-            Some(("hug", "run")) => false,
-            Some(("hug", "run_rich")) => true,
-            _ => return Err(NO_APP.into()),
-        };
-        if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-            return Err(
-                "Pass one command to hug.run or hug.run_rich without dynamic settings.".into(),
-            );
-        }
-        (call, &call.arguments.args[0], rich)
+    let guard = guards.next().ok_or(NO_APP)?;
+    if guards.next().is_some() || !guard.elif_else_clauses.is_empty() || guard.body.len() != 1 {
+        return Err("Select one hug.run or hug.run_rich call under __main__.".into());
+    }
+    let Stmt::Expr(stmt) = &guard.body[0] else {
+        return Err(NO_APP.into());
     };
-    let key = name(target).ok_or(NO_APP)?;
-    if !names.unique(key) {
+    let call = stmt.value.as_call_expr().ok_or(NO_APP)?;
+    let registration = match surfaces::receiver(call) {
+        Some(("hug", "run")) => Registration::Include,
+        Some(("hug", "run_rich")) => Registration::RichScript,
+        _ => return Err(NO_APP.into()),
+    };
+    if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
+        return Err("Pass one command to hug.run or hug.run_rich without dynamic settings.".into());
+    }
+    let key = name(&call.arguments.args[0]).ok_or(NO_APP)?;
+    if !Names::module_bindings(body).unique(key) {
         return Err(format!("Ambiguous command binding {key}."));
     }
-    let local = body
-        .iter()
-        .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key));
-    let registration = if rich {
-        if !local {
-            return Err("Use hug.run_rich with a local function.".into());
-        }
-        Registration::RichScript
-    } else if local {
-        Registration::Script
-    } else {
-        Registration::Include
-    };
+    if matches!(registration, Registration::RichScript)
+        && !body
+            .iter()
+            .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key))
+    {
+        return Err("Use hug.run_rich with a local function.".into());
+    }
     Ok(Group {
         standalone: true,
         commands: vec![Selection {

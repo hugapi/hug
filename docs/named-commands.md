@@ -193,32 +193,6 @@ lists these settings under `groups`, keyed by the complete command path.
 The field is absent when every group uses the defaults. Source inspection
 includes hidden groups and never calls the handlers.
 
-### Run a script and keep it importable
-
-For a script that ends with a single call to `hug.run`, you can write
-the guard and the command on one line. Save this as `total.py`.
-
-```python
-import hug
-
-
-def total(number: tuple[float, ...] = ()):
-    print("The sum is", sum(number))
-
-
-hug.run_if_main(__name__, total)
-```
-
-Run `python total.py --number 2 --number 3` to print `The sum is 5.0`.
-Importing `total` leaves the function alone. Calling `total.total((2, 3))`
-prints `The sum is 5` and returns None.
-
-Pass the module's own `__name__` and a function or group. Python evaluates
-both arguments on import, so pass the function itself without calling it.
-When executed as a script or with `python -m`, the call exits with the
-command status. Put it last. Keep the ordinary
-`if __name__ == "__main__":` guard for additional setup or another launcher.
-
 ### Write a command guide
 
 Run `hug docs tool.py --commands` to print Markdown without importing your
@@ -237,10 +211,10 @@ omits hidden inputs and leaves private string defaults out. Use
 The destination must end in `.md` and its directory must already exist.
 Existing files are never replaced.
 
-This command covers literal named groups and local functions with plain
-parameters or literal CLI declarations. End a script with
-`hug.run_if_main(__name__, function)` or put `hug.run(function)` or
-`hug.run_rich(function)` under a main guard. Use simple command names, named subgroups and
+This command covers literal named groups and a single `@hug.cli(...)`
+function called with `hug.run(function)` under a main guard. It also reads
+`hug.run_rich(function)` for a local function with plain parameters or
+literal CLI declarations. Use simple command names, named subgroups and
 one line per parameter in `Args:`.
 It does not document options supplied by callbacks or dynamic registrations.
 Rich prose supports bold, red, green and bold red. Other markup stays literal.

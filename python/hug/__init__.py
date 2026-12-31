@@ -133,7 +133,6 @@ __all__ = [
     "row",
     "run",
     "run_args",
-    "run_if_main",
     "run_public_choices",
     "run_rich",
     "show_argument_default",
@@ -531,22 +530,6 @@ else:
         from .extensions import alias
 
         return alias(name)
-
-
-def run_if_main(module_name: str, command, /) -> None:
-    """End a script with hug.run_if_main(__name__, command).
-
-    On import, do nothing. When executed as __main__, run the function
-    or group and exit with its CLI status, just like hug.run(command).
-    """
-    import builtins
-
-    if builtins.type(module_name) is not str:
-        raise TypeError("Pass __name__ as the first argument.")
-    if module_name == "__main__":
-        from ._commands import run
-
-        run(command)
 
 
 def __dir__() -> list[str]:
