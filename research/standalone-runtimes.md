@@ -16,27 +16,27 @@ platform build is cp311-abi3-linux_x86_64. Sizes are in bytes.
 | Distribution | sdist | Wheel | Wheel unpacked | Resolved download | Resolved unpacked | Installed files | Allocated disk |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Full at base | 8,130,774 | 14,807,927 | 39,747,169 | 14,807,927 | 39,747,169 | 39,748,729 | 42,221,568 |
-| hug-core | 5,618 | 6,785 | 12,948 | 6,785 | 12,948 | 13,590 | 49,152 |
-| hug-cli | 17,001 | 18,886 | 61,435 | 25,671 | 74,383 | 75,663 | 147,456 |
-| hug-tui | 31,382 | 34,591 | 117,413 | 41,376 | 130,361 | 131,645 | 204,800 |
-| hug-http | 2,905 | 3,053 | 4,347 | 9,838 | 17,295 | 18,575 | 77,824 |
-| hug-mcp | 3,482 | 3,604 | 6,919 | 10,389 | 19,867 | 21,143 | 81,920 |
+| hug-core | 5,703 | 6,886 | 13,350 | 6,886 | 13,350 | 13,994 | 49,152 |
+| hug-cli | 17,001 | 18,886 | 61,435 | 25,772 | 74,785 | 76,069 | 147,456 |
+| hug-tui | 31,398 | 34,601 | 117,436 | 41,487 | 130,786 | 132,074 | 204,800 |
+| hug-http | 2,905 | 3,053 | 4,347 | 9,939 | 17,697 | 18,981 | 77,824 |
+| hug-mcp | 3,528 | 3,651 | 7,147 | 10,537 | 20,497 | 21,777 | 81,920 |
 
-CLI and TUI together download 60,262 bytes and unpack to 191,796.
-All five together download 66,919 bytes and unpack to 203,062. Core is
+CLI and TUI together download 60,373 bytes and unpack to 192,221.
+All five together download 67,077 bytes and unpack to 203,715. Core is
 counted once. Pip installed direct local wheels with --no-compile in
 empty virtual environments without pip. Values include distribution
 metadata and exclude the interpreter, virtual environment scaffolding
 and subsequent bytecode caches. Filesystem allocation and pip metadata
-vary by host. The rebuilt full wheel measured 14,822,226 bytes and
+vary by host. The interim full wheel at 4208f2d19 measured 14,822,226 bytes and
 39,779,769 unpacked with an 8,147,473-byte sdist. The delta includes
 upstream UI and documentation changes. It retains its Rust executable,
 PyO3 extension, Python modules, application host, stubs and static assets.
 
 The former 9f07692cd standalone wheel rebuilt to 10,019 bytes. Its four
 modules and typing marker predate the current console diagnostics.
-Compared with that experiment the resolved CLI costs another 15,652
-bytes. Of that, 6,785 buys the shared core including error, scalar and
+Compared with that experiment the resolved CLI costs another 15,753
+bytes. Of that, 6,886 buys the shared core including error, scalar and
 wire helpers. The remaining 8,867 covers the updated parser, declarations,
 console, grouping and package metadata. No native payload or mandatory
 third-party Python library is present. Core's JSON and binding modules
@@ -44,8 +44,8 @@ are loaded on demand. A second CLI-only parser would save bytes at the
 cost of maintaining different semantics.
 
 On this host the optional orjson 3.13.0 CPython 3.12 manylinux x86-64
-wheel adds 130,612 bytes once. This brings HTTP to 140,450 and MCP to
-141,001 bytes with acceleration. Seven 100,000-iteration timeit samples
+wheel adds 130,612 bytes once. This brings HTTP to 140,551 and MCP to
+141,149 bytes with acceleration. Seven 100,000-iteration timeit samples
 encoding a single result of 42 gave medians of 285 ms in Python and
 18 ms with orjson. That measures encoding alone. Keep it opt-in unless
 application profiling shows a benefit. The default adapters share the
@@ -66,18 +66,18 @@ RSS is sampled from Linux procfs after the import and JSON probe.
 
 | Root | Loaded modules | Median import ms | Import p95 ms | Median process ms | RSS KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| hug at base | 58 | 17.90 | 27.62 | 42.74 | 11,252 |
-| hug_core | 34 | 3.29 | 4.93 | 35.31 | 10,468 |
-| hug_cli | 93 | 57.00 | 108.13 | 89.23 | 14,840 |
-| hug_tui | 84 | 46.18 | 60.39 | 76.32 | 13,464 |
-| hug_http | 85 | 35.34 | 41.01 | 61.69 | 12,484 |
-| hug_mcp | 84 | 34.34 | 69.51 | 59.55 | 12,420 |
+| hug at base | 58 | 18.07 | 26.95 | 40.29 | 11,252 |
+| hug_core | 34 | 3.02 | 3.50 | 30.72 | 10,468 |
+| hug_cli | 93 | 53.48 | 65.75 | 81.52 | 14,836 |
+| hug_tui | 84 | 42.84 | 51.03 | 69.12 | 13,444 |
+| hug_http | 85 | 31.61 | 40.21 | 52.82 | 12,484 |
+| hug_mcp | 84 | 33.04 | 38.17 | 56.23 | 12,420 |
 
 | Probe | Full median / p95 / MAD | Standalone median / p95 / MAD |
 | --- | ---: | ---: |
-| Successful command, ms | 88.07 / 194.61 / 9.30 | 85.76 / 138.84 / 7.55 |
-| Help, ms | 95.27 / 120.58 / 12.01 | 97.83 / 133.49 / 11.55 |
-| Parses per second | 225,776 / 242,806 / 7,646 | 231,837 / 252,791 / 7,646 |
+| Successful command, ms | 82.78 / 101.57 / 6.26 | 81.51 / 89.20 / 6.06 |
+| Help, ms | 87.20 / 102.08 / 3.91 | 83.45 / 106.68 / 8.85 |
+| Parses per second | 232,663 / 276,206 / 11,777 | 236,773 / 271,109 / 11,887 |
 
 MAD is median absolute deviation. The probes check output, flags and
 parsed values, including 10,000 parses per throughput run. CI gates

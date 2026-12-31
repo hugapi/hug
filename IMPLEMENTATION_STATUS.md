@@ -3,7 +3,7 @@
 **Standalone runtimes (HOPE 306, 309, 321, 336).** The [local runtime
 guide](docs/standalone-runtimes.md) describes five Python distributions
 with disjoint imports and an exact core pin. The [installed comparison](research/standalone-runtimes.md)
-records the 25,671-byte CLI and 41,376-byte TUI closures on Linux.
+records the 25,772-byte CLI and 41,487-byte TUI closures on Linux.
 The WSGI and stdio hosts cover explicit scalar operations. Full project
 discovery, registered policy and the native launcher remain in hug.
 These are local trials pending distribution-name and platform review.
