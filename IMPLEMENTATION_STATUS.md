@@ -1,5 +1,9 @@
 # Implementation status
 
+**Required confirmation.** A boolean option with a prompt and no default
+accepts either switch or a yes/no answer. With no answer or fallback it
+stops before setup. Direct Python calls still require the argument.
+
 **Constrained command inputs and output.** Pydantic 2 versioned UUID
 and file, directory and new-path aliases validate before command setup.
 Help describes them without running validators. `hug.echo` supports bold

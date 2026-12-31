@@ -758,7 +758,11 @@ For a boolean option such as
 the prompt accepts y, yes, true, n, no or false, ignoring case.
 A blank or invalid answer stops before the handler runs. Passing
 `--force` or `--no-force` skips the prompt. When prompting is disabled,
-the ordinary fallback rules apply. Keep the action behind an explicit
+the ordinary fallback rules apply. Omit `= False` to require a decision.
+Without a supplied answer or fallback, `--no-input` then stops before
+setup with status 2. A direct Python call also requires the argument.
+Required booleans without a prompt continue to take a value.
+Keep the action behind an explicit
 `if force` check.
 
 For a question inside a handler, use

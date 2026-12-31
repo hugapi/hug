@@ -1000,6 +1000,64 @@ if __name__ == "__main__":
         with self.assertRaises(ValueError):
             hug.Option(negative="-h")
 
+    def test_required_boolean_prompt(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def remove(force: Annotated[bool, hug.Option(prompt="Delete?", short="-f")]):
+            calls.append(force)
+
+        runner = hug.CliRunner(app)
+        with patch.dict("os.environ", {}, clear=True):
+            help_text = runner.invoke(["remove", "--help"]).stdout
+            self.assertIn("--force / --no-force [required]", help_text)
+            for args in (
+                ["--no-input", "remove"],
+                ["remove", "--force=false"],
+                ["remove", "--force", "--no-force"],
+            ):
+                self.assertEqual(runner.invoke(args, input="y\n").exit_code, 2)
+            self.assertEqual(runner.invoke(["remove"]).exit_code, 2)
+            with self.assertRaises(TypeError):
+                remove()
+            self.assertEqual(calls, [])
+            for args, answer, expected in (
+                (["--no-force"], "y", False),
+                (["--force"], "n", True),
+                (["-f"], "n", True),
+                ([], "n", False),
+                ([], "y", True),
+            ):
+                result = runner.invoke(["remove", *args], input=answer + "\n")
+                self.assertEqual(result.exit_code, 0, result.stderr)
+                self.assertEqual("Delete?" in result.stderr, not args)
+                self.assertEqual(calls, ["setup", expected])
+                calls.clear()
+
+        def conflict(
+            force: Annotated[bool, hug.Option(prompt="Delete?")], no_force: str = ""
+        ):
+            calls.append(force)
+
+        result = hug.CliRunner(conflict).invoke(["--no-force"])
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Conflicting option --no-force", result.stderr)
+        self.assertEqual(calls, [])
+
+        app = hug.CLI(callback=remove)
+
+        @app.cli
+        def submit():
+            calls.append("submit")
+
+        runner = hug.CliRunner(app)
+        for flag, expected in (("--force", True), ("--no-force", False)):
+            result = runner.invoke([flag, "submit"])
+            self.assertEqual(result.exit_code, 0, result.stderr)
+            self.assertEqual(calls, [expected, "submit"])
+            calls.clear()
+
     def test_boolean_prompt(self):
         from unittest.mock import patch
 

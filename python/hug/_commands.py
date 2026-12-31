@@ -856,8 +856,11 @@ def _plan(function, bridge, entry=None, sig=None):
         reserved.add(flag)
         if nullable:
             reserved.add("--null-" + flag[2:])
-        if kind == "bool" and not required:
-            reserved.add("--no-" + flag[2:])
+        if _switch(kind, required, hints.get(key)):
+            inverse = "--no-" + flag[2:]
+            if required and any(f[0] == "no_" + key for f in fields):
+                raise _Usage(f"Conflicting option {inverse}.")
+            reserved.add(inverse)
     variadic = False
     for index, description in enumerate(fields):
         key, kind, choices, default, keyword, nullable, required = description
@@ -1015,10 +1018,8 @@ def _plan(function, bridge, entry=None, sig=None):
             # The binder uses --no-NAME internally. A replacement spelling
             # must not leave that internal flag accessible through argv.
             inverse = "--no-" + flag[2:]
-            if (
-                kind == "bool"
-                and not required
-                and inverse not in _negative_flags(hint, flag[2:])
+            if _switch(kind, required, hint) and inverse not in _negative_flags(
+                hint, flag[2:]
             ):
                 aliases[inverse] = None
             for alias in names:
@@ -1299,7 +1300,7 @@ def _labels(
                     label += f" (value {index}: {column.rule.requirement()})"
             if conversion.rows:
                 label += " (repeatable)"
-        elif named and kind == "bool" and not required:
+        elif named and _switch(kind, required, option):
             if negatives := _negative_flags(option, flag):
                 label = (label + " / " if option.positive else "") + ", ".join(
                     negatives
@@ -1559,11 +1560,17 @@ def _counters(options):
     return {"--" + key.replace("_", "-") for key, opt in options.items() if opt.count}
 
 
-def _switches(fields):
+def _switch(kind, required, option):
+    return kind == "bool" and (
+        not required or (isinstance(option, Option) and bool(option.prompt))
+    )
+
+
+def _switches(fields, options):
     return {
         prefix + key.replace("_", "-")
         for key, kind, *_, required in fields
-        if kind == "bool" and not required
+        if _switch(kind, required, options.get(key))
         for prefix in ("--", "--no-")
     }
 
@@ -1673,7 +1680,15 @@ def _arguments(
     tokens = []
     supplied = set()
     counters = _counters(options)
-    switches = _switches(fields) | counters
+    switches = _switches(fields, options) | counters
+    # Required booleans take a value in the native plan. A prompt offers
+    # two switches while keeping omission distinct from an explicit no.
+    answers = {}
+    for key, kind, *_, required in fields:
+        if required and _switch(kind, required, options.get(key)):
+            name = key.replace("_", "-")
+            answers["--" + name] = ("--" + name, "true")
+            answers["--no-" + name] = ("--" + name, "false")
     no_value = switches | {
         "--null-" + key.replace("_", "-") for key, *_, nullable, _ in fields if nullable
     }
@@ -1681,6 +1696,11 @@ def _arguments(
     for arg in args[:stop]:
         for token in _expand(arg, aliases, switches):
             flag, equals, _ = token.partition("=")
+            if flag in answers:
+                if equals:
+                    raise _Usage(f"{_public_flag(flag, options)} takes no value.")
+                flag, answer = answers[flag]
+                token = f"{flag}={answer}"
             supplied.add(flag)
             if flag in counters:
                 if equals:
@@ -1864,7 +1884,7 @@ def _completion(paths, prog, shell, *, query=False):
                 name = key.replace("_", "-")
                 if not inert(name):
                     continue
-                if kind == "bool" and not required:
+                if _switch(kind, required, option):
                     choices = None
                     for negative in _negative_flags(option, name):
                         flags[negative] = None
@@ -1909,7 +1929,7 @@ def _split_root(args, plan, aliases, options):
     flags = {}
     for key, kind, _, _, _, nullable, required in plan[3]:
         name = key.replace("_", "-")
-        switch = kind == "bool" and not required
+        switch = _switch(kind, required, options.get(key))
         flags["--" + name] = switch
         if switch:
             flags["--no-" + name] = True
@@ -1922,7 +1942,7 @@ def _split_root(args, plan, aliases, options):
         "--traceback",
     }:
         raise _Usage(f"Reserved root option {min(reserved)}.")
-    switches = _switches(plan[3]) | _counters(options)
+    switches = _switches(plan[3], options) | _counters(options)
     for counter in _counters(options):
         flags[counter] = True
     index = 0
