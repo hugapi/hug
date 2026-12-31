@@ -681,7 +681,9 @@ The left switch sets `True` and the right sets `False`. Use
 `@hug.option("--force")` to offer only a positive switch or
 `@hug.option("/--demo", "/-d")` for two ways to set a default of `True`
 to `False`. Use one form throughout a declaration. Supplying both sides
-at invocation is an error. Direct Python calls still use ordinary booleans.
+at invocation is an error. With `accept: bool | None = None`, omitting
+both switches leaves the value at `None`. Exact boolean names do not add
+a third `--null-accept` switch. Direct Python calls keep their defaults.
 
 In the usage line, `{name}` identifies a required argument, `[name]` an
 optional one and `...` a repeated one. A custom metavar replaces the

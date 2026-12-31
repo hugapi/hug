@@ -1108,6 +1108,10 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     raise _Usage(f"{key}: positive=False needs a non-nullable boolean.")
                 aliases[flag] = None
             if hint.names:
+                if nullable and kind == "bool":
+                    # Omission can still yield None. Exact switches do not
+                    # expose the binder's synthetic third spelling.
+                    aliases["--null-" + flag[2:]] = None
                 if flag in hint.names:
                     names.remove(flag)
                 else:
@@ -1485,7 +1489,7 @@ def _labels(
             if high is not None:
                 limits.append(f"max {high}")
             label += f" (clamp to {', '.join(limits)})"
-        if nullable:
+        if nullable and not (kind == "bool" and option.names):
             label += f" / --null-{flag}"
         if isinstance(conversion, _Collection) and conversion.count:
             label += f" (exactly {conversion.count} values)"
@@ -2005,7 +2009,7 @@ def _completion(paths, prog, shell, *, query=False):
                         continue
                 if option.count:
                     choices = None
-                if nullable:
+                if nullable and not (kind == "bool" and option.names):
                     flags["--null-" + name] = None
                 for spelling in option.names or ("--" + name,):
                     flags[spelling] = choices
@@ -2407,7 +2411,9 @@ def _runner_defaults(defaults, fields, options, conversions, files, typed):
                                 f"Invalid value for '{label}': value is not a valid tuple."
                             )
                         raise TypeError
-                    if required and not value:
+                    # A factory may supply zero items. Keep the required-input
+                    # check for runner overrides and enforce fixed arity below.
+                    if required and not value and key in defaults:
                         raise _Usage(
                             f"Missing {'option' if named else 'argument'} '{label}'."
                         )

@@ -583,6 +583,34 @@ class NegativeOnlySwitches(unittest.TestCase):
 
 
 class CompactSwitches(unittest.TestCase):
+    def test_nullable_pair_has_only_the_declared_switches(self):
+        seen = []
+
+        @hug.option("--accept/--reject")
+        def run(accept: bool | None = None):
+            seen.append(accept)
+
+        runner = hug.CliRunner(run)
+        for args in (["--help"], ["--completion", "bash"]):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn("--accept", result.stdout)
+            self.assertIn("--reject", result.stdout)
+            self.assertNotIn("--null-accept", result.stdout)
+        for flag in ("--null-accept", "--null-accept=true", "--no-accept"):
+            self.assertEqual(runner.invoke([flag]).exit_code, 2)
+        self.assertEqual(seen, [])
+        for args in ([], ["--accept"], ["--reject"]):
+            self.assertEqual(runner.invoke(args).exit_code, 0)
+        self.assertEqual(seen, [None, True, False])
+
+        def automatic(accept: bool | None = True):
+            seen.append(accept)
+
+        result = hug.CliRunner(automatic).invoke(["--null-accept"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertIsNone(seen[-1])
+
     def test_exact_spellings_and_direct_defaults(self):
         seen = []
         for flags, default, positives, negatives in (
