@@ -91,3 +91,90 @@ class Boundary(unittest.TestCase):
             ui.custom(meter, {"level": True}, key="level")
         self.assertIsInstance(view(Model()), ui.Node)
         self.assertIs(hug.ui, ui)
+
+
+class Lifecycle(unittest.TestCase):
+    def test_private_arguments_rotate_binding_even_when_label_is_unchanged(self):
+        def render(model):
+            return ui.button("Next", model.set, model.level + 1, key="go")
+
+        session = ui.session(render, state=Model)
+        before = session.root["tree"]["binding"]
+        after = session.respond(event(session.root, "go"))["root"]
+        self.assertNotEqual(before, after["tree"]["binding"])
+        self.assertNotIn("args", after["tree"])
+        fixed = ui.session(view)
+        self.assertEqual(
+            fixed.respond(event(fixed.root, "clear"))["root"]["tree"]["children"][1][
+                "binding"
+            ],
+            0,
+        )
+
+    def test_one_failure_does_not_keep_other_windows_alive(self):
+        class Broken(Model):
+            def dispose(self):
+                self.closed = True
+                raise ValueError("private")
+
+        windows = ui.windows(view, state=Broken)
+        first = windows.respond({"action": "open"})["root"]
+        client = windows.clients[first["session"]]
+        client.last_used -= 3601
+        self.assertEqual(windows.respond(event(first, "clear")), {"denied": True})
+        self.assertTrue(client.state.closed)
+        for _ in range(3):
+            windows.respond({"action": "open"})
+        states = [c.state for c in windows.clients.values()]
+        windows.close()
+        self.assertTrue(all(s.closed for s in states))
+        self.assertEqual(windows.clients, {})
+
+    def test_browser_integral_float(self):
+        spec = Extension(
+            "gain", ("web",), {"level": "float"}, "Gain", change={"level": "float"}
+        )
+
+        def render(model):
+            return ui.custom(
+                spec, {"level": model.level}, key="gain", on_change=model.set
+            )
+
+        session = ui.session(render, state=Model)
+        self.assertIs(type(session.root["tree"]["props"]["values"]["level"]), float)
+        self.assertEqual(
+            session.respond(event(session.root, "gain", level=True)), {"denied": True}
+        )
+        session.respond(event(session.root, "gain", level=2))
+        self.assertIs(type(session.state.level), float)
+
+    def test_indirect_async_is_not_success(self):
+        async def work():
+            pass
+
+        def render(model):
+            return ui.button("Run", lambda: work(), key="run")
+
+        session = ui.session(render, state=Model)
+        self.assertIn("error", session.respond(event(session.root, "run")))
+        self.assertTrue(session.closed)
+
+    def test_route_factories_do_not_overwrite_each_other(self):
+        import sys
+
+        from hug._registry import bindings
+
+        @ui.page("/first", state=list)
+        @ui.page("/second", state=dict)
+        def both(model):
+            return ui.display(type(model).__name__)
+
+        with self.assertRaisesRegex(ValueError, "multiple factories"):
+            ui.session(both)
+        pages = {
+            b.name: b.function
+            for b in bindings(sys.modules[__name__])
+            if b.name in ("/first", "/second")
+        }
+        self.assertIs(pages["/first"].__hug_state__, list)
+        self.assertIs(pages["/second"].__hug_state__, dict)

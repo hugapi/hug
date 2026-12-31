@@ -586,10 +586,13 @@ class Session:
         return self._dispatch(message)
 
     def respond(self, message):
+        if self.windows is not None:
+            try:
+                return self.windows.respond(message)
+            except Exception:  # noqa: BLE001 - application errors stay private
+                return {"error": UNKNOWN}
         with self.lock:
             try:
-                if self.windows is not None:
-                    return self.windows.respond(message)
                 if self.navigation is not None:
                     return self.navigation.respond(message)
                 if self.protected is not None:
@@ -2301,7 +2304,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
                 raise Unsupported("Install matching hug[ui] wheels with component version 1.")
             session.terminal_options = getattr(view, "__hug_terminal__", None)
-            session.windows = hug.ui.windows(view)
+            session.windows = hug.ui.windows(view, state=binding.function.__hug_state__)
             return
         if params:
             raise Unsupported(
@@ -2884,6 +2887,8 @@ def web(session, no_open):
                     open_warning()
             if accounts is not None:
                 accounts.expire()
+            if isinstance(session, Session) and session.windows is not None:
+                session.windows.expire()
 
     with ExitStack() as cleanup:
         try:
@@ -3259,6 +3264,10 @@ def main(*, terminal=None, project=None):
                         and presentation["surface_plan"].script
                     )
                     prepare(session, module, path, names, aw, text_review, presentation)
+                    if session.windows is not None:
+                        stack.callback(session.windows.close)
+                        if focus:
+                            raise Unsupported("Component pages manage their own focus.")
                 except (NameError, TypeError, ValueError) as exc:
                     if advice := _startup_hint(exc):
                         raise Unsupported(
@@ -3298,13 +3307,9 @@ def main(*, terminal=None, project=None):
                 )
             else:
                 session = activate(selection)
-            try:
-                if terminal is not None:
-                    return terminal(session)
-                return web(session, args.no_open) if args.web else desktop(session)
-            finally:
-                if isinstance(session, Session) and session.windows is not None:
-                    session.windows.close()
+            if terminal is not None:
+                return terminal(session)
+            return web(session, args.no_open) if args.web else desktop(session)
 
     return rendering.async_worker(execute)
 

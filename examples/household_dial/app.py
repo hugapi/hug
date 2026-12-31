@@ -14,8 +14,10 @@ CREAM = "#fff8e8"
 class Activity:
     name: str = ""
     started: float = 0.0
+    run: int = 0
 
     def begin(self, name):
+        self.run += 1
         self.name = name
         self.started = monotonic()
 
@@ -45,7 +47,7 @@ def home(activity):
             ),
             ui.clock(
                 elapsed=int(monotonic() - activity.started),
-                key="timer-" + active,
+                key=f"timer-{activity.run}",
                 style=ui.Style(size=38, color=PINE),
             )
             if active

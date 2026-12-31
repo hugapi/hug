@@ -317,16 +317,25 @@ fn project(
         }
         base.sections = Some(index);
     }
+    let ui = super::surfaces::ui_import(body).filter(|_| names.unique("ui"));
     let mut pages = Vec::new();
     for (&name, &function) in &functions {
         for decorator in &function.decorator_list {
             let Expr::Call(call) = &decorator.expression else {
                 continue;
             };
-            if checks::member(call) != Some("page") {
+            let imported_hug = import.is_some_and(|at| at < call.start().to_usize());
+            let component = !names.dynamic
+                && super::surfaces::component_page(
+                    call,
+                    ui.is_some_and(|i| body[i].end() < call.start()),
+                    imported_hug,
+                );
+            if !component && checks::member(call) != Some("page") {
                 continue;
             }
-            let trusted_spelling = import.is_some_and(|at| at < call.start().to_usize());
+            // Keep the view source-owned. Never offer a form edit on its state parameter.
+            let trusted_spelling = !component && imported_hug;
             let args = &call.arguments;
             let value = args.find_argument_value("path", 0);
             let route = value.and_then(literal);

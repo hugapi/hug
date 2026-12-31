@@ -13,7 +13,7 @@ class Export(unittest.TestCase):
 
             def create(*args, **kwargs):
                 for directory in ("lib", "web", "test"):
-                    (root / directory).mkdir(parents=True)
+                    (Path(args[0][-1]) / directory).mkdir(parents=True)
 
             with patch("hug.flutter_project.subprocess.run", side_effect=create):
                 export(root, [])
@@ -37,3 +37,13 @@ class Export(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "Duplicate"),
         ):
             generate(["a", "b"])
+
+    def test_create_failure_leaves_destination_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "project"
+            with (
+                patch("hug.flutter_project.subprocess.run", side_effect=OSError()),
+                self.assertRaises(OSError),
+            ):
+                export(root, [])
+            self.assertFalse(root.exists())

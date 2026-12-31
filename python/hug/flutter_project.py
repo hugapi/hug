@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from importlib.metadata import distribution
 from pathlib import Path
@@ -150,6 +151,25 @@ def generate(widgets):
 
 def export(root, widgets):
     data = generate(widgets)
+    if root.is_symlink():
+        raise ValueError("Choose a local Flutter project")
+    if root.exists():
+        return _update(root, data)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root.parent) as folder:
+        staged = Path(folder) / "host"
+        _update(staged, data)
+        staged.rename(root)
+
+
+def _write(file, content):
+    with tempfile.TemporaryDirectory(dir=file.parent) as folder:
+        replacement = Path(folder) / "new"
+        replacement.write_bytes(content)
+        replacement.replace(file)
+
+
+def _update(root, data):
     dest = root / "generated"
     record = dest / ".hug.json"
     if not root.exists():
@@ -188,25 +208,27 @@ def export(root, widgets):
     for name in set(previous) | set(data):
         file = dest / name
         if (
-            not file.resolve().is_relative_to(root.resolve() / "generated")
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or not file.resolve().is_relative_to(root.resolve() / "generated")
             or file.is_symlink()
         ):
             raise ValueError("Invalid generated file path")
         current = (
             hashlib.sha256(file.read_bytes()).hexdigest() if file.exists() else None
         )
-        if current != previous.get(name):
+        if current not in (previous.get(name), hashes.get(name)):
             raise ValueError(
                 f"Edited generated file: {name}. Save your changes before regenerating."
             )
     for name in previous.keys() - data.keys():
-        (dest / name).unlink()
+        (dest / name).unlink(missing_ok=True)
     for name, content in data.items():
         file = dest / name
         file.parent.mkdir(parents=True, exist_ok=True)
         if hashes[name] != previous.get(name):
-            file.write_bytes(content)
-    record.write_text(json.dumps(hashes, sort_keys=True))
+            _write(file, content)
+    _write(record, json.dumps(hashes, sort_keys=True).encode())
 
 
 def main():
