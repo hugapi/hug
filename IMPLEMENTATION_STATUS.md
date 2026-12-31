@@ -22,6 +22,9 @@ and inspect its read-only command snapshot. Explicit registration still
 rejects empty names.
 Individual commands can disable their help switches without removing
 parent help. The runner can capture rejected options as typed errors.
+Declare setup with `@app.callback` before adding commands. Including
+an empty group warns if its setup has no command to run it. A late
+callback cannot change an included group.
 
 **Command inputs.** Two installed Zsh tutorial replays verified local
 filename suggestions for an ordinary text argument. This requires

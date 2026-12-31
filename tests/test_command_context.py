@@ -2,12 +2,93 @@
 
 import asyncio
 import unittest
+import warnings
 
 import hug
 from hug.console import command_name, context
 
 
 class CommandContexts(unittest.TestCase):
+    def test_empty_group_warns_in_either_order_without_running_setup(self):
+        def prepare():
+            self.fail("setup must be unreachable")
+
+        parent = hug.CLI()
+        early = hug.commands(prepare)
+        with self.assertWarnsRegex(UserWarning, "no commands.*callback"):
+            parent.include(early)
+        late = hug.CLI()
+        parent.include(late)
+        with self.assertWarnsRegex(UserWarning, "callback.*not registered"):
+            self.assertIs(late.callback(prepare), prepare)
+        self.assertFalse(late.callbacks)
+        self.assertFalse(parent.commands)
+        with self.assertRaisesRegex(ValueError, "before including"):
+            late.cli(prepare)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            parent.include(hug.commands(prepare), cli=False)
+            self.assertEqual(hug.test.invoke(parent, "--help").exit_code, 0)
+
+    def test_warning_as_error_leaves_group_available_for_registration(self):
+        child = hug.commands(lambda: None)
+        parent = hug.CLI()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with self.assertRaisesRegex(UserWarning, "callback"):
+                parent.include(child)
+
+            @child.cli
+            def work():
+                return "ready"
+
+            parent.include(child)
+            self.assertEqual(hug.test.invoke(parent, "work").stdout, "ready\n")
+
+    def test_callback_decorator_precedes_commands_and_survives_inclusion(self):
+        events = []
+        parent = hug.commands(lambda: events.append("parent"))
+        child = hug.CLI()
+
+        @child.callback
+        def prepare():
+            events.append("child")
+
+        @child.cli
+        def copy(count: int):
+            events.append(count)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            parent.include(child)
+            self.assertEqual(hug.test.invoke(parent, "copy", "--help").exit_code, 0)
+            self.assertEqual(hug.test.invoke(parent, "copy", "x").exit_code, 2)
+            self.assertFalse(events)
+            result = hug.test.invoke(parent, "copy", "3")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events, ["parent", "child", 3])
+        copy(1)
+        prepare()
+        self.assertEqual(events[-2:], [1, "child"])
+        with self.assertRaisesRegex(ValueError, "only once"):
+            child.callback(prepare)
+
+    def test_late_callback_cannot_change_executable_commands(self):
+        app = hug.CLI()
+        with self.assertRaisesRegex(TypeError, "callable"):
+            app.callback(None)
+
+        @app.cli
+        def run():
+            return "ok"
+
+        for parent in (None, hug.CLI()):
+            if parent is not None:
+                parent.include(app)
+            with self.assertRaisesRegex(ValueError, "before registering"):
+                app.callback(self.fail)
+            self.assertEqual(hug.test.invoke(parent or app, "run").stdout, "ok\n")
+
     def test_initial_commands_and_local_names(self):
         seen = []
 

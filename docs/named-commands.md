@@ -56,6 +56,38 @@ group to the command, then Hug acquires the command's explicit providers and
 calls the function. Put access checks in those providers or the application.
 A direct Python call skips CLI callbacks, provider injection and projection.
 
+If you create the CLI before defining setup, use `@app.callback` once,
+before registering commands.
+
+```python
+import hug
+
+app = hug.CLI()
+
+
+@app.callback
+def prepare(verbose: bool = False):
+    if verbose:
+        hug.echo("Starting", err=True)
+
+
+@app.cli
+def greet(name: str):
+    return f"Hello {name}"
+
+
+if __name__ == "__main__":
+    app()
+```
+
+Run `python team.py --verbose greet Ada` to see the startup message.
+Invalid arguments and help skip setup. An included group keeps its
+callback even without a group name. If the child has no CLI commands,
+there is nothing in the parent to run the callback. Hug warns when you
+include that child or try to add setup to the already included empty
+child. The latter leaves the callback unregistered. Changing setup after
+commands have been registered raises `ValueError`.
+
 A callable `hug.CLI()` can be the console entry point itself. For example,
 use `inventory = "inventory.main:app"` when your group is named `app` in
 `inventory/main.py`. To provide the same commands through
@@ -690,7 +722,7 @@ Collection options read whitespace-separated environment values. Lists
 of paths use the platform path separator instead.
 
 Use `--` before positional text that looks like a flag. Attach such option
-values with `=`. Use `-h` or `--help` after any command path, even after entering
+values with `=`. By default, use `-h` or `--help` after a command path, even after entering
 some arguments. Hug checks option syntax but skips value conversion,
 prompts, setup and the handler. For example, `python order.py --user Camila 50 yes --help`
 shows help. After `--`, both help spellings are literal text.

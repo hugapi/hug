@@ -184,3 +184,73 @@ def submit(): pass
         .authored_security
         .is_empty());
 }
+
+#[test]
+fn group_setup_is_private_unless_it_also_has_an_authored_surface() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("demo.py");
+    for declaration in [
+        "app = hug.CLI()\n@app.callback\ndef setup(x: int = 1): pass",
+        "def setup(x: int = 1): pass\napp = hug.CLI()\napp.callback(setup)",
+        "def setup(x: int = 1): pass\nprepare = setup\napp = hug.CLI()\napp.callback(prepare)",
+        "def setup(x: int = 1): pass\napp = hug.CLI()\napp.include(hug.commands(setup))",
+        "def setup(x: int = 1): pass\napp = hug.commands(setup)",
+        "def setup(x: int = 1): pass\napp = hug.commands(callback=setup)",
+        "def setup(x: int = 1): pass\napp = hug.CLI(callback=setup)",
+        "def setup(x: int = 1): pass\napp = hug.Group(callback=setup)",
+        "def setup(x: int = 1): pass\napp = hug.CLI()\n@app.cli(callback=setup)\ndef other(): pass",
+    ] {
+        let source =
+            format!("import hug\nraise AssertionError\n{declaration}\n@app.cli\ndef run(): pass\n");
+        fs::write(&path, &source).unwrap();
+        let symbols = hug_source::discover_file(root, &path).unwrap();
+        assert!(symbols.iter().all(|s| s.name != "setup"), "{source}");
+        assert_eq!(
+            resolve(root, "demo.py:run").unwrap().authored_surfaces,
+            ["cli"]
+        );
+        for target in ["setup", "demo.setup", "demo.py:setup"] {
+            assert!(resolve(root, target).is_err(), "{source}");
+        }
+        let local = hug_source::resolve_local(root, "demo.py:setup").unwrap();
+        assert!(
+            !local.public && !local.library_bindable && !local.example_eligible,
+            "{source}"
+        );
+        fs::write(&path, format!("{source}app.cli(setup)\n")).unwrap();
+        assert_eq!(
+            resolve(root, "demo.py:setup").unwrap().authored_surfaces,
+            ["cli"]
+        );
+    }
+}
+
+#[test]
+fn unrelated_callback_methods_do_not_hide_functions() {
+    let source =
+        "import hug\napp = other.CLI()\n@app.callback\ndef submit(): pass\napp.callback(submit)\n";
+    assert!(inspect(source).public);
+}
+
+#[test]
+fn imported_group_constructors_only_withhold_setup_from_inference() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for declaration in [
+        "from hug import commands\napp = commands()\napp.include(commands(setup))",
+        "from hug import commands as make\napp = make(setup)",
+        "from hug import CLI\napp = CLI(callback=setup)",
+        "from hug import CLI as App\napp = App()\napp.callback(setup)",
+        "from hug import Group\napp = Group(callback=setup)",
+        "from hug import Group as Team\napp = Team(callback=setup)",
+        "from hug import commands\napp = commands()\nchild = commands()\napp.include(child)\n@child.callback\ndef setup(x: int = 1): pass",
+    ] {
+        let definition = if declaration.contains("def setup") { "" } else { "def setup(x: int = 1): pass" };
+        let source = format!("{definition}\n{declaration}\n@app.cli\ndef run(): pass\n");
+        fs::write(root.join("demo.py"), &source).unwrap();
+        assert!(resolve(root, "demo.py:setup").is_err(), "{source}");
+        assert!(!hug_source::resolve_local(root, "demo.py:setup").unwrap().public, "{source}");
+        assert!(resolve(root, "demo.py:run").unwrap().authored_surfaces.is_empty(), "{source}");
+    }
+}

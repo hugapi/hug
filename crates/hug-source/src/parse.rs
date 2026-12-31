@@ -328,7 +328,7 @@ fn select_body(
         if !wanted(name) {
             continue;
         }
-        let (hints, surfaces, hug_import, security) = evidence.get_or_insert_with(|| {
+        let (hints, registered, hug_import, security) = evidence.get_or_insert_with(|| {
             let mut bindings = None;
             (
                 aliases::collect(body, &exports, &mut bindings),
@@ -346,11 +346,15 @@ fn select_body(
                 },
             )
         });
-        let (signature, mut fields) = signature_with_aliases(function, hints);
-        let authored_surfaces = surfaces.remove(name).unwrap_or_default();
-        if !local && helpers.contains(name) && authored_surfaces.is_empty() {
+        // An exact local target may inspect setup just like a private helper,
+        // but it cannot turn that setup into an inferred public surface.
+        let authored_surfaces = registered.surfaces.remove(name).unwrap_or_default();
+        let setup = registered.callbacks.contains(name) && authored_surfaces.is_empty();
+        if !local && (setup || helpers.contains(name) && authored_surfaces.is_empty()) {
             continue;
         }
+        let public = exports.includes(name) && !setup;
+        let (signature, mut fields) = signature_with_aliases(function, hints);
         let composition = composition::expand(function, body, hints, &mut fields);
         files::restrict(&mut fields, !authored_surfaces.is_empty());
         let mut warnings = exports.warnings.clone();
@@ -358,7 +362,7 @@ fn select_body(
             warnings.push(reason.clone());
         }
         let docstring = documentation(&function.body);
-        let examples = if exports.includes(name) {
+        let examples = if public {
             crate::examples::collect(
                 function,
                 &fields,
@@ -407,14 +411,15 @@ fn select_body(
         result.push(Symbol {
             path: path.to_owned(),
             line,
-            placeholder_line: if exports.includes(name) && function.decorator_list.is_empty() {
+            placeholder_line: if public && function.decorator_list.is_empty() {
                 placeholder(&function.body).map(|at| line + newlines(&text[start..at]))
             } else {
                 None
             },
             name: name.to_owned(),
             examples,
-            library_bindable: function.decorator_list.is_empty()
+            library_bindable: !setup
+                && function.decorator_list.is_empty()
                 && authored_surfaces.is_empty()
                 && function.parameters.vararg.is_none()
                 && function.parameters.kwarg.is_none()
@@ -422,7 +427,7 @@ fn select_body(
                     .parameters
                     .iter()
                     .any(|p| p.name().starts_with('_') || hide_default(p.name())),
-            example_eligible: exports.includes(name)
+            example_eligible: public
                 && authored_surfaces.is_empty()
                 && !function
                     .parameters
@@ -445,7 +450,7 @@ fn select_body(
             signature,
             composition,
             evidence: "source",
-            public: exports.includes(name),
+            public,
             return_type: return_annotation(function, hints),
             output_fields: output.map(|(_, fields)| fields.to_vec()),
             visual_list: hints.records.lists.remove(&function.start()),

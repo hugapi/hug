@@ -1739,6 +1739,19 @@ class Group:
         if group is self:
             raise ValueError("A group cannot include itself.")
         selected = _selected(group, http, cli)
+        if (
+            not self._sealed
+            and cli
+            and group.callbacks
+            and not any(entry.kind == "cli" for entry in selected)
+        ):
+            from warnings import warn
+
+            warn(
+                "This group has no commands to run its callback in the parent. "
+                "Register commands before including the group.",
+                stacklevel=2,
+            )
         self._add(
             selected,
             _prefix(prefix),
@@ -2019,6 +2032,28 @@ class CLI(Group):
         if not isinstance(functions, (list, tuple)):
             raise TypeError("Use a list or tuple of Python functions for commands.")
         self._register_functions(functions, caller, named_only=True)
+
+    def callback(self, function: _F) -> _F:
+        """Declare setup before registering commands. Direct calls stay ordinary."""
+        if not callable(function):
+            raise TypeError("Use a callable group callback.")
+        if self.callbacks:
+            raise ValueError("Declare the group callback only once.")
+        if self.commands or (self._sealed and self.default is not None):
+            raise ValueError(
+                "Declare the callback before registering commands or including the group."
+            )
+        if self._sealed:
+            from warnings import warn
+
+            warn(
+                "This empty group was already included or mounted. "
+                "Its callback cannot run and was not registered.",
+                stacklevel=2,
+            )
+            return function
+        self.callbacks = (function,)
+        return function
 
     @property
     def commands(self) -> Mapping[str, Callable]:
