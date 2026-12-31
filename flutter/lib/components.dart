@@ -31,6 +31,7 @@ class _HugViewState extends State<HugView> {
   Future<void> tail = Future.value();
   bool failed = false;
   final shortcuts = <String, String>{};
+  final buttons = <String, (Projection, Widget)>{};
   final enabled = <String>{};
 
   void change(String id, [Projection payload = const {}]) {
@@ -54,6 +55,7 @@ class _HugViewState extends State<HugView> {
         setState(() {
           root = next;
           index(root['tree']);
+          buttons.removeWhere((id, _) => !enabled.contains(id));
         });
       } catch (_) {
         if (mounted) setState(() => failed = true);
@@ -176,6 +178,13 @@ class _HugViewState extends State<HugView> {
           ],
         );
       case 'button':
+        final old = buttons[id];
+        if (old != null &&
+            old.$1['label'] == label &&
+            node['enabled'] &&
+            mapEquals(old.$1['style'] as Projection, s)) {
+          return old.$2;
+        }
         child = FilledButton(
           onPressed: node['enabled'] ? () => change(id!) : null,
           style:
@@ -225,7 +234,7 @@ class _HugViewState extends State<HugView> {
         child = const Text('Unsupported component. Update Hug.');
     }
     final button = node['kind'] == 'button';
-    return Container(
+    final result = Container(
       key: id == null ? null : ValueKey(id),
       constraints: BoxConstraints(
         maxWidth: s['width']?.toDouble() ?? double.infinity,
@@ -236,9 +245,13 @@ class _HugViewState extends State<HugView> {
           : BoxDecoration(color: color('background'), borderRadius: radius),
       padding: EdgeInsets.all(s['padding'].toDouble()),
       child: button
-          ? SizedBox(width: double.infinity, child: child)
+          ? RepaintBoundary(
+              child: SizedBox(width: double.infinity, child: child),
+            )
           : Align(heightFactor: 1, alignment: align, child: child),
     );
+    if (button && node["enabled"]) buttons[id!] = (node, result);
+    return result;
   }
 }
 

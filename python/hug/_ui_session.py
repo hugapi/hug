@@ -3,6 +3,7 @@
 import inspect
 import secrets
 import threading
+
 from ._ui import Node, Style, _check
 
 
@@ -99,7 +100,7 @@ class Session:
             try:
                 node.callback(*node.args, **message["payload"])
                 self._render()
-            except Exception:
+            except Exception:  # noqa: BLE001 - suppress private application failures
                 self.close()
                 return {"error": "Outcome unknown. Check before reopening."}
             return {"root": self.root}

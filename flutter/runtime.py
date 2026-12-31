@@ -2296,9 +2296,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             return
         view = getattr(binding.function, "__hug_view__", None)
         if view is not None and session.widget_host == "flutter":
-            from hug._ui_session import Windows
-
-            session.windows = Windows(view)
+            session.windows = hug.ui.windows(view)
             return
         if params:
             raise Unsupported(

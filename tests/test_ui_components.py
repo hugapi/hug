@@ -3,8 +3,8 @@ import unittest
 
 import hug
 from hug import ui
-from hug.surface.extensions import Extension
 from hug._ui_session import Windows
+from hug.surface.extensions import Extension
 
 meter = Extension(
     "test.meter",
@@ -38,13 +38,13 @@ def view(model):
 
 
 def event(root, key="meter", **payload):
-    return dict(
-        action="change",
-        session=root["session"],
-        revision=root["revision"],
-        id=key,
-        payload=payload,
-    )
+    return {
+        "action": "change",
+        "session": root["session"],
+        "revision": root["revision"],
+        "id": key,
+        "payload": payload,
+    }
 
 
 class Boundary(unittest.TestCase):

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable, Literal, TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from . import _registry
 
@@ -56,11 +57,14 @@ class Style:
             raise ValueError("Use positive integer flex")
 
 
+DEFAULT = Style()
+
+
 @dataclass(frozen=True)
 class Node:
     kind: str
     children: tuple[Node, ...] = ()
-    style: Style = Style()
+    style: Style = DEFAULT
     key: str | None = None
     label: str = ""
     props: dict = field(default_factory=dict)
@@ -115,28 +119,28 @@ class UI:
         return _registry._register("page", path, component=(state, fallback))
 
     @staticmethod
-    def row(*children: Node, style: Style = Style(), key: str | None = None) -> Node:
+    def row(*children: Node, style: Style = DEFAULT, key: str | None = None) -> Node:
         return Node("row", children, style, key)
 
     @staticmethod
-    def column(*children: Node, style: Style = Style(), key: str | None = None) -> Node:
+    def column(*children: Node, style: Style = DEFAULT, key: str | None = None) -> Node:
         return Node("column", children, style, key)
 
     @staticmethod
     def grid(
-        *children: Node, columns: int, style: Style = Style(), key: str | None = None
+        *children: Node, columns: int, style: Style = DEFAULT, key: str | None = None
     ) -> Node:
         if type(columns) is not int or not 1 <= columns <= 64:
             raise ValueError("Choose 1–64 columns")
         return Node("grid", children, style, key, props={"columns": columns})
 
     @staticmethod
-    def display(value: str, *, style: Style = Style(), key: str | None = None) -> Node:
+    def display(value: str, *, style: Style = DEFAULT, key: str | None = None) -> Node:
         return Node("display", style=style, key=key, label=value)
 
     @staticmethod
     def clock(
-        *, style: Style = Style(), key: str | None = None, elapsed: int | None = None
+        *, style: Style = DEFAULT, key: str | None = None, elapsed: int | None = None
     ) -> Node:
         if elapsed is not None and (type(elapsed) is not int or elapsed < 0):
             raise ValueError("Use whole seconds")
@@ -155,7 +159,7 @@ class UI:
         *args,
         key: str,
         shortcuts: tuple[str, ...] = (),
-        style: Style = Style(),
+        style: Style = DEFAULT,
         disabled: bool = False,
     ) -> Node:
         if not callable(action) or type(disabled) is not bool:
@@ -179,7 +183,7 @@ class UI:
         *children: Node,
         key: str,
         on_change: Callable | None = None,
-        style: Style = Style(),
+        style: Style = DEFAULT,
     ) -> Node:
         _check(extension.schema, props)
         if on_change is not None and (
@@ -200,6 +204,12 @@ class UI:
             callback=on_change,
             event=dict(extension.change or {}),
         )
+
+    @staticmethod
+    def windows(view: Callable):
+        from ._ui_session import Windows
+
+        return Windows(view)
 
     @staticmethod
     def session(view: Callable):
