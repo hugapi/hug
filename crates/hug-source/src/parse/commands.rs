@@ -319,7 +319,18 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                let mut field = marked_field(annotation, body, call, kind != "option", true)?;
+                let mut field = if kind == "count" {
+                    if name(annotation) != Some("int")
+                        || !Names::module_bindings(body).unbound("int")
+                    {
+                        return Err(format!("{key}: use count on a plain int."));
+                    }
+                    let (field, bounds) = counter(call)?;
+                    rule = Some(bounds);
+                    field
+                } else {
+                    marked_field(annotation, body, call, kind != "option", true)?
+                };
                 if kind == "show_argument_default" {
                     let help = match field.get("help") {
                         None => "",
@@ -689,6 +700,61 @@ fn numeric_pair(expr: &Expr, setting: &str) -> Result<[ExampleValue; 2]> {
     Ok(pair)
 }
 
+fn counter(call: &ExprCall) -> Result<(Value, Bounds)> {
+    let args = &call.arguments;
+    let mut field = json!({"type":"int","nullable":false,"count":true,"positional":false});
+    let mut limits = BTreeMap::from([("ge".to_owned(), 0.into())]);
+    if args.args.len() > 2 || (args.args.len() == 2 && args.find_keyword("short").is_some()) {
+        return Err("Use count(name, short) or count(short).".into());
+    }
+    let mut short = args
+        .find_argument_value("short", 1)
+        .filter(|v| !matches!(v, Expr::NoneLiteral(_)));
+    if let Some(flag) = args
+        .find_argument_value("name", 0)
+        .filter(|v| text(v).is_ok_and(|s| s.starts_with('-')))
+    {
+        if short.replace(flag).is_some() {
+            return Err("Supply the short flag only once.".into());
+        }
+    }
+    for kw in &args.keywords {
+        let key = kw.arg.as_deref().ok_or("Use named count settings.")?;
+        match key {
+            "name" | "short" => (),
+            "maximum" if matches!(kw.value, Expr::NoneLiteral(_)) => (),
+            "minimum" | "maximum" => {
+                let Ok(ExampleValue::Int(n)) = literal(&kw.value) else {
+                    return Err("Use literal integer count limits.".into());
+                };
+                if n < 0 {
+                    return Err("Use nonnegative count limits.".into());
+                }
+                let bound = if key == "minimum" { "ge" } else { "le" };
+                limits.insert(bound.to_owned(), n.into());
+            }
+            "help" => field[key] = json!(text(&kw.value)?),
+            "env"
+                if matches!(
+                    kw.value,
+                    Expr::StringLiteral(_) | Expr::Tuple(_) | Expr::NoneLiteral(_)
+                ) =>
+            {
+                field[key] = value(&kw.value)?
+            }
+            _ => return Err(format!("Unsupported count setting {key}.")),
+        }
+    }
+    if let Some(expr) = short {
+        let flag = text(expr)?;
+        if flag.len() != 2 || !valid_flag(flag) {
+            return Err("Use a short flag such as -v.".into());
+        }
+        field["short"] = json!(flag);
+    }
+    Ok((field, Bounds::new("int", limits)?))
+}
+
 fn read_bounds(scalar: &str, expr: &Expr) -> Result<Bounds> {
     let mut limits = BTreeMap::new();
     for (key, value) in ["ge", "le"].into_iter().zip(numeric_pair(expr, "bounds")?) {
@@ -728,7 +794,12 @@ fn input_decorators<'a>(
         let kind = match surfaces::receiver(call) {
             Some((
                 "hug",
-                key @ ("option" | "argument" | "show_argument_default" | "bounds" | "parse"),
+                key @ ("option"
+                | "argument"
+                | "show_argument_default"
+                | "bounds"
+                | "count"
+                | "parse"),
             )) => {
                 surfaces::hug_import(body, &mut None, false)
                     .ok_or("Expected an unambiguous import hug.")?;
@@ -736,7 +807,12 @@ fn input_decorators<'a>(
             }
             _ => match name(&call.func) {
                 Some(
-                    key @ ("option" | "argument" | "show_argument_default" | "bounds" | "parse"),
+                    key @ ("option"
+                    | "argument"
+                    | "show_argument_default"
+                    | "bounds"
+                    | "count"
+                    | "parse"),
                 ) => {
                     if !imported(body, "hug", key) {
                         return Err(format!("Expected an unambiguous import of hug.{key}."));

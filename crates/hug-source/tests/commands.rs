@@ -1055,3 +1055,56 @@ fn inspect_required_and_bounded_counters_without_execution() {
     }
     assert!(read("v: Annotated[int, hug.Option(count=True), Range(gt=0)] = 0").is_err());
 }
+
+#[test]
+fn inspect_literal_counter_decorators_without_running_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let read = |markers: &str, params: &str| {
+        fs::write(dir.path().join(file), format!(
+            "import hug\nfrom hug import count\nraise AssertionError\napp=hug.CLI()\n@app.cli\n{markers}\ndef report({params}): raise AssertionError\n"
+        )).unwrap();
+        commands(dir.path(), file)
+    };
+    let report = read(
+        "@hug.count('verbose','-v',minimum=1)\n@count('quiet',short='-q',maximum=3,env='LEVEL',help='Lower volume')",
+        "verbose:int, quiet:int=0",
+    ).unwrap();
+    let params = &report["commands"][0]["parameters"];
+    assert_eq!(params[0]["flag"], "--verbose");
+    assert_eq!(params[0]["short"], "-v");
+    assert_eq!(params[0]["bounds"]["limits"]["ge"], 1);
+    assert!(params[0].get("default").is_none());
+    assert_eq!(params[1]["count"], true);
+    assert_eq!(params[1]["short"], "-q");
+    assert_eq!(params[1]["env"], "LEVEL");
+    assert_eq!(params[1]["help"], "Lower volume");
+    assert_eq!(
+        params[1]["bounds"]["limits"],
+        serde_json::json!({"ge":0,"le":3})
+    );
+    assert_eq!(params[1]["default"], 0);
+    let single = read("@hug.count('-v')", "verbose:int=0").unwrap();
+    assert_eq!(single["commands"][0]["parameters"][0]["short"], "-v");
+    for (args, params) in [
+        ("'-h'", "v:int"),
+        ("'-v','-q'", "v:int"),
+        ("maximum=compute()", "v:int"),
+        ("minimum=2,maximum=1", "v:int"),
+        ("minimum=True", "v:int"),
+        ("minimum=-1", "v:int"),
+        ("maximum=1.5", "v:int"),
+        ("", "v:float"),
+        ("", "v:int|None"),
+        ("", "v:int=-1"),
+        ("", "v:int,q:int"),
+        ("'other'", "v:int"),
+        ("count=True", "v:int"),
+        ("env=compute()", "v:int"),
+    ] {
+        assert!(
+            read(&format!("@hug.count({args})"), params).is_err(),
+            "{args}: {params}"
+        );
+    }
+}

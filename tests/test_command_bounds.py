@@ -182,3 +182,95 @@ class CommandBounds(unittest.TestCase):
             result = hug.test.invoke(invalid, "--help")
             self.assertEqual(result.exit_code, 2, result)
             self.assertTrue("value" in result.stderr or "other" in result.stderr)
+
+
+class CommandCounts(unittest.TestCase):
+    def test_counted_switches_keep_python_calls_and_reject_before_setup(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        @hug.count("verbose", "-v", minimum=1)
+        @hug.count("quiet", "-q", maximum=3, env="TEST_QUIET", help="Lower volume")
+        def report(verbose: int, quiet: int = 0):
+            events.append((verbose, quiet))
+
+        self.assertEqual(
+            str(inspect.signature(report)), "(verbose: int, quiet: int = 0)"
+        )
+        report(0)
+        report(quiet=4, verbose=1)
+        self.assertEqual(events, [(0, 0), (1, 4)])
+        events.clear()
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["report", "--help"])
+        for label in (
+            "-v, --verbose",
+            "1<=x",
+            "[required]",
+            "-q, --quiet",
+            "0<=x<=3",
+            "Lower volume",
+        ):
+            self.assertIn(label, result.stdout)
+        for args, value in (
+            ([], "1"),
+            (["-vqqqq"], "1"),
+            (["-v"], "-1"),
+            (["-v"], "4"),
+            (["--verbose=1"], "0"),
+        ):
+            result = runner.invoke(["report", *args], env={"TEST_QUIET": value})
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertEqual(events, [])
+        for args, value in ((["-vvqqq"], "4"), (["--verbose"], "2"), (["-v"], None)):
+            result = runner.invoke(["report", *args], env={"TEST_QUIET": value})
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(events, ["setup", (2, 3), "setup", (1, 2), "setup", (1, 0)])
+
+    def test_inferred_counter_and_default_map(self):
+        events = []
+
+        @hug.count("-v", maximum=2)
+        def report(verbose: int = 0):
+            events.append(verbose)
+
+        runner = hug.CliRunner(report)
+        self.assertEqual(runner.invoke([], default_map={"verbose": 3}).exit_code, 2)
+        self.assertEqual(runner.invoke([], default_map={"verbose": 1}).exit_code, 0)
+        self.assertEqual(
+            runner.invoke(["-vv"], default_map={"verbose": 3}).exit_code, 0
+        )
+        self.assertEqual(events, [1, 2])
+
+    def test_counter_declaration_errors(self):
+        for bad in (True, 1.5, -1, 2**63):
+            with self.assertRaises(ValueError):
+                hug.count(maximum=bad)
+        with self.assertRaises(ValueError):
+            hug.count(minimum=3, maximum=2)
+        with self.assertRaises(ValueError):
+            hug.count("-h")
+        with self.assertRaises(TypeError):
+            hug.count("-v", "-q")
+
+        @hug.count()
+        def wrong_type(value: float):
+            self.fail()
+
+        @hug.count("-v")
+        @hug.option()
+        def duplicate(value: int):
+            self.fail()
+
+        @hug.count()
+        def ambiguous(a: int, b: int):
+            self.fail()
+
+        @hug.count()
+        def invalid_default(value: int = -1):
+            self.fail()
+
+        for function in (wrong_type, duplicate, ambiguous, invalid_default):
+            result = hug.test.invoke(function, "--help")
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)

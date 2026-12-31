@@ -23,7 +23,7 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _native, console
-from ._argument import _PYDANTIC_DATETIME, Argument, Option, _env_names, _Parser
+from ._argument import _PYDANTIC_DATETIME, Argument, Option, _Count, _env_names, _Parser
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._invariants import Range
@@ -721,7 +721,15 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     f"{param.name}: annotate root options or mark private defaults with _."
                 )
             continue
-        if isinstance(rule := hints.get(param.name), Range):
+        rule = hints.get(param.name)
+        if isinstance(rule, _Count):
+            if param.annotation is not int:
+                raise _Usage(f"{param.name}: use count on a plain int.")
+            hints[param.name] = rule.option
+            rule = Range(ge=rule.minimum, le=rule.maximum)
+        elif isinstance(rule, Range):
+            del hints[param.name]
+        if isinstance(rule, Range):
             if param.annotation is not int and param.annotation is not float:
                 raise _Usage(f"{param.name}: use bounds on a plain int or float.")
             if type(param.default) is int and not -(2**63) <= param.default < 2**63:
@@ -729,7 +737,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             # Apply the existing scalar rule to the CLI plan only. Direct
             # calls and other interfaces retain the original annotation.
             param = param.replace(annotation=Annotated[param.annotation, rule])
-            del hints[param.name]
         if entry and param.annotation is list and param.default is None:
             param = param.replace(annotation=list[str] | None)
         if (

@@ -63,6 +63,7 @@ __all__ = [
     "confirm",
     "console",
     "context_factory",
+    "count",
     "debug",
     "default_input_format",
     "default_output_format",
@@ -161,6 +162,7 @@ _LAZY = {
     "argument": ("_argument", "argument"),
     "show_argument_default": ("_argument", "show_argument_default"),
     "bounds": ("_argument", "bounds"),
+    "count": ("_argument", "count"),
     "option": ("_argument", "option"),
     "parse": ("_argument", "parse"),
     "Argument": ("_argument", "Argument"),
@@ -289,6 +291,7 @@ if TYPE_CHECKING:
     from ._argument import PydanticDatetime as PydanticDatetime
     from ._argument import argument as argument
     from ._argument import bounds as bounds
+    from ._argument import count as count
     from ._argument import option as option
     from ._argument import parse as parse
     from ._argument import show_argument_default as show_argument_default

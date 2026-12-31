@@ -32,7 +32,9 @@ groups can also declare a help panel and mark the branch deprecated.
 A warning follows valid child selection, including requests for leaf help.
 Static inspection records group presentation separately from leaf settings.
 
-**Repeated CLI values.** Counting switches can be required and use
+**Repeated CLI values.** `@hug.count` declares a repeatable integer switch
+with inclusive limits, an optional short flag and an optional environment
+source. It uses the same CLI validation as annotated options. Counting switches can be required and use
 `hug.Range` on the total. Group inspection records literal limits without
 running the command. Numeric lists accept per-item clamp limits.
 A synchronous check can reject a complete list of plain scalar values

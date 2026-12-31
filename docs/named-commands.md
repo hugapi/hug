@@ -519,6 +519,30 @@ option name from changing the terminal display. Applications still
 control the text they print on success.
 
 For a verbosity level, count occurrences instead of requesting a number.
+Use `@hug.count` with a plain `int` parameter. The short flag is optional.
+The long flag comes from the parameter name.
+
+```python
+import hug
+
+
+@hug.count("verbose", "-v", minimum=1)
+@hug.count("quiet", "-q", maximum=3)
+def report(verbose: int, quiet: int = 0):
+    print(verbose, quiet)
+
+
+if __name__ == "__main__":
+    hug.run(report)
+```
+
+`python report.py -vvqqq` prints `2 3`. The command requires a verbosity
+flag because `verbose` has no Python default. Both limits are inclusive.
+The minimum defaults to zero. Counts outside the limits fail before setup,
+including values from `env=`. Direct calls keep the Python signature and
+skip CLI validation. For a single parameter, use `@hug.count("-v")`.
+
+Use an annotated option for exclusive bounds or additional option settings.
 
 ```python
 from typing import Annotated

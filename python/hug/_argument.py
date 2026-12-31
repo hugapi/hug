@@ -384,6 +384,42 @@ def show_argument_default(
     return argument(name, help=help + " {default}" if help else "{default}", **settings)
 
 
+@dataclass(frozen=True, slots=True)
+class _Count:
+    option: Option
+    minimum: int
+    maximum: int | None
+
+
+def count(
+    name: str | None = None,
+    short: str | None = None,
+    *,
+    minimum: int = 0,
+    maximum: int | None = None,
+    help: str = "",
+    env: str | tuple[str, ...] | None = None,
+) -> Callable[[_Function], _Function]:
+    """Count occurrences of a named switch within inclusive integer limits.
+
+    @hug.count("verbose", "-v") accepts -vv and --verbose. For one parameter
+    use @hug.count("-v"). Omit the Python default to require the switch.
+    """
+    if isinstance(name, str) and name.startswith("-"):
+        if short is not None:
+            raise TypeError("Supply the short flag only once.")
+        name, short = None, name
+    if (
+        type(minimum) is not int
+        or minimum < 0
+        or (maximum is not None and type(maximum) is not int)
+    ):
+        raise ValueError("Use nonnegative integer limits for count.")
+    _validate_limits((minimum, maximum), "count")
+    marker = Option(short, count=True, help=help, env=env)
+    return _input_decorator({name: _Count(marker, minimum, maximum)})
+
+
 def bounds(**limits: _Limits) -> Callable[[_Function], _Function]:
     """Constrain int and float CLI inputs to inclusive (lower, upper) pairs.
 
