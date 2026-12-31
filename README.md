@@ -8,6 +8,9 @@ Start with an ordinary callable. Inspect what Hug discovers, then register each 
 
 Start even earlier with [a one-line Python script](docs/level-zero.md) in the local Level Zero trial.
 
+Shipping a command or a terminal app? See the [standalone runtime trial](docs/standalone-runtimes.md)
+for the smallest local dependency, working console projects and supported interfaces.
+
 ## One file, six interfaces
 
 This is a Linux development build. Use matching local wheels in a fresh

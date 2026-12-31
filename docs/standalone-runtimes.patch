@@ -1,0 +1,27 @@
+--- a/all/HOPE-321--Native-Packaging-and-Distribution.md
++++ b/all/HOPE-321--Native-Packaging-and-Distribution.md
+@@ -38,3 +38,24 @@
+ leaks and clean removal of installed commands. Keep source builds for
+ contributors. See [distribution research](Research-Development-Practices.md#4-resolve-the-distribution-risk-early)
+ and the [runtime](HOPE-302--Native-Tooling-and-Python-Execution.md).
++
++## Application-selected Python runtimes (proposed amendment)
++
++Keep the combined platform wheel and native executable for development,
++static operations and the worker handshake. A trusted application may
++instead select a smaller Python runtime for an explicitly named callable
++or local component session. Keep import roots and entry points disjoint.
++A runtime must refuse unsupported policy, type and callback contracts
++before invocation. Never discover another installed adapter to fill gaps.
++
++Use the CLI contracts of HOPE 306, explicit composition of HOPE 309 and
++the terminal session rules of HOPE 336 where supported. Report the
++supported subset per adapter. Require a compatible core, verify optional
++accelerators and preserve validation and integer precision without
++replaying calls. Retain the authorization boundary at each invocation.
++
++Measure the complete resolved installation, including optional native
++packages when enabled. Rebuild from each source distribution, verify
++disjoint installed files and test removal in both orders. Demonstrate
++ordinary console entry points and headless terminal behavior. Require a
++release-specific name and compatibility review before publication.
