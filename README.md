@@ -6,6 +6,8 @@ Start with an ordinary callable. Inspect what Hug discovers, then register each 
 
 **Write useful Python. Decide how to use it later.**
 
+Start even earlier with [a one-line Python script](docs/level-zero.md) in the local Level Zero trial.
+
 ## One file, six interfaces
 
 This is a Linux development build. Use matching local wheels in a fresh

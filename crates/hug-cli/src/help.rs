@@ -102,6 +102,8 @@ Use --ui for native Flutter, --tui for keyboard editing, or enter examples at th
 Review scalar examples or named interface cases with structured results.
 Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview] [--explicit]
+A function-free executable FILE.py is a no-input text script. Use --script FILE.py for plain helpers.
+Adding a function switches to function discovery. Use --preview before trusting code.
 Use hug mcp --development --allow FILE.py for read-only authoring tools.
 Use hug mcp --extension DIST [--tool NAME] [--preview] for installed extension tools.
 Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
@@ -171,7 +173,9 @@ the function. --builtin selects public functions in embedded math.",
 Dry runs execute Python with explicit managed simulators. Recording calls live handlers.
 Use hug run --local FUNCTION to pass conflicting flags directly to your application.
        hug run FILE.py [--explicit] [--preview] [COMMAND [ARG ...]]
-Omit COMMAND to list commands. --preview reviews source without importing.
+A function-free executable script runs once with no inputs and returns stdout as text.
+Use --script FILE.py for plain helpers. Adding a function switches to function discovery.
+For function files, omit COMMAND to list commands. --preview reviews source without importing.
 --explicit requires registered commands. Otherwise new public helpers can become commands.
 Run a trusted local Python function or registered command once.
 Try hug run calculate_shipping 10 --international
@@ -271,6 +275,8 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
        hug serve DIRECTORY [--watch] [--exclude GLOB] [--depth N | --no-recursive] [--explicit] [--preview]
        hug serve FILE.py [--preview] [--explicit] [--port PORT]
        hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
+For scripts, open / for Swagger UI. hello.py uses POST /hello with {}.
+Use --read-only for GET /hello only when safe. Use --script FILE.py for helpers.
 FILE.py serves registered HTTP routes or infers POST /NAME for public functions.
 Review with --preview. Pin registrations with --explicit to avoid exposing new helpers.
 Review a single library function with --preview before allowing repeated local requests.
@@ -284,6 +290,7 @@ Review with hug inspect TARGET --examples. No request is sent."
        hug docs FILE.py --commands [--name NAME] [--title TITLE] [--output FILE.md]
        hug docs --manual [--no-open | --build OUTPUT]
        hug docs DIRECTORY [--examples] [--no-open | --explain | --build OUTPUT]
+Use hug docs FILE.py for a script or --script FILE.py for plain helpers.
 Print Markdown for one function or preview a project without importing it.
 Use --examples only to include reviewed public examples in your project site.
 Use --commands to document a literal CLI without imports. Output files must be new.
@@ -295,6 +302,7 @@ Try hug docs . --build site to export into a new directory."
         "web" => {
             "Usage: hug web stdlib    Browse Python, then choose a call to run.
        hug web [--html] [--no-open] [--preview | --page /PATH] TARGET
+A script offers Run with no inputs. Use --script FILE.py for plain helpers.
 Open a trusted Flutter app on loopback with hug[app]. Try hug web calculate_shipping.
 Use hug web --html TARGET for server-rendered HTML from the base wheel.
 Use --no-open to print the private URL. Stop the server with Ctrl+C.
@@ -307,6 +315,8 @@ For a website with mounted assets use hug web --html FILE.py.
 Use hug serve for JSON endpoints. This command does not publish your app."
         }
         "tui" => "Usage: hug tui stdlib    Browse Python, then choose a call to run.
+A function-free executable FILE.py is a no-input text script. Use --script FILE.py for plain helpers.
+Adding a function switches to function discovery. Use --preview before trusting code.
        hug tui [--page /PATH] [--sign-in] [TARGET]
 Open a trusted local function, module or page in a terminal. Use --sign-in for a protected page.
 Use --project-browser . [--package NAME] for reviewed project discovery.
@@ -317,6 +327,7 @@ Opening a trusted app can import Python and run its declared readers.",
         "ui" => {
             "Usage: hug ui stdlib    Browse Python, then choose a call to run.
        hug ui [--page /PATH] [--sign-in] TARGET
+A script offers Run with no inputs. Use --script FILE.py for plain helpers.
 Open a trusted Flutter desktop application with hug[app]. Try hug ui calculate_shipping.
 Use hug web TARGET for a browser. A bare FILE.py opens a declared page app or its public tools.
 Use hug ui --project-browser . [--package NAME] to review a module before import.

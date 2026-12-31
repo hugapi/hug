@@ -24,11 +24,13 @@ import hug
 from hug import rendering
 from hug.rendering import ProjectionError, bindings
 
+COMPONENT_VERSION = 1
 ROOT = Path(__file__).resolve().parent
 if __name__ == "__main__" and __package__ == "hug":
     import hug_flutter
 
     ROOT = Path(hug_flutter.__file__).resolve().parent
+    COMPONENT_VERSION = getattr(hug_flutter, "COMPONENT_VERSION", None)
 LIMIT = 65536
 EXAMPLE_AUTHOR_VERSION = 1
 _json_fields = ContextVar("json_fields", default=None)
@@ -128,6 +130,7 @@ class Session:
         preview_tables=False,
         widget_host=None,
     ):
+        self.windows = None
         self.widget_host = widget_host
         self.preview_tables = preview_tables
         self.preview_images = preview_images
@@ -585,6 +588,8 @@ class Session:
     def respond(self, message):
         with self.lock:
             try:
+                if self.windows is not None:
+                    return self.windows.respond(message)
                 if self.navigation is not None:
                     return self.navigation.respond(message)
                 if self.protected is not None:
@@ -836,7 +841,14 @@ class Session:
 
 
 def select(
-    target, *, reviewed=None, surface=None, explicit=False, page=False, project=None
+    target,
+    *,
+    reviewed=None,
+    surface=None,
+    explicit=False,
+    page=False,
+    project=None,
+    script=False,
 ):
     """Use project discovery before importing even a named function."""
     if (
@@ -852,6 +864,28 @@ def select(
 
     from hug.rendering import catalog, hide_default, module_name, verify
 
+    if (
+        surface
+        and target.endswith(".py")
+        and reviewed is None
+        and not project
+        and not page
+        and Path(target).is_file()
+    ):
+        from hug.rendering import file_plan
+
+        try:
+            plan = file_plan(target, surface, explicit, forced=script)
+        except SyntaxError as exc:
+            raise Unsupported(
+                f"Check line {exc.lineno} with hug inspect before opening this file."
+            ) from None
+        if plan.script:
+            return plan.path, [plan.script.name], None, {"surface_plan": plan}
+    elif script:
+        raise Unsupported(
+            "Use --script with a single file and no page or sign-in options."
+        )
     if reviewed is not None:
         try:
             module = module_name(target)
@@ -2262,6 +2296,12 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             session.protected = (route, binding, aw)
             session.destinations = entries
             return
+        view = getattr(binding.function, "__hug_view__", None)
+        if view is not None and session.widget_host == "flutter":
+            if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
+                raise Unsupported("Install matching hug[ui] wheels with component version 1.")
+            session.windows = hug.ui.windows(view)
+            return
         if params:
             raise Unsupported(
                 "Use a parameterless page or a protected page with --sign-in."
@@ -2335,8 +2375,12 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 )
                 continue
             _, name, doc, fields = plan
-            settings = json.loads(
-                rendering.presentation(path, name, [f[0] for f in fields])
+            settings = (
+                {"button": "Run"}
+                if selection and selection.script
+                else json.loads(
+                    rendering.presentation(path, name, [f[0] for f in fields])
+                )
             )
             if entry:
                 name = entry.name
@@ -2915,6 +2959,7 @@ def main(*, terminal=None, project=None):
         allow_abbrev=False,
     )
     parser.add_argument("--web", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--script", action="store_true")
     parser.add_argument(
         "--explicit", action="store_true", help="require registered tools"
     )
@@ -3119,6 +3164,7 @@ def main(*, terminal=None, project=None):
                 project=project,
                 surface="tui" if terminal else "web" if args.web else "ui",
                 explicit=args.explicit,
+                script=args.script,
                 page=args.page is not None or args.sign_in,
             )
         )
@@ -3179,6 +3225,9 @@ def main(*, terminal=None, project=None):
                     module = (
                         project.load(str(path.absolute().relative_to(project.root)))
                         if project
+                        else plan.script.module()
+                        if (plan := (presentation or {}).get("surface_plan"))
+                        and plan.script
                         else rendering.load(path)
                     )
                 except Exception as exc:  # noqa: BLE001 - no application text
@@ -3204,6 +3253,10 @@ def main(*, terminal=None, project=None):
                     preview_tables=hasattr(hug, "preview_table"),
                 )
                 try:
+                    session.script = bool(
+                        (presentation or {}).get("surface_plan")
+                        and presentation["surface_plan"].script
+                    )
                     prepare(session, module, path, names, aw, text_review, presentation)
                 except (NameError, TypeError, ValueError) as exc:
                     if advice := _startup_hint(exc):
@@ -3246,7 +3299,11 @@ def main(*, terminal=None, project=None):
                 session = activate(selection)
             if terminal is not None:
                 return terminal(session)
-            return web(session, args.no_open) if args.web else desktop(session)
+            try:
+                return web(session, args.no_open) if args.web else desktop(session)
+            finally:
+                if isinstance(session, Session) and session.windows is not None:
+                    session.windows.close()
 
     return rendering.async_worker(execute)
 

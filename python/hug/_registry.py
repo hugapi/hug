@@ -530,6 +530,7 @@ def _register(
     kind,
     name,
     *,
+    component=None,
     defaults=None,
     output=None,
     include=None,
@@ -764,6 +765,10 @@ def _register(
                 "Register the original function so all inputs and policies are visible. Use functools.partial with hug.call."
             )
         original = function
+        if component is not None:
+            from ._ui import fallback_page
+
+            function = fallback_page(function, *component)
         function = raw(function)
         if getattr(function, "__hug_effect__", False):
             raise TypeError("Register a business function, not a managed operation.")

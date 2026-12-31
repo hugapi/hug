@@ -1309,9 +1309,30 @@ class Application:
             f["kind"] == "file" and values.get(f["name"]) for f in form["fields"]
         ) and not s.confirm("Send the selected file to this function?"):
             return
-        reply = self.request(
-            "submit", id=form["id"], values=form_inputs(form["fields"], values)
-        )
+        inputs = form_inputs(form["fields"], values)
+        if getattr(self.session, "script", False):
+            from .extensions import execution
+
+            s.message = "Running…   Esc Cancel   q Quit"
+            s.draw(self)
+            s.window.timeout(0)
+
+            def cancel():
+                try:
+                    key = s.window.get_wch()
+                except curses.error:
+                    return False
+                if key == "q":
+                    s.stop()
+                return key in ("q", "\x1b")
+
+            try:
+                with execution(lambda progress: None, cancel):
+                    reply = self.request("submit", id=form["id"], values=inputs)
+            finally:
+                s.window.timeout(1000)
+        else:
+            reply = self.request("submit", id=form["id"], values=inputs)
         self.results[key] = reply
         if "result" not in reply:
             s.message = reply.get("error", "Check the outcome before retrying.")
@@ -1616,6 +1637,7 @@ def main():
 
     _worker._handshake(sys.argv.pop(1))
     parser = argparse.ArgumentParser(prog="hug tui", allow_abbrev=False)
+    parser.add_argument("--script", action="store_true")
     parser.add_argument("--explicit", action="store_true")
     parser.add_argument("--page")
     parser.add_argument("--sign-in", action="store_true")

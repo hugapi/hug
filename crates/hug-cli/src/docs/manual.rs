@@ -69,6 +69,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/installation.md",
     "docs/installed-aliases.md",
     "docs/invariants.md",
+    "docs/level-zero.md",
     "docs/library-api.md",
     "docs/library-inspection.md",
     "docs/lifespan.md",

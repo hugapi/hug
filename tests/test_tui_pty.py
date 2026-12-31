@@ -198,6 +198,28 @@ def summary():
             self.expect("Comments for article 42")
             self.send("q")
 
+    def test_quit_running_script(self):
+        source = (
+            'import time\nprint("started", file=open("started", "w"))\ntime.sleep(10)'
+        )
+        with self.launch("hello.py", files={"hello.py": source}):
+            self.expect("Run")
+            self.send("\t\r")
+            self.expect("Running")
+            for _ in range(100):
+                if (self.project / "started").exists():
+                    break
+                time.sleep(0.02)
+            self.assertTrue((self.project / "started").exists())
+            self.send("q")
+
+    def test_script_run(self):
+        with self.launch("hello.py", files={"hello.py": 'print("Hello, world!")\n'}):
+            self.expect("Run")
+            self.send("\t\r")
+            self.expect("Hello, world!")
+            self.send("q")
+
     def test_managed_checkout(self):
         folder = Path(__file__).resolve().parents[1] / "examples/managed_effects"
         files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}

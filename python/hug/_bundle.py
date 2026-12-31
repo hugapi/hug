@@ -106,6 +106,36 @@ def _bindings(bindings, suffix):
 
 
 def _build(args):
+    if args.export_flutter:
+        from .flutter_project import export
+
+        if (
+            args.target != "."
+            or not args.output
+            or any(
+                (
+                    args.platform,
+                    args.service,
+                    args.terminal,
+                    args.runtime,
+                    args.wheel,
+                    args.trusted_action,
+                    args.trusted_channel,
+                    args.trusted_feed,
+                    args.include,
+                    args.unsigned,
+                    args.capability,
+                    args.standalone,
+                    args.android_arch,
+                    args.build_number != 1,
+                )
+            )
+        ):
+            raise ValueError(
+                "Use hug build . --export-flutter --output NEW_DIRECTORY with optional --trusted-widget DIST==VERSION"
+            )
+        return export(args.output, args.trusted_widget)
+
     if args.service is not None and (
         args.platform != "linux" or args.terminal is not None
     ):
@@ -426,6 +456,11 @@ def _build_options(commands):
     )
     build.add_argument(
         "target", metavar="TARGET", help="function, file.py or file.py:function"
+    )
+    build.add_argument(
+        "--export-flutter",
+        action="store_true",
+        help="create an editable component host with the Flutter SDK",
     )
     build.add_argument("--output", type=Path, help="new bundle path (default NAME.hug)")
     build.add_argument(

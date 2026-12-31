@@ -304,6 +304,49 @@ fn escaped_markup(value: &ExampleValue, inputs: &BTreeMap<String, ExampleValue>)
             .any(|v| matches!(v, ExampleValue::Text(s) if s == original))
 }
 
+// Only allow isolated division operators inside a numeric expression.
+// Keep the path guard unchanged for labels, expected output and free text.
+fn arithmetic_input(text: &str) -> bool {
+    use ruff_python_ast::{Expr, Operator, UnaryOp};
+    fn numeric(expr: &Expr, depth: usize) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        match expr {
+            Expr::NumberLiteral(_) => true,
+            Expr::UnaryOp(unary) if matches!(unary.op, UnaryOp::UAdd | UnaryOp::USub) => {
+                numeric(&unary.operand, depth + 1)
+            }
+            Expr::BinOp(op)
+                if matches!(
+                    op.op,
+                    Operator::Add
+                        | Operator::Sub
+                        | Operator::Mult
+                        | Operator::Div
+                        | Operator::FloorDiv
+                        | Operator::Mod
+                        | Operator::Pow
+                ) =>
+            {
+                numeric(&op.left, depth + 1) && numeric(&op.right, depth + 1)
+            }
+            _ => false,
+        }
+    }
+    text.len() <= 256
+        && text.contains(" /")
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_digit() || b" .+-*/%()".contains(&c))
+        && text
+            .split_whitespace()
+            .filter(|part| part.contains('/'))
+            .all(|part| matches!(part, "/" | "//"))
+        && ruff_python_parser::parse_expression(text.trim())
+            .is_ok_and(|p| numeric(&p.syntax().body, 0))
+}
+
 pub(crate) fn safe_case(
     name: Option<&str>,
     inputs: &BTreeMap<String, ExampleValue>,
@@ -314,7 +357,9 @@ pub(crate) fn safe_case(
         _ => true,
     };
     name.is_none_or(shareable)
-        && inputs.values().all(safe)
+        && inputs
+            .values()
+            .all(|v| safe(v) || matches!(v, ExampleValue::Text(t) if arithmetic_input(t)))
         && match expectation {
             ExampleExpectation::Returns(value) => safe(value) || escaped_markup(value, inputs),
             ExampleExpectation::Raises(name) => shareable(name),

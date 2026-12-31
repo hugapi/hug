@@ -32,14 +32,18 @@ bool _departed = false;
 
 // A normal tab switch should keep drafts. Leaving the document retires only
 // this tab's access. Crashes or failed delivery rely on server-side expiry.
-Future<void> _retire(String access) async {
+Future<void> _retire(String access, {bool component = false}) async {
   try {
     await _fetch(
       _endpoint.toString(),
       {
         'method': 'POST',
         'headers': _headers,
-        'body': jsonEncode({'action': 'sign_out', 'access': access}),
+        'body': jsonEncode(
+          component
+              ? {'action': 'dispose', 'session': access}
+              : {'action': 'sign_out', 'access': access},
+        ),
         'keepalive': true,
         'redirect': 'error',
       }.jsify(),
@@ -105,6 +109,23 @@ Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
   if (response.statusCode != 200) throw StateError('Session rejected');
   final reply =
       jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  if (reply['root'] case {'kind': 'components', 'session': final String session}
+      when message['action'] == 'open') {
+    _listen(
+      'pagehide',
+      ((JSAny? _) {
+        _departed = true;
+        _hidden = true;
+        _retire(session, component: true);
+      }).toJS,
+    );
+    _listen(
+      'pageshow',
+      ((JSAny? _) {
+        if (_departed) _reload();
+      }).toJS,
+    );
+  }
   if (message['action'] == 'open' && reply['sign_in'] is String) {
     _protectedPage();
   } else if (message['action'] == 'sign_in' && reply['access'] is String) {

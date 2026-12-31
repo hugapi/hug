@@ -25,6 +25,7 @@ class Extension:
     fallback: str
     trust: str = "application"
     version: int = 1
+    change: dict[str, str] | None = None
 
     def __post_init__(self):
         if (
@@ -38,7 +39,12 @@ class Extension:
             raise ValueError(
                 "Declare target, fallback and application trust at version 1"
             )
-        if set(self.schema.values()) - {"str", "int", "bool", "float"}:
+        if (set(self.schema.values()) | set((self.change or {}).values())) - {
+            "str",
+            "int",
+            "bool",
+            "float",
+        }:
             raise ValueError("Use scalar inputs")
 
     def render(self, target, props, *, bindings, allowed):

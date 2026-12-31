@@ -645,6 +645,46 @@ They are not an acceptance test for the current HTTP API.
 
 **Project discovery · local rehearsal.** [Selection and migration](docs/project-discovery.md) extend the proposed file rules per module. Installed checks in `tests/test_project_discovery.py` cover static boundaries, collisions, CLI, HTTP, reload and optional MCP. The shop returned 50.0 on an isolated native display, headless Chromium and a terminal PTY during development. Integration and beta activation remain separate.
 
+**30 December 2026 · [Level Zero](docs/level-zero.md), local draft.**
+The proposal at HOPE `ad6c18d` remains separate from the accepted inventory. The
+[installed checks](tests/test_level_zero.py) exercise direct-file selection,
+CLI isolation, HTTP and MCP stdio. Chromium, a private Linux Wayland display
+and a terminal PTY returned the one-line greeting. The browser also disabled
+Run while busy, withheld an exception and accepted another submission.
+
+Script HTTP routes now use the normalized file stem. Swagger UI at the
+root shows the module docstring without executing the operation.
+
+The local Linux CPython 3.12 build at `5439fd0a1` passed 772 Rust tests,
+formatting, Clippy, Ruff and extension boundaries. Building the wheel
+from the sdist and running `tools/check_wheel.py --forms` verified a
+146-file manual. The installed wheel passed 144 focused checks, 65
+Flutter bridge tests and 24 additional docs, packaging and HOPE checks.
+A broader run selected 244 tests. All seven skips passed separately
+with hug-tasks, mypy or a base-only environment. Counts overlap.
+Running test_first_class immediately before test_console in one interpreter
+reproduces two failures with the base Python sources at `2586d8143` too.
+The reverse order passes. Neither suite was modified.
+
+Script cancellation tests covered HTTP disconnect, MCP cancellation,
+terminal quit and POSIX host signals. The HTTP host stopped before a
+delayed write under SIGINT, SIGTERM, SIGHUP and SIGKILL. An independent
+recheck of `5439fd0a1` found that a terminal prompt could stop the watcher
+and defeat the timeout. At `b26392683` the supervisor and script each
+start in a separate POSIX session. A controlling PTY test observed EOF
+from getpass. A stopped group timed out and its leader was reaped.
+A group SIGTERM returned 143 and cleanup stopped a descendant that ignored
+the signal. Closing a Flutter web tab can leave an accepted run in progress.
+
+The rebuilt sdist and wheel passed the forms and installed-file checks,
+146 focused tests and 65 Flutter bridge tests. Chromium, Linux native,
+PTY, HTTP, MCP stdio, all four host signals and the 772 Rust tests passed
+again. With three warmups and 20 paired launches on this shared machine,
+median time was 13.2 ms for Python and 175.3 ms for hug run with warm
+caches. The first installed batch measured 11.9 and 261.8 ms. Hug checks
+source and project policy and starts a supervisor and a fresh interpreter.
+No Windows, macOS, mobile or release qualification.
+
 **Local candidate · [One file, six interfaces](docs/six-interfaces.md).**
 File discovery uses independent registrations, an optional explicit pin and
 source previews. The installed progression tests cover command dispatch,

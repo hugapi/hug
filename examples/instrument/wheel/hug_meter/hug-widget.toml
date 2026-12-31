@@ -1,0 +1,9 @@
+contract = 1
+package = "hug_meter"
+name = "studio.meter"
+targets = ["linux", "web"]
+fallback = "Open the reviewed meter client to adjust the level."
+[props]
+level = "int"
+[change]
+level = "int"

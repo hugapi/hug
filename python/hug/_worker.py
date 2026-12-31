@@ -743,9 +743,7 @@ def _application(
     *,
     project=None,
 ):
-    listen_port = (
-        int(args[0]) if action in ("file-serve", "explicit-serve") and args else 0
-    )
+    listen_port = int(args[0]) if action.endswith("-serve") and args else 0
     if action in ("run", "command") and args == ["-h"]:
         args = ["--help"]
     if action in (
@@ -819,20 +817,31 @@ def _application(
             selected = [(function, None)]
             target = None
         else:
+            from ._scripts import file_plan as review_file
             from ._surfaces import resolve as resolve_surface
-            from ._surfaces import review
 
             if action in (
                 "command",
                 "explicit-command",
+                "script-command",
+                "script-serve",
+                "script-read-serve",
+                "read-serve",
                 "file-serve",
                 "explicit-serve",
             ):
                 surface = "run" if action.endswith("command") else "serve"
-                file_plan = review(
-                    Path(filename), surface, action.startswith("explicit-")
+                file_plan = review_file(
+                    filename,
+                    surface,
+                    action.startswith("explicit-"),
+                    forced=action.startswith("script-"),
+                    read_only="read-" in action,
                 )
                 file_plan.require_entries()
+                if file_plan.script and surface == "run":
+                    return file_plan.script.cli(name, args)
+                filename = str(Path(filename).resolve())
                 action = "command" if surface == "run" else "dev"
             if project is not None and action == "dev":
                 target, selected = project.bind("serve")
@@ -842,7 +851,11 @@ def _application(
             elif project is not None:
                 target, file_plan = project
             else:
-                target = _load(Path(filename))
+                target = (
+                    file_plan.script.module()
+                    if file_plan and file_plan.script
+                    else _load(Path(filename))
+                )
             if adaptive:
                 from . import _adaptive
 

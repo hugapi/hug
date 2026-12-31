@@ -390,6 +390,12 @@ pub fn inventory(root: &Path, file: Option<&Path>) -> Result<Inventory, String> 
     Ok(result)
 }
 
+/// Keep module-only renderer diagnostics for non-module filenames even when
+/// exports or private names remove every declaration from the public list.
+pub fn declares_functions(file: &Path) -> Result<bool, String> {
+    selected_file(Path::new("."), file, true).map(|items| !items.is_empty())
+}
+
 /// List every public function in path and source order. Fail a partial scan:
 /// a malformed file could hide another candidate with the requested name.
 pub fn discover(root: &Path) -> Result<Vec<Symbol>, String> {
