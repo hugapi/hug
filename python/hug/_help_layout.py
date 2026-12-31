@@ -1,4 +1,4 @@
-"""Plain command help. Keep usage words and option labels intact."""
+"""Command help. Keep usage words and option labels intact."""
 
 import os
 import sys
@@ -91,3 +91,32 @@ def summary(width, longest, text):
                 text, limit, placeholder="...", break_on_hyphens=False
             )
     return text
+
+
+def section(title, rows, markup):
+    """Frame formatted sections only when every row fits without folding."""
+    body = "\n".join(rows)
+    plain = f"\n{title}:\n{body}"
+    if not markup:
+        return plain
+
+    from rich.cells import cell_len
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.text import Text
+
+    console = Console(file=sys.stdout, force_terminal=sys.stdout.isatty())
+    if console.options.ascii_only:
+        return plain
+    # Rows already contain rendered descriptions and literal labels. Never
+    # process tags or emoji codes in the assembled text a second time.
+    text = Text.from_ansi(body) if "\x1b" in body else Text(body)
+    text.expand_tabs()
+    width = console.width
+    if cell_len(title) + 8 > width or any(
+        cell_len(line) + 4 > width for line in text.plain.splitlines()
+    ):
+        return plain
+    with console.capture() as capture:
+        console.print(Panel.fit(text, title=Text(title), title_align="left"))
+    return "\n" + capture.get().rstrip("\n")

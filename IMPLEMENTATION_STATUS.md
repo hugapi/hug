@@ -142,6 +142,7 @@ their command names. [CLI groups](docs/first-class.md#add-a-second-command)
 support guarded entry calls and bare command decorators with import-free
 inspection. [Command help](docs/named-commands.md#write-help-for-the-command-line)
 can use public descriptions, epilogs and optional Rich or Markdown rendering.
+Formatted sections use borders when the rows fit without splitting labels.
 Plain help wraps prose and usage at the terminal width or an explicit
 `COLUMNS`, retaining preformatted examples and full option spellings.
 The [terminal comparison](research/typer/brevity/help-styles.csv) checks

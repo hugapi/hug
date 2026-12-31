@@ -1308,7 +1308,7 @@ def _argument_help(doc, fields):
 
 def _render_help(text, markup, *, plain=False):
     """Render authored prose only. Argument values and labels stay literal."""
-    if not text or not markup:
+    if not markup:
         return text
     try:
         from rich.console import Console
@@ -1318,6 +1318,10 @@ def _render_help(text, markup, *, plain=False):
             "Install rich to render formatted help, or omit markup=."
         ) from None
 
+    # Check the dependency before any part of formatted help is emitted,
+    # even for a command with no description.
+    if not text:
+        return text
     output = Console(
         file=sys.stdout,
         force_terminal=not plain and sys.stdout.isatty(),
@@ -1635,13 +1639,13 @@ def _output(*parts, sep=" "):
     return _print_command(None, 0, sep.join(map(str, parts)))
 
 
-def _print_panels(panels):
+def _print_panels(panels, markup):
     for title, rows in panels.items():
         if rows:
-            _output(f"\n{title}:", *rows, sep="\n")
+            _output(_help_layout.section(title, rows, markup))
 
 
-def _print_options(width, flags, *, completion=False, root=False):
+def _print_options(width, flags, markup, *, completion=False, root=False):
     if completion:
         flags.append(
             _help_layout.option(
@@ -1659,12 +1663,8 @@ def _print_options(width, flags, *, completion=False, root=False):
                 "Show application errors (may reveal private data).",
             )
         )
-    _output(
-        "\nOptions:",
-        *flags,
-        _help_layout.option(width, "-h, --help", "Show this help."),
-        sep="\n",
-    )
+    flags.append(_help_layout.option(width, "-h, --help", "Show this help."))
+    _output(_help_layout.section("Options", flags, markup))
 
 
 def _help(
@@ -1727,9 +1727,9 @@ def _help(
     if doc:
         _output("\n" + doc)
     if positionals:
-        _output("\nArguments:", *positionals, sep="\n")
-    _print_options(width, flags, completion=standalone)
-    _print_panels(panels)
+        _output(_help_layout.section("Arguments", positionals, markup))
+    _print_options(width, flags, markup, completion=standalone)
+    _print_panels(panels, markup)
     if epilog:
         _output("\n" + epilog)
 
@@ -2343,9 +2343,9 @@ def _select(paths, args, prog, flags, group, root_panels):
             )
             if description:
                 _output("\n" + description)
-            _print_panels(panels)
+            _print_panels(panels, markup)
             if depth:
-                _print_options(width, [])
+                _print_options(width, [], markup)
             else:
                 if group:
                     flags.insert(
@@ -2355,9 +2355,13 @@ def _select(paths, args, prog, flags, group, root_panels):
                         ),
                     )
                 _print_options(
-                    width, flags, completion=not group or group.completion, root=True
+                    width,
+                    flags,
+                    markup,
+                    completion=not group or group.completion,
+                    root=True,
                 )
-                _print_panels(root_panels)
+                _print_panels(root_panels, markup)
                 if epilog:
                     _output("\n" + epilog)
             return None

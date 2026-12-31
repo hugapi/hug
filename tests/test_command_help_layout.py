@@ -106,3 +106,58 @@ class PlainHelp(unittest.TestCase):
                 self.assertIsNone(_help_layout.columns("rich"))
                 stream.isatty.return_value = False
                 self.assertIsNone(_help_layout.columns(None))
+
+
+class FormattedHelp(unittest.TestCase):
+    def setUp(self):
+        try:
+            import rich.console  # noqa: F401
+        except ImportError:
+            self.skipTest("Install rich to test formatted sections")
+
+    def test_only_frame_sections_that_fit(self):
+        for mode in ("rich", "markdown"):
+            app = hug.CLI(markup=mode)
+
+            @app.cli
+            @hug.argument(metavar="[red]long_argument_name[/red]")
+            def show(value: str):
+                self.fail("Help invoked the command")
+
+            runner = hug.CliRunner(app)
+            for width in (20, 100):
+                with self.subTest(mode=mode, width=width):
+                    env = {"COLUMNS": str(width)}
+                    listing = runner.invoke(["--help"], env=env)
+                    self.assertEqual(listing.exit_code, 0, listing)
+                    self.assertIn("show", listing.stdout)
+                    if width == 100:
+                        self.assertIn("╭─ Commands", listing.stdout)
+                    result = runner.invoke(["show", "--help"], env=env)
+                    self.assertEqual((result.exit_code, result.stderr), (0, ""))
+                    self.assertIn("[red]long_argument_name[/red]", result.stdout)
+                    self.assertIn("-h, --help", result.stdout)
+                    self.assertNotIn("\x1b", result.stdout)
+                    if width == 20:
+                        self.assertIn("Arguments:", result.stdout)
+                        self.assertNotIn("╭", result.stdout)
+                    else:
+                        self.assertIn("╭─ Arguments", result.stdout)
+                        self.assertIn("╭─ Options", result.stdout)
+
+    def test_cell_width_and_literal_headings(self):
+        from hug import _help_layout
+
+        with patch.dict(os.environ, {"COLUMNS": "20"}):
+            label = "界" * 9
+            self.assertEqual(
+                _help_layout.section("Wide", [label], "rich"), f"\nWide:\n{label}"
+            )
+            heading = "[b]files[/b]"
+            self.assertIn(heading, _help_layout.section(heading, ["file"], "rich"))
+            with patch("sys.stdout", spec=["encoding", "isatty", "fileno"]) as stream:
+                stream.encoding = "ascii"
+                stream.isatty.return_value = False
+                self.assertEqual(
+                    _help_layout.section("Files", ["-f"], "rich"), "\nFiles:\n-f"
+                )

@@ -695,7 +695,10 @@ Help is plain by default. Install `rich` separately and set
 For one script, use `@hug.cli(markup="rich")` on the function passed to
 `hug.run`. Only authored descriptions, parameter help and epilogs use
 markup. Keep markup in trusted source text. Values and parameter labels
-stay literal. Redirected help omits terminal styles. Normal dispatch
+stay literal. Formatted help frames sections when the heading and rows
+fit the available width. Wider sections and ASCII streams keep plain
+headings so names and flags remain intact. Redirected help keeps the
+layout without terminal colors. Normal dispatch
 does not need the optional renderer.
 
 Both `hug.Option` and `hug.Argument` support these help settings.
