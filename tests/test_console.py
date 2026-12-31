@@ -597,8 +597,47 @@ class OutputTests(unittest.TestCase):
         result = runner.invoke([])
         self.assertEqual((result.exit_code, result.exception), (0, None))
         result = runner.invoke(["--code=1"])
-        self.assertEqual((result.exit_code, result.stdout, result.stderr), (1, "", ""))
+        self.assertEqual((result.exit_code, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, "Command failed. Exit message withheld.\n")
+        self.assertNotIn("private", repr(result))
         self.assertIsInstance(result.exception, SystemExit)
+
+    def test_script_exit_diagnostics_do_not_replay_the_handler(self):
+        for statement, status, diagnostic in (
+            (
+                'sys.exit("secret\\x1b[31m")',
+                1,
+                "Command failed. Exit message withheld.\n",
+            ),
+            (
+                'raise hug.CommandError("Try another file.")',
+                1,
+                "Error: Try another file.\n",
+            ),
+            ('sys.stderr = None\n    sys.exit("private")', 1, ""),
+            ("sys.exit(7)", 7, ""),
+            ("sys.exit()", 0, ""),
+        ):
+            with self.subTest(statement=statement):
+                script = f"""import hug
+import sys
+
+def main():
+    print("entered")
+    {statement}
+
+hug.run(main)
+"""
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", script],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, status, result)
+                self.assertEqual(result.stdout, "entered\n")
+                self.assertEqual(result.stderr, diagnostic)
 
     def test_public_exit_message_is_per_invocation_and_never_replays(self):
         calls = []
@@ -623,7 +662,9 @@ class OutputTests(unittest.TestCase):
         self.assertIsNone(result.exception.__context__)
         self.assertIsNone(result.exception.__traceback__)
         self.assertNotIn("private", repr(result))
-        self.assertEqual(runner.invoke([]).stderr, "notice\n")
+        self.assertEqual(
+            runner.invoke([]).stderr, "notice\nCommand failed. Exit message withheld.\n"
+        )
         result = hug.test.invoke(leave, exit_message="stdout")
         self.assertEqual(
             (result.stdout, result.stderr), ("result\nbad-exit\n", "notice\n")

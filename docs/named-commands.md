@@ -1838,12 +1838,16 @@ Use `color=True` on either form of `invoke` to capture ANSI styles from
 `hug.echo` on stdout and stderr. Color opt-outs still apply. This leaves
 other files and terminal detection alone.
 
-The runner keeps text from `SystemExit` out of both streams by default.
+A string passed to `sys.exit` can include private data. Scripts and runners
+exit with status 1 and write `Command failed. Exit message withheld.` to
+stderr. To tell users how to recover, raise a public error such as
+`hug.CommandError("Choose a different file.")`. Numeric exit codes stay silent.
+
 When every string exit message in a test is public, use
 `hug.test.invoke(main, exit_message="stdout")` or pass
 `exit_message="stderr"` to either runner. This records the message on
 the chosen stream with terminal controls quoted. It affects only that
-test invocation. Integer exit codes stay silent.
+test invocation and replaces the generic message.
 
 For tests that need to inspect a rejected option, use
 `usage_errors="exception"`. The runner captures a parsing error as a

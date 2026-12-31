@@ -4104,6 +4104,7 @@ def _run(
     debug_show=None,
     capture=None,
     usage_errors="print",
+    exit_stream=None,
 ):
     args = list(args)
     usage = _UsageReport(usage_errors == "exception")
@@ -4157,6 +4158,14 @@ def _run(
         print("Interrupted.", file=sys.stderr)
         return 130, exc
     except SystemExit as exc:
+        if type(exc) is SystemExit and type(exc.code) is str:
+            if exit_stream is not None:
+                print(console._diagnostic(exc.code), file=exit_stream)
+                # The runner opted into this text, never a cause or traceback.
+                return 1, SystemExit(exc.code)
+            # A handler can remove stderr. print(file=None) would write to stdout.
+            if sys.stderr is not None:
+                print("Command failed. Exit message withheld.", file=sys.stderr)
         code = 0 if exc.code is None else exc.code if type(exc.code) is int else 1
         return code, exc if code else None
     except Exception as exc:
@@ -4465,12 +4474,8 @@ class CliRunner:
                 public_choices=self.public_choices,
                 capture=captured,
                 usage_errors=usage_errors,
+                exit_stream={"stdout": stdout, "stderr": stderr}.get(exit_message),
             )
-            if exit_message and type(error) is SystemExit and type(error.code) is str:
-                # Keep only the public text, never a cause or traceback.
-                error = SystemExit(error.code)
-                stream = stdout if exit_message == "stdout" else stderr
-                print(console._diagnostic(error.code), file=stream)
             stdout.seek(0)
             stderr.seek(0)
             out, err = stdout.buffer.read(), stderr.buffer.read()
