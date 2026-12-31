@@ -55,6 +55,7 @@ def invoke(
     default_map=None,
     echo_prompts=False,
     color=False,
+    exit_message=None,
     overrides=None,
     capture_fds=False,
     positional_collections=False,
@@ -63,6 +64,9 @@ def invoke(
 
     Return the same result as CliRunner.invoke. Run serially because the
     runner temporarily changes process streams, environment and directory.
+    For tests where every string SystemExit message is public, explicitly
+    select exit_message="stdout" or "stderr". The runner quotes terminal
+    controls. By default it leaves both streams unchanged.
     """
     from ._commands import CliRunner
 
@@ -82,6 +86,7 @@ def invoke(
         default_map=default_map,
         echo_prompts=echo_prompts,
         color=color,
+        exit_message=exit_message,
     )
 
 

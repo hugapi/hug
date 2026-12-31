@@ -154,6 +154,63 @@ def progressbar(*args, **kwargs):
     return click_progressbar(*args, **kwargs)
 
 
+def _color_code(color, offset):
+    if type(color) is str:
+        if color == "reset":
+            return str(39 + offset)
+        name = color.removeprefix("bright_")
+        if name in _COLORS:
+            return str(_COLORS[name] + offset + (60 if name != color else 0))
+    if type(color) is int and 0 <= color <= 255:
+        return f"{38 + offset};5;{color}"
+    if type(color) in (list, tuple) and len(color) == 3:
+        red, green, blue = color
+        if all(type(c) is int and 0 <= c <= 255 for c in (red, green, blue)):
+            return f"{38 + offset};2;{red};{green};{blue}"
+    raise TypeError("Unknown color. Use a name, 0 through 255, or three RGB bytes.")
+
+
+def style(
+    message,
+    *,
+    fg=None,
+    bg=None,
+    bold=None,
+    dim=None,
+    italic=None,
+    underline=None,
+    blink=None,
+    reverse=None,
+    strikethrough=None,
+    overline=None,
+    reset=True,
+) -> str:
+    """Build explicit ANSI text without writing it. Use echo for automatic color."""
+    if type(reset) is not bool:
+        raise TypeError("Use a boolean reset setting.")
+    codes = []
+    if fg is not None:
+        codes.append(_color_code(fg, 0))
+    if bg is not None:
+        codes.append(_color_code(bg, 10))
+    for flag, enable, disable in (
+        (bold, 1, 22),
+        (dim, 2, 22),
+        (italic, 3, 23),
+        (underline, 4, 24),
+        (blink, 5, 25),
+        (reverse, 7, 27),
+        (strikethrough, 9, 29),
+        (overline, 53, 55),
+    ):
+        if flag is not None:
+            if type(flag) is not bool:
+                raise TypeError("Use booleans or None for style flags.")
+            codes.append(str(enable if flag else disable))
+    prefix = "".join(f"\033[{code}m" for code in codes)
+    return prefix + str(message) + ("\033[0m" if reset else "")
+
+
 def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
     """Write and flush one message. Bytes use the stream's binary buffer."""
     stream = file if file is not None else sys.stderr if err else sys.stdout
@@ -178,9 +235,10 @@ def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=T
         codes = ["1"] if bold else []
         for color, offset in ((fg, 0), (bg, 10)):
             if color is not None:
-                if not isinstance(color, str) or color not in _COLORS:
-                    raise ValueError("Unknown terminal color.")
-                codes.append(str(_COLORS[color] + offset))
+                try:
+                    codes.append(_color_code(color, offset))
+                except TypeError:
+                    raise ValueError("Unknown terminal color.") from None
         if (
             (
                 stream.isatty()

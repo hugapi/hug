@@ -27,6 +27,12 @@ filename suggestions for an ordinary text argument. This requires
 For fixed tuples, a missing item in the default now fails on omission,
 so help and a complete replacement remain available. Other invalid
 tuple declarations still fail during planning.
+An invalid positional default inside `Argument` reports the parameter
+name and `argument_default` without retaining the supplied value.
+
+**Terminal output.** `hug.style` builds ANSI strings. `hug.echo` also
+accepts indexed and RGB colors while respecting terminal detection.
+Tests can opt in to capturing public text exits on one chosen stream.
 
 **Atomic output checks.** A synchronous `check` on an atomic command
 output receives the staged stream after authorization. An explicit

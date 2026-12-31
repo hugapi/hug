@@ -4,9 +4,9 @@ import inspect
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from datetime import datetime
-from typing import Annotated, Literal, TypeVar
+from typing import Annotated, Literal, Never, TypeVar
 from weakref import WeakValueDictionary
 
 from ._unset import UNSET
@@ -355,8 +355,13 @@ class Argument:
     bounds: _Limits | None = None
     suggest_files: bool = False
     on_suggest: Callable[..., None] | None = None
+    # Diagnose this mistake once the parameter name is available. Neither
+    # Annotated's cache nor a public error should retain the supplied value.
+    default: InitVar[Never] = field(default=UNSET, kw_only=True)
+    _has_default: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self):
+    def __post_init__(self, default):
+        object.__setattr__(self, "_has_default", default is not UNSET)
         _input_metadata(self)
         if type(self.suggest_files) is not bool:
             raise TypeError("Use a boolean suggest_files setting.")

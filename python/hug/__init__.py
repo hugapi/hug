@@ -139,6 +139,7 @@ __all__ = [
     "startup",
     "static",
     "stream",
+    "style",
     "table",
     "text",
     "tui",
@@ -424,6 +425,7 @@ if TYPE_CHECKING:
     from .console import echo as echo
     from .console import progressbar as progressbar
     from .console import prompt as prompt
+    from .console import style as style
     from .directives import directive
     from .extensions import progress as progress
     from .input_format import UploadFile
@@ -453,6 +455,7 @@ else:
             "echo",
             "progressbar",
             "prompt",
+            "style",
         ):
             from importlib import import_module
 

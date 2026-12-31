@@ -41,12 +41,17 @@ class RunnerDefaults(unittest.TestCase):
         def decorated(value: str = "private"):
             calls.append(value)
 
+        @app.cli
+        def misplaced(value: Annotated[str, hug.Argument(default="private")]):
+            calls.append(value)
+
         runner = hug.CliRunner(app)
         for name, code, markers in (
             ("duplicate", "duplicate_marker", (hug.Argument, hug.Option)),
             ("mixed", "marker_default", (hug.Option, hug.Argument)),
             ("both", "factory_default", (hug.Option,)),
             ("decorated", "factory_default", (hug.Argument,)),
+            ("misplaced", "argument_default", (hug.Argument,)),
         ):
             for tail in ([], ["--help"], ["explicit"]):
                 with self.subTest(name=name, tail=tail):
@@ -66,6 +71,37 @@ class RunnerDefaults(unittest.TestCase):
         self.assertEqual(calls, [])
         both()
         self.assertEqual(calls, ["private"])
+
+    def test_argument_default_is_discarded_before_annotation_caching(self):
+        class Private:
+            def __repr__(self):
+                raise AssertionError("read a private default")
+
+            __hash__ = __repr__
+
+        marker = hug.Argument(default=Private())
+        self.assertNotEqual(marker, hug.Argument())
+        self.assertNotIn("Private", repr(marker))
+
+        def standalone(value: Annotated[str, marker]):
+            self.fail()
+
+        with self.assertRaisesRegex(TypeError, "value: Argument cannot declare"):
+            hug.Command(standalone)
+
+        def prepare(value: Annotated[str | None, marker] = None):
+            self.fail()
+
+        app = hug.CLI(callback=prepare)
+
+        @app.cli
+        def launch():
+            self.fail()
+
+        result = hug.test.invoke(app, "launch")
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIsInstance(result.exception, hug.ParameterConflict)
+        self.assertEqual(result.exception.code, "argument_default")
 
     def test_root_conflict_and_ordinary_usage_errors_are_distinct(self):
         def prepare(*, count: Annotated[int, hug.Option(), hug.Option()] = 2):

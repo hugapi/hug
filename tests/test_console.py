@@ -376,6 +376,80 @@ class ConfigDirectoryTests(unittest.TestCase):
 
 
 class OutputTests(unittest.TestCase):
+    def test_style_returns_ansi_without_writing(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+            self.assertEqual(hug.style("plain"), "plain\033[0m")
+            self.assertEqual(hug.style("plain", reset=False), "plain")
+            self.assertEqual(
+                hug.style("café", fg="red", bg="green", bold=True),
+                "\033[31m\033[42m\033[1mcafé\033[0m",
+            )
+            self.assertEqual(
+                hug.style("x", fg=0, bg=255, reset=False),
+                "\033[38;5;0m\033[48;5;255mx",
+            )
+            self.assertEqual(
+                hug.style("x", fg=(1, 2, 3), bg=[254, 0, 255]),
+                "\033[38;2;1;2;3m\033[48;2;254;0;255mx\033[0m",
+            )
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+
+    def test_style_flags_require_explicit_booleans_or_none(self):
+        for flag, on, off in (
+            ("bold", 1, 22),
+            ("dim", 2, 22),
+            ("italic", 3, 23),
+            ("underline", 4, 24),
+            ("blink", 5, 25),
+            ("reverse", 7, 27),
+            ("strikethrough", 9, 29),
+            ("overline", 53, 55),
+        ):
+            with self.subTest(flag=flag):
+                self.assertEqual(hug.style("x", **{flag: None}), "x\033[0m")
+                self.assertEqual(hug.style("x", **{flag: True}), f"\033[{on}mx\033[0m")
+                self.assertEqual(
+                    hug.style(666, **{flag: False}), f"\033[{off}m666\033[0m"
+                )
+                with self.assertRaises(TypeError):
+                    hug.style("x", **{flag: 1})
+        for reset in (None, 0, "yes"):
+            with self.assertRaises(TypeError):
+                hug.style("x", reset=reset)
+
+    def test_style_rejects_invalid_color_names_indexes_and_channels(self):
+        for key in ("fg", "bg"):
+            for color in (
+                "not-a-color",
+                -1,
+                256,
+                True,
+                1.5,
+                (0, 1),
+                [0, 1, 2, 3],
+                (0, 1, -1),
+                [256, 1, 2],
+                (0, True, 2),
+                [0, 1, "2"],
+            ):
+                with (
+                    self.subTest(key=key, color=color),
+                    self.assertRaisesRegex(TypeError, "Unknown color"),
+                ):
+                    hug.style("x", **{key: color})
+
+    def test_indexed_and_rgb_echo_respect_terminal_policy(self):
+        def show():
+            hug.echo("ready", fg=0, bg=(1, 2, 3))
+
+        env = {"TERM": "xterm", "NO_COLOR": None}
+        styled = hug.test.invoke(show, color=True, env=env)
+        self.assertEqual(styled.stdout, "\033[38;5;0;48;2;1;2;3mready\033[0m\n")
+        self.assertEqual(hug.test.invoke(show, env=env).stdout, "ready\n")
+
     def test_color_capture_is_scoped_to_the_selected_streams(self):
         import io
 
@@ -434,6 +508,61 @@ class OutputTests(unittest.TestCase):
         result = runner.invoke(["--code=1"])
         self.assertEqual((result.exit_code, result.stdout, result.stderr), (1, "", ""))
         self.assertIsInstance(result.exception, SystemExit)
+
+    def test_public_exit_message_is_per_invocation_and_never_replays(self):
+        calls = []
+
+        def leave():
+            calls.append(1)
+            print("result")
+            print("notice", file=sys.stderr)
+            raise SystemExit("bad-exit") from ValueError("private")
+
+        runner = hug.CliRunner(leave)
+        for stream in (True, "output"):
+            with self.assertRaisesRegex(ValueError, "exit_message"):
+                runner.invoke([], exit_message=stream)
+        result = runner.invoke([], exit_message="stderr")
+        self.assertEqual((result.exit_code, result.stdout), (1, "result\n"))
+        self.assertEqual(result.stderr, "notice\nbad-exit\n")
+        self.assertEqual(result.stderr_bytes, result.stderr.encode())
+        self.assertIsInstance(result.exception, SystemExit)
+        self.assertEqual(result.exception.code, "bad-exit")
+        self.assertIsNone(result.exception.__cause__)
+        self.assertIsNone(result.exception.__context__)
+        self.assertIsNone(result.exception.__traceback__)
+        self.assertNotIn("private", repr(result))
+        self.assertEqual(runner.invoke([]).stderr, "notice\n")
+        result = hug.test.invoke(leave, exit_message="stdout")
+        self.assertEqual(
+            (result.stdout, result.stderr), ("result\nbad-exit\n", "notice\n")
+        )
+        self.assertEqual(result.stdout_bytes, result.stdout.encode())
+        self.assertEqual(calls, [1, 1, 1])
+
+    def test_exit_message_only_displays_plain_text(self):
+        class Private:
+            def __str__(self):
+                raise AssertionError("formatted private object")
+
+            __repr__ = __str__
+
+        class Secret(str):
+            pass
+
+        def leave():
+            raise SystemExit(value)
+
+        for value, code in ((None, 0), (7, 7), (Private(), 1), (Secret("private"), 1)):
+            result = hug.test.invoke(leave, exit_message="stdout")
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr), (code, "", "")
+            )
+            self.assertEqual(result.exception is None, value is None)
+        value = "café\n\x1b"
+        result = hug.test.invoke(leave, exit_message="stderr", capture_fds=True)
+        self.assertEqual(result.stderr, "café\\x0a\\x1b\n")
+        self.assertEqual(result.stderr_bytes, result.stderr.encode())
 
 
 class OneShotTests(unittest.TestCase):

@@ -1039,6 +1039,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        if isinstance(hint, Argument) and hint._has_default:
+            raise _conflict(
+                param.name,
+                "argument_default",
+                "put the positional default in the Python signature.",
+                hint,
+            )
         # A word before the command must not need conversion or a
         # callback to determine the boundary during discovery.
         if (
@@ -4201,9 +4208,15 @@ class CliRunner:
         default_map=None,
         echo_prompts=False,
         color=False,
+        exit_message: Literal["stdout", "stderr"] | None = None,
     ):
+        """Select a test stream for public SystemExit strings. Omit for silence."""
         from unittest.mock import patch
 
+        if exit_message is not None and (
+            type(exit_message) is not str or exit_message not in ("stdout", "stderr")
+        ):
+            raise ValueError("Use 'stdout', 'stderr' or None for exit_message.")
         if type(color) is not bool:
             raise TypeError("Use a boolean color setting.")
         if type(echo_prompts) is not bool:
@@ -4256,6 +4269,11 @@ class CliRunner:
                 positional_collections=self.positional_collections,
                 capture=captured,
             )
+            if exit_message and type(error) is SystemExit and type(error.code) is str:
+                # Keep only the public text, never a cause or traceback.
+                error = SystemExit(error.code)
+                stream = stdout if exit_message == "stdout" else stderr
+                print(console._diagnostic(error.code), file=stream)
             stdout.seek(0)
             stderr.seek(0)
             out, err = stdout.buffer.read(), stderr.buffer.read()

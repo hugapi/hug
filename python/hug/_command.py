@@ -241,6 +241,8 @@ class Command:
                     f"{name}: expected bool, int, str, Path, Literal, list[str] or list[Path]."
                 )
             if isinstance(marker, (Option, Argument)):
+                if isinstance(marker, Argument) and marker._has_default:
+                    raise TypeError(f"{name}: Argument cannot declare a default.")
                 supported = {"help", "panel"}
                 if isinstance(marker, Option):
                     supported.update(

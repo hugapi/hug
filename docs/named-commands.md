@@ -1126,6 +1126,9 @@ assert error.markers == (hug.Option,)
 Remove `= None` and use `names: list[str]` for a new list on each CLI call.
 The runner reports `duplicate_marker` when an input has multiple declarations
 and `marker_default` when another marker occupies the Python default slot.
+For `argument_default`, move the default out of `Argument(default=...)`
+and into the signature, as in `name: Annotated[str, hug.Argument()] = "World"`.
+The first positional value of `Argument` is help text.
 The error includes the public argument and option classes in declaration
 order. It contains no default values or factory objects.
 
@@ -1492,6 +1495,15 @@ under a text stream. Write text for terminal color, for example
 background. To style just one word, write the prefix with `nl=False`.
 Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
 
+For a terminal that needs explicit ANSI text, `hug.style("Done", fg=123)`
+returns a string without writing it. Both `style` and `echo` accept a color
+name, a palette index from 0 through 255, or an RGB triple such as
+`bg=(20, 40, 60)`. In `style`, use `True` to enable an attribute such as
+`underline`, `False` to turn it off and `None` to leave it alone.
+The string ends with a reset unless you pass `reset=False`.
+It contains escape codes even when redirected. Use `echo` with color
+options for automatic terminal detection.
+
 | Named command result | Standard output |
 | --- | --- |
 | Return a string | The text followed by a newline |
@@ -1610,6 +1622,13 @@ words, especially Windows paths and user-supplied data.
 Use `color=True` on either form of `invoke` to capture ANSI styles from
 `hug.echo` on stdout and stderr. Color opt-outs still apply. This leaves
 other files and terminal detection alone.
+
+The runner keeps text from `SystemExit` out of both streams by default.
+When every string exit message in a test is public, use
+`hug.test.invoke(main, exit_message="stdout")` or pass
+`exit_message="stderr"` to either runner. This records the message on
+the chosen stream with terminal controls quoted. It affects only that
+test invocation. Integer exit codes stay silent.
 
 Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
 work as input. The runner keeps answers private by default. Pass
