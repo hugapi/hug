@@ -870,6 +870,31 @@ both command-line and environment values. `hug.Argument` accepts the
 same pair. Choose `bounds` to reject out-of-range values or `clamp` to
 adjust them. Combining the two or adding another range is an error.
 
+For one limit or an exclusive endpoint, use the same names as `hug.Range`
+on the CLI declaration. For example, a discount can be zero and must be
+less than 100.
+
+```python
+import hug
+
+
+@hug.option("discount", ge=0, lt=100, env="DISCOUNT")
+def price(amount: float, discount: float = 0.0):
+    print(amount * (1 - discount / 100))
+
+
+if __name__ == "__main__":
+    hug.run(price)
+```
+
+Run `python price.py 20 --discount 25` to print `15.0`. Use `ge` or `gt` for
+the lower limit and `le` or `lt` for the upper limit. These keywords also work
+with `@hug.argument`, `hug.Argument` and `hug.Option`. Choose one spelling per
+side and omit `bounds` and `clamp`. Hug rejects conflicting settings when
+you declare them. It checks type-specific limits when it plans the command.
+For example, no integer fits between `gt=0` and `lt=1`.
+
+
 Use `@hug.parse(parse_color, "foreground", "background")` to apply one
 synchronous text converter to several named parameters. Annotate each
 with the type it returns. Required parameters stay positional and

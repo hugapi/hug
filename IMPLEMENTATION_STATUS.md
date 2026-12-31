@@ -26,7 +26,9 @@ Declare setup with `@app.callback` before adding commands. Including
 an empty group warns if its setup has no command to run it. A late
 callback cannot change an included group.
 
-**Command inputs.** Two installed Zsh tutorial replays verified local
+**Command inputs.** Positional and named numeric CLI inputs accept the
+same endpoint names as `hug.Range`. Contradictory declarations fail
+before dispatch. Two installed Zsh tutorial replays verified local
 filename suggestions for an ordinary text argument. This requires
 `suggest_files=True`. Help and the value passed to Python stay unchanged.
 For fixed tuples, a missing item in the default now fails on omission,

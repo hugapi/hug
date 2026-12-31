@@ -1562,3 +1562,111 @@ fn suggestion_diagnostics_are_metadata_only() {
         }
     }
 }
+
+#[test]
+fn numeric_markers_and_decorators_share_the_same_inert_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    for (declarations, params) in [
+        (
+            "",
+            "a:Annotated[int,hug.Argument(bounds=(0,5))], b:Annotated[float,Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "",
+            "a:Annotated[int,Argument(ge=0,le=5)], b:Annotated[float,hug.Option('-b',gt=-1.5,lt=3)]=2",
+        ),
+        (
+            "@argument('a',ge=0,le=5)\n@hug.option('b','-b',gt=-1.5,lt=3)",
+            "a:int,b:float=2",
+        ),
+        (
+            "@hug.argument('a',bounds=(0,5))\n@option('b','-b',gt=-1.5,lt=3)",
+            "a:int,b:float=2",
+        ),
+    ] {
+        let source = format!(r#"import hug
+from typing import Annotated
+from hug import Argument, Option, argument, option
+raise AssertionError
+app=hug.commands()
+@app.cli
+{declarations}
+def run({params}): raise AssertionError
+"#);
+        fs::write(dir.path().join(file), source).unwrap();
+        let report = commands(dir.path(), file).unwrap();
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["bounds"], serde_json::json!({"scalar":"int","limits":{"ge":0,"le":5}}));
+        assert_eq!(fields[1]["bounds"], serde_json::json!({"scalar":"float","limits":{"gt":-1.5,"lt":3}}));
+        assert_eq!(fields[0]["positional"],true);
+        assert_eq!(fields[1]["positional"],false);
+        assert_eq!(fields[1]["default"],2);
+        assert!(check(&dir.path().join(file)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn numeric_markers_reject_conflicts_unknown_values_and_invalid_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |prefix: &str, decorator: &str, param: &str| {
+        let source = format!(
+            "import hug\nfrom typing import Annotated\n{prefix}\napp=hug.commands()\n@app.cli\n{decorator}\ndef run({param}): pass\n"
+        );
+        fs::write(dir.path().join(file), source).unwrap();
+        commands(dir.path(), file)
+    };
+    let report = inspect("", "@hug.option(bounds=(None,1))", "a:int=1").unwrap();
+    assert_eq!(
+        report["commands"][0]["parameters"][0]["bounds"]["limits"],
+        serde_json::json!({"le":1})
+    );
+    assert!(inspect("int = custom", "@hug.option(ge=0)", "a:int").is_err());
+    assert!(inspect("float = custom", "", "a:Annotated[float,hug.Option(gt=0)]").is_err());
+    let reject = |decorator: &str, param: &str| {
+        assert!(
+            inspect("", decorator, param).is_err(),
+            "{decorator} {param}"
+        );
+    };
+    for settings in [
+        "bounds=(0,None),ge=1",
+        "bounds=(None,1),le=0",
+        "gt=0,ge=1",
+        "lt=1,le=0",
+        "gt=0,clamp=(0,None)",
+        "clamp=(0,None),bounds=(0,1)",
+        "ge=0.5",
+        "gt=0,lt=1",
+        "gt=compute()",
+        "ge=True",
+        "lt=limit",
+        "ge=1e999",
+        "bounds=(None,None)",
+        "ge=0,unknown=1",
+        "**settings",
+    ] {
+        reject(&format!("@hug.argument({settings})"), "a:int");
+        reject("", &format!("a:Annotated[int,hug.Option({settings})]"));
+    }
+    for param in [
+        "a:str",
+        "a:bool",
+        "a:list[int]",
+        "a:int|None",
+        "a:int=0",
+        "a:int=compute()",
+        "a:float=9007199254740993",
+    ] {
+        reject("@hug.option(gt=0)", param);
+    }
+    reject("", "a:Annotated[int,hug.Range(ge=0),hug.Argument(le=5)]");
+    reject(
+        "",
+        "a:Annotated[int,hug.Option(bounds=(0,5)),hug.Range(gt=1)]",
+    );
+    reject("", "a:Annotated[int,hug.Option(default=0,gt=0)]");
+    reject("@hug.bounds(a=(1,5))\n@hug.option(le=3)", "a:int");
+    reject("@hug.option(bounds=(None,1))", "a:int=2");
+}

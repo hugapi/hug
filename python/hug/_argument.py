@@ -99,6 +99,24 @@ def _input_metadata(marker):
             _validate_hook(hook)
     if marker.parser is not None and (marker.formats or not marker.case_sensitive):
         raise ValueError("Use one CLI converter per parameter.")
+    if marker._has_endpoints:
+        if marker.bounds is not None or marker.clamp is not None:
+            setting = "bounds" if marker.bounds is not None else "clamp"
+            endpoint = next(
+                key
+                for key in ("ge", "gt", "le", "lt")
+                if getattr(marker, key) is not None
+            )
+            raise ValueError(f"Choose {setting} or {endpoint}, not both.")
+        if marker.ge is not None and marker.gt is not None:
+            raise ValueError("Choose ge or gt for the lower bound.")
+        if marker.le is not None and marker.lt is not None:
+            raise ValueError("Choose le or lt for the upper bound.")
+        low = marker.ge if marker.gt is None else marker.gt
+        high = marker.le if marker.lt is None else marker.lt
+        _validate_limits((low, high), "bounds")
+        if low == high and (marker.gt is not None or marker.lt is not None):
+            raise ValueError("No value satisfies these bounds.")
     if marker.bounds is not None:
         _validate_limits(marker.bounds, "bounds")
         if marker.clamp is not None:
@@ -163,8 +181,22 @@ def _input_metadata(marker):
         raise ValueError("Use a tuple of nonempty date formats.")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Endpoints:
+    """CLI-only limits with the same spelling as Range."""
+
+    ge: int | float | None = None
+    gt: int | float | None = None
+    le: int | float | None = None
+    lt: int | float | None = None
+
+    @property
+    def _has_endpoints(self):
+        return not (self.ge is self.gt is self.le is self.lt is None)
+
+
 @dataclass(frozen=True, slots=True)
-class Option:
+class Option(_Endpoints):
     """Make a parameter a named option. Set names to replace the generated spelling."""
 
     short: str | None = None
@@ -324,7 +356,7 @@ class Option:
 
 
 @dataclass(frozen=True, slots=True)
-class Argument:
+class Argument(_Endpoints):
     """Describe a positional parameter and optional environment fallbacks."""
 
     help: str = ""

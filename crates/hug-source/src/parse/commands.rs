@@ -358,18 +358,18 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                let mut field = if kind == "count" {
+                let (mut field, bounds) = if kind == "count" {
                     if name(annotation) != Some("int")
                         || !Names::module_bindings(body).unbound("int")
                     {
                         return Err(format!("{key}: use count on a plain int."));
                     }
                     let (field, bounds) = counter(call)?;
-                    rule = Some(bounds);
-                    field
+                    (field, Some(bounds))
                 } else {
                     marked_field(annotation, body, call, kind != "option", true)?
                 };
+                rule = bounds;
                 if kind == "show_argument_default" {
                     let help = match field.get("help") {
                         None => "",
@@ -444,12 +444,7 @@ impl Reader<'_> {
                 return Err(format!("{key}: file streams require explicit input."));
             }
             if let Some((Input::Bounds(expr), _)) = decorator {
-                let scalar = name(annotation?)
-                    .filter(|ty| {
-                        matches!(*ty, "int" | "float")
-                            && Names::module_bindings(&self.files[path]).unbound(ty)
-                    })
-                    .ok_or("Use bounds on a plain int or float.")?;
+                let scalar = bound_scalar(annotation?, &self.files[path])?;
                 rule = Some(read_bounds(scalar, expr)?);
             }
             if let Some(rule) = rule {
@@ -929,6 +924,12 @@ fn counter(call: &ExprCall) -> Result<(Value, Bounds)> {
     Ok((field, Bounds::new("int", limits)?))
 }
 
+fn bound_scalar<'a>(base: &'a Expr, body: &[Stmt]) -> Result<&'a str> {
+    name(base)
+        .filter(|ty| matches!(*ty, "int" | "float") && Names::module_bindings(body).unbound(ty))
+        .ok_or_else(|| "Use bounds on a plain int or float.".into())
+}
+
 fn read_bounds(scalar: &str, expr: &Expr) -> Result<Bounds> {
     let mut limits = BTreeMap::new();
     for (key, value) in ["ge", "le"].into_iter().zip(numeric_pair(expr, "bounds")?) {
@@ -1097,21 +1098,17 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
         _ if member(call, "Argument") == Some("hug") && qualified() => true,
         _ => return Err("Unknown command metadata.".into()),
     };
-    let field = marked_field(base, body, call, positional, false)?;
-    let rule = if let Some(range) = range {
-        let scalar = name(base)
-            .filter(|ty| matches!(*ty, "int" | "float") && Names::module_bindings(body).unbound(ty))
-            .ok_or("Use Range on a plain int or float.")?;
-        if !range.arguments.args.is_empty() || field.get("clamp").is_some() {
-            return Err("Use named Range limits without clamp.".into());
+    let (field, mut rule) = marked_field(base, body, call, positional, false)?;
+    if let Some(range) = range {
+        let scalar = bound_scalar(base, body)?;
+        if !range.arguments.args.is_empty() || field.get("clamp").is_some() || rule.is_some() {
+            return Err("Use named Range limits without clamp or other bounds.".into());
         }
-        Some(
+        rule = Some(
             super::bounds::literal_bounds(scalar, range, false)
                 .ok_or("Use literal numeric Range limits.")??,
-        )
-    } else {
-        None
-    };
+        );
+    }
     Ok((field, rule))
 }
 
@@ -1272,13 +1269,15 @@ fn has_choice(base: &Expr, body: &[Stmt]) -> bool {
 }
 
 fn marked_field(
-    base: &Expr,
+    annotation: &Expr,
     body: &[Stmt],
     call: &ExprCall,
     positional: bool,
     decorated: bool,
-) -> Result<Value> {
-    let (base, nullable) = optional_base(base);
+) -> Result<(Value, Option<Bounds>)> {
+    let (base, nullable) = optional_base(annotation);
+    let mut pair = None;
+    let mut limits = BTreeMap::new();
     let mut field = if let Some(stream) = stream_field(base, body) {
         if nullable {
             return Err("File streams require explicit input.".into());
@@ -1354,6 +1353,21 @@ fn marked_field(
             )
         {
             return Err("Use file streams without extra conversions.".into());
+        }
+        if key == "bounds" {
+            if pair.replace(&keyword.value).is_some() {
+                return Err("Supply bounds only once.".into());
+            }
+            continue;
+        }
+        if matches!(key, "ge" | "gt" | "le" | "lt") {
+            let Value::Number(number) = json!(literal(&keyword.value)?) else {
+                return Err("Use literal numeric limits.".into());
+            };
+            if limits.insert(key.to_owned(), number).is_some() {
+                return Err(format!("Supply {key} only once."));
+            }
+            continue;
         }
         if key == "clamp" {
             field[key] = json!(numeric_pair(&keyword.value, "clamp")?);
@@ -1513,7 +1527,19 @@ fn marked_field(
     {
         return Err("Use suggest_once on a list[str] option with public suggestions.".into());
     }
-    Ok(field)
+    let rule = if pair.is_none() && limits.is_empty() {
+        None
+    } else {
+        if field.get("clamp").is_some() || (pair.is_some() && !limits.is_empty()) {
+            return Err("Choose bounds, individual limits or clamp.".into());
+        }
+        let scalar = bound_scalar(annotation, body)?;
+        Some(match pair {
+            Some(expr) => read_bounds(scalar, expr)?,
+            None => Bounds::new(scalar, limits)?,
+        })
+    };
+    Ok((field, rule))
 }
 
 /// Inspect the direct function inclusions of a console entry file.

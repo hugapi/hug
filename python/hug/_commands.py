@@ -1086,6 +1086,10 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if hint and hint.bounds is not None:
             low, high = hint.bounds
             param = _with_bounds(param, Range(ge=low, le=high))
+        elif hint and hint._has_endpoints:
+            param = _with_bounds(
+                param, Range(ge=hint.ge, gt=hint.gt, le=hint.le, lt=hint.lt)
+            )
         if hint and isinstance(param.default, (Argument, Option)):
             raise _conflict(
                 param.name,
