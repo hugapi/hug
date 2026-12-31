@@ -1,0 +1,12 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "display"
+version = "1.0"
+requires-python = ">=3.11"
+dependencies = ["hug-tui==3.0.0a3"]
+
+[project.scripts]
+display = "display:main"

@@ -1,0 +1,12 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "counter"
+version = "1.0"
+requires-python = ">=3.11"
+dependencies = ["hug-cli==3.0.0a3"]
+
+[project.scripts]
+counter = "counter:main"
