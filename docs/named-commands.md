@@ -385,7 +385,7 @@ use `tag: list[str] | None = None`. A mutable list default prevents command
 planning and completion generation. Pass `--show` or `--no-show` for
 `show: bool = True`.
 In a script or named command, put a list before `/` for a variable number
-of positional words. Required scalar arguments can follow it. This script
+of positional words. Required scalars and fixed tuples can follow it. This script
 reads paths as data and leaves file access to the application.
 
 ```python
@@ -413,6 +413,14 @@ Use `hug.CliRunner(show, positional_collections=True)` in tests of this
 entry point. For a single call, use
 `hug.test.invoke(show, "a.txt", "Report", positional_collections=True)`.
 A runner with no setting uses normal `hug.run` rules.
+
+For `def split(items: list[str], pair: tuple[str, str])`, use
+`hug.run_args(split)` or decorate the function with `@hug.argument("items")`
+in a group. With `a b c x y`, the list receives the first three words and
+the tuple receives `("x", "y")`. Switches and their values do not count.
+An argument with `env="NAMES"` takes fallback words only when omitted.
+Lists split on whitespace and path lists use the platform path separator.
+A fallback word such as `--help` stays data.
 
 Use a homogeneous fixed tuple,
 such as `names: tuple[str, str, str]`, to require an exact count. A list
@@ -453,6 +461,8 @@ String, integer and boolean literal choices use their exact text. For
 Hug rejects ambiguous spellings like `Literal[1, "1"]`. Use
 `case_sensitive=False` on the outer argument or option to match choices
 without regard to case. Each column keeps its declared type.
+A missing required enum or literal shows its public choices in their
+declared spelling. Set `show_choices=False` to omit them.
 
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
@@ -1254,6 +1264,11 @@ with runner.isolated_filesystem() as folder:
     assert result.exit_code == 0, result.stderr
     assert result.stdout == '["Ada"]\n'
 ```
+
+For a short test, `runner.invoke("users ls")` splits a string using
+`shlex.split` with POSIX quoting. No shell runs. Variables and wildcards
+stay literal. Unclosed quotes raise `ValueError`. Use a list for exact
+words, especially Windows paths and user-supplied data.
 
 Use `color=True` on either form of `invoke` to capture ANSI styles from
 `hug.echo` on stdout and stderr. Color opt-outs still apply. This leaves

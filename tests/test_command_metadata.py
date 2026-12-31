@@ -8,6 +8,78 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_missing_choices_use_public_declared_spellings_before_setup(self):
+        calls = []
+
+        class User(StrEnum):
+            rick = "Rick"
+            morty = "Morty"
+
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        @hug.argument("name", case_sensitive=False)
+        def greet(name: User, *, style: Literal["short", "long"]):
+            calls.append((name, style))
+
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["greet"])
+        self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+        self.assertIn(
+            "Missing argument 'name'. Choose from: Rick, Morty.", result.stderr
+        )
+        self.assertIn(
+            "Missing option '--style'. Choose from: short, long.", result.stderr
+        )
+        self.assertEqual(calls, [])
+        result = runner.invoke(["greet", "RICK", "--style", "short"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, ["setup", (User.rick, "short")])
+
+    def test_missing_inputs_keep_private_choices_out_of_diagnostics(self):
+        def select(
+            name: Annotated[Literal["private"], hug.Argument(show_choices=False)],
+            *,
+            level: Annotated[Literal["sensitive"], hug.Option(names=("--access-key",))],
+            mode: Annotated[Literal["internal"], hug.Option(hidden=True)],
+        ):
+            self.fail()
+
+        result = hug.CliRunner(select).invoke([])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("Missing argument", result.stderr)
+        for text in ("Choose from:", "private", "sensitive", "internal"):
+            self.assertNotIn(text, result.stderr)
+
+    def test_variadic_before_fixed_tuple_preserves_calls_and_checks_before_setup(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        @hug.argument("items")
+        def split(items: list[str], pair: tuple[str, int], *, verbose: bool = False):
+            calls.append((items, pair, verbose))
+
+        split(items=["a"], pair=("x", 1))
+        self.assertEqual(calls, [(["a"], ("x", 1), False)])
+        calls.clear()
+        runner = hug.CliRunner(app)
+        for args, reason in (
+            ([], "Missing argument"),
+            (["private"], "takes 2 values"),
+            (["x", "1"], "Missing argument 'items'"),
+            (["a", "x", "private"], "pair"),
+            (["a", "--pair", "x", "1"], "pair"),
+        ):
+            result = runner.invoke(["split", *args])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn(reason, result.stderr)
+            self.assertNotIn("private", result.stderr)
+            self.assertEqual(calls, [])
+        result = runner.invoke(["split", "a", "--verbose", "b", "--", "-x", "-2"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(calls, ["setup", (["a", "b"], ("-x", -2), True)])
+
     def test_binding_errors_list_public_fallback_names_only(self):
         calls = []
 

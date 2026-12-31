@@ -101,22 +101,34 @@ def _public_hint(key, option):
                 *option.aliases,
                 *option.negative_names,
                 *_env_names(option.env),
+                *getattr(option, "sources", ()),
             )
         )
     )
 
 
-def _environment_hints(options, entry):
-    """List declared fallbacks, never the selected source or its value."""
+def _binding_hints(fields, options, entry, conversions):
+    """Only public declarations, never a selected source or supplied value."""
     if entry.command_hidden or any(
         section.hidden for section in entry.command_sections
     ):
-        return None
-    return {
-        key: _env_names(option.env)
-        for key, option in options.items()
-        if option.env and option.show_env and _public_hint(key, option)
-    } or None
+        return {}
+    env_hints = {}
+    choice_hints = {}
+    for key, kind, choices, _, _, _, required in fields:
+        option = options.get(key)
+        if option and option.env and option.show_env and _public_hint(key, option):
+            env_hints[key] = _env_names(option.env)
+        if not required or kind not in ("str", "strings"):
+            continue
+        conversion = conversions.get(key)
+        if isinstance(conversion, _Scalar):
+            choices = conversion.choices
+        elif isinstance(conversion, _Collection) and conversion.members:
+            choices = conversion.members.words
+        if choices and _public_hint(key, option or Option()):
+            choice_hints[key] = tuple(choices)
+    return {"env_hints": env_hints or None, "choice_hints": choice_hints or None}
 
 
 def validate_metadata(sig):
@@ -1059,8 +1071,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             marker = hint or Argument()
             sources = _env_names(marker.env)
-            if kind in ("strings", "integers", "floats", "booleans") and sources:
-                raise _Usage(f"{key}: environment fallback needs a scalar argument.")
             if marker.passthrough:
                 if len(fields) != 1 or kind != "strings":
                     raise _Usage(
@@ -1167,9 +1177,9 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
         if not named:
-            if variadic and (not required or repeated):
+            if variadic and (not required or (repeated and not fixed)):
                 raise _Usage(
-                    f"{key}: only required scalars may follow a variadic argument."
+                    f"{key}: only required scalars or fixed tuples may follow a variadic argument."
                 )
             variadic |= repeated
         if key in paths and not (hint and hint.path):
@@ -2003,6 +2013,11 @@ def _tuple_options(tokens, conversions, options, fields, switches):
     return result
 
 
+def _environment_words(value, conversion):
+    paths = isinstance(conversion, _Collection) and conversion.item is Path
+    return value.split(os.pathsep) if paths and value else value.split()
+
+
 def _arguments(
     args,
     fields,
@@ -2125,8 +2140,7 @@ def _arguments(
             continue
         if kind in ("strings", "integers", "floats", "booleans"):
             conversion = conversions.get(key) if conversions else None
-            paths = isinstance(conversion, _Collection) and conversion.item is Path
-            words = value.split(os.pathsep) if paths and value else value.split()
+            words = _environment_words(value, conversion)
             if not words and required:
                 raise _Usage(f"Missing option '{_flag(key, option)}'.")
             tokens.extend(f"{flag}={word}" for word in words)
@@ -2696,7 +2710,12 @@ def _runner_defaults(
         for key, opt in options.items()
         if opt.default_factory is not None
     }
-    if not defaults and not factories:
+    sources = {
+        key: opt.sources
+        for key, opt in options.items()
+        if isinstance(opt, _Positional) and opt.sources
+    }
+    if not defaults and not factories and not sources:
         return None
 
     def resolve(missing):
@@ -2704,7 +2723,21 @@ def _runner_defaults(
 
         values = {}
         for key, kind, _, _, keyword, nullable, required in fields:
-            if key not in missing or (key not in defaults and key not in factories):
+            if key not in missing:
+                continue
+            if key in sources:
+                value = next(
+                    (os.environ[name] for name in sources[key] if name in os.environ),
+                    None,
+                )
+                if value is not None:
+                    if kind in ("strings", "integers", "floats", "booleans"):
+                        value = _environment_words(value, conversions.get(key))
+                        if required and not value:
+                            raise _Usage(f"Missing argument '{key}'.")
+                    values[key] = value
+                    continue
+            if key not in defaults and key not in factories:
                 continue
             named = _named(kind, keyword, nullable, required, options.get(key))
             label = _flag(key, options.get(key)) if named else key
@@ -2974,6 +3007,11 @@ def _dispatch(
         )
         if debug_show:
             _check_debug_fields(debug_show, plan[3], options)
+        positionals = [
+            (key, None)
+            for key, option in options.items()
+            if isinstance(option, _Positional)
+        ]
         if entry.command_version is not None:
             if (
                 standalone
@@ -2988,12 +3026,7 @@ def _dispatch(
                     syntax_only=True,
                     conversions=conversions,
                 )
-                positional = [
-                    (key, None)
-                    for key, option in options.items()
-                    if isinstance(option, _Positional)
-                ]
-                if error := _native.check_version_args(plan, tokens, positional):
+                if error := _native.check_version_args(plan, tokens, positionals):
                     raise _Usage(error)
                 _check_before_version(tokens, options)
                 return _output(entry.command_version)
@@ -3047,7 +3080,7 @@ def _dispatch(
                 root_tokens,
                 False,
                 spellings=_exact_flags(settings),
-                env_hints=_environment_hints(settings, entry),
+                **_binding_hints(root_plan[3], settings, entry, {}),
                 defaults=_runner_defaults(
                     default_map, root_plan[3], settings, {}, {}, {}, caller_stdin
                 ),
@@ -3084,17 +3117,6 @@ def _dispatch(
             defaults=defaults,
             conversions=conversions,
         )
-        positionals = [
-            (
-                key,
-                next(
-                    (os.environ[name] for name in option.sources if name in os.environ),
-                    None,
-                ),
-            )
-            for key, option in options.items()
-            if isinstance(option, _Positional)
-        ]
         silent = False
         failed = False
 
@@ -3149,7 +3171,14 @@ def _dispatch(
                 positionals,
                 resolve,
                 spellings=_exact_flags(options),
-                env_hints=_environment_hints(options, entry),
+                widths={
+                    key: conversion.count
+                    for key, conversion in conversions.items()
+                    if isinstance(conversion, _Collection)
+                    and conversion.count
+                    and isinstance(options.get(key), _Positional)
+                },
+                **_binding_hints(plan[3], options, entry, conversions),
                 show_extra=entry.command_show_extra,
             )
             if not code and not failed:
@@ -3401,7 +3430,12 @@ class CliRunner:
             raise TypeError("Supply a mapping of command defaults.")
         # Keep the caller's stream for selected byte defaults only.
         caller_stdin = sys.stdin
-        args = list(args)
+        if isinstance(args, str):
+            import shlex
+
+            args = shlex.split(args)
+        else:
+            args = list(args)
         if prog_name is None and inspect.isfunction(self.group):
             prog_name = self.group.__name__
         with (

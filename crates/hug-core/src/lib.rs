@@ -487,7 +487,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false, false)
+        self.parse_command(tokens, positionals, false, false, &BTreeMap::new())
     }
 
     /// As command_inputs, but the caller has explicitly designated surplus
@@ -497,7 +497,19 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<Inputs, String> {
-        self.parse_command(tokens, positionals, false, true)
+        self.parse_command(tokens, positionals, false, true, &BTreeMap::new())
+    }
+
+    /// Reserve fixed-size positional groups following a collection. Widths
+    /// describe argv layout only. Bind and validate all values before dispatch.
+    pub fn command_inputs_with_widths(
+        &self,
+        tokens: &[String],
+        positionals: &[(String, Option<String>)],
+        widths: &BTreeMap<String, usize>,
+        show_extra: bool,
+    ) -> Result<Inputs, String> {
+        self.parse_command(tokens, positionals, false, show_extra, widths)
     }
 
     /// Validate all command inputs together, including any programmatic defaults.
@@ -518,7 +530,7 @@ impl Plan {
         tokens: &[String],
         positionals: &[(String, Option<String>)],
     ) -> Result<(), String> {
-        self.parse_command(tokens, positionals, true, false)
+        self.parse_command(tokens, positionals, true, false, &BTreeMap::new())
             .map(|_| ())
     }
 
@@ -528,6 +540,7 @@ impl Plan {
         positionals: &[(String, Option<String>)],
         version: bool,
         show_extra: bool,
+        widths: &BTreeMap<String, usize>,
     ) -> Result<Inputs, String> {
         let named = |field: &Field| {
             field.named() && !positionals.iter().any(|(name, _)| *name == field.name)
@@ -621,7 +634,7 @@ impl Plan {
                 (f, v)
             } else if positional.peek().is_some_and(|f| f.kind.repeated()) {
                 // After removing switches and their values we can reserve
-                // exactly one word for each trailing required scalar.
+                // the required trailing words from right to left.
                 tail.push(Value::String(arg.clone()));
                 continue;
             } else {
@@ -655,14 +668,29 @@ impl Plan {
                 return Err(format!("{} was supplied twice", field.name));
             }
         }
+        // Eager version checks validate syntax only, never positional arity.
+        if version {
+            return Ok(input);
+        }
         if let Some(many) = positional.find(|f| f.kind.repeated()) {
             for field in positional.rev() {
-                if !field.required() || field.kind.repeated() {
+                let width = widths.get(&field.name).copied().unwrap_or_default();
+                if !field.required() || (field.kind.repeated() && width == 0) {
                     return Err(
-                        "Only required scalar arguments may follow a variadic argument.".into(),
+                        "Only required scalars or fixed tuples may follow a variadic argument."
+                            .into(),
                     );
                 }
-                if let Some(value) = tail.pop() {
+                if field.kind.repeated() {
+                    if tail.is_empty() {
+                        continue;
+                    }
+                    if tail.len() < width {
+                        return Err(format!("Argument '{}' takes {width} values.", field.name));
+                    }
+                    let words = tail.split_off(tail.len() - width);
+                    input.insert(field.name.clone(), Value::Array(words));
+                } else if let Some(value) = tail.pop() {
                     input.insert(field.name.clone(), value);
                 }
             }
@@ -746,6 +774,36 @@ mod tests {
         assert!(quote
             .command_with_positionals(&["3".into()], &fields)
             .is_err());
+    }
+
+    #[test]
+    fn repeated_positionals_reserve_a_fixed_group_before_a_scalar() {
+        let mut quote = plan();
+        let mut words = quote.fields[0].clone();
+        words.kind = Kind::Strings;
+        for name in ["pair", "items"] {
+            words.name = name.into();
+            quote.fields.insert(0, words.clone());
+        }
+        let fields = [("items".into(), None), ("pair".into(), None)];
+        let args = ["a", "--no-large", "b", "--", "-x", "-y", "2"].map(String::from);
+        let widths = BTreeMap::from([("pair".into(), 2)]);
+        assert!(quote.command_inputs(&args, &fields).is_err());
+        let parsed = quote
+            .command_inputs_with_widths(&args, &fields, &widths, false)
+            .unwrap();
+        let bound = quote.bind_command(&parsed).unwrap();
+        assert_eq!(bound["items"], json!(["a", "b"]));
+        assert_eq!(bound["pair"], json!(["-x", "-y"]));
+        assert_eq!(bound["weight"], json!(2.0));
+        assert_eq!(bound["large"], json!(false));
+        let short = ["private", "2"].map(String::from);
+        assert_eq!(
+            quote
+                .command_inputs_with_widths(&short, &fields, &widths, false)
+                .unwrap_err(),
+            "Argument 'pair' takes 2 values."
+        );
     }
 
     #[test]

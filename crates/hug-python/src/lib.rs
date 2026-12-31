@@ -904,7 +904,7 @@ fn command_boolean(word: &str) -> PyResult<bool> {
 /// Return the same transcript for Python entry points and the native launcher.
 /// The caller owns the streams, including redirection during in-process tests.
 #[allow(clippy::too_many_arguments)]
-#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None))]
+#[pyfunction(signature = (handler, args, json, positionals=None, defaults=None, spellings=None, *, show_extra=false, env_hints=None, choice_hints=None, widths=None))]
 fn run_command(
     py: Python<'_>,
     handler: Handler,
@@ -915,15 +915,18 @@ fn run_command(
     spellings: Option<std::collections::BTreeMap<String, String>>,
     show_extra: bool,
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    widths: Option<std::collections::BTreeMap<String, usize>>,
 ) -> PyResult<(u8, String)> {
     let app = compile(py, handler)?;
     app.plan.check_flags().map_err(PlanError::new_err)?;
     let positionals = positionals.as_deref().unwrap_or_default();
-    let inputs = if show_extra {
-        app.plan.command_inputs_showing_extra(&args, positionals)
-    } else {
-        app.plan.command_inputs(&args, positionals)
-    };
+    let inputs = app.plan.command_inputs_with_widths(
+        &args,
+        positionals,
+        &widths.unwrap_or_default(),
+        show_extra,
+    );
     command_result(
         py,
         &app,
@@ -934,6 +937,7 @@ fn run_command(
         CommandLabels {
             spellings,
             env_hints,
+            choice_hints,
         },
     )
 }
@@ -959,6 +963,7 @@ fn diagnostic(text: &str) -> String {
 struct CommandLabels {
     spellings: Option<std::collections::BTreeMap<String, String>>,
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 fn command_result(
@@ -1030,6 +1035,13 @@ fn command_result(
                         if e.code == "required" && labels.spellings.is_some() {
                             let kind = if named { "option" } else { "argument" };
                             message = format!("Error: Missing {kind} '{label}'.");
+                            if let Some(words) = labels
+                                .choice_hints
+                                .as_ref()
+                                .and_then(|hints| hints.get(&e.field))
+                            {
+                                message.push_str(&format!(" Choose from: {}.", words.join(", ")));
+                            }
                         } else if e.code == "outside_bounds" || e.code.starts_with("invalid_") {
                             message = format!("Invalid value for '{label}': {message}");
                             if named {

@@ -206,6 +206,61 @@ class RunnerDefaults(unittest.TestCase):
         self.assertIn("only one CLI input marker", result.stderr)
         self.assertEqual(result.stdout, "")
 
+    def test_positional_environment_words_are_data_and_only_fill_missing_inputs(self):
+        calls = []
+
+        @hug.argument(env=("FIRST_NAMES", "OTHER_NAMES"))
+        def greet(names: list[str] | None = None):
+            calls.append(names)
+
+        runner = hug.CliRunner(greet)
+        defaults = {"names": ["default"]}
+        env = {"FIRST_NAMES": None, "OTHER_NAMES": "--help  Ada\tLovelace"}
+        for args, override, expected in (
+            ([], {}, ["--help", "Ada", "Lovelace"]),
+            ([], {"FIRST_NAMES": "Grace"}, ["Grace"]),
+            ([], {"OTHER_NAMES": None}, ["default"]),
+            (["Ada Lovelace"], {}, ["Ada Lovelace"]),
+        ):
+            result = runner.invoke(args, default_map=defaults, env=env | override)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(calls[-1], expected)
+        self.assertEqual(defaults, {"names": ["default"]})
+        greet(names=["direct"])
+        self.assertEqual(calls[-1], ["direct"])
+
+    def test_positional_environment_validation_and_explicit_words(self):
+        calls = []
+
+        @hug.argument(env="COUNTS")
+        def total(counts: list[int]):
+            calls.append(counts)
+
+        runner = hug.CliRunner(total)
+        for raw in ("private", " ", None):
+            result = runner.invoke([], env={"COUNTS": raw})
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke([], env={"COUNTS": "2 3"}).exit_code, 0)
+        self.assertEqual(runner.invoke("4 5", env={"COUNTS": "private"}).exit_code, 0)
+        self.assertEqual(calls, [[2, 3], [4, 5]])
+
+    def test_runner_string_quotes_words_without_shell_expansion(self):
+        calls = []
+
+        @hug.argument()
+        def show(words: list[str]):
+            calls.append(words)
+
+        invoke = hug.CliRunner(show).invoke
+        words = ["Ada Lovelace", "$HOME", "*", "#", "&&", ""]
+        self.assertEqual(invoke("'Ada Lovelace' $HOME * # && ''").exit_code, 0)
+        self.assertEqual(invoke(words).exit_code, 0)
+        with self.assertRaises(ValueError):
+            invoke("'unclosed")
+        self.assertEqual(calls, [words, words])
+
     def test_precedence_and_isolation(self):
         def greet(
             name: Annotated[str, hug.Argument(env="GREETER")] = "Python",

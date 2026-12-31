@@ -1,5 +1,12 @@
 # Implementation status
 
+**Typed CLI arguments.** A positional list can precede a required fixed
+tuple without changing the Python signature. The parser reserves trailing
+words after processing switches. Environment fallbacks for collections
+stay data and only fill omitted inputs. Missing required choices use their
+public spellings. In tests, `CliRunner.invoke` accepts a POSIX-quoted string
+or an exact argument list.
+
 **Grouped CLI declarations.** `hug.commands(prepare)` requires a command
 unless a default action is given. `@hug.bounds` applies inclusive CLI limits
 to named numeric parameters. `@hug.parse` shares a synchronous converter

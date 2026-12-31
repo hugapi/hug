@@ -124,6 +124,8 @@ def run_command(
     *,
     show_extra: bool = False,
     env_hints: dict[str, tuple[str, ...]] | None = None,
+    choice_hints: dict[str, tuple[str, ...]] | None = None,
+    widths: dict[str, int] | None = None,
 ) -> tuple[int, str]: ...
 def execute(
     action: str,
