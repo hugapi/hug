@@ -18,8 +18,8 @@ from ._terminal_view import Canvas as Canvas  # noqa: PLC0414
 from ._terminal_view import Options as Options  # noqa: PLC0414
 from ._terminal_view import View as View  # noqa: PLC0414
 from ._terminal_view import Widget as Widget  # noqa: PLC0414
-from ._terminal_view import clusters, form_inputs
 from ._terminal_view import configure as configure  # noqa: PLC0414
+from ._terminal_view import form_inputs, shift, shift_line
 
 
 class _TerminalModule(ModuleType):
@@ -225,7 +225,12 @@ class Screen:
         return 2 + (len(indices) - 1) // count
 
     def theme(self, style):
-        if not curses.has_colors() or curses.COLORS < 256:
+        if (
+            not curses.has_colors()
+            or curses.COLORS < 256
+            or "NO_COLOR" in os.environ
+            or os.getenv("HUG_HIGH_CONTRAST")
+        ):
             return
         accent = style.get("accent") or "#16599b"
         rgb = bytes.fromhex(accent.lstrip("#"))
@@ -714,11 +719,11 @@ class Screen:
                     return "session" if remember else "once"
                 return text if editing else text.lower() == "yes"
             if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
-                start = max(0, pos - len(list(clusters(text[:pos]))[-1]))
+                start = shift(text, pos, -1)
                 text = text[:start] + text[pos:]
                 pos = start
             elif key == curses.KEY_DC:
-                text = text[:pos] + text[pos + len(next(clusters(text[pos:]), "")) :]
+                text = text[:pos] + text[shift(text, pos, 1) :]
             elif key == "\x15":
                 text = ""
                 pos = 0
@@ -726,20 +731,13 @@ class Screen:
                 pos = 0
             elif key in (curses.KEY_END, "\x05"):
                 pos = len(text)
-            elif key == curses.KEY_LEFT:
-                pos = max(0, pos - len(list(clusters(text[:pos]))[-1])) if pos else 0
-            elif key == curses.KEY_RIGHT:
-                pos = min(len(text), pos + len(next(clusters(text[pos:]), "")))
+            elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                pos = shift(text, pos, 1 if key == curses.KEY_RIGHT else -1)
             elif key == curses.KEY_F4 and editing and not secret and len(text) < limit:
                 text = text[:pos] + "\n" + text[pos:]
                 pos += 1
             elif key in (curses.KEY_UP, curses.KEY_DOWN) and editing and not secret:
-                start = text.rfind("\n", 0, pos) + 1
-                col = pos - start
-                if key == curses.KEY_UP and start:
-                    pos = min(start - 1, text.rfind("\n", 0, start - 1) + 1 + col)
-                elif key == curses.KEY_DOWN and (end := text.find("\n", pos)) >= 0:
-                    pos = min(end + 1 + col, (text + "\n").find("\n", end + 1))
+                pos = shift_line(text, pos, 1 if key == curses.KEY_DOWN else -1)
             elif isinstance(key, str) and key.isprintable() and len(text) < limit:
                 text = text[:pos] + key + text[pos:]
                 pos += 1

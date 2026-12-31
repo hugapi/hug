@@ -74,7 +74,8 @@ Enter or Tab keeps it, Escape restores the previous value. Printable keys
 and paste belong to the open editor, so shortcuts cannot fire. Drafts stay
 in the terminal until you activate the form button. A correction keeps the
 draft and moves to the field. A destructive form asks separately, with
-Cancel selected first. Choices open a filterable list. A denied or closed
+Cancel selected first. A click on the approval selects it and a second
+click confirms. Choices open a filterable list. A denied or closed
 session clears its drafts from the screen. Try the family board with
 `hug tui --page / app.py`.
 

@@ -1,5 +1,7 @@
 """Shared forms and checkboxes edited through the terminal view."""
 
+import asyncio
+import importlib.util
 import runpy
 import shutil
 import tempfile
@@ -29,6 +31,10 @@ def save(
 
 def erase(title: str = "all"):
     written("erase", title)
+
+
+def pick(needed: str | None, size: Literal["a", "b"] | None = None):
+    written(needed, size)
 
 
 def text(view, w=40, h=40):
@@ -144,6 +150,121 @@ class Forms(unittest.TestCase):
         written.assert_not_called()
         self.press(app, "Enter", "Down", "Enter")
         written.assert_called_once_with("erase", "all")
+
+    def test_queued_clicks_never_reach_the_next_screen(self):
+        app = self.open(lambda _: hug.form(erase, destructive=True, button="Erase"))
+        text(app)
+        x, y, *_ = next(hit for hit in app.hits if hit[3][2] == "submit")
+        app.click(x, y)
+        app.click(x, y)
+        written.assert_not_called()
+        self.assertIsNotNone(app.picker)
+        app = self.open(lambda _: hug.form(save))
+        text(app)
+        x, y, *_ = next(hit for hit in app.hits if hit[3][1] == "size")
+        app.click(x, y)
+        app.click(x, y)
+        self.assertFalse(next(iter(app.drafts.values())).values)
+        text(app)
+        x, y, *_ = next(hit for hit in app.hits if hit[3] == "large")
+        app.click(x, y)
+        app.click(x, y)
+        self.assertIn("Size: large", text(app))
+        app.key("F1")
+        self.assertFalse(app.hits)
+
+    def test_pointer_approval_is_deliberate(self):
+        app = self.open(lambda _: hug.form(erase, destructive=True, button="Erase"))
+        self.focus(app, None, "submit")
+        self.press(app, "Enter")
+        text(app)
+        x, y, *_ = next(hit for hit in app.hits if hit[3] is True)
+        for _ in range(3):
+            app.click(x, y)
+        written.assert_not_called()
+        app.opened -= 1
+        app.click(x, y)
+        written.assert_called_once_with("erase", "all")
+
+    def test_a_question_that_does_not_fit_cannot_be_answered(self):
+        app = self.open(lambda _: hug.form(erase, destructive=True, button="Erase"))
+        self.focus(app, None, "submit")
+        self.press(app, "Enter")
+        self.assertIn("Resize", text(app, 12, 4))
+        self.press(app, "Down", "Enter")
+        written.assert_not_called()
+        self.assertIn("permanently", text(app, 40, 16))
+
+    def test_combining_marks_move_as_one_character(self):
+        app = self.open(lambda _: hug.form(save))
+        self.press(app, "Enter", "\u0301", "Backspace", *"abc")
+        self.assertEqual((app.text, app.pos), ("abc", 3))
+        app.text, app.pos = "", 0
+        app.paste("e\u0301x\nab")
+        self.press(app, "Left", "Up", "Delete")
+        self.assertEqual(app.text, "x\nab")
+        app.text, app.pos = "\u0301a", 1
+        self.press(app, "Left", "Left")
+        self.assertEqual(app.pos, 0)
+
+    def test_null_never_invents_a_value(self):
+        app = self.open(lambda _: hug.form(pick))
+        self.focus(app, "needed", "null")
+        self.press(app, "Enter")
+        self.assertIn("Needed: null", text(app))
+        self.press(app, "Enter")
+        self.assertIn("Needed: required", text(app))
+        self.focus(app, None, "submit")
+        self.press(app, "Enter")
+        written.assert_not_called()
+        self.focus(app, "size", "null")
+        self.press(app, "Enter", "Down", "Enter")
+        self.assertIn("Size: b", text(app))
+        self.focus(app, "needed", "null")
+        self.press(app, "Enter")
+        self.focus(app, None, "submit")
+        self.press(app, "Enter")
+        written.assert_called_once_with(None, "b")
+
+    def test_small_screens_hide_input_but_narrow_ones_show_the_caret(self):
+        app = self.open(lambda _: hug.form(save))
+        self.press(app, "Enter", *"hello")
+        self.assertIn("o│", text(app, 12, 4))
+        text(app, 8, 3)
+        app.paste("unseen")
+        self.assertIsNone(app.paste_limit)
+        self.assertEqual(app.text, "hello")
+
+    @unittest.skipUnless(importlib.util.find_spec("textual"), "optional Textual")
+    def test_textual_double_click_and_paste(self):
+        from textual import events
+        from textual.app import App
+
+        from hug.terminal_interop import textual_view
+
+        class Shell(App):
+            def compose(self):
+                yield textual_view(
+                    ui.session(
+                        lambda _: hug.form(erase, destructive=True, button="Erase"),
+                        state=dict,
+                    )
+                )
+
+        async def run():
+            async with Shell().run_test(size=(40, 16)) as pilot:
+                await pilot.pause()
+                widget = next(iter(pilot.app.screen.children))
+                x, y, *_ = next(h for h in widget.view.hits if h[3][2] == "submit")
+                await pilot.click(offset=(x, y))
+                await pilot.click(offset=(x, y))
+                written.assert_not_called()
+                await pilot.press("escape", "home", "enter")
+                widget.post_message(events.Paste("!"))
+                await pilot.pause()
+                self.assertEqual(widget.view.text, "all!")
+
+        asyncio.run(run())
 
     def test_completed_write_with_a_broken_view_is_not_called_unknown(self):
         def view(_):

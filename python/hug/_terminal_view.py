@@ -29,7 +29,40 @@ def clusters(text):
         yield current
 
 
+def _mark(ch):
+    return unicodedata.category(ch) in ("Mn", "Me", "Mc")
+
+
+def shift(text, pos, direction):
+    """Move one character together with its combining marks."""
+    pos += direction
+    while 0 < pos < len(text) and _mark(text[pos]):
+        pos += direction
+    return max(0, min(len(text), pos))
+
+
+def shift_line(text, pos, direction):
+    """Move between lines without landing inside a combined character."""
+    start = text.rfind("\n", 0, pos) + 1
+    if direction < 0:
+        if not start:
+            return pos
+        first = text.rfind("\n", 0, start - 1) + 1
+        last = start - 1
+    else:
+        first = text.find("\n", pos) + 1
+        if not first:
+            return pos
+        last = (text + "\n").find("\n", first)
+    target = min(first + pos - start, last)
+    while first < target < last and _mark(text[target]):
+        target -= 1
+    return target
+
+
 def clip(text, limit, ascii_only=False):
+    if limit <= 0:
+        return "", 0
     if isinstance(text, str) and text.isascii() and text.isprintable():
         return text[:limit], min(limit, len(text))
     result = []
@@ -58,18 +91,19 @@ def clip(text, limit, ascii_only=False):
     return "".join(result), used
 
 
-def fold(text, width):
+def fold(text, width, ascii_only=False):
     """Wrap public messages by cells, splitting only words wider than a row."""
     rows = [""]
     for word in str(text).split():
         joined = (rows[-1] + " " + word).lstrip()
-        if clip(joined, len(joined) * 2)[1] <= width:
+        if clip(joined, len(joined) * 3, ascii_only)[1] <= width:
             rows[-1] = joined
             continue
         if rows[-1]:
             rows.append("")
         for part in clusters(word):
-            if rows[-1] and clip(rows[-1] + part, width)[0] != rows[-1] + part:
+            wider = rows[-1] + part
+            if rows[-1] and clip(wider, len(wider) * 3, ascii_only)[1] > width:
                 rows.append("")
             rows[-1] += part
     return rows
@@ -403,7 +437,7 @@ class View:
                 self._pick(
                     prompt,
                     [(False, "Cancel"), (True, node["label"])],
-                    lambda approved: approved and self._submit(form),
+                    lambda approved: approved is True and self._submit(form),
                 )
             else:
                 self._submit(form)
@@ -411,24 +445,31 @@ class View:
             if draft.null(field):
                 draft.change(name, None)
                 draft.values.pop(name)
-                if field["default"] is None and field["kind"] != "choice":
-                    draft.values[name] = False if field["kind"] == "bool" else ""
+                # A required field returns to unset. Never invent its value.
+                if draft.null(field):
+                    if field["choices"]:
+                        self._choices(name, field, draft)
+                    else:
+                        draft.values[name] = False if field["kind"] == "bool" else ""
             else:
                 draft.change(name, None)
         elif field["kind"] == "bool":
             draft.change(name, str(draft.value(field)).lower() != "true")
         elif field["choices"]:
-            self._pick(
-                field["label"],
-                [(str(v), str(v)) for v in field["choices"]],
-                partial(draft.change, name),
-            )
+            self._choices(name, field, draft)
         else:
             value = draft.value(field)
             self.editing = key
             self.text = "" if value is None else str(value)
             self.pos = len(self.text)
         return True
+
+    def _choices(self, name, field, draft):
+        self._pick(
+            field["label"],
+            [(str(v), str(v)) for v in field["choices"]],
+            partial(draft.change, name),
+        )
 
     def _submit(self, form):
         draft = self.drafts[form]
@@ -443,8 +484,14 @@ class View:
 
     def _pick(self, title, choices, done):
         self.picker = (title, choices, done)
-        self.query = ""
+        self.opened = time.monotonic()
+        self._find("")
+
+    def _find(self, query):
+        """Enter or leave an overlay. Old pointer targets never carry over."""
+        self.query = query
         self.choice = 0
+        self.hits = []
 
     def _keep(self):
         if self.editing is not None:
@@ -460,11 +507,13 @@ class View:
     @property
     def paste_limit(self):
         """Remaining characters while a field owns text input, otherwise None."""
-        return None if self.editing is None else max(0, LIMIT - len(self.text))
+        if self.editing is None or self.too_small:
+            return None
+        return max(0, LIMIT - len(self.text))
 
     def paste(self, text):
         """Insert literal text into the active field. Never run it as keys."""
-        if self.editing is None:
+        if self.paste_limit is None:
             return
         text = text and text.replace("\r\n", "\n").replace("\r", "\n")
         if (
@@ -493,27 +542,18 @@ class View:
             self.focus = following
             self.explicit_focus = self.follow = True
         elif key == "Backspace" and before:
-            self.pos -= len(list(clusters(before))[-1])
+            self.pos = shift(self.text, self.pos, -1)
             self.text = self.text[: self.pos] + after
         elif key == "Delete" and after:
-            self.text = before + after[len(next(clusters(after))) :]
-        elif key == "Left" and before:
-            self.pos -= len(list(clusters(before))[-1])
-        elif key == "Right" and after:
-            self.pos += len(next(clusters(after)))
+            self.text = before + self.text[shift(self.text, self.pos, 1) :]
+        elif key in ("Left", "Right"):
+            self.pos = shift(self.text, self.pos, 1 if key == "Right" else -1)
         elif key == "Home":
             self.pos = before.rfind("\n") + 1
         elif key == "End":
             self.pos += len(after.partition("\n")[0])
-        elif key == "Up" and "\n" in before:
-            above, _, line = before.rpartition("\n")
-            start = above.rfind("\n") + 1
-            self.pos = min(start + len(line), len(above))
-        elif key == "Down" and "\n" in after:
-            column = len(before) - before.rfind("\n") - 1
-            start = self.pos + after.index("\n") + 1
-            line = self.text[start:].partition("\n")[0]
-            self.pos = start + min(column, len(line))
+        elif key in ("Up", "Down"):
+            self.pos = shift_line(self.text, self.pos, 1 if key == "Down" else -1)
         elif key == "F4" or (len(key) == 1 and key.isprintable()):
             if len(self.text) >= LIMIT:
                 self.notice = "Maximum text length reached."
@@ -537,7 +577,7 @@ class View:
 
     def _choose(self, value):
         picker, self.picker = self.picker, None
-        self.query = None
+        self._find(None)
         self.explicit_focus = self.follow = True
         if picker:
             picker[2](value)
@@ -553,7 +593,8 @@ class View:
         if self.query is not None:
             matches = self.matches()
             if key == "Escape":
-                self.query = self.picker = None
+                self.picker = None
+                self._find(None)
             elif key == "Enter" and matches:
                 self._choose(matches[self.choice % len(matches)])
             elif key in ("Up", "Down", "Tab"):
@@ -570,8 +611,7 @@ class View:
                 return self._edit(key)
             self._keep()
         if key in ("F1", "Ctrl+p"):
-            self.query = ""
-            self.choice = 0
+            self._find("")
             return True
         if self.focus:
             if self.controls[self.focus]["kind"] == "custom":
@@ -655,6 +695,14 @@ class View:
             if row == y and left <= x < left + size:
                 self.notice = ""
                 if self.query is not None:
+                    if self.picker and key is True:
+                        # The approval can appear under a pointer that is still
+                        # double-clicking. Select it first, then click again.
+                        index = self.matches().index(key)
+                        early = time.monotonic() - self.opened < 0.5
+                        if early or self.choice != index:
+                            self.choice = index
+                            return
                     self._choose(key)
                     return
                 self._keep()
@@ -693,7 +741,7 @@ class View:
             y += 1
 
         def prose(text, tone="normal"):
-            for line in fold(text, w):
+            for line in fold(text, w, self.ascii_only):
                 write(line, tone)
 
         write(draft.form["title"], "strong")
@@ -714,7 +762,9 @@ class View:
                 if unit := item.get("duration_unit"):
                     label += f" ({unit})"
                 # A long label must not push the value off a small screen.
-                label, size = clip(mark + label, max(8, w // 2), self.ascii_only)
+                label, size = clip(
+                    mark + label, min(max(8, w // 2), max(1, w - 6)), self.ascii_only
+                )
                 if key == self.editing:
                     shown = self._caret(w - size - 2)
                 else:
@@ -822,7 +872,9 @@ class View:
         canvas = Canvas(width, height, self.ascii_only)
         self.too_small = height < 4 or width < 10
         if not self.root or self.too_small:
-            for y, line in enumerate(fold(self.error or "Resize", max(1, width))):
+            for y, line in enumerate(
+                fold(self.error or "Resize", max(1, width), self.ascii_only)
+            ):
                 canvas.write(0, y, line)
             return canvas.spans
         self.now = time.monotonic()
@@ -833,14 +885,19 @@ class View:
         edge = int(self.options.border)
         w = width - 2 * edge
         if self.query is not None:
-            title, choices, _ = self.picker or ("Find", (), None)
-            heading = fold(title, width)[: max(1, height - 3)]
+            title, choices, _ = self.picker or ("Find > " + self.query, (), None)
+            heading = fold(title, width, self.ascii_only)
+            if self.picker is None:
+                heading = heading[:1]
+            elif len(heading) > height - 3:
+                # Never offer a choice whose full question cannot be read.
+                self.too_small = True
+                canvas.write(0, 0, "Resize")
+                return canvas.spans
             for y, line in enumerate(heading):
                 canvas.write(0, y, line, "accent")
             head = len(heading)
-            if self.picker is None:
-                canvas.write(0, 0, "Find > " + self.query, "accent")
-            elif self.query:
+            if self.picker and self.query:
                 canvas.write(0, head, "Filter > " + self.query, "accent")
                 head += 1
             space = height - head - 1
@@ -870,7 +927,7 @@ class View:
                 "accent",
             )
             return canvas.spans
-        notice = fold(self.notice, width)[: max(1, height // 4)]
+        notice = fold(self.notice, width, self.ascii_only)[: max(1, height // 4)]
         bottom = height - len(notice)
         space = bottom - 1
         total = self._layout(self.root["tree"], edge, 0, w)

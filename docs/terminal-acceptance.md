@@ -70,6 +70,13 @@ chores, pasted two lines as text, checked an item and resized from 40×20
 to 80×24. Studio sources are unchanged from the revision whose Flutter
 tests passed. No Flutter window was driven for this merge.
 
+An independent review of 4907be49e reproduced a double-click that skipped
+the approval of a destructive form in Textual, cursor damage from leading
+combining marks, a null toggle that invented an empty value, paste into a
+hidden editor and color under NO_COLOR on ordinary pages. Each has a fix.
+Form and pointer cases have regression tests. A pointer approval now needs
+a selecting click and a later confirming click.
+
 ## Linux development rehearsal · 28 December 2026
 
 The core wheel (SHA-256 prefix `c6eb69ff`) ran the journal without a display
