@@ -64,3 +64,35 @@ class LiveExamples(unittest.TestCase):
             self.assertEqual(session.state.name, name)
         send(session, "end")
         self.assertEqual(session.state.name, "")
+
+    def test_exact_arithmetic_in_both_adapters(self):
+        import os
+        import subprocess
+
+        from test_runtime import HUG, request, server
+
+        folder = EXAMPLES / "composed_calculator"
+        with server(
+            folder, "arithmetic.py", api=True, api_options=("--explicit",)
+        ) as host:
+            for name, want in [
+                ("add", "1.5"),
+                ("subtract", "0.9"),
+                ("multiply", "0.36"),
+                ("divide", "4"),
+            ]:
+                command = subprocess.run(
+                    [HUG, "run", "arithmetic.py", name, "1.2", "0.3"],
+                    cwd=folder,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(command.stdout.strip(), want)
+                status, _, body = request(host, path=f"/{name}?a=1.2&b=0.3")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body), want)
+            status, _, body = request(host, path="/divide?a=1&b=0")
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(body)["errors"][0]["field"], "b")

@@ -146,6 +146,9 @@ impl LayoutNode {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PageLayout {
+    /// Source-owned actions and state. Only literal display text can be edited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component_version: Option<u8>,
     pub name: String,
     pub line: usize,
     pub route: Option<String>,
@@ -363,7 +366,25 @@ fn project(
                 locals: BTreeMap::new(),
                 ..base
             };
-            let root = if (catalog.is_none() || base.sections.is_some())
+            let root = if component
+                && names.unique(name)
+                && function.decorator_list.len() == 1
+                && function.parameters.len() == 1
+                && args.find_keyword("state").is_some()
+                && args
+                    .keywords
+                    .iter()
+                    .all(|kw| matches!(kw.arg.as_deref(), Some("state" | "path" | "fallback")))
+                && ui.is_some_and(|i| body[i].end() < call.start())
+            {
+                match function.body.as_slice() {
+                    [Stmt::Return(r)] => r
+                        .value
+                        .as_deref()
+                        .and_then(|value| component_outline(value, 0)),
+                    _ => None,
+                }
+            } else if (catalog.is_none() || base.sections.is_some())
                 && trusted_spelling
                 && function.decorator_list.len() == 1
                 && args.args.len() + args.keywords.len() == 1 + usize::from(title.is_some())
@@ -376,6 +397,7 @@ fn project(
             }
             .unwrap_or_else(|| LayoutNode::opaque(function));
             let page = PageLayout {
+                component_version: component.then_some(1),
                 name: name.into(),
                 line: 1 + text[..function.name.start().to_usize()]
                     .replace("\r\n", "\n")
@@ -435,6 +457,58 @@ fn project(
     }
     pages.sort_by_key(|p| p.line);
     Ok(pages)
+}
+
+// A static outline, never a preview of bound data. In particular, never
+// traverse a callback, style, computed expression or extension argument.
+fn component_outline(expr: &Expr, depth: usize) -> Option<LayoutNode> {
+    if depth > 32 {
+        return None;
+    }
+    let Expr::Call(call) = expr else {
+        return None;
+    };
+    let ("ui", kind) = super::surfaces::receiver(call)? else {
+        return None;
+    };
+    if call
+        .arguments
+        .keywords
+        .iter()
+        .any(|k| !matches!(k.arg.as_deref(), Some("key" | "style")))
+    {
+        return None;
+    }
+    let mut node = LayoutNode::opaque(expr);
+    match kind {
+        "row" | "column" => {
+            node.kind = kind.into();
+            for child in &call.arguments.args {
+                if matches!(child, Expr::Starred(_)) {
+                    return None;
+                }
+                node.children.push(
+                    component_outline(child, depth + 1)
+                        .unwrap_or_else(|| LayoutNode::opaque(child)),
+                );
+            }
+        }
+        "display" => {
+            let [value] = call.arguments.args.as_slice() else {
+                return None;
+            };
+            node.kind = "text".into();
+            node.properties.insert(
+                "text".into(),
+                LayoutProperty {
+                    span: span(value),
+                    value: literal(value)?,
+                },
+            );
+        }
+        _ => return None,
+    }
+    Some(node)
 }
 
 // Copy public field names. The optional actor catalog keeps provider
