@@ -924,6 +924,30 @@ def _application(
                     switches.append(name)
                     name, *args = args
 
+                if name == "--group":
+                    # Select a public branch of the mounted command tree. Never
+                    # dispatch a module attribute outside its parent policies.
+                    group = args[0] if args else ""
+                    if (
+                        not group
+                        or group.startswith(("-", "_"))
+                        or not any(
+                            entry
+                            and entry.grouped
+                            and entry.command_sections
+                            and not entry.command_hidden
+                            and not any(
+                                section.hidden for section in entry.command_sections
+                            )
+                            and entry.name.partition(" ")[0] == group
+                            for _, entry in selected
+                        )
+                    ):
+                        raise ValueError(
+                            "No matching group. Choose a public command group."
+                        )
+                    name, *args = args
+
                 if not name or name in ("--help", "-h"):
                     print("Commands:")
                     for fn, entry in selected:

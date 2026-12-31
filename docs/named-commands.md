@@ -73,6 +73,15 @@ console script name when generating shell completion.
 Within each help panel, commands follow registration order. A subgroup
 appears at its first registration, and aliases follow their command.
 
+If you mount an app in a file with `hug.mount(app)`, you can require
+a group when launching it. For example, `hug run team.py --group users list`
+uses the same setup and checks as `hug run team.py users list`. Use
+`hug run team.py --group users --help` to list that group's commands.
+The selector accepts the public name of a top-level group with a visible
+command. Names starting with `-` or `_` are reserved.
+A leaf command, hidden group or Python variable alone cannot
+match. This is useful in scripts where the group name comes from input.
+
 Use `hug.commands()` when the caller must choose a command. Empty input
 prints help and exits with status 2. Pass a setup function as the first
 argument and a group name by keyword, as in

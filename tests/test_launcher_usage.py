@@ -1,4 +1,4 @@
-"""Usage for an undecorated function invoked through the installed launcher."""
+"""Usage for plain functions and mounted groups through the installed launcher."""
 
 import os
 import subprocess
@@ -75,6 +75,83 @@ def pair(first: str, second: int, *, full_name: str):
                     else:
                         self.assertEqual(result.returncode, 2, result)
                         self.assertEqual(result.stdout, "")
+
+    def test_select_public_mounted_group(self):
+        source = self.root / "team.py"
+        source.write_text(
+            """
+import hug
+
+def record(event):
+    with open("called", "a") as events:
+        print(event, file=events)
+
+app = hug.CLI(callback=lambda: record("root"))
+members = hug.CLI("users", callback=lambda: record("users"))
+groups = hug.CLI("teams")
+admin = hug.CLI("admin", hidden=True)
+private = hug.CLI("_private")
+
+@members.cli("show")
+def show():
+    record("show")
+
+@groups.cli("list")
+@admin.cli("list")
+@private.cli("list")
+@app.cli("status", aliases=("health",))
+def status():
+    record("other")
+
+members.include(groups)
+app.include(members)
+app.include(admin)
+app.include(private)
+hug.mount(app)
+""",
+            encoding="utf-8",
+        )
+
+        def select(*args):
+            return subprocess.run(
+                [HUG, "run", source.name, "--group", *args],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        events = self.root / "called"
+        help_result = select("users", "--help")
+        self.assertEqual(help_result.returncode, 0, help_result)
+        self.assertEqual(help_result.stderr, "")
+        self.assertIn("show", help_result.stdout)
+        self.assertNotIn("status", help_result.stdout)
+        self.assertFalse(events.exists())
+        for args in (
+            (),
+            ("",),
+            ("--help",),
+            ("health",),
+            ("status",),
+            ("_private", "list"),
+            ("admin", "list"),
+            ("users.teams", "list"),
+            ("teams", "list"),
+            ("members", "show"),
+            ("missing",),
+        ):
+            with self.subTest(args=args):
+                result = select(*args)
+                self.assertEqual(result.returncode, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("No matching group", result.stderr)
+                self.assertFalse(events.exists())
+        result = select("users", "show")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(events.read_text().splitlines(), ["root", "users", "show"])
 
     def test_missing_argument(self):
         result = self.launch("main")
