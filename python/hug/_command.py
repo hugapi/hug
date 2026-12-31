@@ -59,9 +59,11 @@ class _Field:
 
 
 def _plain(handler):
-    if any(
-        index.get(id(handler)) is handler for index in (_declared_cli, _grouped_cli)
-    ):
+    declarations = sys.modules.get("hug._argument")
+    indexes = [_declared_cli, _grouped_cli]
+    if declarations is not None and __package__ != "hug":
+        indexes.extend((declarations._declared_cli, declarations._grouped_cli))
+    if any(index.get(id(handler)) is handler for index in indexes):
         raise TypeError("Command cannot preserve a declared CLI policy. Use Group.")
     if (
         not inspect.isfunction(handler)
@@ -573,16 +575,20 @@ class Command:
         values = self._supplied.get()
         return None if values is None else values.copy()
 
-    def main(self, argv: Sequence[str] | None = None) -> int:
-        """Run the command, preserving application streams and SystemExit."""
+    def invoke(self, argv: Sequence[str] | None = None) -> Any:
+        """Run the same parser and return the application result to its caller."""
         _plain(self.handler)
         values = self.parse_args(argv)
         _plain(self.handler)
         token = self._supplied.set(values)
         try:
-            status = self.handler(**values)
+            return self.handler(**values)
         finally:
             self._supplied.reset(token)
+
+    def main(self, argv: Sequence[str] | None = None) -> int:
+        """Run the command, preserving application streams and SystemExit."""
+        status = self.invoke(argv)
         if status is None:
             return 0
         if type(status) is not int or not 0 <= status <= 255:
