@@ -567,3 +567,169 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
         );
     }
 }
+
+#[test]
+fn commands_uses_only_the_keyword_label_without_loading_callbacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        dir.path().join(file),
+        r#"import hug
+raise AssertionError
+def setup(): raise AssertionError
+app=hug.commands(setup)
+sub=hug.commands(setup, name="repo", default=setup)
+@sub.cli
+def sync(): raise AssertionError
+app.include(sub)
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), file).unwrap();
+    assert_eq!(report["commands"][0]["name"], "repo sync");
+    assert!(check(&dir.path().join(file)).unwrap().is_empty());
+    assert_eq!(
+        hug_source::resolve(dir.path(), "app.py:sync")
+            .unwrap()
+            .authored_surfaces,
+        ["cli"]
+    );
+    for args in [
+        "setup, other",
+        "setup, callback=other",
+        "require_command=False",
+        "**settings",
+        "*callbacks",
+        "name=compute()",
+    ] {
+        fs::write(
+            dir.path().join(file),
+            format!("import hug\napp=hug.commands({args})\n@app.cli\ndef run(): pass\n"),
+        )
+        .unwrap();
+        assert!(commands(dir.path(), file).is_err(), "{args}");
+    }
+}
+
+#[test]
+fn bounds_verify_effective_numeric_defaults_without_clamping() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        dir.path().join(file),
+        r#"import hug
+from hug import bounds
+raise AssertionError
+app=hug.commands()
+@app.cli(defaults={"age":18})
+@bounds(ID=(0,1000),age=(18,None),score=(None,100),key=(-2.5,-2.5))
+def rank(ID:int,age:int=0,score:float=0,key:float=-2.5): raise AssertionError
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(
+        fields[0]["bounds"]["limits"],
+        serde_json::json!({"ge":0,"le":1000})
+    );
+    assert_eq!(fields[0]["bounds"]["scalar"], "int");
+    assert!(fields[0].get("clamp").is_none());
+    assert_eq!(fields[1]["bounds"]["limits"], serde_json::json!({"ge":18}));
+    assert_eq!(fields[1]["default"], 18);
+    assert_eq!(fields[2]["bounds"]["limits"], serde_json::json!({"le":100}));
+    assert_eq!(fields[2]["bounds"]["scalar"], "float");
+    assert_eq!(fields[3]["default"]["hidden"], true);
+}
+
+#[test]
+fn shared_parser_preserves_signature_bindings_without_reading_converter() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        dir.path().join(file),
+        r#"import hug
+raise AssertionError
+class Color: pass
+app=hug.commands()
+@app.cli
+@hug.parse(never_called(), "a", "b", "c", "d")
+def paint(a:Color,b:Color="private",/,c:Color|None=None,*,d:Color): raise AssertionError
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), file).unwrap();
+    let fields = report["commands"][0]["parameters"].as_array().unwrap();
+    assert_eq!(fields.len(), 4);
+    for (field, positional) in fields.iter().zip([true, true, false, false]) {
+        assert_eq!(field["type"], "Color");
+        assert_eq!(field["parser"], true);
+        assert_eq!(field["positional"], positional);
+    }
+    assert_eq!(fields[2]["nullable"], true);
+    assert!(!report.to_string().contains("private"));
+}
+
+#[test]
+fn grouped_inputs_reject_ambiguous_names_invalid_ranges_and_invalid_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let reject = |marker: &str, param: &str| {
+        fs::write(dir.path().join(file),format!("import hug\nfrom typing import Annotated\napp=hug.commands()\n@app.cli\n@hug.{marker}\ndef run({param}): pass\n")).unwrap();
+        assert!(commands(dir.path(), file).is_err(), "{marker} {param}");
+    };
+    for marker in [
+        "bounds()",
+        "bounds((0,1))",
+        "bounds(**values)",
+        "bounds(other=(0,1))",
+        "bounds(a=(1,))",
+        "bounds(a=[1,2])",
+        "bounds(a=(False,1))",
+        "bounds(a=(None,None))",
+        "bounds(a=(0.0,1))",
+        "bounds(a=(2,1))",
+        "bounds(a=(0,9223372036854775808))",
+        "bounds(a=(low,high))",
+        "parse(convert)",
+        "parse(convert, name)",
+        "parse(convert,'other')",
+        "parse(convert,*names)",
+        "parse(convert,'a','a')",
+        "parse(convert,'a')\n@hug.option('a')",
+        "parse(convert,'a')\n@hug.bounds(a=(0,1))",
+    ] {
+        reject(marker, "a:int");
+    }
+    for param in [
+        "a:int=2",
+        "a:int=True",
+        "a:int=None",
+        "a:int=compute()",
+        "a:bool",
+        "a:str",
+        "a:list[int]",
+        "a:int|None",
+        "a:Annotated[int,hug.Range(ge=0)]",
+    ] {
+        reject("bounds(a=(0,1))", param);
+    }
+    reject("bounds(a=(0,1e999))", "a:float");
+    reject("bounds(a=(9007199254740993,None))", "a:float");
+    reject("bounds(a=(0,None))", "a:float=9007199254740993");
+    reject("parse(convert,'_a')", "_a:int");
+    reject("parse(convert,'a')", "a:Annotated[int,hug.Argument()]");
+    fs::write(
+        dir.path().join(file),
+        r#"import hug
+app=hug.commands()
+@app.cli(defaults={"a": 3})
+@hug.parse(convert, "a")
+def run(a: int): pass
+"#,
+    )
+    .unwrap();
+    assert!(commands(dir.path(), file)
+        .unwrap_err()
+        .contains("typed default"));
+}

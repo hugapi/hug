@@ -73,9 +73,14 @@ console script name when generating shell completion.
 Within each help panel, commands follow registration order. A subgroup
 appears at its first registration, and aliases follow their command.
 
-The root group controls command discovery. An empty invocation prints
-help and exits successfully by default. Use `require_command=True` to
-print the same help and exit with status 2 for an incomplete command.
+Use `hug.commands()` when the caller must choose a command. Empty input
+prints help and exits with status 2. Pass a setup function as the first
+argument and a group name by keyword, as in
+`app = hug.commands(prepare, name="inventory")`. Setup runs only after
+validation. To run an action on empty input, supply `default=` instead.
+
+`hug.CLI()` prints help and exits successfully on empty input. Its
+`require_command=True` setting gives the same behavior as `hug.commands()`.
 Explicit `--help` still exits successfully. Use `completion=False` to
 omit and disable `--completion`. Use `suggest_commands=False` to keep
 command names out of unknown-command errors. Suggestions never dispatch
@@ -119,7 +124,7 @@ if __name__ == "__main__":
     app()
 ```
 
-Use `hug.CLI(callback=welcome, default=welcome)` to also greet before
+Use `hug.commands(welcome, default=welcome)` to also greet before
 named commands. The empty invocation calls the function once. A separate
 callback can take root options. The default follows the group's requirements
 and result settings. It applies only at the root, including when the user
@@ -490,6 +495,34 @@ occurrence of `--values` before running the callback. In a mixed tuple,
 A repeated row with a text label can take a flag as data, such as
 `--item --width 2`. Use `--item=--width 2` if the label is also an option
 on this command.
+
+For inclusive checks on several CLI parameters, keep the types in the
+signature and put their limits together.
+
+```python
+import hug
+
+
+@hug.bounds(item=(0, 1000), age=(18, None), score=(None, 100))
+def rate(item: int, age: int = 20, score: float = 0.0):
+    print(item, age, score)
+
+
+if __name__ == "__main__":
+    hug.run(rate)
+```
+
+`python rate.py 25 --age 17` fails before the function runs. Use `None` for
+an open end. The bounds apply only to plain `int` and `float` CLI inputs.
+Direct calls such as `rate(25, age=17)` keep Python behavior. Keep domain
+constraints shared by other interfaces in the function or use `hug.Range`.
+
+Use `@hug.parse(parse_color, "foreground", "background")` to apply one
+synchronous text converter to several named parameters. Annotate each
+with the type it returns. Required parameters stay positional and
+defaulted parameters stay options unless the signature specifies
+`/` or `*`. Help and completion do not run the converter. Use a single
+input declaration per parameter.
 
 A numeric parser can preserve a custom type, as in
 `Annotated[Port, hug.Option(parser=Port), hug.Range(gt=0, le=65535)]`

@@ -1,5 +1,11 @@
 # Implementation status
 
+**Grouped CLI declarations.** `hug.commands(prepare)` requires a command
+unless a default action is given. `@hug.bounds` applies inclusive CLI limits
+to named numeric parameters. `@hug.parse` shares a synchronous converter
+across parameters. Static inspection reads these declarations without
+executing the converter or setup. Direct calls keep Python defaults.
+
 **CLI input decorators.** `@hug.option` and `@hug.argument` attach
 settings without changing Python signatures or registering commands.
 They share the existing parser, checks and error handling. Static group

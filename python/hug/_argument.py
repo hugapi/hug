@@ -38,33 +38,41 @@ def _env_names(env):
     return names
 
 
+def _validate_limits(limits, name):
+    if type(limits) is not tuple or len(limits) != 2:
+        raise TypeError(f"Use {name}=(lower, upper).")
+    for bound in limits:
+        if bound is None:
+            continue
+        if type(bound) is int and -(1 << 63) <= bound < 1 << 63:
+            continue
+        if type(bound) is not float or not math.isfinite(bound):
+            raise ValueError(f"Use finite numeric limits or None for {name}.")
+    low, high = limits
+    if low is high is None or low is not None and high is not None and low > high:
+        raise ValueError(f"Specify at least one {name} limit in increasing order.")
+
+
+def _validate_hook(hook):
+    if not callable(hook) or any(
+        inspect.iscoroutinefunction(fn)
+        or inspect.isasyncgenfunction(fn)
+        or inspect.isgeneratorfunction(fn)
+        for fn in (hook, type(hook).__call__)
+    ):
+        raise TypeError("Use synchronous factories and parsers.")
+
+
 def _input_metadata(marker):
     if type(marker.atomic) is not bool:
         raise TypeError("Use a boolean atomic setting.")
     for hook in (marker.default_factory, marker.parser):
-        if hook is not None and (
-            not callable(hook)
-            or inspect.iscoroutinefunction(hook)
-            or inspect.isasyncgenfunction(hook)
-            or inspect.isgeneratorfunction(hook)
-        ):
-            raise TypeError("Use synchronous factories and parsers.")
+        if hook is not None:
+            _validate_hook(hook)
     if marker.parser is not None and (marker.formats or not marker.case_sensitive):
         raise ValueError("Use one CLI converter per parameter.")
     if marker.clamp is not None:
-        limits = marker.clamp
-        if type(limits) is not tuple or len(limits) != 2:
-            raise TypeError("Use clamp=(lower, upper).")
-        for bound in limits:
-            if bound is None:
-                continue
-            if type(bound) is int and -(1 << 63) <= bound < 1 << 63:
-                continue
-            if type(bound) is not float or not math.isfinite(bound):
-                raise ValueError("Use finite numeric limits or None for clamp.")
-        low, high = limits
-        if low is high is None or low is not None and high is not None and low > high:
-            raise ValueError("Specify at least one clamp limit in increasing order.")
+        _validate_limits(marker.clamp, "clamp")
     if any(
         type(value) is not bool
         for value in (
@@ -285,17 +293,18 @@ class Argument:
 _Function = TypeVar("_Function", bound=Callable)
 
 
-def _input_decorator(name, marker):
-    if name is not None and (
-        not isinstance(name, str) or not name.isidentifier() or name.startswith("_")
-    ):
-        raise ValueError("Use a public Python parameter name.")
+def _input_decorator(markers):
+    for name in markers:
+        if name is not None and (
+            not isinstance(name, str) or not name.isidentifier() or name.startswith("_")
+        ):
+            raise ValueError("Use a public Python parameter name.")
 
     def decorate(function):
         if not inspect.isfunction(function):
             raise TypeError("Apply the input decorator to a Python function.")
         previous = getattr(function, "__hug_cli_inputs__", ())
-        function.__hug_cli_inputs__ = (*previous, (name, marker))
+        function.__hug_cli_inputs__ = (*previous, *markers.items())
         return function
 
     return decorate
@@ -316,9 +325,47 @@ def option(
             settings["negative"] = flags[0] if len(flags) == 1 else flags
         else:
             settings["names"] = flags
-    return _input_decorator(name, Option(**settings))
+    return _input_decorator({name: Option(**settings)})
 
 
 def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
     """Describe a positional CLI input without changing the Python signature."""
-    return _input_decorator(name, Argument(**settings))
+    return _input_decorator({name: Argument(**settings)})
+
+
+def bounds(**limits: _Limits) -> Callable[[_Function], _Function]:
+    """Constrain int and float CLI inputs to inclusive (lower, upper) pairs.
+
+    Use None for an open end, e.g. @hug.bounds(age=(18, None)). The command
+    rejects values outside the range. Direct Python calls are unchanged.
+    """
+    from ._invariants import Range
+
+    if not limits:
+        raise ValueError("Specify at least one parameter for bounds.")
+    markers = {}
+    for name, pair in limits.items():
+        _validate_limits(pair, name)
+        markers[name] = Range(ge=pair[0], le=pair[1])
+    return _input_decorator(markers)
+
+
+@dataclass(frozen=True, slots=True)
+class _Parser:
+    parser: Callable[[str], object]
+
+
+def parse(
+    parser: Callable[[str], object], /, *names: str
+) -> Callable[[_Function], _Function]:
+    """Parse named CLI inputs with one synchronous converter, preserving their types.
+
+    For example, @hug.parse(parse_color, "foreground", "background") leaves
+    the Python function and its positional and named inputs unchanged.
+    """
+    if not names or any(not isinstance(name, str) for name in names):
+        raise TypeError("Specify one or more parameter names for parse.")
+    if len(set(names)) != len(names):
+        raise ValueError("Use distinct parameter names for parse.")
+    _validate_hook(parser)
+    return _input_decorator(dict.fromkeys(names, _Parser(parser)))

@@ -6,6 +6,7 @@ use crate::{
     examples::{literal, ExampleValue},
     source,
 };
+use hug_core::Bounds;
 use ruff_python_ast::{Expr, ExprCall, Stmt, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use serde_json::{json, Value};
@@ -308,20 +309,26 @@ impl Reader<'_> {
                 .annotation()
                 .ok_or("Annotate each command parameter.")?;
             let decorator = inputs.remove(key);
-            let mut field = if let Some((positional, call)) = decorator {
+            let mut field = if let Some((Input::Marker(positional), call)) = decorator {
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
-                    !matches!(label, "str" | "int" | "float" | "bool" | "Path")
-                        && !body
-                            .iter()
-                            .any(|s| matches!(s,Stmt::ClassDef(c) if c.name.as_str()==label))
-                        && stream_field(annotation, body).is_none()
+                    !direct_type(label, body) && stream_field(annotation, body).is_none()
                 }) || matches!(annotation,Expr::Subscript(sub) if name(&sub.value)==Some("Annotated"))
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
                 marked_field(annotation, body, call, positional, true)?
+            } else if let Some((Input::Parser, _)) = decorator {
+                if defaults.contains_key(key) {
+                    return Err(format!("{key}: declare the typed default in Python."));
+                }
+                // Positionality follows the Python signature below.
+                let (base, nullable) = optional_base(annotation);
+                let ty = name(base)
+                    .filter(|label| direct_type(label, &self.files[path]))
+                    .ok_or("Annotate a parser with its direct result type.")?;
+                json!({"type":ty,"nullable":nullable,"parser":true})
             } else {
                 self.field(path, annotation)?
             };
@@ -340,6 +347,28 @@ impl Reader<'_> {
             }
             if field.get("file_mode").is_some() && field.get("default").is_some() {
                 return Err(format!("{key}: file streams require explicit input."));
+            }
+            if let Some((Input::Bounds(expr), _)) = decorator {
+                let scalar = name(annotation)
+                    .filter(|ty| {
+                        matches!(*ty, "int" | "float")
+                            && Names::module_bindings(&self.files[path]).unbound(ty)
+                    })
+                    .ok_or("Use bounds on a plain int or float.")?;
+                let rule = read_bounds(scalar, expr)?;
+                if let Some(default) = field.get("default") {
+                    if !rule.accepts(default)
+                        || (scalar == "float"
+                            && default
+                                .as_i64()
+                                .is_some_and(|n| n as f64 as i128 != i128::from(n)))
+                    {
+                        return Err(format!(
+                            "{key}: choose a numeric default within its bounds."
+                        ));
+                    }
+                }
+                field["bounds"] = json!(rule);
             }
             if let Some(pair) = field.get("clamp") {
                 let int = field["type"] == "int";
@@ -580,24 +609,75 @@ fn imported(body: &[Stmt], module: &str, key: &str) -> bool {
         })
 }
 
+fn direct_type(label: &str, body: &[Stmt]) -> bool {
+    matches!(label, "str" | "int" | "float" | "bool" | "Path")
+        || body
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::ClassDef(c) if c.name.as_str() == label))
+}
+
+fn numeric_pair(expr: &Expr, setting: &str) -> Result<[ExampleValue; 2]> {
+    let Expr::Tuple(pair) = expr else {
+        return Err(format!("Use {setting}=(lower, upper)."));
+    };
+    let [low, high] = pair.elts.as_slice() else {
+        return Err(format!("Use two limits for {setting}."));
+    };
+    let number = |expr: &Expr| match literal(expr) {
+        Ok(v @ (ExampleValue::Int(_) | ExampleValue::Float(_) | ExampleValue::Null)) => Ok(v),
+        _ => Err(format!("Use numeric limits or None for {setting}.")),
+    };
+    let pair = [number(low)?, number(high)?];
+    if matches!(pair, [ExampleValue::Null, ExampleValue::Null]) {
+        return Err(format!("Specify at least one {setting} limit."));
+    }
+    Ok(pair)
+}
+
+fn read_bounds(scalar: &str, expr: &Expr) -> Result<Bounds> {
+    let mut limits = BTreeMap::new();
+    for (key, value) in ["ge", "le"].into_iter().zip(numeric_pair(expr, "bounds")?) {
+        if let Value::Number(n) = json!(value) {
+            limits.insert(key.to_owned(), n);
+        }
+    }
+    Bounds::new(scalar, limits).map_err(str::to_owned)
+}
+
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    Marker(bool),
+    Bounds(&'a Expr),
+    Parser,
+}
+
 /// Read only direct Hug declarations, without evaluating a decorator or its arguments.
 fn input_decorators<'a>(
     function: &'a StmtFunctionDef,
     body: &[Stmt],
-) -> Result<BTreeMap<&'a str, (bool, &'a ExprCall)>> {
+) -> Result<BTreeMap<&'a str, (Input<'a>, &'a ExprCall)>> {
     let mut inputs = BTreeMap::new();
+    let mut add = |key: &'a str, input: Input<'a>, call: &'a ExprCall| -> Result<()> {
+        if key.starts_with('_') || key.is_empty() {
+            return Err("Use a public CLI parameter name.".into());
+        }
+        if inputs.insert(key, (input, call)).is_some() {
+            return Err(format!("{key}: declare only one CLI input marker."));
+        }
+        Ok(())
+    };
     for decorator in &function.decorator_list {
         let Some(call) = decorator.expression.as_call_expr() else {
             continue;
         };
         let kind = match surfaces::receiver(call) {
-            Some(("hug", key @ ("option" | "argument"))) => {
+            Some(("hug", key @ ("option" | "argument" | "bounds" | "parse"))) => {
                 surfaces::hug_import(body, &mut None, false)
                     .ok_or("Expected an unambiguous import hug.")?;
                 key
             }
             _ => match name(&call.func) {
-                Some(key @ ("option" | "argument")) => {
+                Some(key @ ("option" | "argument" | "bounds" | "parse")) => {
                     if !imported(body, "hug", key) {
                         return Err(format!("Expected an unambiguous import of hug.{key}."));
                     }
@@ -614,6 +694,28 @@ fn input_decorators<'a>(
         if args.args.iter().any(|a| matches!(a, Expr::Starred(_))) {
             return Err("Use literal command metadata.".into());
         }
+        if kind == "bounds" {
+            if !args.args.is_empty() || args.keywords.is_empty() {
+                return Err("Supply named pairs for CLI bounds.".into());
+            }
+            for kw in &args.keywords {
+                let key = kw
+                    .arg
+                    .as_deref()
+                    .ok_or("Use literal parameter names for bounds.")?;
+                add(key, Input::Bounds(&kw.value), call)?;
+            }
+            continue;
+        }
+        if kind == "parse" {
+            if args.args.len() < 2 || !args.keywords.is_empty() {
+                return Err("Supply a parser and explicit parameter names.".into());
+            }
+            for arg in args.args.iter().skip(1) {
+                add(text(arg)?, Input::Parser, call)?;
+            }
+            continue;
+        }
         if !args.args.is_empty() && args.find_keyword("name").is_some() {
             return Err("Supply the parameter name only once.".into());
         }
@@ -627,12 +729,7 @@ fn input_decorators<'a>(
             }
             Some(expr) => text(expr)?,
         };
-        if key.starts_with('_') || key.is_empty() {
-            return Err("Use a public CLI parameter name.".into());
-        }
-        if inputs.insert(key, (positional, call)).is_some() {
-            return Err(format!("{key}: declare only one Option or Argument."));
-        }
+        add(key, Input::Marker(positional), call)?;
     }
     Ok(inputs)
 }
@@ -661,14 +758,8 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
     marked_field(base, body, call, positional, false)
 }
 
-fn marked_field(
-    base: &Expr,
-    body: &[Stmt],
-    call: &ExprCall,
-    positional: bool,
-    decorated: bool,
-) -> Result<Value> {
-    let (base, nullable) = match base {
+fn optional_base(base: &Expr) -> (&Expr, bool) {
+    match base {
         Expr::Subscript(s) if name(&s.value) == Some("Optional") => (s.slice.as_ref(), true),
         Expr::BinOp(b)
             if b.op == ruff_python_ast::Operator::BitOr
@@ -677,7 +768,17 @@ fn marked_field(
             (b.left.as_ref(), true)
         }
         _ => (base, false),
-    };
+    }
+}
+
+fn marked_field(
+    base: &Expr,
+    body: &[Stmt],
+    call: &ExprCall,
+    positional: bool,
+    decorated: bool,
+) -> Result<Value> {
+    let (base, nullable) = optional_base(base);
     let mut field = if let Some(stream) = stream_field(base, body) {
         if nullable {
             return Err("File streams require explicit input.".into());
@@ -754,23 +855,7 @@ fn marked_field(
             return Err("Use file streams without extra conversions.".into());
         }
         if key == "clamp" {
-            let Expr::Tuple(bounds) = &keyword.value else {
-                return Err("Use clamp=(lower, upper).".into());
-            };
-            let [low, high] = bounds.elts.as_slice() else {
-                return Err("Use two limits for clamp.".into());
-            };
-            let number = |expr: &Expr| match literal(expr) {
-                Ok(v @ (ExampleValue::Int(_) | ExampleValue::Float(_) | ExampleValue::Null)) => {
-                    Ok(v)
-                }
-                _ => Err("Use numeric limits or None for clamp."),
-            };
-            let pair = (number(low)?, number(high)?);
-            if matches!(pair, (ExampleValue::Null, ExampleValue::Null)) {
-                return Err("Specify at least one clamp limit.".into());
-            }
-            field[key] = json!(pair);
+            field[key] = json!(numeric_pair(&keyword.value, "clamp")?);
             continue;
         }
         if matches!(key, "check" | "parser" | "default_factory") {
@@ -978,15 +1063,23 @@ fn selections(body: &[Stmt]) -> Result<Vec<Selection>> {
     for stmt in body {
         if let Some(owner) = surfaces::group_name(stmt, &bindings) {
             let call = surfaces::outer(stmt).unwrap();
-            if member(call, "Group").or_else(|| member(call, "CLI")) != Some("hug") {
-                continue;
+            if member(call, "commands") == Some("hug") {
+                let args = &call.arguments;
+                if args.args.len() > 1
+                    || args.args.iter().any(|a| matches!(a, Expr::Starred(_)))
+                    || (!args.args.is_empty() && args.find_keyword("callback").is_some())
+                {
+                    return Err("Supply at most one commands callback.".into());
+                }
+                if args.find_keyword("require_command").is_some() {
+                    return Err("Use CLI() to change require_command.".into());
+                }
             }
             if call.arguments.keywords.iter().any(|k| k.arg.is_none()) {
                 return Err("Use explicit group settings.".into());
             }
-            let prefix = call
-                .arguments
-                .find_argument_value("name", 0)
+            let prefix = surfaces::group_label(call)
+                .filter(|expr| !matches!(expr, Expr::NoneLiteral(_)))
                 .map(text)
                 .transpose()?
                 .map(|n| format!("{n} "))
@@ -1110,10 +1203,12 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
     let body = &reader.files[&path];
     let mut contract = standalone::read(body);
     if (!contract.commands.is_empty() || !contract.errors.is_empty())
-        && !body
-            .iter()
-            .filter_map(surfaces::outer)
-            .any(|c| member(c, "Group") == Some("hug") || member(c, "CLI") == Some("hug"))
+        && !body.iter().filter_map(surfaces::outer).any(|c| {
+            matches!(
+                surfaces::receiver(c),
+                Some(("hug", "Group" | "CLI" | "commands"))
+            )
+        })
     {
         return Ok(contract);
     }

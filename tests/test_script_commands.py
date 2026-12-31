@@ -12,6 +12,61 @@ import hug
 
 
 class ScriptCommands(unittest.TestCase):
+    def test_commands_requires_selection_before_setup(self):
+        calls = []
+
+        def prepare(verbose: bool = False):
+            """Internal setup details."""
+            calls.append(verbose)
+
+        app = hug.commands(prepare, cli_help="Manage teams.")
+        self.assertIsInstance(app, hug.CLI)
+        team = hug.commands(name="team")
+
+        @team.cli
+        def create(name: str):
+            calls.append(name)
+
+        app.include(team)
+        runner = hug.CliRunner(app)
+        for args, status in (
+            ([], 2),
+            (["--help"], 0),
+            (["--verbose", "team"], 2),
+            (["team", "create", "--help"], 0),
+            (["team", "create"], 2),
+            (["team", "--invalid"], 2),
+            (["--completion", "bash"], 0),
+        ):
+            result = runner.invoke(args, prog_name="teams")
+            self.assertEqual(result.exit_code, status, result)
+            self.assertNotIn("Internal setup", result.stdout + result.stderr)
+            if not args:
+                self.assertIn("Manage teams.", result.stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(
+            runner.invoke(["--verbose", "team", "create", "Ada"]).exit_code, 0
+        )
+        create(name="Lin")
+        self.assertEqual(calls, [True, "Ada", "Lin"])
+
+        def initialize():
+            calls.append("init")
+
+        app = hug.commands(initialize, default=initialize, cli_help="Start a team.")
+        app.cli(create)
+        runner = hug.CliRunner(app)
+        self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
+        self.assertEqual(runner.invoke([]).exit_code, 0)
+        self.assertEqual(runner.invoke(["create", "Ada"]).exit_code, 0)
+        self.assertEqual(calls, [True, "Ada", "Lin", "init", "init", "Ada"])
+        with self.assertRaises(TypeError):
+            hug.commands(default=prepare)
+        with self.assertRaises(TypeError):
+            hug.commands(require_command=False)
+        with self.assertRaises(TypeError):
+            hug.commands("team")
+
     def test_command_help_retains_registration_order_without_setup(self):
         calls = []
         app = hug.CLI(require_command=True, callback=lambda: calls.append("setup"))

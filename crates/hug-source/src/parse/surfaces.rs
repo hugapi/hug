@@ -16,8 +16,17 @@ pub(super) fn group_name<'a>(stmt: &'a Stmt, names: &Names<'a>) -> Option<&'a st
     };
     let Expr::Name(n) = target else { return None };
     let call = outer(stmt)?;
-    (matches!(member(call), Some("Group" | "CLI")) && names.unique(n.id.as_str()))
+    (matches!(member(call), Some("Group" | "CLI" | "commands")) && names.unique(n.id.as_str()))
         .then_some(n.id.as_str())
+}
+
+/// The first positional argument of commands() is setup, never a label.
+pub(super) fn group_label(call: &ExprCall) -> Option<&Expr> {
+    if member(call) == Some("commands") {
+        call.arguments.find_keyword("name").map(|kw| &kw.value)
+    } else {
+        call.arguments.find_argument_value("name", 0)
+    }
 }
 
 pub(super) fn method(call: &ExprCall) -> Option<&'static str> {

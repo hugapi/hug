@@ -52,10 +52,12 @@ __all__ = [
     "auth",
     "authentication",
     "bind",
+    "bounds",
     "call",
     "cli",
     "collection",
     "column",
+    "commands",
     "component",
     "config_dir",
     "confirm",
@@ -99,6 +101,7 @@ __all__ = [
     "option",
     "options",
     "page",
+    "parse",
     "patch",
     "post",
     "preview",
@@ -153,7 +156,9 @@ _LAZY = {
     "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
+    "bounds": ("_argument", "bounds"),
     "option": ("_argument", "option"),
+    "parse": ("_argument", "parse"),
     "Argument": ("_argument", "Argument"),
     "PydanticDatetime": ("_argument", "PydanticDatetime"),
     **{
@@ -217,6 +222,7 @@ _LAZY = {
             "Group",
             "assets",
             "cli",
+            "commands",
             "delete",
             "get",
             "head",
@@ -278,7 +284,9 @@ if TYPE_CHECKING:
     from ._argument import Option as Option
     from ._argument import PydanticDatetime as PydanticDatetime
     from ._argument import argument as argument
+    from ._argument import bounds as bounds
     from ._argument import option as option
+    from ._argument import parse as parse
     from ._client import TestClient as TestClient
     from ._command import Command as Command
     from ._command import Flag as Flag
@@ -360,6 +368,7 @@ if TYPE_CHECKING:
         Group,
         assets,
         cli,
+        commands,
         delete,
         get,
         head,

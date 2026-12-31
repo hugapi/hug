@@ -1912,6 +1912,24 @@ class CLI(Group):
         raise SystemExit(self.main())
 
 
+def commands(callback=None, *, name=None, default=None, **settings) -> CLI:
+    """Group commands with optional setup and a default action.
+
+    A command is required unless a default action is supplied. Explicit help
+    succeeds without setup. Setup runs after validation, before the selected
+    command. A function used for both setup and the default runs only once.
+    """
+    if "require_command" in settings:
+        raise TypeError("Use CLI() to set require_command explicitly.")
+    return CLI(
+        name,
+        callback=callback,
+        default=default,
+        require_command=default is None,
+        **settings,
+    )
+
+
 def _selected(group, http, cli):
     if not isinstance(group, Group):
         raise TypeError("Include an explicit hug.Group.")
