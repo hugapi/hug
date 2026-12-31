@@ -1005,6 +1005,11 @@ counts Python characters, so wide glyphs may occupy more terminal cells.
 
 Help is plain by default. Install `rich` separately and set
 `hug.CLI(markup="rich")` for Rich tags or `markup="markdown"` for Markdown.
+A subgroup inherits its parent’s format unless it sets its own. Its
+`epilog` appears only on that subgroup’s help page. Without Rich, formatted
+help reports the missing dependency. Completion scripts still work and
+omit descriptions that need formatting.
+
 For a single function, `hug.run_rich` opts into Rich help for that invocation.
 It leaves command output and normal Python calls alone.
 

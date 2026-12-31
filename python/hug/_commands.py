@@ -1825,7 +1825,7 @@ def _argument_help(doc, fields):
     return "\n".join(lines[:start]).rstrip(), descriptions
 
 
-def _render_help(text, markup, *, plain=False):
+def _render_help(text, markup, *, completion=False):
     """Render authored prose only. Argument values and labels stay literal."""
     if not markup:
         return text
@@ -1833,6 +1833,9 @@ def _render_help(text, markup, *, plain=False):
         from rich.console import Console
         from rich.errors import MarkupError
     except ImportError:
+        if completion:
+            # Descriptions are optional. Never put raw markup into a shell script.
+            return ""
         raise _Usage("Install rich to render formatted help.") from None
 
     # Check the dependency before any part of formatted help is emitted,
@@ -1841,7 +1844,7 @@ def _render_help(text, markup, *, plain=False):
         return text
     output = Console(
         file=sys.stdout,
-        force_terminal=not plain and sys.stdout.isatty(),
+        force_terminal=not completion and sys.stdout.isatty(),
         highlight=False,
     )
     try:
@@ -2889,7 +2892,7 @@ def _completion(paths, prog, shell, *, query=False, installing=False, default=No
                 if doc is None:
                     doc = plan[2] if entry.command_help is None else entry.command_help
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
-                summary = _render_help(summary, entry.command_markup, plain=True)
+                summary = _render_help(summary, entry.command_markup, completion=True)
                 if re.fullmatch(r"[A-Za-z0-9 .,!?_:/-]{1,240}", summary):
                     command["description"] = summary
             commands[" ".join(path)] = command
@@ -3010,7 +3013,7 @@ def _command_summary(entry):
 def _select(paths, args, prog, flags, group, root_panels, root_argument):
     from ._registry import _CommandSection
 
-    markup = group.markup if group else None
+    markup = None
     empty = _CommandSection()
     sections = {(): group._section() if group else empty}
     for parts, entry in paths.items():
@@ -3028,6 +3031,8 @@ def _select(paths, args, prog, flags, group, root_panels, root_argument):
                 sections[key] = section
     prefix = ()
     while prefix not in paths:
+        section = sections.get(prefix, empty)
+        markup = section.markup or markup
         depth = len(prefix)
         children = set()
         visible = {}
@@ -3042,11 +3047,10 @@ def _select(paths, args, prog, flags, group, root_panels, root_argument):
                 ):
                     visible[key] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
-            section = sections.get(prefix, empty)
             width = _help_layout.columns(markup)
             description, epilog = _help_prose(
                 section.help,
-                group.epilog if group and not depth else None,
+                section.epilog,
                 markup,
                 width,
                 section.reflow or (group and group.reflow),
@@ -3115,8 +3119,8 @@ def _select(paths, args, prog, flags, group, root_panels, root_argument):
                     write=write,
                 )
                 _print_panels(root_panels, markup, write=write)
-                if epilog:
-                    write("\n" + epilog)
+            if epilog:
+                write("\n" + epilog)
             return 2 if missing else 0
         if args[depth] not in children:
             message = "No such command."

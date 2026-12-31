@@ -125,6 +125,8 @@ def _validate_presentation(hidden, deprecated, panel, short_help):
 @dataclass(frozen=True, slots=True)
 class _CommandSection:
     help: str = ""
+    epilog: str | None = None
+    markup: _Markup | None = None
     reflow: bool = False
     summary: str | None = None
     hidden: bool = False
@@ -1576,7 +1578,9 @@ class Group:
         return register(function, vars(self))
 
     def _section(self):
-        return _CommandSection(self.cli_help, reflow=self.reflow)
+        return _CommandSection(
+            self.cli_help, epilog=self.epilog, markup=self.markup, reflow=self.reflow
+        )
 
     def _add(self, entries, prefix="", name="", section=None):
         if self._sealed:
@@ -2140,6 +2144,8 @@ class CLI(Group):
     def _section(self):
         return _CommandSection(
             help=self.cli_help,
+            epilog=self.epilog,
+            markup=self.markup,
             reflow=self.reflow,
             summary=self.short_help,
             hidden=self.hidden,

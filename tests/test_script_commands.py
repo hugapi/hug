@@ -527,6 +527,27 @@ if __name__ == "__main__":
             self.assertIn("Install rich", result.stderr)
             self.assertFalse(result.stdout)
 
+    def test_completion_skips_formatted_descriptions_without_rich(self):
+        for mode in ("rich", "markdown"):
+            app = hug.CLI(markup=mode)
+
+            @app.cli
+            def greet(name: str = "World"):
+                """Welcome a visitor."""
+                self.fail("completion ran the command")
+
+            with patch.dict(sys.modules, {"rich.console": None}):
+                for shell in ("bash", "fish", "zsh", "powershell"):
+                    with self.subTest(mode=mode, shell=shell):
+                        result = hug.test.invoke(
+                            app, "--completion", shell, prog_name="example"
+                        )
+                        self.assertEqual(
+                            (result.exit_code, result.stderr), (0, ""), result
+                        )
+                        self.assertIn("greet", result.stdout)
+                        self.assertNotIn("Welcome a visitor", result.stdout)
+
     def test_run_rich_only_requires_rich_for_help(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout
