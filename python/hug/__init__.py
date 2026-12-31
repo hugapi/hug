@@ -76,6 +76,7 @@ from ._ui import ui
 from ._unique import Unique
 
 __all__ = [
+    "MCP",
     "UNSET",
     "Argument",
     "BackgroundTasks",
@@ -91,6 +92,7 @@ __all__ = [
     "Group",
     "InputError",
     "Length",
+    "MCPClient",
     "NonEmpty",
     "Option",
     "Page",
@@ -185,6 +187,8 @@ __all__ = [
 
 # Keep optional adapters off the ordinary worker import path.
 _LAZY = {
+    "MCP": ("_mcp_app", "MCP"),
+    "MCPClient": ("_mcp_app", "MCPClient"),
     "add_middleware": ("_compat", "add_middleware"),
     "default_input_format": ("_compat", "default_input_format"),
     "default_output_format": ("_compat", "default_output_format"),
@@ -237,6 +241,8 @@ if TYPE_CHECKING:
     )
     from ._content import Post, collection, markdown
     from ._image_proof import preview_image
+    from ._mcp_app import MCP as MCP
+    from ._mcp_app import MCPClient as MCPClient
     from ._openapi import openapi as openapi
     from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff

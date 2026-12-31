@@ -1825,7 +1825,8 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
-        http=bool(binding and binding.http and binding.kind not in ("page", "ui")),
+        http=action == "mcp"
+        or bool(binding and binding.http and binding.kind not in ("page", "ui")),
         codec_context=codec_context,
     ):
         if len(fields) >= 512:
@@ -1892,11 +1893,15 @@ def _adapter(
             raise ValueError(
                 f"{field[0]}: use a record or list for the whole JSON body"
             )
-        if field[1] in ("model", "models", "json_value") and (
-            not binding
-            or binding.http_kind not in ("post", "put", "patch")
-            or "{" + field[0] + "}" in binding.name
-            or location not in (None, ("body", ""), ("form", ""), ("embedded", ""))
+        if (
+            action != "mcp"
+            and field[1] in ("model", "models", "json_value")
+            and (
+                not binding
+                or binding.http_kind not in ("post", "put", "patch")
+                or "{" + field[0] + "}" in binding.name
+                or location not in (None, ("body", ""), ("form", ""), ("embedded", ""))
+            )
         ):
             raise ValueError(
                 f"{field[0]}: use a model in a POST, PUT or PATCH JSON body"
@@ -2144,6 +2149,7 @@ def _adapter(
             binding,
             await_result,
             telemetry,
+            mcp=action == "mcp",
         )
     else:
         project = compile_result(

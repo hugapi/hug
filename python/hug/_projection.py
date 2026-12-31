@@ -25,11 +25,15 @@ class ProjectionError(ValueError):
     """Safe result diagnostic containing a location but no response data."""
 
 
+class _NonFinite(ProjectionError):
+    """A numeric result cannot cross a JSON boundary."""
+
+
 def _scalar(value, kind, path):
     if kind is int and not -(2**63) <= value < 2**63:
         raise ProjectionError(f"{path}: expected a signed 64-bit integer")
     if kind is float and not math.isfinite(value):
-        raise ProjectionError(f"{path}: expected a finite number")
+        raise _NonFinite(f"{path}: expected a finite number")
     if kind is str and not value.isascii():
         try:
             value.encode("utf-8")
@@ -183,6 +187,7 @@ def compile_result(
     include=None,
     *,
     local_datetime=False,
+    declared_local_datetime=False,
     structural=False,
     exclude_unset=False,
 ):
@@ -302,10 +307,11 @@ def compile_result(
             return plan(value, path, active)
         raise ProjectionError(f"{path}: convert unsupported result to plain data")
 
-    def timestamp(value, path, active):
+    def timestamp(value, path, active, *, declared=False):
         # Preserve local form times without inventing a timezone.
         if type(value) is not datetime or (
-            not local_datetime and value.utcoffset() is None
+            not (local_datetime or (declared and declared_local_datetime))
+            and value.utcoffset() is None
         ):
             raise ProjectionError(f"{path}: expected an aware datetime")
         return value.isoformat()
@@ -415,6 +421,14 @@ def compile_result(
                 raise ProjectionError(f"{location}: no matching result variant")
 
             return union
+        if origin is Literal and args and all(type(a) is bool for a in args):
+
+            def boolean_choice(value, location, active):
+                if type(value) is not bool or value not in args:
+                    raise ProjectionError(f"{location}: expected boolean choice")
+                return value
+
+            return boolean_choice
         if origin is Literal and all(type(a) is int for a in args):
 
             def integer_choice(value, location, active):
@@ -487,7 +501,9 @@ def compile_result(
 
             return encoded
         if kind is datetime:
-            return timestamp
+            return lambda value, path, active: timestamp(
+                value, path, active, declared=True
+            )
         if kind is date or kind is time:
             # An instant, a calendar day and a wall clock have distinct wire
             # formats. datetime subclasses date, so isinstance would widen it.

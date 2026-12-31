@@ -1,5 +1,9 @@
 # Use a Python function from an MCP client
 
+This guide exposes functions from a file with the `hug mcp` command. To group
+tools, resources and prompts in one server, or to connect to one from Python,
+see [Build an MCP application](mcp-apps.md).
+
 See the [Linux alpha scope and shipping walkthrough](alpha.md) for the staged build and platform limits.
 
 Install the local candidate wheel with its optional MCP SDK in a fresh
