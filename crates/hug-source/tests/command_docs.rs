@@ -453,3 +453,79 @@ application = hug.CLI.publish(greet, bye)
         assert!(command_docs(root, file).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn explicit_script_guards_select_one_local_function_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("report.py");
+    let source = r#"
+import hug
+raise AssertionError("never import")
+def report(name: str, loud: bool = False):
+    """Print a greeting."""
+    raise AssertionError
+"#;
+    let short = "hug.run_if_main(__name__, report)";
+    let guard = "if __name__ == \"__main__\": hug.run(report)";
+    let read = |entry: &str| {
+        fs::write(root.join(file), format!("{source}{entry}\n")).unwrap();
+        command_docs(root, file)
+    };
+    let report = read(short).unwrap();
+    assert_eq!(report, read(guard).unwrap());
+    assert_eq!(report["standalone"], true);
+    assert_eq!(report["commands"][0]["help"], "Print a greeting.");
+    for invalid in [
+        format!("{guard}\n{short}"),
+        format!("{short}\n{short}"),
+        format!("__name__ = 'other'\n{short}"),
+        format!("{short}\nother()"),
+        format!("result = {short}"),
+        short.replace("__name__", "'__main__'"),
+        short.replace("report", "factory()"),
+        short.replace("report", "report, debug=True"),
+        short.replace("__name__, ", ""),
+    ] {
+        assert!(read(&invalid).is_err(), "{invalid}");
+    }
+    fs::write(
+        root.join(file),
+        format!(
+            "{}{short}",
+            source.replace("def report", "@wrapper\ndef report")
+        ),
+    )
+    .unwrap();
+    assert!(command_docs(root, file).is_err());
+}
+
+#[test]
+fn script_guides_keep_repeated_tuple_flags_and_private_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("total.py");
+    let source = r#"
+import hug
+def total(number: tuple[float, ...] = (), *, tags: tuple[str, ...] = ("private",)):
+    print(sum(number))
+hug.run_if_main(__name__, total)
+"#;
+    for code in [source.to_owned(), source.replace(" = ()", "")] {
+        fs::write(root.join(file), code).unwrap();
+        let report = command_docs(root, file).unwrap();
+        assert!(!report.to_string().contains("private"));
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["flag"], "--number");
+        assert_eq!(fields[0]["type"], "tuple[float, ...]");
+        assert_eq!(fields[1]["flag"], "--tags");
+    }
+    for invalid in [
+        source.replace("float, ...", "float, int, ..."),
+        source.replace("import hug", "import hug\nfloat = other"),
+        source.replace("import hug", "import hug\ntuple = other"),
+    ] {
+        fs::write(root.join(file), invalid).unwrap();
+        assert!(command_docs(root, file).is_err());
+    }
+}

@@ -185,6 +185,20 @@ impl Reader<'_> {
         if let Some(field) = stream_field(annotation, &self.files[path]) {
             return Ok((field, None));
         }
+        if let (View::Docs, Some(item)) = (self.view, repeated_tuple_item(annotation)) {
+            let bindings = Names::module_bindings(&self.files[path]);
+            let item = name(item)
+                .filter(|item| {
+                    matches!(*item, "int" | "float" | "str" | "bool")
+                        && bindings.unbound("tuple")
+                        && bindings.unbound(item)
+                })
+                .ok_or("Use a repeated tuple of built-in scalars.")?;
+            return Ok((
+                json!({"type":format!("tuple[{item}, ...]"),"nullable":false,"repeatable":true}),
+                None,
+            ));
+        }
         if let Some(key) = name(annotation) {
             if matches!(key, "str" | "bool" | "float" | "int" | "Path") {
                 return Ok((json!({"type":key,"nullable":false}), None));
@@ -255,7 +269,8 @@ impl Reader<'_> {
             return Err(format!("Expected one @hug.cli on {}.", function.name));
         }
         let rich_script = matches!(selection.registration, Registration::RichScript);
-        if rich_script
+        if (rich_script
+            || (original.is_none() && matches!(selection.registration, Registration::Script)))
             && function.decorator_list.iter().any(|decorator| {
                 !original
                     .into_iter()
@@ -265,7 +280,9 @@ impl Reader<'_> {
                     .any(|start| start == decorator.expression.start())
             })
         {
-            return Err("Use a plain function or literal CLI decorators with hug.run_rich.".into());
+            return Err(
+                "Use a plain function or literal CLI decorators for a standalone command.".into(),
+            );
         }
         let registration = match &selection.registration {
             Registration::Explicit(call) => Some(call.as_ref()),
@@ -451,7 +468,9 @@ impl Reader<'_> {
                 }
                 .ok_or("Use a direct choice annotation.")?;
                 let mut field = json!({"type":kind, "nullable":false});
-                if matches!(kind, "list" | "set" | "frozenset") || variable_tuple(base) {
+                if matches!(kind, "list" | "set" | "frozenset")
+                    || repeated_tuple_item(base).is_some()
+                {
                     field["positional"] = json!(false);
                 }
                 field
@@ -584,8 +603,12 @@ impl Reader<'_> {
                 }
             }
             if field.get("positional").is_none() {
-                field["positional"] =
-                    json!(before_slash || (field.get("default").is_none() && !keyword));
+                field["positional"] = json!(
+                    before_slash
+                        || (field.get("default").is_none()
+                            && !keyword
+                            && field["repeatable"] != true)
+                );
             }
             if field["positional"] != true {
                 let flag = key.replace('_', "-");
@@ -1272,12 +1295,17 @@ fn option_flags(call: &ExprCall, field: &mut Value) -> Result<()> {
     Ok(())
 }
 
-fn variable_tuple(base: &Expr) -> bool {
+fn repeated_tuple_item(base: &Expr) -> Option<&Expr> {
     let Expr::Subscript(s) = base else {
-        return false;
+        return None;
     };
-    name(&s.value) == Some("tuple")
-        && matches!(s.slice.as_ref(), Expr::Tuple(items) if matches!(items.elts.last(), Some(Expr::EllipsisLiteral(_))))
+    let Expr::Tuple(items) = s.slice.as_ref() else {
+        return None;
+    };
+    let [item, Expr::EllipsisLiteral(_)] = items.elts.as_slice() else {
+        return None;
+    };
+    (name(&s.value) == Some("tuple")).then_some(item)
 }
 
 // Check the declaration only. Do not evaluate class bodies or expose choice values.
@@ -1590,9 +1618,8 @@ fn marked_field(
     }
     if field["trace_suggestions"] == true || field["suggest_once"] == true {
         let repeated = matches!(base, Expr::Subscript(s) if
-            (name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
-            || (variable_tuple(base) && matches!(s.slice.as_ref(), Expr::Tuple(t)
-                if t.elts.len() == 2 && name(&t.elts[0]) == Some("str"))));
+            name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
+            || repeated_tuple_item(base).and_then(name) == Some("str");
         if field["suggest_once"] == true
             && (!repeated || field["suggest"].as_array().is_none_or(Vec::is_empty))
         {
@@ -1829,6 +1856,7 @@ fn policy(expr: &Expr) -> Result<&str> {
 
 enum Registration {
     Include,
+    Script,
     RichScript,
     Plain,
     Explicit(Box<ExprCall>),
