@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Thread
@@ -19,30 +20,80 @@ from . import _native
 LIMIT = 1024 * 1024
 TIMEOUT = 30
 
+# The watcher leads its own group before the script starts. Only the host
+# owns the write end. EOF on abrupt host death stops the whole group, even
+# if the script has not yet opened its file or has spawned more processes.
+_WATCH = """
+import os, signal
+os.read(0, 1)
+os.killpg(os.getpgrp(), signal.SIGKILL)
+"""
 
-def _executable(body):
-    for node in body:
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-            return node.lineno
-        if isinstance(node, (ast.Raise, ast.Assert)):
-            return node.lineno
-        if isinstance(node, (ast.If, ast.For, ast.While, ast.With, ast.Try)) and (
-            line := _executable(node.body)
+
+@contextmanager
+def _process(argument):
+    watcher = None
+    child = None
+    try:
+        if os.name == "posix":
+            watcher = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", _WATCH],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                process_group=0,
+            )
+        child = subprocess.Popen(
+            [sys.executable, "--", argument],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            process_group=watcher.pid if watcher else None,
+        )
+        yield child, watcher
+    finally:
+        if watcher:
+            watcher.stdin.close()
+            watcher.wait()
+        if child:
+            child.wait()
+
+
+def _executable(node, forced):
+    """Look for an action in a module statement, never inside a definition."""
+    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        return None
+    if isinstance(node, (ast.Raise, ast.Assert)):
+        return node.lineno
+    if isinstance(node, ast.Expr) and isinstance(
+        node.value, (ast.Call, ast.ListComp, ast.SetComp, ast.DictComp)
+    ):
+        return node.lineno
+    if (
+        forced
+        and isinstance(node, (ast.Assign, ast.AnnAssign))
+        and isinstance(node.value, ast.Call)
+    ):
+        return node.lineno
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)) and (
+            line := _executable(child, forced)
         ):
             return line
     return None
 
 
-def _eligible(tree, source, forced):
-    if source.entries or source.composed or source.groups or source.blocked:
-        return False
+def _conflict(tree, source, forced):
     for node in ast.walk(tree):
         if isinstance(node, (ast.ClassDef, ast.Lambda)):
-            return False
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-            not forced or node.decorator_list
-        ):
-            return False
+            return f"{'Class' if isinstance(node, ast.ClassDef) else 'Lambda'} at line {node.lineno}."
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.decorator_list:
+                return f"Decorated function at line {node.lineno}."
+            if not forced:
+                return (
+                    f"Function at line {node.lineno}. Use --script for plain helpers."
+                )
         if isinstance(node, ast.Name) and node.id in (
             "__all__",
             "__import__",
@@ -52,19 +103,19 @@ def _eligible(tree, source, forced):
             "locals",
             "setattr",
         ):
-            return False
+            return f"Export or dynamic definition at line {node.lineno}."
         if (
             isinstance(node, ast.ImportFrom)
             and (node.module or "").split(".")[0] == "hug"
+            or isinstance(node, ast.alias)
+            and (node.name == "*" or node.name.split(".")[0] == "hug")
         ):
-            return False
-        if isinstance(node, ast.alias) and (
-            node.name == "*" or node.name.split(".")[0] == "hug"
-        ):
-            return False
+            return f"Hug or wildcard import at line {node.lineno}."
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Call):
-            return False
-    return True
+            return f"Dynamic call at line {node.lineno}."
+    if source.entries or source.composed or source.groups or source.blocked:
+        return "Review the existing API declarations."
+    return None
 
 
 def _check_path(path):
@@ -88,19 +139,18 @@ def file_plan(path, surface, explicit=False, *, forced=False, read_only=False):
     data = path.read_bytes()
     tree = ast.parse(data, filename=str(path))
     source = scan(path, tree=tree)
-    line = _executable(tree.body)
-    if (
-        explicit
-        or path.name == "__init__.py"
-        or not line
-        or not _eligible(tree, source, forced)
-    ):
+    reason = _conflict(tree, source, forced)
+    line = None if reason else _executable(tree, forced)
+    if explicit or path.name == "__init__.py":
+        reason = "Choose a non-package file without --explicit."
+    if reason or not line:
+        reason = reason or "Add an executable statement such as print(...)."
         if forced or read_only:
-            raise ValueError(
-                "Choose an executable .py script without --explicit, declarations, "
-                "decorators, exports or dynamic definitions."
-            )
-        return select(source, surface, explicit)
+            raise ValueError(f"Cannot select a script. {reason}")
+        plan = select(source, surface, explicit)
+        if not plan.entries and not explicit:
+            plan.script_hint = reason
+        return plan
     _check_path(path)
     name = re.sub("[^a-zA-Z0-9_]+", "_", path.stem).strip("_") or "script"
     if name[0].isdigit() or keyword.iskeyword(name):
@@ -213,51 +263,46 @@ class Script:
         ):
             raise ValueError("Script changed. Review the new source and restart.")
         check_active()
-        child = subprocess.Popen(
-            [sys.executable, "--", self.argument],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=os.name == "posix",
-        )
-        done = Event()
-        output = [b"", b""]
+        with _process(self.argument) as (child, watcher):
+            return _capture(child, watcher, check_active)
 
-        def drain(index, pipe):
-            with pipe:
-                output[index] = pipe.read(LIMIT + 1)
-            done.set()
 
-        readers = [
-            Thread(target=drain, args=(i, pipe), daemon=True)
-            for i, pipe in enumerate((child.stdout, child.stderr))
-        ]
-        deadline = time.monotonic() + TIMEOUT
-        try:
-            for thread in readers:
-                thread.start()
-            while True:
-                check_active()
-                finished = not any(t.is_alive() for t in readers)
-                if any(len(stream) > LIMIT for stream in output):
-                    raise ValueError("Script output exceeded 1 MiB per stream.")
-                if finished and child.poll() is not None:
+def _capture(child, watcher, check_active):
+    done = Event()
+    output = [b"", b""]
+
+    def drain(index, pipe):
+        with pipe:
+            output[index] = pipe.read(LIMIT + 1)
+        done.set()
+
+    readers = [
+        Thread(target=drain, args=(i, pipe), daemon=True)
+        for i, pipe in enumerate((child.stdout, child.stderr))
+    ]
+    deadline = time.monotonic() + TIMEOUT
+    try:
+        for thread in readers:
+            thread.start()
+        while True:
+            check_active()
+            finished = not any(t.is_alive() for t in readers)
+            if any(len(stream) > LIMIT for stream in output):
+                raise ValueError("Script output exceeded 1 MiB per stream.")
+            if child.poll() is not None:
+                if finished:
                     return child.returncode, *output
-                if time.monotonic() >= deadline:
-                    raise ValueError(
-                        "Script timed out. Check the outcome before retrying."
-                    )
-                done.wait(0.025)
-                done.clear()
-        finally:
-            if os.name == "posix":
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            else:
-                child.kill()
-            child.wait()
-            for thread in readers:
-                if thread.is_alive():
-                    thread.join(timeout=1)
+                # A background descendant may still hold the pipe open.
+                if watcher:
+                    watcher.stdin.close()
+            if time.monotonic() >= deadline:
+                raise ValueError("Script timed out. Check the outcome before retrying.")
+            done.wait(0.025)
+            done.clear()
+    finally:
+        if watcher:
+            watcher.stdin.close()
+        child.kill()
+        for thread in readers:
+            if thread.is_alive():
+                thread.join(timeout=1)

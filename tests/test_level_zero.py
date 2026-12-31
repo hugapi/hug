@@ -51,6 +51,10 @@ class Scripts(unittest.TestCase):
             'import os\nprint(os.getcwd(), os.getenv("HOME"))',
             "import sys\nprint(sys.executable, sys.argv, __name__)",
             "for i in range(2): print(i)",
+            "if False: pass\nelse: print(1)",
+            "try: 1 / 0\nexcept ZeroDivisionError: print(2)",
+            "match 3:\n    case 3: print(3)",
+            "[print(i) for i in range(2)]",
             'print("")',
             'import sys\nsys.stdout.write("text")',
         ):
@@ -222,6 +226,32 @@ class Scripts(unittest.TestCase):
                     return
                 time.sleep(0.02)
             self.fail("Script outlived the disconnected HTTP request")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX host signals")
+    def test_host_exit_stops_the_group(self):
+        self.script.write_text(
+            'from pathlib import Path\nimport time\nPath("started").touch()\n'
+            'time.sleep(0.7)\nPath("orphan").touch()'
+        )
+        started = self.root / "started"
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with (
+                self.subTest(sig=sig),
+                subprocess.Popen([HUG, "run", "hello.py"], cwd=self.root) as process,
+            ):
+                try:
+                    for _ in range(150):
+                        if started.exists():
+                            break
+                        time.sleep(0.02)
+                    self.assertTrue(started.exists())
+                    process.send_signal(sig)
+                    process.wait(3)
+                    started.unlink()
+                finally:
+                    process.kill()
+        time.sleep(1)
+        self.assertFalse((self.root / "orphan").exists())
 
     def test_http(self):
         with server(self.root, "hello.py", api=True) as host:

@@ -59,7 +59,8 @@ PY
 
 Only a directly named .py file can become a script. A standalone call,
 raise or assertion supplies evidence, including inside a main guard or
-loop. Imports, a docstring and assignments alone are insufficient.
+loop. Imports, a docstring and assignments alone are insufficient for
+automatic selection. Use --script for a call assigned to a variable.
 Script inference stops at functions (including private and async), classes,
 lambdas, Hug imports, registrations, exports, wildcard imports and common
 dynamic constructs such as exec. Static review cannot determine every
@@ -69,7 +70,10 @@ Use `hug run --script report.py` or `hug run report.py --script` to run
 a whole script containing plain helpers. The same switch works for preview,
 docs, inspect and the other interfaces. It cannot override registration
 policy, decorators, project exclusions or `--explicit`. A script adds no
-bare command, package member or directory operation. Use `hug docs hello.py`
+bare command, package member or directory operation. As with directory
+discovery, the working directory starts the rule scope for paths below it.
+Changing into a subdirectory starts a new scope. Repeat exclusions in that
+directory when they must apply there too. Use `hug docs hello.py`
 to print Markdown for a guide. Project docs keep their existing function
 index. The operation name uses the file stem, substitutes underscores for
 punctuation and non-ASCII text, trims underscores, falls back to script,
@@ -87,7 +91,10 @@ a running host after editing the source.
 **Trust the file before launch.** This is process isolation for trusted code.
 The child can access the same files, environment and network. Everything
 printed to stdout can be shared. Closing a client cannot undo an effect.
-Hug does not replay a call. Only use `hug serve hello.py --read-only` if
+On POSIX a small watcher stops the process group if the host exits.
+Background jobs in the same group stop when the script finishes. Processes
+that detach themselves are outside that group. Windows limits cleanup to
+the direct child on normal host unwinding. Hug does not replay a call. Only use `hug serve hello.py --read-only` if
 repeated GET requests are safe. It replaces POST with GET and disables
 automatic HEAD. Use a function and explicit policy for protected data.
 

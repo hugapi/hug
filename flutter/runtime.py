@@ -869,7 +869,12 @@ def select(
     ):
         from hug.rendering import file_plan
 
-        plan = file_plan(Path(target), surface, explicit, forced=script)
+        try:
+            plan = file_plan(target, surface, explicit, forced=script)
+        except SyntaxError as exc:
+            raise Unsupported(
+                f"Check line {exc.lineno} with hug inspect before opening this file."
+            ) from None
         if plan.script:
             return plan.path, [plan.script.name], None, {"surface_plan": plan}
     elif script:
@@ -3237,6 +3242,10 @@ def main(*, terminal=None, project=None):
                     preview_tables=hasattr(hug, "preview_table"),
                 )
                 try:
+                    session.script = bool(
+                        (presentation or {}).get("surface_plan")
+                        and presentation["surface_plan"].script
+                    )
                     prepare(session, module, path, names, aw, text_review, presentation)
                 except (NameError, TypeError, ValueError) as exc:
                     if advice := _startup_hint(exc):

@@ -48,6 +48,7 @@ class Plan:
     narrowed: bool = False
     notes: dict | None = None
     script: object | None = None
+    script_hint: str = ""
 
     def require_entries(self):
         if not self.entries and not (
@@ -55,6 +56,11 @@ class Plan:
         ):
             raise ValueError(
                 f"No {self.surface} entries. Register @hug.{SURFACES[self.surface]}() or check __all__ and --explicit."
+                + (
+                    f" Script mode unavailable. {self.script_hint}"
+                    if self.script_hint
+                    else ""
+                )
             )
 
     def show(self):
