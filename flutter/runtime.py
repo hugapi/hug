@@ -2297,9 +2297,10 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             session.destinations = entries
             return
         view = getattr(binding.function, "__hug_view__", None)
-        if view is not None and session.widget_host == "flutter":
+        if view is not None and session.widget_host in ("flutter", "tui"):
             if COMPONENT_VERSION != 1 or not hasattr(hug.ui, "windows"):
                 raise Unsupported("Install matching hug[ui] wheels with component version 1.")
+            session.terminal_options = getattr(view, "__hug_terminal__", None)
             session.windows = hug.ui.windows(view)
             return
         if params:
@@ -3297,9 +3298,9 @@ def main(*, terminal=None, project=None):
                 )
             else:
                 session = activate(selection)
-            if terminal is not None:
-                return terminal(session)
             try:
+                if terminal is not None:
+                    return terminal(session)
                 return web(session, args.no_open) if args.web else desktop(session)
             finally:
                 if isinstance(session, Session) and session.windows is not None:

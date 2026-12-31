@@ -14,6 +14,13 @@ from decimal import Decimal, InvalidOperation
 from functools import partial
 from types import ModuleType
 
+from ._terminal_view import Canvas as Canvas  # noqa: PLC0414
+from ._terminal_view import Options as Options  # noqa: PLC0414
+from ._terminal_view import View as View  # noqa: PLC0414
+from ._terminal_view import Widget as Widget  # noqa: PLC0414
+from ._terminal_view import clusters
+from ._terminal_view import configure as configure  # noqa: PLC0414
+
 
 class _TerminalModule(ModuleType):
     """Keep hug.tui.Application available alongside the registration decorator."""
@@ -108,7 +115,11 @@ class Screen:
             curses.A_BOLD,
             curses.A_UNDERLINE,
         ]
-        if curses.has_colors():
+        if (
+            curses.has_colors()
+            and "NO_COLOR" not in os.environ
+            and not os.getenv("HUG_HIGH_CONTRAST")
+        ):
             curses.start_color()
             palette = (
                 [(255, 25), (117, 17), (17, 117), (255, 24), (153, 17), (231, 32)]
@@ -403,7 +414,7 @@ class Screen:
                     self.put(self.height - 2, 0, " ↓ Next page to continue", 2)
             win.refresh()
             try:
-                key = win.get_wch()
+                key = _read(win)
             except curses.error:
                 continue
             if key == "\x1b":
@@ -494,7 +505,7 @@ class Screen:
                 self.put(0, 0, "Resize terminal · Esc cancels", 1)
                 win.refresh()
                 try:
-                    key = win.get_wch()
+                    key = _read(win)
                 except curses.error:
                     continue
                 if key == "\x1b":
@@ -616,7 +627,7 @@ class Screen:
                     curses.curs_set(1)
             win.refresh()
             try:
-                key = win.get_wch()
+                key = _read(win)
             except curses.error:
                 continue
             finally:
@@ -685,10 +696,11 @@ class Screen:
                     return "session" if remember else "once"
                 return text if editing else text.lower() == "yes"
             if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
-                text = text[: pos - 1] + text[pos:]
-                pos -= 1
+                start = pos - len(list(clusters(text[:pos]))[-1])
+                text = text[:start] + text[pos:]
+                pos = start
             elif key == curses.KEY_DC:
-                text = text[:pos] + text[pos + 1 :]
+                text = text[:pos] + text[pos + len(next(clusters(text[pos:]), "")) :]
             elif key == "\x15":
                 text = ""
                 pos = 0
@@ -697,9 +709,9 @@ class Screen:
             elif key in (curses.KEY_END, "\x05"):
                 pos = len(text)
             elif key == curses.KEY_LEFT:
-                pos = max(0, pos - 1)
+                pos -= len(list(clusters(text[:pos]))[-1]) if pos else 0
             elif key == curses.KEY_RIGHT:
-                pos = min(len(text), pos + 1)
+                pos += len(next(clusters(text[pos:]), ""))
             elif isinstance(key, str) and key.isprintable() and len(text) < limit:
                 text = text[:pos] + key + text[pos:]
                 pos += 1
@@ -766,7 +778,7 @@ class Screen:
             ready = self.draw(app)
             self.window.timeout(1000)
             try:
-                c = self.window.get_wch()
+                c = _read(self.window)
             except curses.error:
                 app.tick(self)
                 continue
@@ -1628,8 +1640,125 @@ class Application:
         self.jump = node["id"]
 
 
+def _read(window, delay=1000):
+    """Drain bracketed paste without treating its contents as commands."""
+    key = window.get_wch()
+    if key != "\x1b" or not isinstance(window, curses.window):
+        return key
+    window.timeout(50)
+    pending = []
+    try:
+        for expected in "[200~":
+            try:
+                ch = window.get_wch()
+            except curses.error:
+                break
+            pending.append(ch)
+            if ch != expected:
+                break
+        else:
+            window.timeout(3000)
+            tail = ""
+            while not tail.endswith("\x1b[201~"):
+                try:
+                    ch = window.get_wch()
+                except curses.error:
+                    raise KeyboardInterrupt from None
+                if isinstance(ch, str):
+                    tail = tail[-5:] + ch
+            return curses.KEY_RESIZE
+        for part in reversed(pending):
+            curses.unget_wch(part)
+        return key
+    finally:
+        window.timeout(delay)
+
+
+def _components(screen, view):
+    win = screen.window
+    tones = {"strong": 1, "focus": 3, "accent": 2, "button": 4, "muted": 5}
+    mapping = {
+        curses.KEY_LEFT: "Left",
+        curses.KEY_RIGHT: "Right",
+        curses.KEY_UP: "Up",
+        curses.KEY_DOWN: "Down",
+        curses.KEY_HOME: "Home",
+        curses.KEY_END: "End",
+        curses.KEY_NPAGE: "PageDown",
+        curses.KEY_PPAGE: "PageUp",
+        curses.KEY_DC: "Delete",
+        curses.KEY_BACKSPACE: "Backspace",
+        curses.KEY_ENTER: "Enter",
+        curses.KEY_BTAB: "BackTab",
+        "\t": "Tab",
+        "\n": "Enter",
+        "\r": "Enter",
+        "\x1b": "Escape",
+        "\x10": "Ctrl+p",
+        "\x7f": "Backspace",
+        "\b": "Backspace",
+        **{curses.KEY_F0 + i: f"F{i}" for i in range(1, 13)},
+    }
+    with suppress(curses.error):
+        curses.curs_set(0)
+    while True:
+        h, w = win.getmaxyx()
+        win.erase()
+        for span in view.frame(w, h):
+            attr = screen.colors[tones.get(span.tone, 0)]
+            if span.tone == "focus":
+                attr |= curses.A_BOLD | curses.A_UNDERLINE
+            with suppress(curses.error):
+                win.addstr(span.y, span.x, span.text, attr)
+        win.refresh()
+        win.timeout(int(view.interval * 1000) if view.interval else -1)
+        try:
+            event = _read(win, int(view.interval * 1000) if view.interval else -1)
+        except curses.error:
+            continue
+        if view.error:
+            return 1
+        if event == curses.KEY_RESIZE:
+            continue
+        if event == curses.KEY_MOUSE:
+            pointer = mouse()
+            if pointer:
+                kind, x, y = pointer
+                if kind == "click":
+                    view.click(x, y)
+                else:
+                    view.key("PageUp" if kind == "up" else "PageDown")
+        elif w < 10 or h < 4:
+            if event in ("q", "\x1b"):
+                return 0
+        else:
+            key = mapping.get(event, event)
+            if isinstance(key, str) and not view.key(key):
+                return 0
+
+
 def run(session):
-    return curses.wrapper(lambda window: Screen(window).loop(Application(session)))
+    def host(window):
+        screen = Screen(window)
+        if getattr(session, "windows", None) is None:
+            return screen.loop(Application(session))
+        view = View(
+            session,
+            getattr(session, "terminal_options", None),
+            ascii_only=bool(os.getenv("HUG_ASCII")),
+        )
+        try:
+            return _components(screen, view)
+        finally:
+            view.close()
+
+    try:
+        sys.stdout.write("\x1b[?2004h")
+        sys.stdout.flush()
+        return curses.wrapper(host)
+    finally:
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()
 
 
 def main():
