@@ -1,5 +1,9 @@
 # Implementation status
 
+**Repeated CLI values.** Numeric lists accept per-item clamp limits.
+A synchronous check can reject a complete list of plain scalar values
+before command setup. Direct Python calls keep their original arguments.
+
 **Local desktop actions.** CLI handlers can explicitly open a trusted
 URL or file with `hug.launch`, or reveal its location with `locate=True`.
 Viewer tests isolate the OS calls. Real desktop behavior remains unverified.

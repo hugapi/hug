@@ -32,6 +32,8 @@ from ._signatures import _hide_default, shape, signature
 
 
 def _clamp(value, limits):
+    if isinstance(value, list):
+        return [_clamp(item, limits) for item in value]
     low, high = limits
     if low is not None and value < low:
         return type(value)(low)
@@ -948,8 +950,10 @@ def _plan(function, bridge, entry=None, sig=None):
                     and conversion.annotation in (int, float)
                     else kind
                 )
+                if conversion is None and kind in ("integers", "floats"):
+                    numeric = "int" if kind == "integers" else "float"
                 if numeric not in ("int", "float") or hint.count:
-                    raise _Usage(f"{key}: use clamp on a plain numeric parameter.")
+                    raise _Usage(f"{key}: use clamp on a number or list of numbers.")
                 if numeric == "int" and any(
                     type(bound) is float for bound in hint.clamp
                 ):
@@ -979,10 +983,10 @@ def _plan(function, bridge, entry=None, sig=None):
                 or choices
                 or (
                     kind not in ("str", "int", "float", "bool")
-                    and not (isinstance(hint, _Positional) and hint.passthrough)
+                    and kind not in ("strings", "integers", "floats", "booleans")
                 )
             ):
-                raise _Usage(f"{key}: use a check on a plain scalar option.")
+                raise _Usage(f"{key}: use a check on a plain scalar or list option.")
             if hint.suggest_once and kind != "strings":
                 raise _Usage(f"{key}: suggest_once requires a repeated text option.")
             if hint.suggest and (

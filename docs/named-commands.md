@@ -443,7 +443,12 @@ if __name__ == "__main__":
 prints `Team 120`. Use `None` for an unbounded end, as in `clamp=(0, None)`.
 Limits are inclusive. The declared default must already fit. Hug parses
 the number before clamping and passes the limited value to `check`.
-Malformed input still fails. Use `case_sensitive=False` for string enums
+Malformed input still fails. On a repeated option such as
+`numbers: Annotated[list[int], hug.Option(clamp=(0, 10))]`, Hug limits
+each item in order. Passing `--numbers -1 --numbers 11` gives `[0, 10]`.
+A check receives a copy of the complete list once.
+
+Use `case_sensitive=False` for string enums
 or string literals. Ambiguous spellings after Unicode case folding fail
 before setup.
 
@@ -603,8 +608,9 @@ Run `python hello.py --help` to see the descriptions. An explicit
 in the main description if a name is unknown, repeated or has a multiline
 description.
 
-Use a synchronous check on a plain scalar to reject input before group
-setup or resource acquisition. A check sees the bound value, including a
+Use a synchronous check on a plain scalar or a list of strings, integers,
+floats or booleans to reject input before group setup or resource acquisition.
+A check sees the bound value, including a
 Python default when omitted. It may take the parameter name as a
 keyword-only argument called `name`.
 

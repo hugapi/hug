@@ -156,6 +156,69 @@ class CommandMetadata(unittest.TestCase):
         rate(11, 101.0)
         self.assertEqual(events[-1], (11, 101.0))
 
+    def test_repeated_clamp_before_setup(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        def check(numbers):
+            events.append(numbers.copy())
+            allowed = numbers != [0]
+            numbers.clear()
+            return allowed
+
+        @app.cli
+        def limit(
+            value: Annotated[int, hug.Argument(clamp=(0, 10))],
+            numbers: Annotated[list[int], hug.Option(clamp=(0, 10), check=check)],
+        ):
+            events.append((value, numbers))
+
+        runner = hug.CliRunner(app)
+        help_text = runner.invoke(["limit", "--help"]).stdout
+        self.assertIn("repeatable", help_text)
+        self.assertEqual(help_text.count("min 0, max 10"), 2)
+        for args in ([], ["--numbers", "1", "--numbers", "bad"]):
+            result = runner.invoke(["limit", "11", *args])
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(events, [])
+        result = runner.invoke(["limit", "11", "--numbers", "-1"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(events, [[0]])
+        events.clear()
+        result = runner.invoke(["limit", "11", "--numbers", "-1", "--numbers", "11"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(events, [[0, 10], "setup", (10, [0, 10])])
+        limit(11, [-1, 11])
+        self.assertEqual(events[-1], (11, [-1, 11]))
+
+    def test_float_list_clamp_sources(self):
+        events = []
+
+        def limit(
+            values: Annotated[
+                list[float] | None, hug.Option(clamp=(0, None), env="LIMIT_VALUES")
+            ] = None,
+        ):
+            events.append(values)
+
+        runner = hug.CliRunner(limit)
+        defaults = [-1.0, 3.5]
+        for args, env, expected in (
+            ([], None, [0.0, 3.5]),
+            ([], "-1.5 2.5", [0.0, 2.5]),
+            (["--values=-4", "--values=1.5"], "bad", [0.0, 1.5]),
+        ):
+            result = runner.invoke(
+                args, env={"LIMIT_VALUES": env}, default_map={"values": defaults}
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            actual = events.pop()
+            self.assertEqual(actual, expected)
+            self.assertIs(type(actual[0]), float)
+        self.assertEqual(defaults, [-1.0, 3.5])
+        self.assertEqual(runner.invoke(["--values=nan"]).exit_code, 2)
+        self.assertEqual(events, [])
+
     def test_bad_clamp_contract(self):
         for limits in (
             (False, 10),
@@ -167,6 +230,8 @@ class CommandMetadata(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hug.Option(clamp=limits)
         for annotation, default in (
+            (Annotated[list[int] | None, hug.Option(clamp=(1.5, 10))], None),
+            (Annotated[list[bool] | None, hug.Option(clamp=(1, 10))], None),
             (Annotated[int, hug.Option(clamp=(1.5, 10))], 2),
             (Annotated[int, hug.Option(clamp=(1, 10))], 0),
             (Annotated[str, hug.Option(clamp=(1, 10))], "x"),
