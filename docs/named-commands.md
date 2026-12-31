@@ -1014,6 +1014,28 @@ Required booleans without a prompt continue to take a value.
 Keep the action behind an explicit
 `if force` check.
 
+To offer a public Python default when someone presses Enter, end the prompt
+with ` {default}`. Reserve this for preferences where accepting the default
+is safe. Use a required answer for authorization.
+
+```python
+from typing import Literal
+import hug
+
+@hug.option("city", prompt="City {default}")
+@hug.option("size", prompt="Size {choices}")
+def order(*, city: str = "London", size: Literal["small", "large"]):
+    print(city, size)
+```
+
+`City [London]:` accepts an empty line as London. EOF still fails.
+Boolean defaults show `[Y/n]` or `[y/N]`. The default must be a plain
+Python string, integer, float or boolean. A factory, command override
+or display label cannot supply it. `Size (small, large):` lists the text
+choices and still requires an answer. Both suffixes are for public,
+visible options only. Hidden input and confirmation reject them.
+The usual flag, environment and runner overrides still bypass prompts.
+
 For a question inside a handler, use
 `hug.console.confirm("Continue?", abort=True)`. The prompt marks the
 default with a capital letter. A negative answer stops the command with

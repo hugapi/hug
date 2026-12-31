@@ -11,6 +11,89 @@ import hug
 
 
 class RunnerDefaults(unittest.TestCase):
+    def test_prompt_hints_use_declared_defaults_only_on_empty_answers(self):
+        calls = []
+
+        @hug.option("city", prompt="City {default}", env="DESTINATION")
+        @hug.option("send", prompt="Send {default}")
+        @hug.option("count", prompt="Count {default}")
+        @hug.option("flavor", prompt="Flavor {choices}")
+        def main(
+            *,
+            city: str = "Paris",
+            send: bool = False,
+            count: int = 0,
+            flavor: Literal["a", "b"],
+        ):
+            calls.append((city, send, count, flavor))
+
+        runner = hug.CliRunner(main)
+        env = {"CI": None, "DESTINATION": None}
+        for answer in ("", "\nmaybe\n", "\n\n\nc\n"):
+            self.assertEqual(runner.invoke([], env=env, input=answer).exit_code, 2)
+        self.assertEqual(calls, [])
+        result = runner.invoke([], input="\n\n\na\n", env=env)
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(
+            result.stderr, "City [Paris]: Send [y/N]: Count [0]: Flavor (a, b): "
+        )
+        for argv, source, defaults, expected in (
+            (["--city", "Oslo"], "Rome", {"city": "Lyon"}, "Oslo"),
+            ([], "Rome", {"city": "Lyon"}, "Rome"),
+            ([], None, {"city": "Lyon"}, "Lyon"),
+        ):
+            result = runner.invoke(
+                argv,
+                env={**env, "DESTINATION": source},
+                default_map=defaults,
+                input="y\n2\nb\n",
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("City", result.stderr)
+            self.assertEqual(calls[-1], (expected, True, 2, "b"))
+        main(flavor="a")
+        self.assertEqual(calls[0], calls[-1])
+        self.assertEqual(calls[0], ("Paris", False, 0, "a"))
+
+    def test_prompt_hints_reject_private_and_dynamic_values_before_reading(self):
+        calls = []
+        for settings in (
+            {"hide_input": True},
+            {"confirmation": True},
+            {"hidden": True},
+            {"names": ("--password",)},
+            {"env": "SECRET"},
+            {"default_label": "local"},
+            {"default": "override"},
+            {"show_choices": False},
+        ):
+            with self.subTest(settings=settings):
+
+                @hug.option(prompt="Value {default}", **settings)
+                def main(value: str = "private"):
+                    calls.append(value)
+
+                result = hug.test.invoke(main, input="\n", env={"CI": None})
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertNotIn("private", result.output)
+                self.assertNotIn("override", result.output)
+
+        @hug.option(
+            prompt="Value {default}", default_factory=lambda: calls.append("factory")
+        )
+        def dynamic(value: str):
+            calls.append(value)
+
+        @hug.option(prompt="Secret {choices}")
+        def secret(value_secret: Literal["private", "other"]):
+            calls.append(value_secret)
+
+        for command in (dynamic, secret):
+            result = hug.test.invoke(command, input="\n", env={"CI": None})
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.output)
+        self.assertEqual(calls, [])
+
     def test_precedence_and_isolation(self):
         def greet(
             name: Annotated[str, hug.Argument(env="GREETER")] = "Python",

@@ -1107,6 +1107,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 raise _Usage(f"{key}: count needs a non-nullable integer.")
             if hint.negative is not None and (kind != "bool" or required):
                 raise _Usage(f"{key}: negative requires an optional boolean flag.")
+            if isinstance(hint, Option) and hint.prompt:
+                _check_prompt(hint, positional, kind, choices, entry, conversions)
             options[key] = hint
             flag = "--" + key.replace("_", "-")
             names = list(hint.names or hint.aliases)
@@ -1301,6 +1303,12 @@ def _choice_type(annotation):
     return getattr(annotation, "__name__", "value")
 
 
+def _scalar_label(value):
+    if type(value) is str and (not value or not value.isprintable()):
+        return repr(value)
+    return str(value)
+
+
 def _public_default(param, option, conversion):
     """Only show declared, literal data. Never stringify application objects."""
     if (
@@ -1319,10 +1327,8 @@ def _public_default(param, option, conversion):
     values = default if type(default) in (tuple, list) else (default,)
     words = []
     for value in values:
-        if type(value) is str:
-            word = value if value and value.isprintable() else repr(value)
-        elif type(value) in (int, float, bool) or value is None:
-            word = str(value)
+        if type(value) in (str, int, float, bool) or value is None:
+            word = _scalar_label(value)
         elif isinstance(conversion, _Collection) and conversion.members:
             choices = conversion.members
             word = next(
@@ -1625,7 +1631,60 @@ def _help(
         _output("\n" + epilog)
 
 
-def _prompt(option, simulated, *, boolean=False):
+def _check_prompt(option, param, kind, choices, entry, conversions):
+    if not option.prompt.endswith((" {default}", " {choices}")):
+        return
+    key = param.name
+    if (
+        option.hidden
+        or option.hide_input
+        or option.confirmation
+        or not option.show_choices
+        or _hide_default(key)
+        or any(
+            _hide_default(name.replace("-", "_"))
+            for name in (
+                *option.names,
+                *option.aliases,
+                *option.negative_names,
+                *_env_names(option.env),
+            )
+        )
+    ):
+        raise _Usage(f"{key}: only show prompt hints for public inputs.")
+    if option.prompt.endswith(" {choices}"):
+        if (
+            kind != "str"
+            or not choices
+            or not all(type(word) is str and word.isprintable() for word in choices)
+        ):
+            raise _Usage(f"{key}: show choices for a text option with visible choices.")
+    elif (
+        option.default_label is not None
+        or option.default_factory is not None
+        or (entry and key in entry.defaults)
+        or key in conversions
+        or type(param.default)
+        is not {"str": str, "int": int, "bool": bool, "float": float}.get(kind)
+    ):
+        raise _Usage(f"{key}: show a static Python scalar default in a prompt.")
+
+
+def _prompt(option, simulated, kind, choices, default):
+    boolean = kind == "bool"
+    label = option.prompt
+    use_default = label.endswith(" {default}")
+    if use_default:
+        label = label.removesuffix(" {default}")
+        if boolean:
+            label += " [Y/n]" if default else " [y/N]"
+        else:
+            label += f" [{_scalar_label(default)}]"
+    elif label.endswith(" {choices}"):
+        label = label.removesuffix(" {choices}") + " (" + ", ".join(choices) + ")"
+    elif boolean:
+        label += " [y/n]"
+
     def read(label):
         if option.hide_input and not simulated:
             import getpass
@@ -1639,7 +1698,9 @@ def _prompt(option, simulated, *, boolean=False):
 
     try:
         while True:
-            value = read(option.prompt + (" [y/n]" if boolean else ""))
+            value = read(label)
+            if use_default and value == "":
+                return None
             if not option.confirmation:
                 break
             if not value:
@@ -1870,7 +1931,7 @@ def _arguments(
                 raise _Usage(message)
     if syntax_only:
         return tokens + args[stop:]
-    for key, kind, _, _, _, nullable, required in fields:
+    for key, kind, choices, default, _, nullable, required in fields:
         if key not in options:
             continue
         option = options[key]
@@ -1894,7 +1955,7 @@ def _arguments(
             and "CI" not in os.environ
             and (simulated or sys.stdin.isatty() and sys.stderr.isatty())
         ):
-            value = _prompt(option, simulated, boolean=kind == "bool")
+            value = _prompt(option, simulated, kind, choices, default)
         if value is None:
             continue
         if kind in ("strings", "integers", "floats", "booleans"):

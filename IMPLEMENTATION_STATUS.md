@@ -161,7 +161,9 @@ configuration without creating directories. Fixed tuples and repeated rows
 validate each column before setup. Typed literal choices work in repeated
 options and tuple columns. Ambiguous spellings fail during planning. The runner captures exact bytes and
 accepts per-invocation defaults including borrowed streams. Boolean prompts
-accept yes and no answers. Group help includes explicit child summaries. The
+accept yes and no answers. Explicit prompt suffixes can display public
+text choices or offer a declared scalar default on an empty line. Plain
+boolean prompts still reject empty answers. Group help includes explicit child summaries. The
 native binder accepts defaulted scalar positionals before Python's slash
 and ordered environment fallbacks in the named command parser. Existing
 defaulted positional-only parameters can use Option to retain a named flag.
