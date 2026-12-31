@@ -183,6 +183,11 @@ class Forms(unittest.TestCase):
             app.click(x, y)
         written.assert_not_called()
         app.opened -= 1
+        app.key("c")
+        app.click(x, y)
+        written.assert_not_called()
+        self.press(app, "Backspace", "Up")
+        text(app)
         app.click(x, y)
         written.assert_called_once_with("erase", "all")
 
@@ -194,6 +199,12 @@ class Forms(unittest.TestCase):
         self.press(app, "Down", "Enter")
         written.assert_not_called()
         self.assertIn("permanently", text(app, 40, 16))
+        text(app, 12, 4)
+        self.assertTrue(app.key("Escape"))
+        self.assertIsNone(app.picker)
+        self.assertIn("Erase", text(app, 12, 4))
+        self.press(app, "F1", *"submit")
+        self.assertIn("Find > submi", text(app, 12, 6))
 
     def test_combining_marks_move_as_one_character(self):
         app = self.open(lambda _: hug.form(save))

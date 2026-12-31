@@ -587,6 +587,11 @@ class View:
     def key(self, key, *, embedded=False):
         """True consumes a key, None bubbles to the host, False requests exit."""
         if self.too_small:
+            if self.picker and key == "Escape":
+                # Cancel an unreadable question without losing the draft.
+                self.picker = None
+                self._find(None)
+                return True
             return False if key in ("q", "Escape") else None
         if not self.root:
             return False
@@ -600,11 +605,9 @@ class View:
             elif key in ("Up", "Down", "Tab"):
                 self.choice += -1 if key == "Up" else 1
             elif key == "Backspace":
-                self.query = self.query[:-1]
-                self.choice = 0
+                self._find(self.query[:-1])
             elif len(key) == 1 and key.isprintable():
-                self.query = (self.query + key)[:128]
-                self.choice = 0
+                self._find((self.query + key)[:128])
             return True
         if self.editing is not None:
             if key not in ("Tab", "BackTab"):
@@ -698,9 +701,10 @@ class View:
                     if self.picker and key is True:
                         # The approval can appear under a pointer that is still
                         # double-clicking. Select it first, then click again.
-                        index = self.matches().index(key)
+                        matches = self.matches()
+                        index = matches.index(key)
                         early = time.monotonic() - self.opened < 0.5
-                        if early or self.choice != index:
+                        if early or self.choice % len(matches) != index:
                             self.choice = index
                             return
                     self._choose(key)
@@ -885,10 +889,10 @@ class View:
         edge = int(self.options.border)
         w = width - 2 * edge
         if self.query is not None:
-            title, choices, _ = self.picker or ("Find > " + self.query, (), None)
+            title, choices, _ = self.picker or ("", (), None)
             heading = fold(title, width, self.ascii_only)
             if self.picker is None:
-                heading = heading[:1]
+                heading = ["Find > " + self.query]
             elif len(heading) > height - 3:
                 # Never offer a choice whose full question cannot be read.
                 self.too_small = True
