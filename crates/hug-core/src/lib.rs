@@ -122,6 +122,23 @@ pub fn command_boolean(word: &str) -> Result<bool, &'static str> {
     }
 }
 
+/// CPython refuses to read a longer decimal integer by default.
+const MAX_INTEGER_DIGITS: usize = 4300;
+
+/// Read an optional sign followed by ASCII digits. JSON numbers here hold at
+/// most 64 bits, so a larger integer keeps its exact decimal spelling as text.
+/// Only a command may receive one. Forms and queries share the JSON range.
+fn integer(text: &str, source: Source) -> Option<Value> {
+    if let Ok(number) = text.parse::<i64>() {
+        return Some(number.into());
+    }
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    (source == Source::Command
+        && (1..=MAX_INTEGER_DIGITS).contains(&digits.len())
+        && digits.bytes().all(|b| b.is_ascii_digit()))
+    .then(|| Value::String(text.trim_start_matches('+').to_owned()))
+}
+
 /// A pragmatic address syntax check. No mailbox or DNS lookup.
 fn email(address: &str) -> bool {
     let Some((user, host)) = address.split_once('@') else {
@@ -276,8 +293,8 @@ impl Field {
                 .ok_or_else(|| error("invalid_float", "a finite number")),
             Kind::Integer => raw
                 .as_i64()
-                .or_else(|| text.filter(|_| external)?.parse().ok())
                 .map(Value::from)
+                .or_else(|| integer(text.filter(|_| external)?, source))
                 .ok_or_else(|| error("invalid_integer", "an integer")),
             Kind::Boolean => {
                 match (source, text) {
@@ -904,6 +921,63 @@ mod tests {
                 "invalid_boolean"
             );
         }
+    }
+
+    #[test]
+    fn integers_are_strict_and_only_commands_exceed_the_wire_range() {
+        let field = Field {
+            kind: Kind::Integer,
+            ..plan().fields[0].clone()
+        };
+        let sources = [Source::Command, Source::Query, Source::Form];
+        for (word, expected) in [("+2", 2), ("-0", 0), ("007", 7)] {
+            for source in sources {
+                assert_eq!(field.parse(&json!(word), source), Ok(json!(expected)));
+            }
+        }
+        for word in [
+            "", "+", " 2", "2 ", "1_000", "٣", "２", "--2", "+-2", "2.0", "0x2",
+        ] {
+            for source in sources {
+                assert_eq!(
+                    field.parse(&json!(word), source).unwrap_err().code,
+                    "invalid_integer"
+                );
+            }
+        }
+        let long = "9".repeat(MAX_INTEGER_DIGITS);
+        for (word, expected) in [
+            ("9223372036854775808", "9223372036854775808"),
+            ("+9223372036854775808", "9223372036854775808"),
+            ("-9223372036854775809", "-9223372036854775809"),
+            (&long, &long),
+        ] {
+            assert_eq!(
+                field.parse(&json!(word), Source::Command),
+                Ok(json!(expected))
+            );
+            for source in [Source::Query, Source::Form, Source::Json] {
+                assert!(field.parse(&json!(word), source).is_err());
+            }
+        }
+        assert!(field.parse(&json!(long + "9"), Source::Command).is_err());
+
+        let bounded = |limits| Field {
+            kind: Kind::Bounded(Box::new(
+                Bounds::new("int", serde_json::from_str(limits).unwrap()).unwrap(),
+            )),
+            ..field.clone()
+        };
+        let big = [json!("9223372036854775808"), json!("-9223372036854775809")];
+        for value in &big {
+            let error = bounded(r#"{"ge":0,"le":5}"#)
+                .parse(value, Source::Command)
+                .unwrap_err();
+            assert_eq!(error.code, "outside_bounds");
+        }
+        let floor = bounded(r#"{"gt":0}"#);
+        assert!(floor.parse(&big[0], Source::Command).is_ok());
+        assert!(floor.parse(&big[1], Source::Command).is_err());
     }
 
     #[test]

@@ -629,8 +629,9 @@ pub fn hide_default(name: &str) -> bool {
     redaction(name).1
 }
 
+// Keep these words equal to python/hug/_sensitive.py. The shared corpus compares them.
 fn redaction(name: &str) -> (bool, bool) {
-    let lower = name.to_lowercase();
+    let lower = name.to_lowercase().replace('.', "_");
     let blocked = [
         "password",
         "token",

@@ -33,6 +33,7 @@ from ._argument import (
     _env_names,
     _Parser,
     _suggestion_inputs,
+    parse_integer,
 )
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
@@ -684,10 +685,8 @@ def _tuple_item(annotation, value, name):
         return Path(value)
     if annotation is bool:
         return _native.command_boolean(value)
-    if annotation is int and re.fullmatch(r"[+-]?[0-9]+", value):
-        number = int(value)
-        if -(1 << 63) <= number < (1 << 63):
-            return number
+    if annotation is int:
+        return parse_integer(value)
     if annotation is float:
         return _finite_number(value)
     if isinstance(annotation, _Words):

@@ -461,8 +461,11 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
                     names.extend(items.iter().cloned());
                 }
             }
+            // Explicit names on a switch that starts off are the whole spelling.
+            let renamed = field["names"].as_array().is_some_and(|v| !v.is_empty());
             if field["type"] == "bool"
-                && field["default"] == true
+                && !param.required
+                && (field["default"] == true || !renamed)
                 && field.get("negative").is_none()
             {
                 field["negative"] = json!(format!("--no-{}", k.replace('_', "-")));

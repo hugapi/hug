@@ -2249,8 +2249,14 @@ another switch. Use `--` to include paths beginning with a dash.
   contiguous `list[str]` or `list[Path]`. A default makes that list optional.
   A named list collects repeated options.
 - Use `str`, `int`, `Path`, homogeneous string or integer `Literal`, and
-  nullable forms. Boolean switches defaulting to true get a negative
-  spelling such as `--no-verify`. Set `negative=` for a custom spelling.
+  nullable forms. Optional boolean switches get a negative spelling such
+  as `--no-verify`, whatever their default. Set `negative=` for a custom
+  spelling or `negative=False` for none. A switch that starts off and
+  declares `names=` accepts only those names.
+- Integers are an optional sign and ASCII digits, of any size Python reads.
+  Spaces, underscores and other numerals are rejected. The same rule applies
+  to `hug.CLI`, where declared bounds still limit the value. HTTP and forms
+  keep their published signed 64-bit range.
 - `Option("-j", aliases=("--workers",))` keeps the long name derived from
   the parameter. Use `names=` to replace all spellings for a legacy CLI.
   Each declaration belongs in either `Annotated` or the `options` mapping.

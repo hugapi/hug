@@ -8,7 +8,7 @@ use hug_core::{Field, FieldError, Inputs, Kind, Plan};
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList},
+    types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString},
 };
 use serde_json::Value;
 
@@ -84,6 +84,16 @@ fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
 }
 
+// The binder keeps an integer beyond 64 bits as exact decimal text.
+fn command_scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
+    match scalar(value) {
+        Err(_) if value.is_exact_instance_of::<PyInt>() => {
+            Ok(Value::String(value.str()?.extract()?))
+        }
+        result => result,
+    }
+}
+
 // Only accept the builtin data tree produced by the worker's public projection.
 fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(items) = value.cast::<PyList>() {
@@ -119,7 +129,10 @@ impl ScalarRule {
     }
 
     fn accepts(&self, value: &Bound<'_, PyAny>) -> PyResult<bool> {
-        Ok(self.0.accepts(&scalar(value)?))
+        if self.0.scalar == "int" && !value.is_instance_of::<PyInt>() {
+            return Ok(false);
+        }
+        Ok(self.0.accepts(&command_scalar(value)?))
     }
 
     fn requirement(&self) -> String {
@@ -180,6 +193,34 @@ impl App {
         Ok(kwargs)
     }
 
+    // Validated integer fields only hold text beyond the 64-bit JSON range.
+    // Give Python the exact number, never its spelling.
+    fn restore_integers(&self, kwargs: &Bound<'_, PyDict>) -> PyResult<()> {
+        let int = kwargs.py().get_type::<PyInt>();
+        for field in &self.plan.fields {
+            let kind = match &field.kind {
+                Kind::ScalarList(item) => item,
+                kind => kind,
+            };
+            if kind.base() != &Kind::Integer {
+                continue;
+            }
+            let Some(value) = kwargs.get_item(&field.name)? else {
+                continue;
+            };
+            if let Ok(items) = value.cast::<PyList>() {
+                for (index, item) in items.iter().enumerate() {
+                    if item.is_instance_of::<PyString>() {
+                        items.set_item(index, int.call1((item,))?)?;
+                    }
+                }
+            } else if value.is_instance_of::<PyString>() {
+                kwargs.set_item(&field.name, int.call1((value,))?)?;
+            }
+        }
+        Ok(())
+    }
+
     // Only an explicit rejection from the callback may cross the public
     // boundary. Conversion failures and unrelated exceptions stay private.
     fn call(&self, py: Python<'_>, args: Inputs, authorization: Option<&str>) -> PyResult<Outcome> {
@@ -196,6 +237,7 @@ impl App {
         decode: fn(&Bound<'_, PyAny>) -> PyResult<T>,
     ) -> PyResult<Outcome<T>> {
         let kwargs = Self::kwargs(py, args)?;
+        self.restore_integers(&kwargs)?;
         if let Some(file) = upload {
             file.supply(&kwargs)?;
         }
@@ -1080,11 +1122,11 @@ fn command_result(
                 let data = if let Ok(items) = value.cast::<PyList>() {
                     items
                         .iter()
-                        .map(|v| scalar(&v))
+                        .map(|v| command_scalar(&v))
                         .collect::<PyResult<Vec<_>>>()
                         .map(Value::Array)
                 } else {
-                    scalar(&value)
+                    command_scalar(&value)
                 };
                 let Ok(data) = data else {
                     return Ok((

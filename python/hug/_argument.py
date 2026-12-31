@@ -16,6 +16,14 @@ _PYDANTIC_DATETIME = object()
 PydanticDatetime = Annotated[datetime, _PYDANTIC_DATETIME]
 _SLASH_FLAG = re.compile(r"/[A-Za-z][A-Za-z0-9-]*")
 
+
+def parse_integer(text: str) -> int:
+    """Read an optional sign and ASCII digits, exactly as the native parser does."""
+    if not re.fullmatch("[+-]?[0-9]+", text):
+        raise ValueError("Use whole digits for an integer.")
+    return int(text)
+
+
 # Detect declarations made outside the defining module without retaining
 # applications or adding attributes to ordinary library functions. Only
 # the declaring module owns the registration and its authority.
@@ -64,7 +72,13 @@ def resolve_option_names(
         raise ValueError(f"{name}: boolean switches take no values.")
     if marker.negative is not None and (not is_bool or required):
         raise ValueError(f"{name}: negative requires an optional boolean.")
-    if is_bool and default_true and marker.negative is None:
+    if (
+        is_bool
+        and not required
+        and marker.negative is None
+        and (default_true or not marker.names)
+    ):
+        # Explicit names on a switch that starts off are its whole spelling.
         marker = replace(marker, negative="--no-" + name.replace("_", "-"))
     names = (
         (*names, *marker.negative_names) if marker.positive else marker.negative_names

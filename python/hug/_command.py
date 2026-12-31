@@ -30,6 +30,7 @@ from ._argument import (
     Option,
     _declared_cli,
     _grouped_cli,
+    parse_integer,
     resolve_option_names,
 )
 
@@ -465,9 +466,10 @@ class Command:
     def _convert(self, field, label, value):
         if field.kind is Path:
             value = Path(value)
-        if field.kind is int:
+        # An implicit value is declared in Python and may already be an integer.
+        if field.kind is int and type(value) is not int:
             try:
-                value = int(value)
+                value = parse_integer(value)
             except ValueError:
                 self._error(f"argument {label}: invalid int value: {value!r}")
         if field.flag.choices and value not in field.flag.choices:

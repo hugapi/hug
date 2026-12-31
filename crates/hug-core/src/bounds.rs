@@ -2,6 +2,7 @@
 use crate::Kind;
 use serde::Serialize;
 use serde_json::{json, Number, Value};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -90,7 +91,12 @@ impl Bounds {
                     .as_f64()
                     .filter(|n| n.is_finite())
                     .and_then(|v| v.partial_cmp(&bound.as_f64()?)),
-                "int" => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),
+                "int" => match value {
+                    // Decimal text is an integer beyond every 64-bit bound.
+                    Value::String(big) if big.starts_with('-') => Some(Ordering::Less),
+                    Value::String(_) => Some(Ordering::Greater),
+                    _ => value.as_i64().map(|v| v.cmp(&bound.as_i64().unwrap())),
+                },
                 _ => length.map(|v| v.cmp(&bound.as_i64().unwrap())),
             };
             let valid = order.is_some_and(|o| match key.as_str() {

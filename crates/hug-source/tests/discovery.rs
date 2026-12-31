@@ -349,3 +349,13 @@ def quote(
         assert!(field.choices.is_empty());
     }
 }
+
+#[test]
+fn dotted_names_hide_defaults_like_python() {
+    for name in ["user.pin", "USER.OTP", "client.key", "api.key"] {
+        assert!(hug_source::hide_default(name), "{name}");
+    }
+    for name in ["user.spin", "monkey", "keyboard"] {
+        assert!(!hug_source::hide_default(name), "{name}");
+    }
+}
