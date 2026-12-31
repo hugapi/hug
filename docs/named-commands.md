@@ -503,7 +503,7 @@ The root group's version also works with `docs=False`. Public annotated
 parameters of its callback function become options before the command.
 Use a leading underscore for private defaults. Pass `--no-input` before
 root options to suppress prompts. The root and the command can each use the same
-short option. Help, version and completion never run callbacks. Keep
+short option. Help, version and completion skip command callbacks. Keep
 callbacks on included groups and individual commands callable without
 arguments. The module launcher (`hug run`) starts at the command name
 and uses callback defaults. For a required root option such as `--env`,
@@ -1820,6 +1820,46 @@ limits the snapshot and request together to 1 MiB. Running the application
 for this explicit check executes its module-level code. Keep using the
 generated script for Tab so the shell never reloads the application.
 
+To inspect the active suggestion in an explicit `--stdin` query, add
+`on_suggest` to a public argument or option with a declared list.
+
+```python
+import hug
+
+
+def report(incomplete, ctx, param):
+    print(f"{ctx.info_name} is matching {param.name} against {incomplete!r}")
+
+
+@hug.option(suggest=["Camila", "Carlos"], on_suggest=report)
+def invite(name: str = "World"):
+    print(f"Hello {name}")
+
+
+if __name__ == "__main__":
+    hug.run(invite)
+```
+
+Save this as `invite.py` and try
+`printf '%s\n' --name Ca | python invite.py --completion zsh --stdin`.
+Both candidates go to stdout. The diagnostic goes to stderr. The hook
+runs only on this explicit query path. Exporting or installing a script,
+pressing Tab, calling `invite()` or running the command skips the hook.
+
+Declare any of these parameters by name in any order. `ctx.info_name`
+is the program name, `ctx.command` is the tuple of command words and
+`ctx.shell` identifies the requested shell. `param.name` is the public
+parameter name. `incomplete` comes from a matching declared suggestion,
+including an empty prefix. `args` lists unconsumed words and is empty
+because the hook requires an unambiguous request with all prior words
+consumed. Unmatched prefixes, extra arguments and unknown flags suppress
+the diagnostic. The synchronous hook can print a message. Its return
+value is ignored. Hug does not pass raw input to the hook. Like any
+trusted Python function, it can still read process state.
+Choose a separate function from the command. Keep it free of side effects
+beyond diagnostics. Hidden, sensitive, prompted and environment-backed
+inputs cannot opt in.
+
 For a public option, add `trace_suggestions=True` alongside `suggest=`
 to debug which earlier selections the shell supplied. For example,
 `@hug.option(suggest=["Camila", "Carlos"], trace_suggestions=True)`
@@ -1846,7 +1886,7 @@ script expects the command path first and omits root callback options.
 Use plain letters, digits, underscores, hyphens and dots for portable
 suggestions. Completion omits unsafe words, hidden files,
 private defaults and arbitrary values. Tokens go to the native executable
-on stdin. Completion never runs application callbacks or handlers.
+on stdin. Tab completion never calls Python.
 
 ## Ship one installed command
 

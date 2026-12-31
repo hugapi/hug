@@ -33,6 +33,7 @@ from ._argument import (
     _Count,
     _env_names,
     _Parser,
+    _suggestion_inputs,
 )
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
@@ -1332,6 +1333,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 sources=sources,
                 check=marker.check,
                 suggest=marker.suggest,
+                on_suggest=marker.on_suggest,
                 suggest_files=marker.suggest_files,
                 path=marker.path,
                 exists=marker.exists,
@@ -1352,6 +1354,22 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             raise _Usage(f"{key}: declare show_in_errors only once.")
         show_value = key in public_choices or (hint and hint.show_in_errors)
         before_version = hint and hint.check_before_version
+        if (
+            hint
+            and hint.on_suggest is not None
+            and (
+                not entry
+                or not _public_hint(key, hint)
+                or hint.env
+                or getattr(hint, "sources", ())
+                or hint.prompt
+                or hint.parser
+                or hint.on_suggest is function
+            )
+        ):
+            raise _Usage(
+                f"{key}: on_suggest needs a separate diagnostic function and a public input without prompts or environment sources."
+            )
         trace = hint and hint.trace_suggestions
         if (show_extra or show_value or before_version or trace) and (
             _private_input(key, hint)
@@ -2578,7 +2596,41 @@ def _arguments(
     return tokens + args[stop:]
 
 
-def _query_completion(manifest, shell, *, trace):
+@dataclass(frozen=True, slots=True)
+class _SuggestionContext:
+    info_name: str
+    command: tuple[str, ...]
+    shell: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SuggestionParameter:
+    name: str
+
+
+def _report_suggestion(diagnostics, event):
+    # Decode only indexes into our own public snapshot. Do not send the hook
+    # any input from stdin, even if the native executable is out of date.
+    try:
+        index, word, length = (event[key] for key in ("diagnostic", "word", "length"))
+        if any(type(value) is not int or value < 0 for value in (index, word, length)):
+            raise ValueError
+        callback, ctx, param, words = diagnostics[index]
+        suggestion = words[word]
+        if length > len(suggestion) or len(suggestion) > 128:
+            raise ValueError
+    except (IndexError, KeyError, ValueError, TypeError):
+        raise console.CommandError("Invalid completion diagnostic.") from None
+    # The native parser emits an event only after consuming all prior words.
+    values = {"ctx": ctx, "param": param, "args": [], "incomplete": suggestion[:length]}
+    try:
+        with redirect_stdout(sys.stderr):
+            callback(**{key: values[key] for key in _suggestion_inputs(callback)})
+    except (Exception, SystemExit):  # noqa: BLE001 - keep diagnostic failures private
+        raise console.CommandError("Completion diagnostic failed.") from None
+
+
+def _query_completion(manifest, shell, *, trace, diagnostics):
     """Send the same bounded public snapshot and words as the shell adapters."""
     import subprocess
 
@@ -2604,15 +2656,22 @@ def _query_completion(manifest, shell, *, trace):
         raise console.CommandError(
             "Cannot query the installed Hug executable."
         ) from None
-    if trace and result.stderr:
-        # A successful native request emits at most one public JSON diagnostic.
-        print(result.stderr.decode("utf-8").rstrip("\n"), file=sys.stderr)
+    if result.stderr and (trace or diagnostics):
+        # Only the active slot can emit a diagnostic.
+        try:
+            event = json.loads(result.stderr)
+        except (ValueError, UnicodeError):
+            raise console.CommandError("Invalid completion diagnostic.") from None
+        if isinstance(event, dict) and "diagnostic" in event:
+            _report_suggestion(diagnostics, event)
+        elif trace:
+            print(result.stderr.decode("utf-8").rstrip("\n"), file=sys.stderr)
     if not result.stdout:
         return 0
     return _output(result.stdout.decode("utf-8").removesuffix("\n"))
 
 
-def _completion(paths, prog, shell, *, query=False, installing=False):
+def _completion(paths, prog, shell, *, query=False, installing=False, default=None):
     """Export public choices once. No app discovery or execution on Tab."""
 
     def inert(word):
@@ -2620,6 +2679,14 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
 
     commands = {}
     trace = False
+    diagnostics = []
+    if query:
+        # Reject reusing an application operation as the diagnostic hook.
+        operations = {id(default)}
+        for entry in paths.values():
+            operations.add(id(entry.function))
+            operations.update(map(id, entry.callbacks))
+            operations.update(id(finish) for _, finish in entry.finishers)
     with AsyncBridge() as bridge:
         for path, entry in paths.items():
             if entry.command_hidden or any(
@@ -2665,12 +2732,37 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                             else:
                                 word = item
                             choices.append(word)
-                        if labels or option.suggest_once or option.trace_suggestions:
+                        observe = query and option.on_suggest is not None
+                        if (
+                            labels
+                            or option.suggest_once
+                            or option.trace_suggestions
+                            or observe
+                        ):
                             choices = {"words": choices, "descriptions": labels}
                             # Aliases share a public spelling, never a private Python name.
                             public = (option.names or ("--" + key.replace("_", "-"),))[
                                 0
                             ]
+                            if observe:
+                                if id(option.on_suggest) in operations:
+                                    raise _Usage(
+                                        "Use a separate diagnostic function for on_suggest."
+                                    )
+                                choices["diagnostic"] = len(diagnostics)
+                                label = (
+                                    key
+                                    if isinstance(option, _Positional)
+                                    else public.lstrip("-/").replace("-", "_")
+                                )
+                                diagnostics.append(
+                                    (
+                                        option.on_suggest,
+                                        _SuggestionContext(prog, path, shell),
+                                        _SuggestionParameter(label),
+                                        choices["words"],
+                                    )
+                                )
                             if option.suggest_once:
                                 choices["once"] = public
                             if option.trace_suggestions:
@@ -2731,7 +2823,11 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
         return _output(
             f"{shell} completion installed in {path}. Restart your shell{loader}."
         )
-    return _query_completion(manifest, shell, trace=trace) if query else _output(script)
+    return (
+        _query_completion(manifest, shell, trace=trace, diagnostics=diagnostics)
+        if query
+        else _output(script)
+    )
 
 
 def _root_options(callback):
@@ -3529,6 +3625,7 @@ def _dispatch(
             shell,
             query=query,
             installing=installing,
+            default=group.default if isinstance(group, CLI) else None,
         )
     if root and args == ["--version"]:
         return _output(prog, group.version)

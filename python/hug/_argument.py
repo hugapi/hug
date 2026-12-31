@@ -64,6 +64,29 @@ def _validate_hook(hook):
         raise TypeError("Use synchronous factories and parsers.")
 
 
+def _suggestion_inputs(callback):
+    """Only explicit diagnostic requests may invoke this function."""
+    if (
+        not inspect.isfunction(callback)
+        or inspect.iscoroutinefunction(callback)
+        or inspect.isasyncgenfunction(callback)
+        or inspect.isgeneratorfunction(callback)
+    ):
+        raise TypeError("Use a synchronous Python function for on_suggest.")
+    parameters = inspect.signature(callback, follow_wrapped=False).parameters
+    unknown = [
+        key for key in parameters if key not in ("ctx", "param", "args", "incomplete")
+    ]
+    if unknown:
+        raise TypeError("Unknown on_suggest parameters: " + ", ".join(unknown))
+    if any(
+        p.kind not in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+        for p in parameters.values()
+    ):
+        raise TypeError("Use named parameters for on_suggest.")
+    return parameters
+
+
 def _input_metadata(marker):
     if marker.lazy is not None and type(marker.lazy) is not bool:
         raise TypeError("Use a boolean lazy setting.")
@@ -127,6 +150,12 @@ def _input_metadata(marker):
             r"[A-Za-z0-9_.-]+(?:[/:][A-Za-z0-9_.-]+)*", word
         ):
             raise ValueError("Supply simple public suggestion words.")
+    if marker.on_suggest is not None:
+        _suggestion_inputs(marker.on_suggest)
+        if not marker.suggest or getattr(marker, "trace_suggestions", False):
+            raise ValueError(
+                "Use on_suggest with public suggestions and without trace_suggestions."
+            )
     object.__setattr__(marker, "suggest", tuple(marker.suggest))
     if type(marker.formats) is not tuple or any(
         type(fmt) is not str or not fmt for fmt in marker.formats
@@ -183,6 +212,7 @@ class Option:
     trace_suggestions: bool = False
     suggest_stem: str | None = None
     bounds: _Limits | None = None
+    on_suggest: Callable[..., None] | None = None
 
     @property
     def negative_names(self):
@@ -324,6 +354,7 @@ class Argument:
     lazy: bool | None = None
     bounds: _Limits | None = None
     suggest_files: bool = False
+    on_suggest: Callable[..., None] | None = None
 
     def __post_init__(self):
         _input_metadata(self)

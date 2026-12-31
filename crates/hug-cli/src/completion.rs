@@ -639,15 +639,29 @@ enum Choices {
         #[serde(default)]
         trace: Option<String>,
         #[serde(default)]
+        diagnostic: Option<usize>,
+        #[serde(default)]
         stem_from: Vec<String>,
     },
+}
+
+// Only an explicit application query needs these coordinates. Keep user
+// strings and even the application's names out of the response.
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+struct Diagnostic {
+    diagnostic: usize,
+    word: usize,
+    length: usize,
+}
+
+fn public_word(s: &str) -> bool {
+    s.len() <= 128 && s.is_ascii() && s.split(['/', ':']).all(inert)
 }
 
 // Never serialize raw input. Only the active option's canonical public
 // spelling and complete words found in its declared vocabulary may appear.
 fn trace_suggestions(flag: &str, words: &[String], previous: &[(&str, &str)]) {
-    let public = |s: &str| s.len() <= 128 && s.is_ascii() && s.split(['/', ':']).all(inert);
-    if !flag.starts_with('-') || !public(flag) {
+    if !flag.starts_with('-') || !public_word(flag) {
         return;
     }
     let mut shown = Vec::new();
@@ -656,7 +670,7 @@ fn trace_suggestions(flag: &str, words: &[String], previous: &[(&str, &str)]) {
         shown.push(Some(flag));
         let choice = words
             .iter()
-            .find(|word| word.as_str() == value && public(word));
+            .find(|word| word.as_str() == value && public_word(word));
         if choice.is_none() {
             redacted.push(shown.len());
         }
@@ -720,17 +734,15 @@ fn complete_stdin(extensions: bool, describe: bool) -> Result<u8, String> {
         let Ok(commands) = serde_json::from_str(manifest) else {
             return Ok(0);
         };
-        app_words(&root, commands, context, prefix, &mut descriptions)
+        let (words, diagnostic) = app_words(&root, commands, context, prefix, &mut descriptions);
+        if let Some(event) = diagnostic {
+            eprintln!("{}", serde_json::json!(event));
+        }
+        words
     };
     if extensions {
         if let Ok(commands) = serde_json::from_str(manifest) {
-            candidates.extend(app_words(
-                &root,
-                commands,
-                context,
-                prefix,
-                &mut descriptions,
-            ));
+            candidates.extend(app_words(&root, commands, context, prefix, &mut descriptions).0);
         }
     }
     // Detailed choices have already matched their own prefix policy,
@@ -782,8 +794,12 @@ fn app_words(
     context: &[String],
     prefix: &str,
     descriptions: &mut BTreeMap<String, String>,
-) -> BTreeSet<String> {
+) -> (BTreeSet<String>, Option<Diagnostic>) {
     let mut out = BTreeSet::new();
+    let mut diagnostic = None;
+    let mut matching_commands = 0;
+    let original_len = context.len();
+    let equals = prefix == "=";
     // Bash splits --flag=value into three words with default COMP_WORDBREAKS.
     let context = match context {
         [head @ .., flag, equals] if equals == "=" && flag.starts_with('-') => {
@@ -800,6 +816,7 @@ fn app_words(
         if context.len() < parts.len() {
             let next = parts[context.len()];
             if next.starts_with(prefix) {
+                matching_commands += 1;
                 if parts.len() == context.len() + 1 {
                     descriptions.insert(next.to_owned(), command.description);
                 }
@@ -807,6 +824,7 @@ fn app_words(
             }
             continue;
         }
+        matching_commands += 1;
         let mut positional = 0;
         let mut pending: Option<(&str, &Choices)> = None;
         let mut filenames = Vec::new();
@@ -892,14 +910,15 @@ fn app_words(
             .map(|(_, choices)| choices)
             .or_else(|| command.positional.get(positional))
         {
-            let (words, labels, ignore_case, once) = match choices {
-                Choices::Words(words) => (words, None, false, None),
+            let (words, labels, ignore_case, once, id) = match choices {
+                Choices::Words(words) => (words, None, false, None, None),
                 Choices::Detailed {
                     words,
                     descriptions,
                     ignore_case,
                     once,
                     trace,
+                    diagnostic,
                     stem_from,
                 } => {
                     if traceable && pending.is_some() {
@@ -912,11 +931,27 @@ fn app_words(
                             trace_suggestions(flag, words, &previous);
                         }
                     }
-                    (words, Some(descriptions), *ignore_case, once.as_deref())
+                    (
+                        words,
+                        Some(descriptions),
+                        *ignore_case,
+                        once.as_deref(),
+                        *diagnostic,
+                    )
                 }
             };
+            let id = id.filter(|_| {
+                traceable
+                    && original_len <= 64
+                    && positional <= command.positional.len()
+                    && !value.starts_with('-')
+                    && match pending {
+                        Some((flag, _)) => flag.starts_with('-') && public_word(flag),
+                        None => attach.is_empty() && !equals && context.len() == original_len,
+                    }
+            });
             let folded = ignore_case.then(|| value.to_ascii_lowercase());
-            for choice in words {
+            for (word, choice) in words.iter().enumerate() {
                 if once.is_some_and(|key| used.contains(&(key, choice.as_str()))) {
                     continue;
                 }
@@ -932,6 +967,17 @@ fn app_words(
                             .as_ref()
                             .is_some_and(|prefix| choice.to_ascii_lowercase().starts_with(prefix)))
                 {
+                    // Give Python a slice of a declared suggestion, never
+                    // the input. Case-folded matches cannot recover its exact spelling.
+                    if let Some(id) = id.filter(|_| {
+                        diagnostic.is_none() && public_word(choice) && choice.starts_with(value)
+                    }) {
+                        diagnostic = Some(Diagnostic {
+                            diagnostic: id,
+                            word,
+                            length: value.len(),
+                        });
+                    }
                     let candidate = format!("{attach}{choice}");
                     if let Some(labels) = labels {
                         descriptions.insert(
@@ -944,7 +990,10 @@ fn app_words(
             }
         }
     }
-    out
+    if matching_commands != 1 {
+        diagnostic = None;
+    }
+    (out, diagnostic)
 }
 
 /// Suggest only visible, inert names below the working directory. Don't
@@ -988,6 +1037,76 @@ fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostics_reference_only_a_matching_public_suggestion() {
+        let complete = |args: &[&str], prefix: &str| {
+            let commands = serde_json::from_str(
+                r#"{"go":{"flags":{"--quiet":null,"--label":[],"--name":{"words":["Lin","Ada","Adam"],"diagnostic":2,"once":"--name"}},
+                    "positional":[{"words":["bad!","Λ","Ada","-dash"],"diagnostic":0,"ignore_case":true}]}}"#,
+            ).unwrap();
+            let context: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+            app_words(
+                Path::new("."),
+                commands,
+                &context,
+                prefix,
+                &mut BTreeMap::new(),
+            )
+            .1
+        };
+        let event = |diagnostic, word, length| {
+            Some(Diagnostic {
+                diagnostic,
+                word,
+                length,
+            })
+        };
+        assert_eq!(complete(&["go"], ""), event(0, 2, 0));
+        assert_eq!(complete(&["go", "--quiet"], "Ad"), event(0, 2, 2));
+        assert_eq!(complete(&["go", "--name"], "A"), event(2, 1, 1));
+        assert_eq!(complete(&["go", "--name", "="], "A"), event(2, 1, 1));
+        assert_eq!(complete(&["go"], "--name=Ad"), event(2, 1, 2));
+        assert_eq!(complete(&["go"], "--name="), event(2, 0, 0));
+        assert_eq!(complete(&["go", "--name=Ada"], "--name=Ad"), event(2, 2, 2));
+        for prefix in [
+            "-",
+            "-d",
+            "--unknown=A",
+            "--quiet=A",
+            "=",
+            "Λ",
+            "bad",
+            "ad",
+            "private",
+        ] {
+            assert_eq!(complete(&["go"], prefix), None, "{prefix}");
+        }
+        assert_eq!(complete(&["go", "--name"], "secret"), None);
+        assert_eq!(complete(&["go", "--label"], "A"), None);
+        assert_eq!(complete(&["go", "--unknown"], "A"), None);
+        assert_eq!(complete(&["go", "--quiet", "="], "A"), None);
+        assert_eq!(complete(&["go", "--label", "--quiet"], "A"), None);
+        assert_eq!(complete(&["go", "one", "extra"], "--name=A"), None);
+    }
+
+    #[test]
+    fn ambiguous_or_oversized_matches_have_no_diagnostic() {
+        for manifest in [
+            serde_json::json!({"go":{"flags":{},"positional":[{"words":["A".repeat(129)],"diagnostic":1}]}}),
+            serde_json::json!({"go":{"flags":{},"positional":[{"words":["Ada"],"diagnostic":1}]},"go Add":{"flags":{},"positional":[]}}),
+        ] {
+            let commands = serde_json::from_value(manifest).unwrap();
+            let (_, event) = app_words(
+                Path::new("."),
+                commands,
+                &["go".into()],
+                "A",
+                &mut BTreeMap::new(),
+            );
+            assert_eq!(event, None);
+        }
+    }
 
     #[test]
     fn filename_stems_require_one_explicit_public_path() {
@@ -1040,6 +1159,7 @@ mod tests {
                 prefix,
                 &mut BTreeMap::new(),
             )
+            .0
         };
         let files = BTreeSet::from(["demo.txt".into(), "src/".into()]);
         assert_eq!(complete(&["read"], ""), files);
@@ -1074,6 +1194,7 @@ mod tests {
                 prefix,
                 &mut BTreeMap::new(),
             )
+            .0
         };
         let flags = BTreeSet::from(["--force".into(), "--no-force".into(), "--help".into()]);
         assert!(complete(&["delete"], "").is_empty());

@@ -422,6 +422,168 @@ printf '%s\n' "${COMPREPLY[@]}"
 
 
 class CompletionQueryTests(unittest.TestCase):
+    def test_diagnostic_is_opt_in_and_only_receives_public_matches(self):
+        calls = []
+        app = hug.commands(lambda: calls.append("setup"))
+
+        def report(args, incomplete, ctx, *, param):
+            calls.append(
+                (ctx.info_name, ctx.command, ctx.shell, param.name, incomplete, args)
+            )
+            print(f"prefix={incomplete}")
+
+        @app.cli
+        @hug.option(
+            "name",
+            short="-n",
+            suggest=[("Camila", "Reader"), ("Carlos", "Writer")],
+            on_suggest=report,
+        )
+        def invite(name: str = "World", secret: str = "private"):
+            calls.append(name)
+
+        def invoke(*args, frame=""):
+            return hug.test.invoke(app, *args, input=frame, prog_name="team")
+
+        for args in (["invite", "--help"], ["--completion", "zsh"]):
+            result = invoke(*args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("diagnostic", result.stdout)
+            self.assertNotIn("private", result.stdout)
+        self.assertFalse(calls)
+        query = ("--completion", "zsh", "--stdin")
+        for frame in (
+            "invite\n--name\nunknown\n",
+            "invite\n--unknown\n--name\nCa\n",
+            "invite\n--secret\nCa\n",
+            "invite\n--name\n--name\nCa\n",
+            "invite\n--name\nCa\x1b[0m\n",
+            "invite\nunexpected\n--name\nC\n",
+        ):
+            result = invoke(*query, frame=frame)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(result.stderr, "")
+            self.assertFalse(calls)
+
+        for ending in ("--name\nCa", "--name=Ca", "-n\nCa"):
+            result = invoke(
+                *query, frame=f"invite\n--secret\nprivate\n--name\nprevious\n{ending}\n"
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            prefix = "--name=" if "=" in ending else ""
+            self.assertEqual(
+                result.stdout, f"{prefix}Camila\tReader\n{prefix}Carlos\tWriter\n"
+            )
+            self.assertEqual(result.stderr, "prefix=Ca\n")
+            self.assertEqual(calls, [("team", ("invite",), "zsh", "name", "Ca", [])])
+            calls.clear()
+        self.assertEqual(invoke("invite").exit_code, 0)
+        self.assertEqual(calls, ["setup", "World"])
+
+    def test_positional_diagnostic_failure_is_private(self):
+        seen = []
+
+        def report(param, incomplete):
+            seen.append((param.name, incomplete))
+            raise RuntimeError("private diagnostic detail")
+
+        @hug.argument(suggest=["Emma"], on_suggest=report)
+        def greet(name: str):
+            self.fail("diagnostic ran the command")
+
+        result = hug.test.invoke(greet, "--completion", "bash", "--stdin", input="E\n")
+        self.assertEqual((result.exit_code, result.stdout), (1, ""))
+        self.assertIn("Completion diagnostic failed", result.stderr)
+        self.assertNotIn("private", result.stderr)
+        self.assertEqual(seen, [("name", "E")])
+
+    def test_invalid_diagnostics_fail_before_dispatch(self):
+        def report(ctx, args, incomplete, val2):
+            self.fail("invalid diagnostic ran")
+
+        async def later(ctx):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "Unknown on_suggest parameters: val2"):
+            hug.Option(suggest=["Ada"], on_suggest=report)
+        with self.assertRaises(TypeError):
+            hug.Argument(suggest=["Ada"], on_suggest=later)
+
+        def check(incomplete):
+            self.fail("diagnostic ran")
+
+        with self.assertRaises(ValueError):
+            hug.Option(on_suggest=check)
+        with self.assertRaises(ValueError):
+            hug.Option(suggest=["Ada"], trace_suggestions=True, on_suggest=check)
+        for settings in (
+            {"env": "NAME"},
+            {"names": ("--password",)},
+            {"prompt": True},
+            {"hidden": True},
+            {"show_choices": False},
+        ):
+
+            @hug.option(suggest=["Ada"], on_suggest=check, **settings)
+            def invite(name: str):
+                self.fail("invalid command ran")
+
+            result = hug.test.invoke(
+                invite, "--completion", "bash", "--stdin", input="A\n"
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("on_suggest", result.stderr)
+
+    def test_registered_command_cannot_be_a_diagnostic(self):
+        calls = []
+        app = hug.CLI()
+
+        @app.cli
+        def report(incomplete: str):
+            calls.append(incomplete)
+
+        @app.cli
+        @hug.argument(suggest=["Ada"], on_suggest=report)
+        def invite(name: str):
+            calls.append(name)
+
+        result = hug.test.invoke(
+            app,
+            "--completion",
+            "bash",
+            "--stdin",
+            input="invite\nA\n",
+            prog_name="people",
+        )
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("separate diagnostic", result.stderr)
+        self.assertFalse(calls)
+
+    def test_diagnostic_cannot_reuse_setup_or_default(self):
+        seen = []
+
+        def operation():
+            seen.append("unexpected")
+
+        for app in (hug.commands(operation), hug.CLI(default=operation)):
+
+            @app.cli
+            @hug.argument(suggest=["Ada"], on_suggest=operation)
+            def invite(name: str):
+                seen.append(name)
+
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                input="invite\nA\n",
+                prog_name="people",
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("separate diagnostic", result.stderr)
+        self.assertFalse(seen)
+
     def test_stem_uses_only_the_explicit_file_word_without_opening_it(self):
         calls = []
         with tempfile.TemporaryDirectory() as directory:

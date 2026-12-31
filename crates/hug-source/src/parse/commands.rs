@@ -600,6 +600,15 @@ impl Reader<'_> {
                     "{key}: use a plain positional list[str] without defaults for passthrough."
                 ));
             }
+            if field["on_suggest"] == true
+                && (!public_input(&field)
+                    || !field["env"].is_null()
+                    || !field["prompt"].is_null()
+                    || field["trace_suggestions"] == true
+                    || field["suggest"].as_array().is_none_or(Vec::is_empty))
+            {
+                return Err(format!("{key}: on_suggest needs public suggestions without prompts, environment sources or tracing."));
+            }
             if field["suggest_files"] == true && !public_input(&field) {
                 return Err(format!(
                     "{key}: suggest_files needs a public free-text argument."
@@ -1340,7 +1349,7 @@ fn marked_field(
             field[key] = json!(numeric_pair(&keyword.value, "clamp")?);
             continue;
         }
-        if matches!(key, "check" | "parser" | "default_factory") {
+        if matches!(key, "check" | "parser" | "default_factory" | "on_suggest") {
             // Report validation metadata without resolving or invoking user code.
             field[key] = json!(true);
             continue;

@@ -1535,3 +1535,30 @@ fn initial_commands_never_expose_a_partial_batch() {
         );
     }
 }
+
+#[test]
+fn suggestion_diagnostics_are_metadata_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(dir.path().join(file), format!(
+            "import hug\nraise AssertionError\ndef private_hook(ctx): raise AssertionError\napp=hug.CLI()\n@app.cli\n@hug.{declaration}\ndef invite(name: str): pass\n"
+        )).unwrap();
+        commands(dir.path(), file)
+    };
+    for marker in ["argument", "option"] {
+        let report = inspect(&format!(
+            "{marker}(suggest=['Amy'], on_suggest=private_hook)"
+        ))
+        .unwrap();
+        assert_eq!(report["commands"][0]["parameters"][0]["on_suggest"], true);
+        assert!(!report.to_string().contains("private_hook"));
+        for settings in [
+            "",
+            "suggest=['Amy'], hidden=True,",
+            "suggest=['Amy'], env='NAME',",
+        ] {
+            assert!(inspect(&format!("{marker}({settings} on_suggest=private_hook)")).is_err());
+        }
+    }
+}

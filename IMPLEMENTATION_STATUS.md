@@ -35,6 +35,12 @@ Arguments and environment values fail without a retry.
 offer the stem of an explicitly supplied public file or path. Completion
 uses only the argument spelling and runs no application hooks.
 
+**Completion diagnostics.** An explicit `--completion SHELL --stdin`
+query can invoke `on_suggest` for a matching public suggestion. The
+native parser returns numeric coordinates. The hook receives a prefix
+from the declared words. Tab stays native and cannot run the hook.
+This does not provide arbitrary live Python candidate generation.
+
 **Shell completion.** On POSIX, an explicit `--install-completion`
 writes a user autoload file for Fish or Bash with bash-completion.
 It never updates a profile or replaces an existing file. While waiting
