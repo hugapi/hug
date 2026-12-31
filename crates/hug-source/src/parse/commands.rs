@@ -254,6 +254,18 @@ impl Reader<'_> {
         {
             return Err(format!("Expected one @hug.cli on {}.", function.name));
         }
+        let rich_script = matches!(selection.registration, Registration::RichScript);
+        if rich_script
+            && function.decorator_list.iter().any(|decorator| {
+                !original
+                    .into_iter()
+                    .chain(markers.values().map(|(_, call)| *call))
+                    .chain(public_choices.values().copied())
+                    .any(|call| call.start() == decorator.expression.start())
+            })
+        {
+            return Err("Use a plain function or literal CLI decorators with hug.run_rich.".into());
+        }
         let registration = match &selection.registration {
             Registration::Explicit(call) => Some(call.as_ref()),
             _ => None,
@@ -663,7 +675,10 @@ impl Reader<'_> {
         if !help_option {
             report["help_option"] = json!(false);
         }
-        if let Some(prose) = prose {
+        if let Some(mut prose) = prose {
+            if rich_script {
+                prose.rich_script()?;
+            }
             prose.describe(&mut report)?;
         }
         Ok(report)
@@ -1777,6 +1792,7 @@ fn policy(expr: &Expr) -> Result<&str> {
 
 enum Registration {
     Include,
+    RichScript,
     Plain,
     Explicit(Box<ExprCall>),
 }

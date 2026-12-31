@@ -2996,6 +2996,15 @@ def _split_root(args, plan, aliases, options, paths, folded):
     return args[:index], args[index:], public, argument
 
 
+def _command_summary(entry):
+    doc = entry.command_short_help
+    if doc is None:
+        doc = entry.command_help
+    if doc is None:
+        doc = inspect.getdoc(entry.function)
+    return (doc or "").partition("\f")[0].partition("\n")[0]
+
+
 def _select(paths, args, prog, flags, group, root_panels, root_argument):
     from ._registry import _CommandSection
 
@@ -3047,16 +3056,12 @@ def _select(paths, args, prog, flags, group, root_panels, root_argument):
                 leaf = path in paths
                 if leaf:
                     panel, deprecated = entry.command_panel, entry.deprecated
-                    doc = entry.command_short_help
-                    if doc is None:
-                        doc = entry.command_help
-                    if doc is None:
-                        doc = inspect.getdoc(entry.function)
+                    summary = _command_summary(entry)
                 else:
                     child = sections.get(path, empty)
                     panel, deprecated = child.panel, child.deprecated
                     doc = child.help if child.summary is None else child.summary
-                summary = (doc or "").partition("\f")[0].partition("\n")[0]
+                    summary = (doc or "").partition("\f")[0].partition("\n")[0]
                 style = entry.command_markup if leaf else markup
                 summary = _render_help(summary, style)
                 warning = "(deprecated) " if deprecated else ""

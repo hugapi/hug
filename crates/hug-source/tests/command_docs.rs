@@ -360,3 +360,54 @@ fn launcher_uses_scalar_defaults_only_for_explicit_commands() {
         assert!(hug_source::mounted_command_flags(root, file).is_err());
     }
 }
+
+#[test]
+fn rich_script_docs_follow_the_guard_without_importing_or_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("report.py");
+    let source = r#"
+import hug
+raise RuntimeError("do not import")
+@hug.argument("other", default_label="World")
+def report(name: str, other: str = "private"):
+    """[bold]Report[/bold]
+
+    Args:
+        name: First [green]name[/green]
+        other: Another name
+    """
+    raise RuntimeError("do not run")
+if __name__ == "__main__":
+    hug.run_rich(report)
+"#;
+    let marker = r#"@hug.argument("other", default_label="World")"#;
+    for declaration in ["", marker, r#"@hug.cli(markup="rich")"#] {
+        fs::write(root.join(file), source.replace(marker, declaration)).unwrap();
+        let report = command_docs(root, file).unwrap();
+        assert_eq!(report["standalone"], true);
+        let command = &report["commands"][0];
+        assert_eq!(command["markup"], "rich");
+        assert_eq!(command["help"], "[bold]Report[/bold]");
+        assert_eq!(
+            command["parameters"][0]["help"],
+            "First [green]name[/green]"
+        );
+        if declaration == marker {
+            assert_eq!(command["parameters"][1]["positional"], true);
+        }
+        assert!(!report.to_string().contains("private"));
+    }
+    for invalid in [
+        source.replace(marker, "@wrapper"),
+        source.replace(marker, r#"@hug.cli(markup="markdown")"#),
+        source.replace("run_rich(report)", "run_rich(factory())"),
+        source.replace("run_rich(report)", "run_rich(report, debug=True)"),
+        source.replace("run_rich(report)", "run_rich(report)\n    hug.run(report)"),
+        source.replace("run_rich(report)", "run_rich(other)"),
+        source.replace("import hug", "import hug\nhug = other"),
+    ] {
+        fs::write(root.join(file), &invalid).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+}

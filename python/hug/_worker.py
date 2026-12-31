@@ -956,9 +956,20 @@ def _application(
                     name, *args = args
 
                 if not name or name in ("--help", "-h"):
+                    from ._commands import _command_summary
+                    from .console import _diagnostic
+
                     print("Commands:")
                     for fn, entry in selected:
-                        print("  " + (entry.name if entry else fn.__name__))
+                        if entry and (
+                            entry.command_hidden
+                            or any(section.hidden for section in entry.command_sections)
+                        ):
+                            continue
+                        label = entry.name if entry else fn.__name__
+                        if name and entry and (summary := _command_summary(entry)):
+                            label += "  " + _diagnostic(summary)
+                        print("  " + label)
                     return 0
                 # Both installed console scripts and hug run must acquire the
                 # same resources and run the same callbacks after validation.

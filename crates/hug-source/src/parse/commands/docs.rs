@@ -1,5 +1,5 @@
 //! Additional presentation metadata for command documentation only.
-use super::{member, name, surfaces, text, Group, Names, Registration, Result, Selection};
+use super::{name, surfaces, text, Group, Names, Registration, Result, Selection};
 use ruff_python_ast::{CmpOp, Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 use serde_json::{json, Value};
@@ -53,6 +53,14 @@ impl Prose {
             };
             self.hidden |= flag.value;
         }
+        Ok(())
+    }
+
+    pub(super) fn rich_script(&mut self) -> Result<()> {
+        if self.markup == Some("markdown") {
+            return Err("Use hug.run for a command declaring Markdown help.".into());
+        }
+        self.markup = Some("rich");
         Ok(())
     }
 
@@ -160,29 +168,37 @@ pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
     });
     let guard = guards.next().ok_or(NO_APP)?;
     if guards.next().is_some() || !guard.elif_else_clauses.is_empty() || guard.body.len() != 1 {
-        return Err("Select one hug.run(command) under __main__.".into());
+        return Err("Select one hug.run or hug.run_rich call under __main__.".into());
     }
     let Stmt::Expr(stmt) = &guard.body[0] else {
         return Err(NO_APP.into());
     };
-    let call = stmt
-        .value
-        .as_call_expr()
-        .filter(|c| member(c, "run") == Some("hug"))
-        .ok_or(NO_APP)?;
+    let call = stmt.value.as_call_expr().ok_or(NO_APP)?;
+    let registration = match surfaces::receiver(call) {
+        Some(("hug", "run")) => Registration::Include,
+        Some(("hug", "run_rich")) => Registration::RichScript,
+        _ => return Err(NO_APP.into()),
+    };
     if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-        return Err("Use hug.run(command) without dynamic settings.".into());
+        return Err("Pass one command to hug.run or hug.run_rich without dynamic settings.".into());
     }
     let key = name(&call.arguments.args[0]).ok_or(NO_APP)?;
     if !Names::module_bindings(body).unique(key) {
         return Err(format!("Ambiguous command binding {key}."));
+    }
+    if matches!(registration, Registration::RichScript)
+        && !body
+            .iter()
+            .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key))
+    {
+        return Err("Use hug.run_rich with a local function.".into());
     }
     Ok(Group {
         standalone: true,
         commands: vec![Selection {
             start: call.start(),
             key: key.to_owned(),
-            registration: Registration::Include,
+            registration,
             policy: None,
             prefix: String::new(),
         }],

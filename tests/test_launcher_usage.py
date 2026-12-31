@@ -76,6 +76,45 @@ def pair(first: str, second: int, *, full_name: str):
                         self.assertEqual(result.returncode, 2, result)
                         self.assertEqual(result.stdout, "")
 
+    def test_file_help_lists_public_summaries_without_running_commands(self):
+        source = self.root / "catalog.py"
+        source.write_text(
+            r'''
+import hug
+
+@hug.cli()
+def hello():
+    """Say hi\fPrivate notes."""
+    open("called", "w").close()
+
+@hug.cli(short_help="Short", help="Long help")
+def bye():
+    """Private documentation."""
+    open("called", "w").close()
+
+@hug.cli(hidden=True)
+def secret():
+    """Private command."""
+    open("called", "w").close()
+''',
+            encoding="utf-8",
+        )
+        for args in (["--help"], ["-h"], []):
+            result = subprocess.run(
+                [HUG, "run", source.name, *args],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result)
+            self.assertFalse(result.stderr)
+            rows = ["  hello  Say hi", "  bye  Short"] if args else ["  hello", "  bye"]
+            self.assertEqual(result.stdout.splitlines(), ["Commands:", *rows])
+            self.assertFalse((self.root / "called").exists())
+
     def test_select_public_mounted_group(self):
         source = self.root / "team.py"
         source.write_text(

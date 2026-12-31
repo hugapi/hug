@@ -110,6 +110,9 @@ on a command that must reject these options, or `@hug.cli(help_option=False)`
 on a standalone function. Parent help still lists the command. To pass the
 literal word `--help` to a positional parameter, put it after `--`.
 
+Run `hug run team.py --help` to see each visible registered command and its
+short description. Without `--help`, the file launcher lists names alone.
+
 If you mount an app in a file with `hug.mount(app)`, you can require
 a group when launching it. For example, `hug run team.py --group users list`
 uses the same setup and checks as `hug run team.py users list`. Use
@@ -209,8 +212,10 @@ The destination must end in `.md` and its directory must already exist.
 Existing files are never replaced.
 
 This command covers literal named groups and a single `@hug.cli(...)`
-function called with `hug.run(function)` under a main guard. Use simple
-command names, named subgroups and one line per parameter in `Args:`.
+function called with `hug.run(function)` under a main guard. It also reads
+`hug.run_rich(function)` for a local function with plain parameters or
+literal CLI declarations. Use simple command names, named subgroups and
+one line per parameter in `Args:`.
 It does not document options supplied by callbacks or dynamic registrations.
 Rich prose supports bold, red, green and bold red. Other markup stays literal.
 Review the generated guide before sharing it.
