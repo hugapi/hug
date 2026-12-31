@@ -595,8 +595,11 @@ defaulted and `hug.Option` parameters use long flags. Pass `-s active`,
 `-sactive`, `-s=active`, `--status active` or `--status=active`. A short
 option takes one attached value. Write boolean switches separately.
 Repeat `--tag red --tag blue` for `tag: list[str]`. For an optional list,
-use `tag: list[str] | None = None`. A mutable list default prevents command
-planning and completion generation. Pass `--show` or `--no-show` for
+use `tag: list[str] | None = None`. Keep the item type when making a list
+optional. For example, `port: list[int] | None = None` turns
+`--port 80 --port 443` into `[80, 443]`. Use `None` and create a fresh list
+inside the function if Python callers need one. Hug does not infer a type
+from a mutable list default. Pass `--show` or `--no-show` for
 `show: bool = True`.
 In a script or named command, put a list before `/` for a variable number
 of positional words. Required scalars and fixed tuples can follow it. This script

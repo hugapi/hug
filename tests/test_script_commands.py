@@ -1137,6 +1137,50 @@ if __name__ == "__main__":
             events, ["setup", (IPv4Network("192.0.2.0/24"), "café".encode())]
         )
 
+    def test_list_default_repair_preserves_the_declared_item_type(self):
+        events = []
+        for item, word, expected in (
+            (str, "word", "word"),
+            (int, "17", 17),
+            (float, "2.5", 2.5),
+            (bool, "yes", True),
+        ):
+            with self.subTest(item=item):
+
+                def invalid(tags: list[item] = []):  # noqa: B006 - rejected declaration
+                    self.fail("invalid default reached the handler")
+
+                result = hug.test.invoke(invalid, "--help")
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn(
+                    f"tags: list[{item.__name__}] | None = None", result.stderr
+                )
+
+                def repaired(tags: list[item] | None = None):
+                    events.append(tags)
+
+                self.assertEqual(hug.test.invoke(repaired).exit_code, 0)
+                self.assertEqual(
+                    hug.test.invoke(repaired, "--tags", word, "--tags", word).exit_code,
+                    0,
+                )
+                self.assertEqual(events.pop(), [expected, expected])
+                self.assertIsNone(events.pop())
+
+    def test_untyped_list_default_diagnostic_keeps_contents_private(self):
+        for default in ([], [1], [[1, "private-default"]]):
+
+            def show(tags=default):
+                self.fail("invalid default reached the handler")
+
+            for args in ((), ("--tags", "17"), ("--help",), ("--completion", "bash")):
+                result = hug.test.invoke(show, *args)
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("mutable list default", result.stderr)
+                self.assertIn("tags: list[str] | None = None", result.stderr)
+                self.assertNotIn("private-default", result.stderr)
+
     def test_infer_immutable_tuple_columns_from_public_defaults(self):
         events = []
         app = hug.CLI(callback=lambda: events.append("setup"))

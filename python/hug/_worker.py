@@ -198,6 +198,12 @@ def _fields(
         annotation = param.annotation
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
+            if cli and annotation is list:
+                raise ValueError(
+                    f"{name}: cannot infer an option type from a mutable list default. "
+                    f"For repeated words use {name}: list[str] | None = None. "
+                    "Choose the item type explicitly."
+                )
         if (
             records is not None
             and isinstance(annotation, type)
@@ -485,9 +491,10 @@ def _fields(
         ):
             if param.default is not empty:
                 if cli:
+                    item = get_args(annotation)[0].__name__
                     raise ValueError(
-                        f"{name}: omit the default for list[str] or use "
-                        f"{name}: list[str] | None = None for an optional flag."
+                        f"{name}: omit the default for list[{item}] or use "
+                        f"{name}: list[{item}] | None = None for an optional flag."
                     )
                 raise ValueError(f"{name}: omit the default for list[str]")
             kind = {int: "integers", float: "floats", bool: "booleans", str: "strings"}[
