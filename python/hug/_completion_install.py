@@ -164,3 +164,29 @@ def install(shell: str, program: str, script: str) -> Path:
             "Check directory permissions and avoid symbolic links."
         ) from exc
     return target
+
+
+def _main(args):
+    """Install the launcher adapter without loading a local project."""
+    from . import _native
+
+    shell = args[0] if args else os.path.basename(os.environ.get("SHELL", ""))
+    if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
+        shell = "powershell"
+    if len(args) > 1 or shell not in ("bash", "fish", "powershell", "zsh"):
+        raise ValueError("Use hug --install-completion [bash|fish|zsh|powershell].")
+    script = _native.completion_script(shell, "hug", "null")
+    if not script:
+        raise ValueError("Cannot generate completion for this shell.")
+    path = install(shell, "hug", script.rstrip("\n") + "\n")
+    print(f"{shell} completion installed in {path}. {activation(shell, path)}")
+
+
+if __name__ == "__main__":
+    import sys
+
+    try:
+        _main(sys.argv[1:])
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        sys.exit(2)

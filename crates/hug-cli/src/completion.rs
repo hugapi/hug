@@ -530,8 +530,73 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
     out
 }
 
-/// Look up literal registrations only. Never infer an unregistered function
-/// as a command, or pass an apparent argument on to application discovery.
+/// A file without authored interfaces can also run a public Python function.
+/// Use the same project exclusions as bare-name discovery. Never use the
+/// supplied command path to resolve a new file or import a module.
+fn plain_file_commands(
+    root: &Path,
+    file: &Path,
+    path: &[String],
+    prefix: &str,
+) -> BTreeSet<String> {
+    use hug_source::adaptive::{self, Registration};
+
+    let mut out = BTreeSet::new();
+    let source = root.join(file);
+    if path.len() > 1
+        || file.components().any(|c| {
+            !matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+        || file
+            .file_name()
+            .is_none_or(|name| name.as_encoded_bytes().starts_with(b"_"))
+        || !adaptive::files(root).is_ok_and(|files| files.binary_search(&source).is_ok())
+        || !source
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
+    {
+        return out;
+    }
+    let Ok((symbols, Registration::Undeclared)) = adaptive::declarations(&source) else {
+        return out;
+    };
+    // A literal group without a mount is still an authored selection.
+    // Do not infer a plain module if a Hug import uses unresolved aliases.
+    let Ok(text) = std::fs::read_to_string(&source) else {
+        return out;
+    };
+    let Ok(imports) = hug_source::local_imports(&text, file) else {
+        return out;
+    };
+    if imports.iter().any(|path| path == Path::new("hug.py"))
+        && (!hug_source::stable_binding(&text, "hug") || hug_source::commands(root, file).is_ok())
+    {
+        return out;
+    }
+    for symbol in symbols {
+        if !symbol.library_bindable || !symbol.example_eligible || !operation(&symbol.name) {
+            continue;
+        }
+        match path {
+            [] => {
+                out.insert(symbol.name);
+            }
+            [name] if *name == symbol.name && prefix.starts_with('-') => {
+                out.insert("--help".into());
+                for field in symbol.fields.iter().filter(|f| f.named()) {
+                    out.extend(named_flags(field).into_iter().filter(|word| inert(word)));
+                }
+            }
+            _ => (),
+        }
+    }
+    out
+}
+
+/// Literal registrations, including a completely hidden app, take precedence.
 fn file_commands(root: &Path, file: &Path, path: &[String], prefix: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     if path.len() > 32
@@ -542,7 +607,7 @@ fn file_commands(root: &Path, file: &Path, path: &[String], prefix: &str) -> BTr
         return out;
     }
     let Ok(commands) = hug_source::mounted_command_completions(root, file) else {
-        return out;
+        return plain_file_commands(root, file, path, prefix);
     };
     for (name, flags) in commands {
         let mut parts = name.split_whitespace();
@@ -690,6 +755,111 @@ struct Command {
     description: String,
 }
 
+// A launcher request carries the typed words, never a live Python object.
+// Reuse the application matcher for literal choices and repeated options.
+fn mounted_values(
+    root: &Path,
+    context: &[String],
+    prefix: &str,
+    labels: &mut BTreeMap<String, String>,
+) -> Option<BTreeSet<String>> {
+    let [action, file, args @ ..] = context else {
+        return None;
+    };
+    if action != "run"
+        || !file.ends_with(".py")
+        || args.is_empty()
+        || args.len() > 64
+        || args
+            .iter()
+            .any(|s| matches!(s.as_str(), "--" | "--on" | "--aws") || s.starts_with("--on="))
+    {
+        return None;
+    }
+    let end = args
+        .iter()
+        .position(|s| s.starts_with('-'))
+        .unwrap_or(args.len());
+    if end == 0
+        || end > 32
+        || (end == args.len() && !prefix.starts_with('-'))
+        || !args[..end].iter().all(|s| inert(s))
+    {
+        return None;
+    }
+    let path = args[..end].join(" ");
+    let options = hug_source::mounted_option_suggestions(root, Path::new(file), &path).ok()?;
+    let mut flags = BTreeMap::new();
+    for option in options {
+        let mut words = Vec::new();
+        let mut descriptions = BTreeMap::new();
+        for (word, label) in option.words {
+            if public_word(&word) {
+                if plain_label(&label) {
+                    descriptions.insert(word.clone(), label);
+                }
+                words.push(word);
+            }
+        }
+        for flag in std::iter::once(&option.flag).chain(&option.aliases) {
+            if prefix.starts_with('-') && flag.starts_with(prefix) && plain_label(&option.help) {
+                labels.insert(flag.clone(), option.help.clone());
+            }
+            // Do not duplicate the vocabulary for unused aliases.
+            if !words.is_empty()
+                && (args[end..]
+                    .iter()
+                    .any(|s| s.split('=').next() == Some(flag))
+                    || prefix.split_once('=').is_some_and(|(f, _)| f == flag))
+            {
+                flags.insert(
+                    flag.clone(),
+                    Some(Choices::Detailed {
+                        words: words.clone(),
+                        descriptions: descriptions.clone(),
+                        ignore_case: false,
+                        once: option.once.then(|| option.flag.clone()),
+                        trace: None,
+                        diagnostic: None,
+                        stem_from: vec![],
+                    }),
+                );
+            }
+        }
+    }
+    let pending = prefix
+        .split_once('=')
+        .map(|(key, _)| key)
+        .or_else(|| args.last().map(String::as_str))?;
+    if !flags.contains_key(pending) || prefix.starts_with('-') && !prefix.contains('=') {
+        return None;
+    }
+    let command = Command {
+        flags,
+        positional: vec![],
+        help_option: Some(false),
+        description: String::new(),
+    };
+    Some(
+        app_words(
+            root,
+            BTreeMap::from([(path, command)]),
+            args,
+            prefix,
+            labels,
+        )
+        .0,
+    )
+}
+
+fn plain_label(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 240
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .,!?_:/-".contains(c))
+}
+
 fn complete_stdin(extensions: bool, describe: bool) -> Result<u8, String> {
     use std::io::Read;
     let mut data = String::new();
@@ -710,7 +880,23 @@ fn complete_stdin(extensions: bool, describe: bool) -> Result<u8, String> {
     };
     let root = env::current_dir().map_err(|e| e.to_string())?;
     let mut descriptions = BTreeMap::new();
-    let mut candidates = if manifest == "null" || extensions {
+    if describe && manifest == "null" && context.is_empty() {
+        for line in super::COMMANDS.lines() {
+            if let Some((word, help)) = line.trim().split_once("  ") {
+                if word.starts_with(prefix) && inert(word) {
+                    descriptions.insert(word.to_owned(), help.trim().to_owned());
+                }
+            }
+        }
+    }
+    let mounted = if manifest == "null" && !extensions {
+        mounted_values(&root, context, prefix, &mut descriptions)
+    } else {
+        None
+    };
+    let mut candidates = if let Some(values) = mounted {
+        values
+    } else if manifest == "null" || extensions {
         if let [cmd, target, .., flag] = context {
             if cmd == "run"
                 && flag.starts_with("--")
@@ -1039,6 +1225,73 @@ fn paths(root: &Path, value: &str, attach: &str, out: &mut BTreeSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_file_completion_uses_only_public_undeclared_functions() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let write = |src: &str| std::fs::write(root.join("main.py"), src).unwrap();
+        let complete = |args: &[&str], prefix| {
+            let mut context = vec!["run".to_owned(), "main.py".to_owned()];
+            context.extend(args.iter().map(|s| s.to_string()));
+            suggestions(&root, &context, prefix)
+        };
+        write(
+            r#"
+raise AssertionError("never import")
+import hug
+def hello(name: str | None = None): pass
+def bye(name: str | None = None): pass
+if __name__ == "__main__":
+    hug.CLI(commands=[hello, bye])()
+"#,
+        );
+        assert_eq!(
+            complete(&[], ""),
+            BTreeSet::from(["hello".into(), "bye".into()])
+        );
+        assert_eq!(
+            complete(&["hello"], "--"),
+            BTreeSet::from(["--help".into(), "--name".into(), "--null-name".into()])
+        );
+        assert!(complete(&["hello", "value"], "--").is_empty());
+
+        write(
+            r#"
+__all__ = ["main"]
+def main(name: str = "World"): pass
+def helper(other: bool = False): pass
+"#,
+        );
+        assert_eq!(complete(&[], ""), BTreeSet::from(["main".into()]));
+        assert_eq!(
+            complete(&["main"], "--"),
+            BTreeSet::from(["--help".into(), "--name".into()])
+        );
+        assert!(complete(&["helper"], "--").is_empty());
+
+        for src in [
+            "from hug import CLI\ndef main(): pass\napp = CLI(commands=[main], hidden=True)",
+            "import hug as h\n@h.cli(hidden=True)\ndef hidden(): pass\ndef main(): pass",
+            "from hug import cli\n@cli(hidden=True)\ndef hidden(): pass\ndef main(): pass",
+            "def _private(name: str = 'x'): pass",
+            "def main(name: str = 'x', *, _actor): pass",
+            "def main(token: str = 'x'): pass",
+            "def main(name: str = 'x'): pass\ndef main(name: int = 0): pass",
+            "import hug\n@hug.option(hidden=True)\ndef main(name: str = 'x'): pass",
+            "import hug\n@hug.cli(hidden=True)\ndef main(name: str = 'x'): pass\ndef helper(): pass",
+            "import hug\n@hug.get('/')\ndef _private(): pass\ndef main(name: str = 'x'): pass",
+            "import hug\ndef main(name: str = 'x'): pass\napp = hug.CLI(commands=[main], hidden=True)",
+        ] {
+            write(src);
+            assert!(complete(&[], "").is_empty(), "{src}");
+            assert!(complete(&["main"], "--").is_empty(), "{src}");
+        }
+        write("def main(name: str = 'x'): pass");
+        std::fs::write(root.join(".hugignore"), "main.py").unwrap();
+        assert!(complete(&[], "").is_empty());
+        assert!(complete(&["main"], "--").is_empty());
+    }
 
     #[test]
     fn help_option_is_local_to_the_selected_leaf() {

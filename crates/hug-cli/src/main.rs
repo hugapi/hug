@@ -43,6 +43,7 @@ const COMMANDS: &str = "  --build-id Identify the installed core and launcher by
   extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
+  --install-completion [SHELL] Save completion for this user on POSIX
   completion Print shell suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
   example    Review and save a public return example for a standalone function
@@ -408,7 +409,15 @@ fn dispatch() -> Result<u8, String> {
     }
     if matches!(
         action.as_str(),
-        "adapt" | "build" | "install" | "mcp" | "review" | "example" | "extensions" | "--build-id"
+        "adapt"
+            | "build"
+            | "install"
+            | "mcp"
+            | "review"
+            | "example"
+            | "extensions"
+            | "--build-id"
+            | "--install-completion"
     ) && args
         .peek()
         .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
@@ -659,6 +668,9 @@ fn dispatch() -> Result<u8, String> {
         }
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
+        "--install-completion" => {
+            return launch(catalog(&catalog_python()?, "hug._completion_install"), args);
+        }
         "completion" => return completion::run(args),
         "design" => return designer::run(args),
         "library" => return library::run(args),

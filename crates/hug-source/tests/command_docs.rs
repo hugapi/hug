@@ -63,6 +63,41 @@ app.include(sub)
 }
 
 #[test]
+fn required_prompted_booleans_offer_both_switches_without_a_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    fs::write(
+        root.join(file),
+        r#"
+raise AssertionError("never import")
+import hug
+from typing import Annotated
+app = hug.CLI()
+@app.cli
+def delete(
+    force: Annotated[bool, hug.Option(prompt="Delete?")],
+    confirm: Annotated[bool, hug.Option(names=("--approve",), prompt="Approve?")],
+    *,
+    dry_run: bool,
+): pass
+"#,
+    )
+    .unwrap();
+    for report in [
+        command_docs(root, file).unwrap(),
+        commands(root, file).unwrap(),
+    ] {
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["negative"], "--no-force");
+        assert!(fields[0].get("default").is_none());
+        assert_eq!(fields[1]["flag"], "--approve");
+        assert!(fields[1].get("negative").is_none());
+        assert!(fields[2].get("negative").is_none());
+    }
+}
+
+#[test]
 fn standalone_requires_a_direct_guarded_run() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

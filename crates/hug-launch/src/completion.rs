@@ -167,6 +167,9 @@ complete -F _hug_complete hug
 "#;
 
 pub fn script(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    if shell == "bash" && program == "hug" && manifest == "null" {
+        return Some(BASH.into());
+    }
     render(shell, program, manifest, "", false)
 }
 
@@ -284,7 +287,7 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
             .replace("@mode@", mode)
             .replace(
                 "@details@",
-                if mode.is_empty() && manifest != "null" {
+                if mode.is_empty() {
                     " --descriptions"
                 } else {
                     mode

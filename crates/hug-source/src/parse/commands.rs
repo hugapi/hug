@@ -573,7 +573,13 @@ impl Reader<'_> {
                         "{key}: negative requires an optional boolean flag."
                     ));
                 }
-                if field["type"] == "bool" && field.get("default").is_some() {
+                // A prompt also makes a required bool a switch, without supplying a default.
+                if field["type"] == "bool"
+                    && (field.get("default").is_some()
+                        || field["prompt"]
+                            .as_str()
+                            .is_some_and(|text| !text.is_empty()))
+                {
                     split_negative(&mut field)?;
                     if !only_negative
                         && field["negative"].is_null()
@@ -1521,11 +1527,16 @@ fn marked_field(
     if field["trace_suggestions"] == true && field["suggest"].as_array().is_none_or(Vec::is_empty) {
         return Err("Use trace_suggestions with public suggestions.".into());
     }
-    if field["suggest_once"] == true
-        && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
-            || field["suggest"].as_array().is_none_or(Vec::is_empty))
-    {
-        return Err("Use suggest_once on a list[str] option with public suggestions.".into());
+    if field["suggest_once"] == true {
+        let repeated = matches!(base, Expr::Subscript(s) if
+            (name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
+            || (variable_tuple(base) && matches!(s.slice.as_ref(), Expr::Tuple(t)
+                if t.elts.len() == 2 && name(&t.elts[0]) == Some("str"))));
+        if !repeated || field["suggest"].as_array().is_none_or(Vec::is_empty) {
+            return Err(
+                "Use suggest_once on a repeated text option with public suggestions.".into(),
+            );
+        }
     }
     let rule = if pair.is_none() && limits.is_empty() {
         None
@@ -1576,6 +1587,80 @@ pub fn mounted_command_completions(
     file: &Path,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
     mounted_flags(root, file, true)
+}
+
+/// Literal, public completion metadata. Defaults and runtime hooks stay private.
+pub struct OptionSuggestions {
+    pub flag: String,
+    pub aliases: Vec<String>,
+    pub help: String,
+    pub words: Vec<(String, String)>,
+    pub once: bool,
+}
+
+pub fn mounted_option_suggestions(
+    root: &Path,
+    file: &Path,
+    path: &str,
+) -> Result<Vec<OptionSuggestions>> {
+    let report = report(root, file, View::Launcher)?;
+    let command = report["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == path && c["hidden"] == false)
+        .ok_or("No visible command.")?;
+    let mut options = vec![];
+    for field in command["parameters"].as_array().unwrap() {
+        if field["positional"] != false
+            || !public_input(field)
+            || !field["prompt"].is_null()
+            || !field["env"].is_null()
+        {
+            continue;
+        }
+        let Some(flag) = field["flag"].as_str() else {
+            continue;
+        };
+        let mut words = vec![];
+        for item in field["suggest"].as_array().into_iter().flatten() {
+            let (word, label) = match item {
+                Value::String(word) => (word.as_str(), ""),
+                Value::Array(pair) if pair.len() == 2 => (
+                    pair[0].as_str().ok_or("Use a literal word.")?,
+                    pair[1].as_str().ok_or("Use a literal label.")?,
+                ),
+                _ => return Err("Use public suggestions.".into()),
+            };
+            words.push((word.to_owned(), label.to_owned()));
+        }
+        let help = field["help"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_end_matches("{default}")
+            .trim();
+        if !words.is_empty() || !help.is_empty() {
+            options.push(OptionSuggestions {
+                flag: flag.into(),
+                aliases: field["short"]
+                    .as_str()
+                    .into_iter()
+                    .chain(
+                        field["aliases"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str),
+                    )
+                    .map(str::to_owned)
+                    .collect(),
+                help: help.into(),
+                words,
+                once: field["suggest_once"] == true,
+            });
+        }
+    }
+    Ok(options)
 }
 
 fn mounted_flags(

@@ -7,6 +7,7 @@ pub mod adaptive;
 mod catalog;
 pub use parse::commands::{
     command_docs, commands, mounted_command_completions, mounted_command_flags,
+    mounted_option_suggestions, OptionSuggestions,
 };
 pub mod library;
 pub mod library_docs;

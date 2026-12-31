@@ -289,3 +289,83 @@ hug.run(pair)
         result = self.launch("main", "Ada", status=0)
         self.assertEqual(result.stdout, "Ada\n")
         self.assertEqual(result.stderr, "")
+
+    def test_module_launcher_uses_its_own_environment(self):
+        other = self.root / "hug"
+        other.write_text("#!/bin/sh\ntouch ran\n")
+        other.chmod(0o700)
+        script = self.root / "commands.py"
+        script.write_text(
+            'import hug\nfrom pathlib import Path\nPath("ran").touch()\n'
+            "app = hug.CLI()\n@app.cli\ndef hello(): pass\n"
+        )
+        for args in (
+            ["--version"],
+            ["docs", script.name, "--commands"],
+            ["invalid-command"],
+        ):
+
+            def invoke(*prefix, args=args):
+                result = subprocess.run(
+                    [*prefix, *args],
+                    cwd=self.root,
+                    check=False,
+                    capture_output=True,
+                    env=dict(
+                        os.environ,
+                        PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+                    ),
+                    timeout=15,
+                )
+                return result.returncode, result.stdout, result.stderr
+
+            expected = invoke(HUG)
+            self.assertEqual(invoke(sys.executable, "-I", "-m", "hug"), expected)
+            self.assertEqual(expected[0], 1 if "invalid-command" in args else 0)
+            self.assertFalse((self.root / "ran").exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX completion installation")
+    def test_launcher_installs_only_the_exported_adapter(self):
+        env = dict(
+            os.environ,
+            HOME=str(self.root),
+            XDG_CONFIG_HOME="",
+            XDG_DATA_HOME="",
+            BASH_COMPLETION_USER_DIR="",
+            SHELL="/not/executed/bash",
+        )
+
+        def invoke(*args):
+            return subprocess.run(
+                [HUG, *args],
+                cwd=self.root,
+                env=env,
+                check=False,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+
+        before = set(self.root.rglob("*"))
+        for args in (["bash", "--stdin"], ["../private"]):
+            denied = invoke("--install-completion", *args)
+            self.assertEqual((denied.returncode, denied.stdout), (2, ""))
+            self.assertEqual(set(self.root.rglob("*")), before)
+        for shell, name in (
+            ("bash", ".local/share/bash-completion/completions/hug"),
+            ("fish", ".config/fish/completions/hug.fish"),
+            ("zsh", ".zfunc/_hug-hug"),
+            ("powershell", ".config/powershell/completions/hug.ps1"),
+        ):
+            target = self.root / name
+            script = invoke("completion", shell)
+            self.assertEqual(script.returncode, 0, script)
+            self.assertFalse(target.exists())
+            args = [] if shell == "bash" else [shell]
+            result = invoke("--install-completion", *args)
+            self.assertEqual((result.returncode, result.stderr), (0, ""), result)
+            self.assertIn(str(target), result.stdout)
+            self.assertIn(script.stdout, target.read_text())
+            target.write_text("keep")
+            self.assertEqual(invoke("--install-completion", *args).returncode, 2)
+            self.assertEqual(target.read_text(), "keep")

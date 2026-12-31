@@ -30,6 +30,56 @@ class LaunchCompletion(unittest.TestCase):
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
+    def test_mounted_public_suggestions_and_descriptions_need_no_python(self):
+        file = self.root / "people.py"
+        file.write_text(
+            """from typing import Annotated
+import hug
+raise AssertionError("must never run")
+
+@hug.cli()
+def greet(
+    name: Annotated[tuple[str, ...], hug.Option(
+        suggest=[("Ana", "Team lead"), ("Ben", "Engineer")],
+        suggest_once=True, trace_suggestions=True,
+        help="A teammate. {default}",
+    )] = ("private-default",),
+    password: Annotated[str, hug.Option(suggest=["private-word"])] = "",
+    extra: Annotated[str, hug.Option(hidden=True, suggest=["private-hidden"])] = "",
+):
+    pass
+"""
+        )
+
+        def query(*words, describe=True):
+            result = subprocess.run(
+                [
+                    self.binary,
+                    "completion",
+                    "--stdin",
+                    *(["--descriptions"] if describe else []),
+                ],
+                input="\n".join(["null", "run", "./people.py", "greet", *words, ""]),
+                cwd=self.root,
+                env={"HUG_PYTHON": str(self.root / "missing")},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            self.assertFalse(result.stderr)
+            self.assertNotIn("private", result.stdout)
+            return result.stdout.splitlines()
+
+        self.assertEqual(query("--name", ""), ["Ana\tTeam lead", "Ben\tEngineer"])
+        self.assertEqual(query("--name", "Ana", "--name", ""), ["Ben\tEngineer"])
+        self.assertEqual(query("--name=B"), ["--name=Ben\tEngineer"])
+        self.assertEqual(query("--name", "A", describe=False), ["Ana"])
+        self.assertEqual(query("--na"), ["--name\tA teammate."])
+        for flag in ("--password", "--extra", "--unknown"):
+            self.assertEqual(query(flag, ""), [])
+        self.assertEqual(query("--", "--name", ""), [])
+
     def test_command_names_are_independent_of_help_formatting(self):
         with patch.dict(os.environ, HUG_HELP_PANELS="0"):
             plain = self.complete("")

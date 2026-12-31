@@ -1863,8 +1863,21 @@ executable on PATH. Regenerate the application script after changing commands.
 | Fish | `inventory --completion fish \| source` |
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
-On POSIX, run `inventory --install-completion SHELL` for a trusted command.
+Use `python -m hug` to run the native launcher from the current Python
+environment. For example, `python -m hug docs inventory.py --commands`
+uses the same offline command guide as the installed executable.
+
+On POSIX, run `hug --install-completion SHELL` to install completion for
+the launcher itself, or `inventory --install-completion SHELL` for a trusted command.
 Choose `fish`, `bash`, `zsh` or `powershell`. Hug never edits shell profiles.
+The native `hug` executable must be on PATH when pressing Tab. If a tool
+manager exposed only your application, also install the Hug launcher.
+
+With launcher completion enabled, type `hug run inventory.py list --name `
+and press Tab. A registered command can offer literal public `suggest=`
+words and labels. A plain file without registrations can offer public
+function names and named options. Discovery reads source and skips
+runtime callbacks, including `on_suggest`.
 
 Fish loads the file from `~/.config/fish/completions`. Bash needs
 `bash-completion` enabled and reads `~/.local/share/bash-completion/completions`.
