@@ -732,6 +732,109 @@ if __name__ == "__main__":
         with self.assertRaises(ValueError):
             hug.Option(suggest=["word with spaces"])
 
+    def test_version_checks_only_explicit_preceding_options_in_input_order(self):
+        calls = []
+
+        def check(value, *, name):
+            calls.append((name, value))
+            if value == "reject":
+                raise hug.CommandError("Not allowed")
+            if value == "private":
+                raise ValueError("private")
+
+        def authorize(request):
+            calls.append("authorize")
+            return True
+
+        @hug.cli(version="Teams 1", requires=authorize)
+        @hug.option("team", "-t", "--team-id", check=check, check_before_version=True)
+        @hug.option("region", check=check, check_before_version=True)
+        @hug.option("note", check=check)
+        def show(
+            team: str, region: str = "a", note: str = "none", verbose: bool = False
+        ):
+            calls.append("handler")
+
+        runner = hug.CliRunner(show)
+        for args, expected in (
+            (["--version"], []),
+            (["--version", "--team-id", "reject"], []),
+            (["--note", "reject", "--version"], []),
+            (["-tfirst", "--version", "--region", "reject"], [("team", "first")]),
+            (
+                ["--region=before", "--team-id=x=y", "--version"],
+                [("region", "before"), ("team", "x=y")],
+            ),
+            (["-t=--version", "--version"], [("team", "--version")]),
+        ):
+            with self.subTest(args=args):
+                calls.clear()
+                result = runner.invoke(args, default_map={"region": "reject"})
+                self.assertEqual(
+                    (result.exit_code, result.stdout, result.stderr),
+                    (0, "Teams 1\n", ""),
+                )
+                self.assertEqual(calls, expected)
+
+        for word in ("reject", "private"):
+            calls.clear()
+            result = runner.invoke(["-t", word, "--version"])
+            self.assertEqual((result.exit_code, result.stdout), (2, ""))
+            self.assertEqual(calls, [("team", word)])
+            self.assertNotIn("private", result.stderr)
+            if word == "reject":
+                self.assertIn("Not allowed", result.stderr)
+
+        calls.clear()
+        for tail in (
+            ["--bad"],
+            ["--region"],
+            ["--team-id=again"],
+            ["--help"],
+            ["--", "extra"],
+        ):
+            result = runner.invoke(["-t", "first", "--version", *tail])
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
+        self.assertEqual(runner.invoke(["--completion", "bash"]).exit_code, 0)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["-t", "ok"]).exit_code, 0)
+        self.assertEqual(
+            calls,
+            [("team", "ok"), ("region", "a"), ("note", "none"), "authorize", "handler"],
+        )
+        calls.clear()
+        show("reject")
+        self.assertEqual(calls, ["handler"])
+
+    def test_version_check_requires_explicit_public_text(self):
+        with self.assertRaises(TypeError):
+            hug.Option(check_before_version=0)
+        with self.assertRaises(ValueError):
+            hug.Option(check_before_version=True)
+        for index, (kind, settings, version) in enumerate(
+            (
+                (str, {}, None),
+                (int, {}, "1"),
+                (str, {"prompt": True}, "1"),
+                (str, {"env": "TEAM"}, "1"),
+                (str, {"hidden": True}, "1"),
+                (str, {"names": ("--api-key",)}, "1"),
+            )
+        ):
+
+            @hug.cli(f"invalid-version-{index}", version=version)
+            def show(
+                team: Annotated[
+                    kind, hug.Option(check=bool, check_before_version=True, **settings)
+                ],
+            ):
+                self.fail("Invalid command ran")
+
+            result = hug.CliRunner(show).invoke(["--help"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("check_before_version", result.stderr)
+
     def test_argument_check_and_option_date(self):
         from datetime import datetime
 

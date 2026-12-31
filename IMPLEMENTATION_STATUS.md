@@ -157,7 +157,9 @@ Range help includes endpoint notation and errors identify the failed bound.
 Commands can clamp numeric inputs, match string
 choices without regard to case and customize help without changing direct
 Python calls. Scripts support public completion suggestions,
-synchronous scalar checks, parsers, default factories and an eager version label. Typed input and
+synchronous scalar checks, parsers, default factories and an eager version label.
+Public text options can opt in to checks in argument order before the
+first version flag, after syntax validation. Typed input and
 output streams support files and pipes. Commands can opt in to displaying
 public parser inputs, file paths or the first surplus positional word in
 escaped diagnostics. Text append streams can opt into opening after

@@ -1064,7 +1064,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             hint = replace(hint or Option(), env=f"{env_prefix}_{key.upper()}")
         show_extra = entry and entry.command_show_extra
         show_value = hint and hint.show_in_errors
-        if (show_extra or show_value) and (
+        before_version = hint and hint.check_before_version
+        if (show_extra or show_value or before_version) and (
             _hide_default(key)
             or (
                 hint
@@ -1080,7 +1081,23 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             )
         ):
             setting = "show_extra" if show_extra else "show_in_errors"
+            if before_version:
+                setting = "check_before_version"
             raise _Usage(f"{key}: {setting} needs a public command-line input.")
+        if before_version and (
+            not entry
+            or entry.grouped
+            or entry.command_version is None
+            or not named
+            or kind != "str"
+            or nullable
+            or hint.prompt
+            or hint.env
+            or hint.default_factory is not None
+        ):
+            raise _Usage(
+                f"{key}: check_before_version needs a plain text option on a standalone command with version=."
+            )
         if show_value:
             if (
                 hint.atomic
@@ -2427,6 +2444,24 @@ def _check_option(check, key, value, label):
         raise _Usage(f"{label}: a check must return a boolean or None.")
 
 
+def _check_before_version(tokens, options):
+    """Visit explicit text options in argv order after native syntax validation."""
+    for index, token in enumerate(tokens):
+        if token in ("--version", "--"):
+            break
+        if not token.startswith("--"):
+            continue
+        # Aliases and clusters are already canonical. A separate option value
+        # cannot start with --. Only the first = separates a literal value.
+        flag, attached, value = token.partition("=")
+        key = flag[2:].replace("-", "_")
+        option = options.get(key)
+        if option and option.check_before_version:
+            if not attached:
+                value = tokens[index + 1]
+            _check_option(option.check, key, value, _flag(key, option))
+
+
 def _validate(values, options, fields, conversions=None):
     """Validate bound inputs before resources, callbacks or handlers run."""
     for key, _, _, default, *_ in fields:
@@ -2513,7 +2548,7 @@ def _standalone(function):
         function.__code__.co_firstlineno,
     )
     try:
-        return module, _declared_command(function, entry)
+        return module, _declared_command(function, entry, standalone=True)
     except (TypeError, ValueError) as error:
         raise _Usage(str(error)) from None
 
@@ -2883,6 +2918,7 @@ def _dispatch(
                 ]
                 if error := _native.check_version_args(plan, tokens, positional):
                     raise _Usage(error)
+                _check_before_version(tokens, options)
                 return _output(entry.command_version)
             if args == ["--version"]:
                 return _output(entry.name, entry.command_version)

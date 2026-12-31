@@ -104,6 +104,10 @@ class DiagnosticTests(unittest.TestCase):
         def exposed():
             pass
 
+        direct = hug.CliRunner(exposed).invoke(["explicit"])
+        self.assertEqual(direct.exit_code, 2)
+        self.assertIn("Unexpected extra argument: explicit", direct.stderr)
+
         app = hug.CLI()
         app.cli(show_extra=False)(exposed)
 

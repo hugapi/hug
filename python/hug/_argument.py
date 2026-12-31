@@ -170,6 +170,7 @@ class Option:
     ignore_empty_env: bool = False
     show_in_errors: bool = False
     lazy: bool | None = None
+    check_before_version: bool = False
 
     @property
     def negative_names(self):
@@ -186,6 +187,10 @@ class Option:
             )
 
     def __post_init__(self):
+        if type(self.check_before_version) is not bool:
+            raise TypeError("Use a boolean check_before_version setting.")
+        if self.check_before_version and self.check is None:
+            raise ValueError("Supply a check with check_before_version.")
         if type(self.suggest_once) is not bool:
             raise TypeError("Use a boolean suggest_once setting.")
         if self.suggest_once and not self.suggest:

@@ -929,6 +929,16 @@ prompting or validating values. Unknown flags and options missing their
 values are syntax errors even with `--version`. To pass literal flag text
 as a value use `--team=--version`. The team check would reject that value.
 
+To check a team only if it appears before `--version`, use
+`@hug.option(check=check_team, check_before_version=True)` on
+`def teams(team: str)` under the same `@hug.cli(version="Teams 1.0")`.
+Now `--team 123 --version` fails and `--version --team 123` prints the
+version. Hug checks the entire command line for syntax errors first.
+Only explicitly supplied, opted-in public text options run their checks,
+in command-line order up to the first version flag. Omitted values,
+prompts, converters, setup and the handler are skipped. This setting
+is for standalone versioned commands and does not apply to a group.
+
 Use `datetime.timedelta` for durations such as `--duration 25:30:00`.
 The format is hours, minutes and seconds, with an optional sign and up
 to six fractional digits on seconds. It accepts durations over a day.

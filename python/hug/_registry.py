@@ -397,7 +397,7 @@ def _remember_providers(function, providers):
     target.__hug_provider_inputs__ = previous.union(providers)
 
 
-def _declared_command(function, registration=None, *, rename=False):
+def _declared_command(function, registration=None, *, rename=False, standalone=False):
     """Select the original CLI policy before applying any group defaults."""
     from ._surfaces import check_policy
 
@@ -441,7 +441,7 @@ def _declared_command(function, registration=None, *, rename=False):
         return registration
     original = matches[0]
     check_policy(module, function, original)
-    if registration is None:
+    if registration is None or standalone:
         return original
     if any(
         original.provide[key] is not registration.provide[key]
