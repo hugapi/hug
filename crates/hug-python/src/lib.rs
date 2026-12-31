@@ -879,15 +879,18 @@ fn presentation(source: std::path::PathBuf, name: &str, fields: Vec<String>) -> 
         .map_err(PyValueError::new_err)
 }
 
-#[pyfunction(signature = (shell, program, manifest, *, extensions=false))]
+#[pyfunction(signature = (shell, program, manifest, *, extensions=false, trace=false))]
 fn completion_script(
     shell: &str,
     program: &str,
     manifest: &str,
     extensions: bool,
+    trace: bool,
 ) -> Option<String> {
     if extensions {
         hug_launch::completion::extension_script(shell, manifest)
+    } else if trace {
+        hug_launch::completion::traced_script(shell, program, manifest)
     } else {
         hug_launch::completion::script(shell, program, manifest)
     }

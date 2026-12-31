@@ -100,7 +100,7 @@ import hug
 app = hug.CLI()
 
 @app.cli
-def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ada"], suggest_once=True)] = None):
+def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ada"], suggest_once=True, trace_suggestions=True)] = None):
     raise AssertionError
 """
         )
@@ -108,6 +108,7 @@ def invite(name: Annotated[list[str] | None, hug.Option("-n", suggest=["Amy","Ad
         result = self.cli("inspect", "file.py", "--commands", "--json")
         field = json.loads(result.stdout)["commands"][0]["parameters"][0]
         self.assertTrue(field["suggest_once"])
+        self.assertTrue(field["trace_suggestions"])
         self.assertEqual(field["suggest"], ["Amy", "Ada"])
         self.file.write_text(source.replace("list[str]", "str"))
         self.assertIn(

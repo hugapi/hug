@@ -587,7 +587,33 @@ enum Choices {
         // All spellings of one repeated option share a public flag.
         #[serde(default)]
         once: Option<String>,
+        #[serde(default)]
+        trace: Option<String>,
     },
+}
+
+// Never serialize raw input. Only the active option's canonical public
+// spelling and complete words found in its declared vocabulary may appear.
+fn trace_suggestions(flag: &str, words: &[String], previous: &[(&str, &str)]) {
+    let public = |s: &str| s.len() <= 128 && s.is_ascii() && s.split(['/', ':']).all(inert);
+    if !flag.starts_with('-') || !public(flag) {
+        return;
+    }
+    let mut shown = Vec::new();
+    let mut redacted = Vec::new();
+    for &(_, value) in previous.iter().filter(|(name, _)| *name == flag) {
+        shown.push(Some(flag));
+        let choice = words
+            .iter()
+            .find(|word| word.as_str() == value && public(word));
+        if choice.is_none() {
+            redacted.push(shown.len());
+        }
+        shown.push(choice.map(String::as_str));
+    }
+    shown.push(Some(flag));
+    let message = serde_json::json!({"words": shown, "redacted": redacted});
+    eprintln!("{message}");
 }
 
 #[derive(serde::Deserialize)]
@@ -712,15 +738,24 @@ fn app_words(
         let mut positional = 0;
         let mut pending: Option<&Choices> = None;
         let mut used = BTreeSet::new();
+        let mut previous = Vec::new();
+        // Bound trace work independently of request length. An ambiguous
+        // request can still receive suggestions, but has no diagnostic.
+        let mut traceable = context.len() <= 64;
         let mut options = true;
         let mut args = context[parts.len()..].iter().peekable();
         while let Some(arg) = args.next() {
             if let Some(choices) = pending.take() {
-                if let Choices::Detailed {
-                    once: Some(key), ..
-                } = choices
-                {
-                    used.insert((key.as_str(), arg.as_str()));
+                if arg.starts_with('-') {
+                    traceable = false;
+                }
+                if let Choices::Detailed { once, trace, .. } = choices {
+                    if let Some(key) = once {
+                        used.insert((key.as_str(), arg.as_str()));
+                    }
+                    if let Some(key) = trace.as_ref().filter(|_| traceable) {
+                        previous.push((key.as_str(), arg.as_str()));
+                    }
                 }
                 continue;
             }
@@ -737,11 +772,13 @@ fn app_words(
                 };
                 if let Some(Some(choices)) = command.flags.get(flag) {
                     if let Some(value) = attached {
-                        if let Choices::Detailed {
-                            once: Some(key), ..
-                        } = choices
-                        {
-                            used.insert((key.as_str(), value));
+                        if let Choices::Detailed { once, trace, .. } = choices {
+                            if let Some(key) = once {
+                                used.insert((key.as_str(), value));
+                            }
+                            if let Some(key) = trace.as_ref().filter(|_| traceable) {
+                                previous.push((key.as_str(), value));
+                            }
                         }
                     } else {
                         if args.peek().is_some_and(|word| word.as_str() == "=") {
@@ -749,6 +786,8 @@ fn app_words(
                         }
                         pending = Some(choices);
                     }
+                } else if attached.is_some() || !command.flags.contains_key(flag) {
+                    traceable = false;
                 }
             } else {
                 positional += 1;
@@ -774,7 +813,15 @@ fn app_words(
                     descriptions,
                     ignore_case,
                     once,
-                } => (words, Some(descriptions), *ignore_case, once.as_deref()),
+                    trace,
+                } => {
+                    if traceable && pending.is_some() {
+                        if let Some(flag) = trace {
+                            trace_suggestions(flag, words, &previous);
+                        }
+                    }
+                    (words, Some(descriptions), *ignore_case, once.as_deref())
+                }
             };
             let folded = ignore_case.then(|| value.to_ascii_lowercase());
             for choice in words {

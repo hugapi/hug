@@ -101,7 +101,12 @@ def fixture_ui(
 def presentation_source(source: Path) -> bytes | None: ...
 def presentation(source: Path, name: str, fields: list[str]) -> str: ...
 def completion_script(
-    shell: str, program: str, manifest: str, *, extensions: bool = False
+    shell: str,
+    program: str,
+    manifest: str,
+    *,
+    extensions: bool = False,
+    trace: bool = False,
 ) -> str | None: ...
 def check_version_args(
     handler: _Handler,

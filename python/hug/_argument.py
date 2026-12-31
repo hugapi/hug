@@ -171,6 +171,7 @@ class Option:
     show_in_errors: bool = False
     lazy: bool | None = None
     check_before_version: bool = False
+    trace_suggestions: bool = False
 
     @property
     def negative_names(self):
@@ -191,6 +192,10 @@ class Option:
             raise TypeError("Use a boolean check_before_version setting.")
         if self.check_before_version and self.check is None:
             raise ValueError("Supply a check with check_before_version.")
+        if type(self.trace_suggestions) is not bool:
+            raise TypeError("Use a boolean trace_suggestions setting.")
+        if self.trace_suggestions and not self.suggest:
+            raise ValueError("Use trace_suggestions with public suggestions.")
         if type(self.suggest_once) is not bool:
             raise TypeError("Use a boolean suggest_once setting.")
         if self.suggest_once and not self.suggest:

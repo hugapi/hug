@@ -1065,7 +1065,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         show_extra = entry and entry.command_show_extra
         show_value = hint and hint.show_in_errors
         before_version = hint and hint.check_before_version
-        if (show_extra or show_value or before_version) and (
+        trace = hint and hint.trace_suggestions
+        if (show_extra or show_value or before_version or trace) and (
             _hide_default(key)
             or (
                 hint
@@ -1083,7 +1084,13 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             setting = "show_extra" if show_extra else "show_in_errors"
             if before_version:
                 setting = "check_before_version"
+            if trace:
+                setting = "trace_suggestions"
             raise _Usage(f"{key}: {setting} needs a public command-line input.")
+        if trace and (hint.env or hint.prompt):
+            raise _Usage(
+                f"{key}: trace_suggestions needs a public option without prompts or environment input."
+            )
         if before_version and (
             not entry
             or entry.grouped
@@ -2112,7 +2119,7 @@ def _arguments(
     return tokens + args[stop:]
 
 
-def _query_completion(manifest, shell):
+def _query_completion(manifest, shell, *, trace):
     """Send the same bounded public snapshot and words as the shell adapters."""
     import subprocess
 
@@ -2138,6 +2145,9 @@ def _query_completion(manifest, shell):
         raise console.CommandError(
             "Cannot query the installed Hug executable."
         ) from None
+    if trace and result.stderr:
+        # A successful native request emits at most one public JSON diagnostic.
+        print(result.stderr.decode("utf-8").rstrip("\n"), file=sys.stderr)
     if not result.stdout:
         return 0
     return _output(result.stdout.decode("utf-8").removesuffix("\n"))
@@ -2150,6 +2160,7 @@ def _completion(paths, prog, shell, *, query=False):
         return bool(re.fullmatch(r"[A-Za-z0-9_.-]+", word))
 
     commands = {}
+    trace = False
     with AsyncBridge() as bridge:
         for path, entry in paths.items():
             if entry.command_hidden or any(
@@ -2185,13 +2196,17 @@ def _completion(paths, prog, shell, *, query=False):
                             else:
                                 word = item
                             choices.append(word)
-                        if labels or option.suggest_once:
+                        if labels or option.suggest_once or option.trace_suggestions:
                             choices = {"words": choices, "descriptions": labels}
+                            # Aliases share a public spelling, never a private Python name.
+                            public = (option.names or ("--" + key.replace("_", "-"),))[
+                                0
+                            ]
                             if option.suggest_once:
-                                # All aliases share a public spelling, never a private Python name.
-                                choices["once"] = (
-                                    option.names or ("--" + key.replace("_", "-"),)
-                                )[0]
+                                choices["once"] = public
+                            if option.trace_suggestions:
+                                choices["trace"] = public
+                                trace = True
                     elif (
                         option.path
                         or key in files
@@ -2231,12 +2246,14 @@ def _completion(paths, prog, shell, *, query=False):
                     command["description"] = summary
             commands[" ".join(path)] = command
     manifest = json.dumps(commands, sort_keys=True)
-    script = _native.completion_script(shell, prog.removesuffix(".exe"), manifest)
+    script = _native.completion_script(
+        shell, prog.removesuffix(".exe"), manifest, trace=trace
+    )
     if not script:
         raise _Usage(
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
-    return _query_completion(manifest, shell) if query else _output(script)
+    return _query_completion(manifest, shell, trace=trace) if query else _output(script)
 
 
 def _root_options(callback):

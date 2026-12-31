@@ -149,15 +149,20 @@ complete -F _hug_complete hug
 "#;
 
 pub fn script(shell: &str, program: &str, manifest: &str) -> Option<String> {
-    render(shell, program, manifest, "")
+    render(shell, program, manifest, "", false)
+}
+
+/// The application explicitly requested diagnostics on the terminal.
+pub fn traced_script(shell: &str, program: &str, manifest: &str) -> Option<String> {
+    render(shell, program, manifest, "", true)
 }
 
 /// Keep the public command snapshot separate from the process arguments.
 pub fn extension_script(shell: &str, manifest: &str) -> Option<String> {
-    render(shell, "hug", manifest, " --extensions")
+    render(shell, "hug", manifest, " --extensions", false)
 }
 
-fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<String> {
+fn render(shell: &str, program: &str, manifest: &str, mode: &str, trace: bool) -> Option<String> {
     if !program.starts_with(|c: char| c.is_ascii_alphanumeric())
         || !program
             .chars()
@@ -200,7 +205,7 @@ fn render(shell: &str, program: &str, manifest: &str, mode: &str) -> Option<Stri
     fi
     COMPREPLY=()
     while IFS= read -r word; do COMPREPLY+=("${word#"$strip"}"); done < <(
-        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:index-1}" "$strip$current" | command hug completion --stdin@mode@ 2>/dev/null
+        printf '%s\n' "$catalog" "${COMP_WORDS[@]:1:index-1}" "$strip$current" | command hug completion --stdin@mode@@quiet@
     )
 }
 complete -F _hug_@id@ @prog@"#
@@ -218,7 +223,7 @@ complete -F _hug_@id@ @prog@"#
         else
             labels+=("$word")
         fi
-    done < <(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@details@ 2>/dev/null)
+    done < <(printf '%s\n' '@data@' "${(@)words[2,CURRENT-1]}" "$PREFIX" | command hug completion --stdin@details@@quiet@)
     (( ${#replies} )) || return 1
     if (( described )); then compadd -d labels -- "${replies[@]}"; else compadd -- "${replies[@]}"; fi
 }
@@ -228,7 +233,7 @@ compdef _hug_@id@ @prog@"#
             r#"function _hug_@id@
     set -l args (commandline -opc)
     set -l current (commandline -ct)
-    printf '%s\n' '@data@' $args[2..-1] "$current" | command hug completion --stdin@details@ 2>/dev/null
+    printf '%s\n' '@data@' $args[2..-1] "$current" | command hug completion --stdin@details@@quiet@
 end
 complete -c @prog@ -f -a '(_hug_@id@)'"#
         }
@@ -240,7 +245,7 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
         if ($item.Extent.EndOffset -lt $cursorPosition) { $tokens += $item.Extent.Text }
     }
     $tokens += [string]$wordToComplete
-    $tokens | & hug completion --stdin@details@ 2>$null | ForEach-Object {
+    $tokens | & hug completion --stdin@details@@quiet@ | ForEach-Object {
         $pair = $_ -split "`t", 2
         $tip = if ($pair.Length -eq 2) { $pair[1] } else { $pair[0] }
         [System.Management.Automation.CompletionResult]::new($pair[0], $pair[0], 'ParameterValue', $tip)
@@ -262,6 +267,16 @@ complete -c @prog@ -f -a '(_hug_@id@)'"#
                     " --descriptions"
                 } else {
                     mode
+                },
+            )
+            .replace(
+                "@quiet@",
+                if trace {
+                    ""
+                } else if shell == "powershell" {
+                    " 2>$null"
+                } else {
+                    " 2>/dev/null"
                 },
             )
             .replace("@data@", manifest),

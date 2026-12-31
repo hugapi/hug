@@ -1377,6 +1377,26 @@ limits the snapshot and request together to 1 MiB. Running the application
 for this explicit check executes its module-level code. Keep using the
 generated script for Tab so the shell never reloads the application.
 
+For a public option, add `trace_suggestions=True` alongside `suggest=`
+to debug which earlier selections the shell supplied. For example,
+`@hug.option(suggest=["Camila", "Carlos"], trace_suggestions=True)`
+on `def invite(name: tuple[str, ...] = ())` reports this on stderr
+when completing `--name Camila --name C`.
+
+```json
+{"redacted":[],"words":["--name","Camila","--name"]}
+```
+
+The trace uses one canonical spelling across aliases. It omits the
+unfinished word and other inputs. Previous values outside the declared
+suggestions appear as `null`, with their zero-based word indexes in
+`redacted`. Only enable this when the selections themselves are public.
+Hidden, sensitive, prompted and environment-backed options cannot opt in.
+Unknown flags, ambiguous option values and requests with more than 64
+preceding words suppress tracing. Words longer than 128 bytes are redacted.
+Regenerate the shell script after changing this setting. The shell can
+capture or hide stderr, so use the explicit query above to inspect it.
+
 File parameters, `Path` parameters and
 `hug.Option(path=True)` on text suggest relative file names. The completion
 script expects the command path first and omits root callback options.

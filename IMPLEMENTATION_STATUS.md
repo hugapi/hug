@@ -57,7 +57,8 @@ without making the streams interactive.
 **Completion checks.** `--completion SHELL --stdin` queries the installed
 native engine with the same public snapshot used by the shell. Repeated
 text options can set `suggest_once=True` to omit previous selections
-across aliases. Explicit duplicates still reach the handler. Interactive
+across aliases. Public options may trace earlier declared suggestions
+to stderr while masking other values. Explicit duplicates still reach the handler. Interactive
 Tab retains the static export and never calls application code.
 
 **One-shot command tests.** `hug.test.invoke(main, "Ada Lovelace")`

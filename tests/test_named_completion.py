@@ -1,5 +1,6 @@
 """Check shell adapters against an installed native executable, without Python on Tab."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -309,3 +310,89 @@ class CompletionQueryTests(unittest.TestCase):
         result = hug.test.invoke(wrong, "--completion", "bash")
         self.assertEqual(result.exit_code, 2)
         self.assertIn("suggest_once", result.stderr)
+
+    def test_trace_only_declared_selections_of_the_active_option(self):
+        app = hug.CLI()
+
+        @app.cli
+        def invite(
+            name: Annotated[
+                list[str] | None,
+                hug.Option(
+                    "-n",
+                    aliases=("--person",),
+                    suggest=["Amy", "Ada"],
+                    suggest_once=True,
+                    trace_suggestions=True,
+                ),
+            ] = None,
+            city: Annotated[str, hug.Option(suggest=["Amy"])] = "",
+        ):
+            self.fail("completion dispatched a handler")
+
+        def query(*words):
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                prog_name="team",
+                input="invite\n" + "\n".join(words) + "\n",
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            return result
+
+        for prior in (
+            ["--name", "Amy"],
+            ["--person=Amy"],
+            ["-nAmy"],
+            ["--name", "=", "Amy"],
+        ):
+            result = query(*prior, "--name", "A")
+            self.assertEqual(result.stdout, "Ada\n")
+            self.assertEqual(
+                json.loads(result.stderr),
+                {"words": ["--name", "Amy", "--name"], "redacted": []},
+            )
+
+        private = "private\x1b\u2028"
+        result = query(
+            "--city", "Ada", "-n", "Amy", "--name", private, "--name=unfinished"
+        )
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            json.loads(result.stderr),
+            {"words": ["--name", "Amy", "--name", None, "--name"], "redacted": [3]},
+        )
+        self.assertNotIn("private", result.stderr)
+        self.assertNotIn("unfinished", result.stderr)
+        for words in (
+            ["-n", "Ada", "--city", "A"],
+            ["--unknown", "--name", "A"],
+            ["--", "--name", ""],
+            ["--name", "--", "--name", ""],
+            ["-n", "Amy"] * 33 + ["--name", ""],
+        ):
+            self.assertEqual(query(*words).stderr, "")
+
+    def test_trace_rejects_private_metadata(self):
+        with self.assertRaises(TypeError):
+            hug.Option(trace_suggestions=1)
+        with self.assertRaises(ValueError):
+            hug.Option(trace_suggestions=True)
+        for settings in (
+            {"hidden": True},
+            {"names": ("--api-key",)},
+            {"env": "SECRET"},
+            {"prompt": True},
+            {"show_choices": False},
+        ):
+
+            @hug.option(suggest=["Ada"], trace_suggestions=True, **settings)
+            def invite(name: str):
+                self.fail("invalid command ran")
+
+            result = hug.test.invoke(invite, "--completion", "bash")
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("trace_suggestions", result.stderr)
+            self.assertEqual(result.stdout, "")

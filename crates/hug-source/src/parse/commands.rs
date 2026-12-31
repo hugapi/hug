@@ -1101,7 +1101,9 @@ fn marked_field(
             field[key] = json!(true);
             continue;
         }
-        if key == "show_choices" || (matches!(key, "positive" | "suggest_once") && !positional) {
+        if key == "show_choices"
+            || (matches!(key, "positive" | "suggest_once" | "trace_suggestions") && !positional)
+        {
             let Expr::BooleanLiteral(setting) = &keyword.value else {
                 return Err(format!("Use a literal boolean for {key}."));
             };
@@ -1201,6 +1203,9 @@ fn marked_field(
                 return Err(format!("Invalid or duplicate option {flag}."));
             }
         }
+    }
+    if field["trace_suggestions"] == true && field["suggest"].as_array().is_none_or(Vec::is_empty) {
+        return Err("Use trace_suggestions with public suggestions.".into());
     }
     if field["suggest_once"] == true
         && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
