@@ -186,6 +186,13 @@ Test one Python shipping function and an authored board on both. Require
 independent desktop rendering without a web engine. Keep shared binding and access
 checks in the runtime. Measure native installation and interaction separately.
 
+## Component views and Flutter ownership
+
+See [UI composition and export](docs/ui-composition.md) and the
+[proposed HOPE changes](docs/flutter-interop.patch). Keep component v1,
+trusted custom hosts and the experimental SDK subset separately gated.
+Verify device lifecycle before any mobile rollout.
+
 ## hug studio
 
 Build hug studio in parallel as a first-class optional visual development
