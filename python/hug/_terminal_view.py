@@ -137,6 +137,7 @@ class View:
         self.root = None
         self.error = ""
         self.notice = ""
+        self.explicit_focus = False
         self.too_small = False
         self._accept(session.respond({"action": "open"}))
 
@@ -201,6 +202,7 @@ class View:
             self.close()
             raise
         if self.focus not in self.controls:
+            self.explicit_focus = False
             self.focus = next(iter(self.controls), None)
 
     def close(self):
@@ -230,7 +232,7 @@ class View:
             props = node["props"]
             payload = self.widgets[key, props["name"]].key(event, dict(props["values"]))
             if payload is None:
-                return False
+                return None
             try:
                 payload = _check(node["change"], payload)
             except ValueError:
@@ -269,6 +271,7 @@ class View:
             if key == "Escape":
                 self.query = None
             elif key == "Enter" and matches:
+                self.explicit_focus = True
                 self.focus = matches[self.choice % len(matches)]
                 self.follow = True
                 self.query = None
@@ -289,7 +292,7 @@ class View:
             if self.controls[self.focus]["kind"] == "custom":
                 if self._activate(self.focus, key):
                     return True
-            elif key in ("Enter", " "):
+            elif self.explicit_focus and key in ("Enter", " "):
                 return self._activate(self.focus, key)
         target = self.options.keys.get(key)
         if target is None:
@@ -302,7 +305,18 @@ class View:
                 None,
             )
         if target in self.controls:
-            return self._activate(target, key)
+            if target == self.focus and self.controls[target]["kind"] == "custom":
+                return None
+            handled = self._activate(target, key)
+            if handled:
+                self.explicit_focus = False
+            return handled
+        if (
+            self.focus
+            and key in ("Enter", " ")
+            and self.controls[self.focus]["kind"] == "button"
+        ):
+            return self._activate(self.focus, key)
         if key in ("PageUp", "PageDown"):
             self.top += (-1 if key == "PageUp" else 1) * max(1, self.height - 3)
             self.follow = False
@@ -319,6 +333,8 @@ class View:
                 (key == "Tab" and i == len(keys) - 1) or (key == "BackTab" and i == 0)
             ):
                 return None
+            self.notice = ""
+            self.explicit_focus = True
             step = -1 if key in ("BackTab", "Left", "Up") else 1
             if key in ("Up", "Down") and self.focus in self.positions:
                 x, y = self.positions[self.focus]
@@ -352,6 +368,8 @@ class View:
     def click(self, x, y):
         for left, row, size, key, event in reversed(self.hits):
             if row == y and left <= x < left + size:
+                self.notice = ""
+                self.explicit_focus = True
                 if self.query is not None:
                     self.focus = key
                     self.query = None

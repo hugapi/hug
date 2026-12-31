@@ -486,6 +486,7 @@ class Screen:
         confirm = not editing and not info
         text = value or ""
         pos = len(text)
+        paste_error = ""
         offset = 0
         review_width = None
         if secret:
@@ -596,8 +597,8 @@ class Screen:
             field = y + h - 5
             if not info:
                 shown = "•" * len(text) if secret else clean(text)
-                if editing and not secret and "\n" in text:
-                    shown = "".join("↵" if ch == "\n" else clean(ch) for ch in text)
+                if editing and not secret:
+                    shown = clean(text.replace("\n", "↵").replace("\t", "→"))
                 start = pos
                 used = 0
                 while start and used + width(shown[start - 1]) < inner - 3:
@@ -619,7 +620,7 @@ class Screen:
                             "Masked Enter Sign in",
                         )
                     hint = next(item for item in hints if width(item) <= inner)
-                self.put(field + 1, x + 3, hint, 5, inner)
+                self.put(field + 1, x + 3, paste_error or hint, 5, inner)
             elif len(body) > capacity:
                 line(h - 3, f"  ↑↓ PgUp/Dn  {offset + capacity}/{len(body)}", 5)
             buttons = []
@@ -636,8 +637,12 @@ class Screen:
                     curses.curs_set(1)
             win.refresh()
             try:
-                key = _read(win, paste_limit=limit - len(text) if editing else 0)
+                key = _read(win, paste_limit=limit - len(text) if editing else None)
+                paste_error = ""
                 if isinstance(key, _Paste):
+                    if key.text is None or (secret and not key.text.isprintable()):
+                        paste_error = "Paste rejected. Check length and controls."
+                        continue
                     text = text[:pos] + key.text + text[pos:]
                     pos += len(key.text)
                     continue
@@ -1668,7 +1673,7 @@ class _Paste:
         self.text = text
 
 
-def _read(window, delay=1000, *, paste_limit=0):
+def _read(window, delay=1000, *, paste_limit=None):
     """Drain bracketed paste without treating its contents as commands."""
     key = window.get_wch()
     if key != "\x1b" or not isinstance(window, curses.window):
@@ -1688,20 +1693,35 @@ def _read(window, delay=1000, *, paste_limit=0):
             window.timeout(1000)
             pasted = []
             tail = ""
+            invalid = False
             while not tail.endswith("\x1b[201~"):
                 try:
                     ch = window.get_wch()
                 except curses.error:
+                    with suppress(curses.error):
+                        window.addnstr(
+                            0,
+                            0,
+                            "Waiting for paste end. Ctrl+C exits",
+                            max(0, window.getmaxyx()[1] - 1),
+                        )
+                        window.refresh()
                     continue
-                if isinstance(ch, str):
-                    if (
-                        len(tail) == 6
-                        and len(pasted) < paste_limit
-                        and tail[0].isprintable()
+                if not isinstance(ch, str):
+                    invalid |= ch != curses.KEY_RESIZE
+                    continue
+                if len(tail) == 6 and paste_limit is not None:
+                    if len(pasted) >= paste_limit * 2 or not (
+                        tail[0].isprintable() or tail[0] in "\t\r\n"
                     ):
+                        invalid = True
+                    else:
                         pasted.append(tail[0])
-                    tail = tail[-5:] + ch
-            return _Paste("".join(pasted)) if paste_limit else curses.KEY_RESIZE
+                tail = tail[-5:] + ch
+            if paste_limit is None:
+                return curses.KEY_RESIZE
+            text = "".join(pasted).replace("\r\n", "\n").replace("\r", "\n")
+            return _Paste(None if invalid or len(text) > paste_limit else text)
         for part in reversed(pending):
             (curses.ungetch if isinstance(part, int) else curses.unget_wch)(part)
         return key

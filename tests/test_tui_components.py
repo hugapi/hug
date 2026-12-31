@@ -92,7 +92,7 @@ from hug.tui import Screen
 
 def ask(window):
     screen=Screen(window)
-    assert screen.ask("Note",limit=5)=="abcde"
+    assert screen.ask("Note",limit=5)=="a\\nb\\tc"
     assert screen.ask("Token",secret=True)=="synthetic"
     assert screen.ask("Lines")=="one\\ntwo"
 curses.wrapper(ask)
@@ -112,7 +112,8 @@ curses.wrapper(ask)
             try:
                 transcript = b""
                 for prompt, data in [
-                    (b"Note", b"\x1b[200~ab\rcdef\x1b[201~\r"),
+                    (b"Note", b"\x1b[200~abcdef\x1b[201~"),
+                    (b"Paste rejected", b"\x1b[200~a\rb\tc\x1b[201~\r"),
                     (b"Masked", b"\x1b[200~synthetic\x1b[201~\r"),
                     (b"Lines", b"one\x1bOStwo\r"),
                 ]:
@@ -138,7 +139,15 @@ curses.wrapper(ask)
         app.frame(40, 16)
         self.assertIsNone(app.key("s", embedded=True))
         self.assertIsNone(app.key("BackTab", embedded=True))
+        for key in "0.1+0.2":
+            app.key(key)
+        app.key("Enter")
+        self.assertIn("0.3", labels(app))
+        app.key("c")
         app.key("j")
+        self.assertIn("7", labels(app))
+        app.key("Right")
+        app.key("Left")
         app.key("Enter")
         self.assertIn("77", labels(app))
         app.frame(9, 3)
