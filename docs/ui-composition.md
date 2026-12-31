@@ -47,7 +47,7 @@ key, a fallback or a prop. Treat every such value as visible to the client.
 
 ## A styled page with real inputs
 
-Try the [family chore board](../examples/family_board/README.md) first.
+Try the family chore board in `examples/family_board/README.md` first.
 The same `hug.form(add_chore)` used on a traditional page can live inside
 a `ui.column`. Use the existing scalar field annotations and a synchronous
 module-level function. The Flutter editor owns the draft. Successful

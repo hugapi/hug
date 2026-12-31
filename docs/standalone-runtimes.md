@@ -104,7 +104,8 @@ and Python curses. A redirected launcher raises RuntimeError before changing
 terminal modes. Catch that at the application boundary to offer a text
 command. For headless use, construct `View(ui.session(page))`, call
 `frame(width, height)` and `key(name)`, then close it in a finally block.
-Only the host owns the TTY. No graphical client or server starts. Linux
+Use `form(function)` in its own loop. Embedded forms and checkboxes
+require a component v2 client such as Flutter. Only the host owns the TTY. No graphical client or server starts. Linux
 PTYs were exercised. Windows curses, macOS and remote terminals remain
 unqualified. Optional `hug-tui[rich]` and `hug-tui[textual]` enable
 `hug_tui.terminal_interop.rich_frame` and `textual_view`. A custom

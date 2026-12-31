@@ -191,6 +191,12 @@ def terminal():
             ui.display(str(len(items))), ui.button("Add", items.append, 1, key="add")
         )
 
+    try:
+        ui.checkbox("Task", False, lambda: None, key="task")
+    except NotImplementedError as exc:
+        assert "hug[ui]" in str(exc)
+    else:
+        raise AssertionError("Unsupported control accepted")
     session = ui.session(page)
     view = View(session)
     assert view.frame(60, 20)
