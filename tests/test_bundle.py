@@ -44,6 +44,21 @@ class Bundle(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
         return result.stdout
 
+    def test_failed_flutter_create_reports_cli_error(self):
+        flutter = self.sender / "flutter"
+        flutter.write_text("#!/bin/sh\nexit 7\n")
+        flutter.chmod(0o700)
+        with patch.dict(os.environ, PATH=str(self.sender)):
+            self.command(
+                "build",
+                ".",
+                "--export-flutter",
+                "--output",
+                "host",
+                error="exit status 7",
+            )
+        self.assertFalse((self.sender / "host").exists())
+
     def test_only_launch_imports_from_an_explicit_file_set(self):
         for name in (
             "private.py",

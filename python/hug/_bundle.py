@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -591,6 +592,7 @@ def main(*, installer=False):
         SyntaxError,
         RecursionError,
         zipfile.BadZipFile,
+        subprocess.CalledProcessError,
         NotImplementedError,
     ) as error:
         parser.error(str(error))

@@ -486,6 +486,7 @@ class Screen:
         confirm = not editing and not info
         text = value or ""
         pos = len(text)
+        paste_error = ""
         offset = 0
         review_width = None
         if secret:
@@ -596,8 +597,8 @@ class Screen:
             field = y + h - 5
             if not info:
                 shown = "•" * len(text) if secret else clean(text)
-                if editing and not secret and "\n" in text:
-                    shown = "".join("↵" if ch == "\n" else clean(ch) for ch in text)
+                if editing and not secret:
+                    shown = clean(text.replace("\n", "↵").replace("\t", "→"))
                 start = pos
                 used = 0
                 while start and used + width(shown[start - 1]) < inner - 3:
@@ -619,7 +620,7 @@ class Screen:
                             "Masked Enter Sign in",
                         )
                     hint = next(item for item in hints if width(item) <= inner)
-                self.put(field + 1, x + 3, hint, 5, inner)
+                self.put(field + 1, x + 3, paste_error or hint, 5, inner)
             elif len(body) > capacity:
                 line(h - 3, f"  ↑↓ PgUp/Dn  {offset + capacity}/{len(body)}", 5)
             buttons = []
@@ -636,7 +637,15 @@ class Screen:
                     curses.curs_set(1)
             win.refresh()
             try:
-                key = _read(win)
+                key = _read(win, paste_limit=limit - len(text) if editing else None)
+                paste_error = ""
+                if isinstance(key, _Paste):
+                    if key.text is None or (secret and not key.text.isprintable()):
+                        paste_error = "Paste rejected. Check length and controls."
+                        continue
+                    text = text[:pos] + key.text + text[pos:]
+                    pos += len(key.text)
+                    continue
             except curses.error:
                 continue
             finally:
@@ -705,7 +714,7 @@ class Screen:
                     return "session" if remember else "once"
                 return text if editing else text.lower() == "yes"
             if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
-                start = pos - len(list(clusters(text[:pos]))[-1])
+                start = max(0, pos - len(list(clusters(text[:pos]))[-1]))
                 text = text[:start] + text[pos:]
                 pos = start
             elif key == curses.KEY_DC:
@@ -718,9 +727,9 @@ class Screen:
             elif key in (curses.KEY_END, "\x05"):
                 pos = len(text)
             elif key == curses.KEY_LEFT:
-                pos -= len(list(clusters(text[:pos]))[-1]) if pos else 0
+                pos = max(0, pos - len(list(clusters(text[:pos]))[-1])) if pos else 0
             elif key == curses.KEY_RIGHT:
-                pos += len(next(clusters(text[pos:]), ""))
+                pos = min(len(text), pos + len(next(clusters(text[pos:]), "")))
             elif key == curses.KEY_F4 and editing and not secret and len(text) < limit:
                 text = text[:pos] + "\n" + text[pos:]
                 pos += 1
@@ -1659,7 +1668,12 @@ class Application:
         self.jump = node["id"]
 
 
-def _read(window, delay=1000):
+class _Paste:
+    def __init__(self, text):
+        self.text = text
+
+
+def _read(window, delay=1000, *, paste_limit=None):
     """Drain bracketed paste without treating its contents as commands."""
     key = window.get_wch()
     if key != "\x1b" or not isinstance(window, curses.window):
@@ -1676,18 +1690,40 @@ def _read(window, delay=1000):
             if ch != expected:
                 break
         else:
-            window.timeout(3000)
+            window.timeout(1000)
+            pasted = []
             tail = ""
+            invalid = False
             while not tail.endswith("\x1b[201~"):
                 try:
                     ch = window.get_wch()
                 except curses.error:
-                    raise KeyboardInterrupt from None
-                if isinstance(ch, str):
-                    tail = tail[-5:] + ch
-            return curses.KEY_RESIZE
+                    with suppress(curses.error):
+                        window.addnstr(
+                            0,
+                            0,
+                            "Waiting for paste end. Ctrl+C exits",
+                            max(0, window.getmaxyx()[1] - 1),
+                        )
+                        window.refresh()
+                    continue
+                if not isinstance(ch, str):
+                    invalid |= ch != curses.KEY_RESIZE
+                    continue
+                if len(tail) == 6 and paste_limit is not None:
+                    if len(pasted) >= paste_limit * 2 or not (
+                        tail[0].isprintable() or tail[0] in "\t\r\n"
+                    ):
+                        invalid = True
+                    else:
+                        pasted.append(tail[0])
+                tail = tail[-5:] + ch
+            if paste_limit is None:
+                return curses.KEY_RESIZE
+            text = "".join(pasted).replace("\r\n", "\n").replace("\r", "\n")
+            return _Paste(None if invalid or len(text) > paste_limit else text)
         for part in reversed(pending):
-            curses.unget_wch(part)
+            (curses.ungetch if isinstance(part, int) else curses.unget_wch)(part)
         return key
     finally:
         window.timeout(delay)
@@ -1730,11 +1766,18 @@ def _components(screen, view):
             with suppress(curses.error):
                 win.addstr(span.y, span.x, span.text, attr)
         win.refresh()
-        win.timeout(int(view.interval * 1000) if view.interval else -1)
-        try:
-            event = _read(win, int(view.interval * 1000) if view.interval else -1)
-        except curses.error:
-            continue
+        delay = int(view.interval * 1000) if view.interval else 500
+        win.timeout(delay)
+        while True:
+            try:
+                event = _read(win, delay)
+                break
+            except curses.error:
+                # A resize may arrive between painting and entering wget_wch.
+                # Let ncurses consume the pending signal without idle repaints.
+                if view.interval or win.getmaxyx() != (h, w):
+                    event = curses.KEY_RESIZE
+                    break
         if view.error:
             return 1
         if event == curses.KEY_RESIZE:
@@ -1752,7 +1795,7 @@ def _components(screen, view):
                 return 0
         else:
             key = mapping.get(event, event)
-            if isinstance(key, str) and not view.key(key):
+            if isinstance(key, str) and view.key(key) is False:
                 return 0
 
 

@@ -59,20 +59,16 @@ List<_Line> _terminalLines(VisualPreview canvas) {
       add('[ Refresh ]', address: id);
     }
     if (form == null && result == null) {
-      switch (kind) {
+      final preview = kind == 'opaque' ? prop('preview_kind') ?? kind : kind;
+      switch (preview) {
         case 'button':
-          add('[ ${node['label'] ?? 'Button'} ]', address: id);
-        case 'display':
-          add('Example value', address: id);
+          add('[ Button ]', address: id);
         case 'clock':
           add('12:34:56', address: id);
         case 'custom':
           add('Custom control · fallback only', address: id);
         case 'grid':
-          add(
-            'Grid · ${node['props']?['columns'] ?? 1} columns',
-            heading: true,
-          );
+          add('Grid · reading order', heading: true, address: id);
         case 'heading':
         case 'text':
           add(node['text'] ?? 'Text', address: id, heading: kind == 'heading');

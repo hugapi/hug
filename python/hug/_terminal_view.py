@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
+from ._ui import _check
+
 
 def clusters(text):
     current = ""
@@ -25,6 +27,8 @@ def clusters(text):
 
 
 def clip(text, limit, ascii_only=False):
+    if isinstance(text, str) and text.isascii() and text.isprintable():
+        return text[:limit], min(limit, len(text))
     result = []
     used = 0
     for part in clusters(text):
@@ -132,12 +136,16 @@ class View:
         self.height = 0
         self.root = None
         self.error = ""
+        self.notice = ""
+        self.explicit_focus = False
+        self.too_small = False
         self._accept(session.respond({"action": "open"}))
 
     def _accept(self, reply):
         root = reply.get("root", {})
         self.hits = []
         self.controls = {}
+        self.positions = {}
         if (
             root.get("kind") != "components"
             or root.get("version") != 1
@@ -165,7 +173,7 @@ class View:
         def collect(node):
             key = node["key"]
             if node["kind"] == "clock":
-                self.interval = 1
+                self.interval = min(1, self.interval or 1)
             if node["kind"] == "custom":
                 props = node["props"]
                 name = props["name"]
@@ -194,6 +202,7 @@ class View:
             self.close()
             raise
         if self.focus not in self.controls:
+            self.explicit_focus = False
             self.focus = next(iter(self.controls), None)
 
     def close(self):
@@ -218,14 +227,20 @@ class View:
 
     def _activate(self, key, event):
         node = self.controls[key]
-        self.focus = key
-        self.follow = True
         payload = {}
         if node["kind"] == "custom":
             props = node["props"]
             payload = self.widgets[key, props["name"]].key(event, dict(props["values"]))
             if payload is None:
-                return
+                return None
+            try:
+                payload = _check(node["change"], payload)
+            except ValueError:
+                self.notice = "Invalid widget event"
+                return True
+        self.focus = key
+        self.follow = True
+        self.notice = ""
         message = {
             "action": "change",
             "id": key,
@@ -234,6 +249,7 @@ class View:
             "revision": self.root["revision"],
         }
         self._accept(self.session.respond(message))
+        return True
 
     def matches(self):
         return [
@@ -244,7 +260,10 @@ class View:
             )
         ]
 
-    def key(self, key):
+    def key(self, key, *, embedded=False):
+        """True consumes a key, None bubbles to the host, False requests exit."""
+        if self.too_small:
+            return False if key in ("q", "Escape") else None
         if not self.root:
             return False
         if self.query is not None:
@@ -252,6 +271,7 @@ class View:
             if key == "Escape":
                 self.query = None
             elif key == "Enter" and matches:
+                self.explicit_focus = True
                 self.focus = matches[self.choice % len(matches)]
                 self.follow = True
                 self.query = None
@@ -268,6 +288,35 @@ class View:
             self.query = ""
             self.choice = 0
             return True
+        if self.focus:
+            if self.controls[self.focus]["kind"] == "custom":
+                if self._activate(self.focus, key):
+                    return True
+            elif self.explicit_focus and key in ("Enter", " "):
+                return self._activate(self.focus, key)
+        target = self.options.keys.get(key)
+        if target is None:
+            target = next(
+                (
+                    k
+                    for k, n in self.controls.items()
+                    if any(s.casefold() == key.casefold() for s in n["shortcuts"])
+                ),
+                None,
+            )
+        if target in self.controls:
+            if target == self.focus and self.controls[target]["kind"] == "custom":
+                return None
+            handled = self._activate(target, key)
+            if handled:
+                self.explicit_focus = False
+            return handled
+        if (
+            self.focus
+            and key in ("Enter", " ")
+            and self.controls[self.focus]["kind"] == "button"
+        ):
+            return self._activate(self.focus, key)
         if key in ("PageUp", "PageDown"):
             self.top += (-1 if key == "PageUp" else 1) * max(1, self.height - 3)
             self.follow = False
@@ -280,6 +329,12 @@ class View:
             and keys
         ):
             i = keys.index(self.focus)
+            if embedded and (
+                (key == "Tab" and i == len(keys) - 1) or (key == "BackTab" and i == 0)
+            ):
+                return None
+            self.notice = ""
+            self.explicit_focus = True
             step = -1 if key in ("BackTab", "Left", "Up") else 1
             if key in ("Up", "Down") and self.focus in self.positions:
                 x, y = self.positions[self.focus]
@@ -306,29 +361,15 @@ class View:
                 ]
             self.follow = True
             return True
-        target = self.options.keys.get(key)
-        if target is None:
-            target = next(
-                (
-                    k
-                    for k, n in self.controls.items()
-                    if any(s.casefold() == key.casefold() for s in n["shortcuts"])
-                ),
-                None,
-            )
-        if target in self.controls:
-            self._activate(target, key)
-        elif key in ("q", "Escape"):
+        if key in ("q", "Escape"):
             return False
-        elif self.focus and (
-            key in ("Enter", " ") or self.controls[self.focus]["kind"] == "custom"
-        ):
-            self._activate(self.focus, key)
-        return True
+        return None
 
     def click(self, x, y):
         for left, row, size, key, event in reversed(self.hits):
             if row == y and left <= x < left + size:
+                self.notice = ""
+                self.explicit_focus = True
                 if self.query is not None:
                     self.focus = key
                     self.query = None
@@ -422,7 +463,8 @@ class View:
         self.hits = []
         self.height = height
         canvas = Canvas(width, height, self.ascii_only)
-        if not self.root or height < 4 or width < 10:
+        self.too_small = height < 4 or width < 10
+        if not self.root or self.too_small:
             canvas.write(0, 0, self.error or "Resize")
             return canvas.spans
         self.now = time.monotonic()
@@ -475,6 +517,16 @@ class View:
             for x, y, size, k, event in self.regions
             if 1 <= y + dy < height - 1
         ]
-        hint = " ".join(self.controls.get(self.focus, {}).get("shortcuts", []))
-        canvas.write(0, height - 1, " F1 Find  Tab Move  q Quit  " + hint, "accent")
+        hint = " ".join(
+            [
+                *self.controls.get(self.focus, {}).get("shortcuts", []),
+                *(k for k, v in self.options.keys.items() if v == self.focus),
+            ]
+        )
+        canvas.write(
+            0,
+            height - 1,
+            self.notice or " F1 Find  Tab Move  q Quit  " + hint,
+            "accent",
+        )
         return canvas.spans

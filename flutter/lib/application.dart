@@ -100,7 +100,8 @@ class _PageState extends State<ApplicationPage> {
     try {
       response = await widget.request({...message, 'access': ?_access});
     } catch (_) {
-      if (mounted && (message['action'] == 'navigate' || message['action'] == 'back')) {
+      if (mounted &&
+          (message['action'] == 'navigate' || message['action'] == 'back')) {
         // A session check cannot recover which page the worker selected.
         setState(() => _lostPage = true);
       } else if (message['action'] != 'wait_changes' &&
@@ -143,7 +144,9 @@ class _PageState extends State<ApplicationPage> {
   }
 
   Widget _connectionNotice() {
-    if (_lostPage || _connection == _Connection.ready) return const SizedBox.shrink();
+    if (_lostPage || _connection == _Connection.ready) {
+      return const SizedBox.shrink();
+    }
     final connected = _connection == _Connection.restored;
     final checking = _connection == _Connection.checking;
     return Material(

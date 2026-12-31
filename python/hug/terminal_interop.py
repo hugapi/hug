@@ -5,7 +5,7 @@ def rich_frame(view, width, height):
     """Return a Rich Text renderable. Never interpret labels as markup or ANSI."""
     from rich.text import Text
 
-    from .tui import width as cells
+    from ._terminal_view import clip, clusters
 
     styles = {
         "accent": "bold cyan",
@@ -15,15 +15,28 @@ def rich_frame(view, width, height):
         "muted": "dim",
     }
     result = Text(no_wrap=True, overflow="crop")
-    y = x = 0
-    for span in sorted(view.frame(width, height), key=lambda s: (s.y, s.x)):
-        if span.y > y:
-            result.append("\n" * (span.y - y))
-            y = span.y
-            x = 0
-        result.append(" " * max(0, span.x - x))
-        result.append(span.text, style=styles.get(span.tone, ""))
-        x = span.x + cells(span.text)
+    rows = [{} for _ in range(height)]
+    for span in view.frame(width, height):
+        x = span.x
+        row = rows[span.y]
+        for part in clusters(span.text):
+            size = clip(part, 2)[1]
+            for col in range(x, x + size):
+                if col in row:
+                    old, old_size, _, _ = row[col]
+                    for n in range(old, old + old_size):
+                        row.pop(n, None)
+            for col in range(x, x + size):
+                row[col] = (x, size, part, span.tone)
+            x += size
+    for y, row in enumerate(rows):
+        if y:
+            result.append("\n")
+        for x in range(max(row, default=-1) + 1):
+            if x not in row:
+                result.append(" ")
+            elif row[x][0] == x:
+                result.append(row[x][2], style=styles.get(row[x][3], ""))
     return result
 
 
@@ -66,7 +79,7 @@ def textual_view(session, options=None, **kwargs):
             key = names.get(
                 event.key, event.character if event.is_printable else event.key.title()
             )
-            if self.view.key(key):
+            if self.view.key(key, embedded=True):
                 event.stop()
                 event.prevent_default()
                 self.schedule_frame()

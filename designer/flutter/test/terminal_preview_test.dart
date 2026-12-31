@@ -43,6 +43,20 @@ void main() {
                     'kind': 'text',
                     'text': 'A long description of fictional journal events',
                   },
+                  {
+                    '_path': <int>[2],
+                    'kind': 'opaque',
+                    'properties': {
+                      'preview_kind': {'value': 'custom'},
+                    },
+                  },
+                  {
+                    '_path': <int>[3],
+                    'kind': 'opaque',
+                    'properties': {
+                      'preview_kind': {'value': 'clock'},
+                    },
+                  },
                 ],
               },
             ),
@@ -51,6 +65,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('Graphical'), findsOneWidget);
+      expect(find.textContaining('fallback only'), findsOneWidget);
+      expect(find.textContaining('12:34:56'), findsOneWidget);
       await t.tap(find.text('40×16'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Terminal style sources'));

@@ -471,6 +471,27 @@ fn component_outline(expr: &Expr, depth: usize) -> Option<LayoutNode> {
     let ("ui", kind) = super::surfaces::receiver(call)? else {
         return None;
     };
+    // A preview may show where a control belongs without making its
+    // arguments editable. Never traverse the bound action or widget props.
+    if matches!(kind, "button" | "clock" | "custom" | "grid") {
+        let mut node = LayoutNode::opaque(expr);
+        node.properties.insert(
+            "preview_kind".into(),
+            LayoutProperty {
+                span: span(&*call.func),
+                value: kind.into(),
+            },
+        );
+        if kind == "grid" {
+            for child in &call.arguments.args {
+                node.children.push(
+                    component_outline(child, depth + 1)
+                        .unwrap_or_else(|| LayoutNode::opaque(child)),
+                );
+            }
+        }
+        return Some(node);
+    }
     if call
         .arguments
         .keywords

@@ -169,6 +169,8 @@ class Windows:
         self.view = view
         self.factory = state
         self.clients = {}
+        self.opening = 0
+        self.closed = False
         self.lock = threading.Lock()
 
     def expire(self):
@@ -188,11 +190,23 @@ class Windows:
         self.expire()
         if message == {"action": "open"}:
             with self.lock:
-                if len(self.clients) >= 64:
+                if self.closed or len(self.clients) + self.opening >= 64:
                     return {"denied": True}
+                self.opening += 1
+            # Neither the factory nor the first projection may stall other tabs.
+            client = None
+            try:
                 client = Session(self.view, state=self.factory)
-                self.clients[client.token] = client
-                return client.respond(message)
+            finally:
+                with self.lock:
+                    self.opening -= 1
+                    accepted = not self.closed
+                    if accepted and client is not None:
+                        self.clients[client.token] = client
+            if not accepted:
+                client.close()
+                return {"denied": True}
+            return client.respond(message)
         token = message.get("session")
         if type(token) is not str:
             return {"denied": True}
@@ -209,6 +223,7 @@ class Windows:
 
     def close(self):
         with self.lock:
+            self.closed = True
             clients, self.clients = self.clients, {}
         for client in clients.values():
             client.close()
