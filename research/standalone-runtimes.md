@@ -17,15 +17,15 @@ platform build is cp311-abi3-linux_x86_64. Sizes are in bytes.
 | Distribution | sdist | Wheel | Wheel unpacked | Resolved download | Resolved unpacked | Installed files | Allocated disk |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Full at base | 8,130,774 | 14,807,927 | 39,747,169 | 14,807,927 | 39,747,169 | 39,748,729 | 42,221,568 |
-| Full, merged | 8,358,320 | 15,093,548 | 40,552,467 | 15,093,548 | 40,552,467 | 40,554,046 | 43,073,536 |
+| Full, merged | 8,358,665 | 15,093,618 | 40,552,675 | 15,093,618 | 40,552,675 | 40,554,254 | 43,073,536 |
 | hug-core | 5,711 | 6,894 | 13,368 | 6,894 | 13,368 | 14,012 | 49,152 |
-| hug-cli | 19,592 | 21,641 | 71,913 | 28,535 | 85,281 | 86,565 | 155,648 |
+| hug-cli | 19,632 | 21,694 | 72,040 | 28,588 | 85,408 | 86,692 | 155,648 |
 | hug-tui | 36,784 | 40,265 | 138,758 | 47,159 | 152,126 | 153,416 | 237,568 |
 | hug-http | 2,905 | 3,053 | 4,347 | 9,947 | 17,715 | 18,999 | 77,824 |
 | hug-mcp | 3,528 | 3,651 | 7,147 | 10,545 | 20,515 | 21,795 | 81,920 |
 
-CLI and TUI together download 68,800 bytes and unpack to 224,039.
-All five together download 75,504 bytes and unpack to 235,533. Core is
+CLI and TUI together download 68,853 bytes and unpack to 224,166.
+All five together download 75,557 bytes and unpack to 235,660. Core is
 counted once. Pip installed direct local wheels with --no-compile in
 empty virtual environments without pip. Values include distribution
 metadata and exclude the interpreter, virtual environment scaffolding
@@ -37,9 +37,9 @@ PyO3 extension, Python modules, application host, stubs and static assets.
 
 The former 9f07692cd standalone wheel rebuilt to 10,019 bytes. Its four
 modules and typing marker predate the current console diagnostics.
-Compared with that experiment the resolved CLI costs another 18,516
+Compared with that experiment the resolved CLI costs another 18,569
 bytes. Of that, 6,894 buys the shared core including error, scalar and
-wire helpers. The remaining 11,622 covers the updated parser, declarations,
+wire helpers. The remaining 11,675 covers the updated parser, declarations,
 console, grouping and package metadata. No native payload or mandatory
 third-party Python library is present. Core's JSON and binding modules
 are loaded on demand. A second CLI-only parser would save bytes at the
