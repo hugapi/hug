@@ -278,10 +278,29 @@ For example, `python show.py -vv --name Ada` prints three lines. The first
 `--` is a separator. Use `python show.py -- --help` to pass literal help
 text. Put leading Hug controls such as `--traceback`, `--no-input` and
 `--completion` after that separator to keep them as data. With no input
-the function receives a fresh empty list. The list must be the only public
-command input and takes no defaults or environment fallback. A synchronous
+the function receives a fresh empty list. The list takes no defaults or
+environment fallback. A synchronous
 `check=` can reject the list before setup. Validate any downstream options
 before using them. Hug never runs the supplied words.
+
+To consume your own switches first, declare them explicitly. Only defaulted
+boolean options without prompts, custom parsers or factories can accompany
+the list. For example, `-zvq` sets `verbose` and leaves `["-zq"]`. After
+`--`, even declared switches stay in the list.
+
+```python
+import hug
+
+
+@hug.argument("args", passthrough=True)
+@hug.option("verbose", "--verbose", "-v")
+def show(args: list[str], verbose: bool = False):
+    print(verbose, args)
+
+
+if __name__ == "__main__":
+    hug.run(show)
+```
 
 ## Keep CLI settings next to an ordinary function
 

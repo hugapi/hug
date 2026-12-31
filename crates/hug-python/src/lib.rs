@@ -938,6 +938,7 @@ fn run_command(
             spellings,
             env_hints,
             choice_hints,
+            file_launcher: false,
         },
     )
 }
@@ -961,6 +962,7 @@ fn diagnostic(text: &str) -> String {
 
 #[derive(Default)]
 struct CommandLabels {
+    file_launcher: bool,
     spellings: Option<std::collections::BTreeMap<String, String>>,
     env_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
     choice_hints: Option<std::collections::BTreeMap<String, Vec<String>>>,
@@ -1015,6 +1017,15 @@ fn command_result(
     let inputs = match app.plan.bind(&raw, hug_core::Source::Command) {
         Ok(inputs) => inputs,
         Err(errors) => {
+            let mut usage = String::new();
+            if labels.file_launcher && errors.iter().any(|e| e.code == "required") {
+                let command = format!("hug run [FILE.py]:{name}");
+                usage = format!("Usage: {command} [OPTIONS]");
+                for field in app.plan.fields.iter().filter(|field| !field.named()) {
+                    usage.push_str(&format!(" {{{}}}", diagnostic(&field.name)));
+                }
+                usage.push_str(&format!("\nTry '{command} --help' for help.\n"));
+            }
             let details = errors
                 .into_iter()
                 .map(|e| {
@@ -1060,7 +1071,7 @@ fn command_result(
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            return Ok((2, format!("{name}: {details}")));
+            return Ok((2, format!("{usage}{name}: {details}")));
         }
     };
     match app.call(py, inputs, None)? {
@@ -1110,7 +1121,7 @@ fn execute(
 ) -> PyResult<u8> {
     let mut app = compile_for(py, action, handler)?;
     match action {
-        "run" => {
+        "run" | "run-file" => {
             if let Err(error) = app.plan.check_flags() {
                 eprintln!("{error}");
                 return Ok(2);
@@ -1196,7 +1207,10 @@ fn execute(
                 json,
                 &[],
                 None,
-                CommandLabels::default(),
+                CommandLabels {
+                    file_launcher: action == "run-file",
+                    ..CommandLabels::default()
+                },
             )?;
             return print_command(py, code, text);
         }

@@ -383,11 +383,50 @@ fn passthrough_requires_one_explicit_text_list() {
         args.replace("True", "compute()"),
         args.replace("True", "True, env='ARGS'"),
         format!("{args}, debug: bool=False"),
+        format!("{args}, *, debug: bool=False"),
+        format!("{args}, name: str"),
+        format!("{args}, debug: Annotated[bool, hug.Option()]"),
+        format!("{args}, debug: Annotated[bool | None, hug.Option()]=False"),
+        format!("{args}, debug: Annotated[bool, hug.Option(prompt='Debug?')]=False"),
+        format!("{args}, debug: Annotated[bool, hug.Option(parser=convert)]=False"),
+        format!("{args}, debug: Annotated[bool, hug.Option(default_factory=make)]"),
+        format!("{args}, debug: Annotated[bool, hug.Option()]=dynamic()"),
+        format!("{args}, debug: Annotated[list[bool], hug.Option()]=[]"),
+        format!("{args}, debug: Annotated[int, hug.Option(count=True)]=0"),
+        format!("{args}, debug: Annotated[str, hug.Option()]='off'"),
+        format!("{args}, {}", args.replace("args:", "more:")),
         format!("{args}=[]"),
         format!("*, {args}"),
     ] {
         assert!(inspect(&bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn passthrough_accepts_explicit_boolean_switches_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        dir.path().join(file),
+        r#"import hug
+from typing import Annotated
+raise AssertionError
+app = hug.Group()
+@app.cli()
+@hug.option("debug", "-d")
+def forward(args: Annotated[list[str], hug.Argument(passthrough=True)],
+            debug: bool = False, *, color: Annotated[bool, hug.Option()] = True):
+    raise AssertionError
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["passthrough"], true);
+    assert_eq!(fields[1]["flag"], "-d");
+    assert_eq!(fields[1]["default"], false);
+    assert_eq!(fields[2]["negative"], "--no-color");
+    assert_eq!(fields[2]["default"], true);
 }
 
 #[test]

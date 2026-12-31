@@ -1155,10 +1155,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             marker = hint or Argument()
             sources = _env_names(marker.env)
             if marker.passthrough:
-                if len(fields) != 1 or kind != "strings":
-                    raise _Usage(
-                        f"{key}: passthrough must be the only public command input."
-                    )
                 required = False
                 default = []
             hint = _Positional(
@@ -1405,6 +1401,32 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                     raise _Usage(f"Conflicting {label} {alias}.")
                 aliases[alias] = inverse if alias in hint.negative_names else flag
         fields[index] = key, kind, choices, default, keyword, nullable, required
+    passthrough = [
+        key
+        for key, option in options.items()
+        if isinstance(option, _Positional) and option.passthrough
+    ]
+    if len(passthrough) > 1:
+        raise _Usage("Use only one passthrough argument.")
+    if passthrough:
+        for key, kind, _, default, _, nullable, required in fields:
+            option = options.get(key)
+            if isinstance(option, _Positional) and option.passthrough:
+                continue
+            if not (
+                isinstance(hints.get(key), Option)
+                and kind == "bool"
+                and isinstance(default, bool)
+                and not nullable
+                and not required
+                and option.prompt is None
+                and not option.count
+                and option.parser is None
+                and option.default_factory is None
+            ):
+                raise _Usage(
+                    f"{key}: use passthrough alone or with explicit defaulted boolean switches."
+                )
     for key, option in options.items():
         if option.suggest_stem:
             _check_stem_source(
@@ -2064,6 +2086,35 @@ def _switches(fields, options):
         if _switch(kind, required, options.get(key))
         for prefix in ("--", "--no-")
     }
+
+
+def _passthrough_args(args, fields, options, aliases):
+    """Keep recognized switches in the normal binder and quote the remaining words."""
+    stop = args.index("--") if "--" in args else len(args)
+    switches = _switches(fields, options)
+    flags = []
+    words = []
+    for arg in args[:stop]:
+        if arg in ("--help", "-h"):
+            return ["--help"]
+        name, equals, value = arg.partition("=")
+        if name.startswith("--"):
+            if aliases.get(name, name) in switches:
+                flags.append(arg)
+                continue
+        elif switches and name.startswith("-") and len(name) > 1:
+            rest = []
+            for char in name[1:]:
+                if aliases.get("-" + char) in switches:
+                    flags.append("-" + char)
+                else:
+                    rest.append(char)
+            if not rest:
+                flags[-1] += equals + value
+                continue
+            arg = "-" + "".join(rest) + equals + value
+        words.append(arg)
+    return [*flags, "--", *words, *args[stop + 1 :]]
 
 
 def _expand(arg, aliases, switches):
@@ -3294,12 +3345,7 @@ def _dispatch(
             None,
         )
         if passthrough:
-            # A delimiter quotes every subsequent token, including another --.
-            stop = args.index("--") if "--" in args else len(args)
-            if any(arg in ("--help", "-h") for arg in args[:stop]):
-                args = ["--help"]
-            else:
-                args = ["--", *args[:stop], *args[stop + 1 :]]
+            args = _passthrough_args(args, plan[3], options, command_aliases)
         if args in (["--help"], ["-h"]):
             _help(
                 plan,

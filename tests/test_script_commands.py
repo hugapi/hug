@@ -175,6 +175,36 @@ class ScriptCommands(unittest.TestCase):
         forward(["--help"])
         self.assertEqual(calls[-1], ["--help"])
 
+    def test_passthrough_extracts_only_declared_switches(self):
+        seen = []
+
+        @hug.argument("args", passthrough=True)
+        @hug.option("all_", "--all", "-a")
+        def forward(args: list[str], all_: bool = False):
+            seen.append((args, all_))
+
+        runner = hug.CliRunner(forward)
+        for argv, words, flag in (
+            ([], [], False),
+            (
+                ["-zaq", "data", "--unknown=a", "-x=a"],
+                ["-zq", "data", "--unknown=a", "-x=a"],
+                True,
+            ),
+            (["--all", "--", "-az", "--help", "--"], ["-az", "--help", "--"], True),
+            (["--all-", "--no-all-", "-"], ["--all-", "--no-all-", "-"], False),
+        ):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen[-1], (words, flag))
+        for argv in (["-a", "--all"], ["--all=x"], ["-a=x"]):
+            result = runner.invoke(argv)
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(runner.invoke(["-a", "--help"]).exit_code, 0)
+        self.assertEqual(len(seen), 4)
+        forward(["-a"])
+        self.assertEqual(seen[-1], (["-a"], False))
+
     def test_passthrough_validates_before_setup(self):
         seen = []
         app = hug.CLI(callback=lambda: seen.append("setup"))
@@ -209,7 +239,16 @@ class ScriptCommands(unittest.TestCase):
         def default(args: Annotated[list[str] | None, marker] = None):
             self.fail("default")
 
-        for fn in (ordinary, mixed, wrong, default):
+        def twice(
+            args: Annotated[list[str], marker], rest: Annotated[list[str], marker]
+        ):
+            self.fail("two passthroughs")
+
+        @hug.option("label", "-l")
+        def valued(args: Annotated[list[str], marker], label: str = ""):
+            self.fail("value option")
+
+        for fn in (ordinary, mixed, wrong, default, twice, valued):
             result = hug.CliRunner(fn).invoke(["--unknown"])
             self.assertEqual(result.exit_code, 2, result)
         with self.assertRaises(ValueError):

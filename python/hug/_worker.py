@@ -1115,8 +1115,10 @@ def _application(
         if action == "command" and binding and args != ["--help"]:
             code, text = _native.run_command(plan, args, binding.cli_output == "json")
             return _print_command(await_result, code, text)
+        # Only temporary file:function calls use that spelling in usage hints.
+        native_action = {"command": "run", "run": "run-file"}.get(action, action)
         return _native.execute(
-            "run" if action == "command" else action,
+            native_action,
             plan,
             [drafts] if action == "serve" and drafts else args,
             bool(binding and binding.cli_output == "json"),

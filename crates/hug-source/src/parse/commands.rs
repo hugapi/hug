@@ -311,6 +311,7 @@ impl Reader<'_> {
             return Err("Use explicit command parameters.".into());
         }
         let mut fields = Vec::new();
+        let mut explicit_switches = 0;
         for param in function.parameters.iter_non_variadic_params() {
             let key = param.name().as_str();
             if key.starts_with('_') {
@@ -459,6 +460,18 @@ impl Reader<'_> {
                     return Err("Use count=True on a non-nullable integer option.".into());
                 }
             }
+            // Only marked options have positional=false before signature inference.
+            // Check the default before redaction, without exposing it in the report.
+            if field["positional"] == false
+                && field["type"] == "bool"
+                && field["nullable"] == false
+                && field["default"].is_boolean()
+                && field["prompt"].is_null()
+                && field["parser"] != true
+                && field["count"] != true
+            {
+                explicit_switches += 1;
+            }
             if field.get("default").is_some()
                 && (super::hide_default(key) || field["hide_input"] == true)
             {
@@ -562,8 +575,12 @@ impl Reader<'_> {
                 validate_stem(&fields, target, source)?;
             }
         }
-        if fields.len() > 1 && fields.iter().any(|field| field["passthrough"] == true) {
-            return Err("Passthrough must be the only public command input.".into());
+        if fields.len() != 1 + explicit_switches
+            && fields.iter().any(|field| field["passthrough"] == true)
+        {
+            return Err(
+                "Use passthrough alone or with explicit defaulted boolean switches.".into(),
+            );
         }
         if let Some((key, _)) = inputs.first_key_value() {
             return Err(format!("Unknown CLI parameter {key}."));
