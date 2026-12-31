@@ -157,7 +157,7 @@ def file_plan(path, surface, explicit=False, *, forced=False, read_only=False):
     name = name[:64]
     script = Script(path, name, ast.get_docstring(tree), data, forced, argument)
     kind = ("get" if read_only else "post") if surface == "serve" else "script"
-    entry = Entry(kind, "/" if surface == "serve" else name, name, line)
+    entry = Entry(kind, "/" + name if surface == "serve" else name, name, line)
     return Plan(
         path, surface, "script", [entry], {}, False, None, False, {}, script=script
     )
@@ -184,7 +184,9 @@ class Script:
             if dependencies := metadata["dependencies"]:
                 print("\nDependencies: " + ", ".join(dependencies))
         print(f"\n`hug run {target}` · no inputs · stdout as text · stdin closed")
-        print("\nPOST / with {}. Choose Run in web, ui or tui. MCP exposes one tool.")
+        print(
+            f"\nPOST /{self.name} with {{}}. Choose Run in web, ui or tui. MCP exposes one tool."
+        )
         print(
             "Adding a function switches to function discovery. Guard top-level effects with __main__."
         )
@@ -196,6 +198,16 @@ class Script:
             verify(metadata["requires_python"], metadata["dependencies"])
         module = ModuleType("_hug_script")
         module.__file__ = str(self.path)
+        module.__doc__ = self.doc
+        module.__hug_docs__ = {
+            "title": self.path.name,
+            "description": self.doc,
+            "openapi_url": "/openapi.json",
+        }
+        # Keep the script route even for docs.py and redoc.py.
+        for page in ("docs", "redoc"):
+            if self.name != page:
+                module.__hug_docs__[page + "_url"] = "/" + page
         return module
 
     def bind(self, entry):
@@ -213,7 +225,7 @@ class Script:
             return run, None
         return run, Registration(
             entry.kind,
-            "/",
+            entry.name,
             run,
             None,
             {},

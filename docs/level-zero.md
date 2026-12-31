@@ -1,6 +1,6 @@
 # Level Zero — Python Scripts as Applications
 
-This local trial implements the Level Zero draft (HOPE revision `0bc19f4`).
+This local trial implements the Level Zero draft (HOPE revision `ad6c18d`).
 It proposes a step before the first function in HOPE 331, Progressive Complexity.
 Use a matched local wheel pair with the MCP extra as in the
 [installation guide](../README.md#one-file-six-interfaces).
@@ -19,11 +19,16 @@ hug docs hello.py
 hug serve hello.py --port 8765
 ```
 
-In a second terminal, compare the refused read with one deliberate POST.
+Open the printed address in a browser. Swagger UI shows the filename and
+any module docstring. Expand **POST /hello**, choose **Try it out** and
+**Execute**. Opening the page alone never runs the script.
+
+The endpoint uses the same normalized file stem as the MCP tool. In a
+second terminal, compare the refused read with one deliberate POST.
 
 ```sh
-curl -i http://127.0.0.1:8765/
-curl -i -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8765/
+curl -i http://127.0.0.1:8765/hello
+curl -i -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8765/hello
 ```
 
 Stop the server. Launch each client in turn, choose **Run** twice, then
