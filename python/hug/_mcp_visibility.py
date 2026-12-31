@@ -2,6 +2,8 @@
 
 from weakref import WeakKeyDictionary
 
+from pydantic import AnyUrl
+
 
 class Visibility:
     def __init__(self, app, tools):
@@ -27,6 +29,8 @@ class Visibility:
         # A child also knows its component by the name used before mounting.
         aliases = {name, registration[1]}
         local = aliases | {self.app._names.get(registration, name)}
+        if kind == "resource":
+            local |= {str(AnyUrl(uri)) for uri in local}
         self.entries[kind, name] = owner, info, aliases, local
         if (*registration, info.get("version")) in self.app._hidden:
             self.initial.add((kind, name))

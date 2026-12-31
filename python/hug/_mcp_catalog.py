@@ -92,11 +92,15 @@ class Catalog:
 def review_app(path, names):
     tree = ast.parse(path.read_bytes(), filename=str(path))
     constructors = set()
+    decorators = set()
     apps = []
     for node in tree.body:
         if isinstance(node, ast.Import):
             constructors.update(
                 (a.asname or "hug") + ".MCP" for a in node.names if a.name == "hug"
+            )
+            decorators.update(
+                (a.asname or "hug") + ".mcp" for a in node.names if a.name == "hug"
             )
         elif (
             isinstance(node, ast.ImportFrom) and node.module == "hug" and not node.level
@@ -104,6 +108,7 @@ def review_app(path, names):
             constructors.update(
                 a.asname or "MCP" for a in node.names if a.name == "MCP"
             )
+            decorators.update(a.asname or "mcp" for a in node.names if a.name == "mcp")
         elif (
             isinstance(node, (ast.Assign, ast.AnnAssign))
             and isinstance(node.value, ast.Call)
@@ -122,12 +127,13 @@ def review_app(path, names):
     hidden = set()
     registrations = {}
     versioned = {}
+    composed = {f"{apps[0]}.{action}" for action in ("enable", "disable", "mount")}
     for node in tree.body:
-        if (
-            isinstance(node, ast.Expr)
-            and isinstance(call := node.value, ast.Call)
-            and ast.unparse(call.func)
-            in (f"{apps[0]}.{action}" for action in ("enable", "disable", "mount"))
+        if not isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ) and any(
+            isinstance(part, ast.Attribute) and ast.unparse(part) in composed
+            for part in ast.walk(node)
         ):
             raise ValueError(
                 "This catalog is assembled at runtime. Run the file directly."
@@ -241,7 +247,7 @@ def review_app(path, names):
             if hide:
                 hidden.add((kind, key, version))
     if not registrations and any(
-        ast.unparse(getattr(decorator, "func", decorator)) == "hug.mcp"
+        ast.unparse(getattr(decorator, "func", decorator)) in decorators
         for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         for decorator in node.decorator_list

@@ -664,7 +664,7 @@ class MCP:
             ready = Future()
             stopped = Future()
 
-            async def run():
+            async def hold():
                 async with AsyncExitStack() as stack:
                     state = {}
                     for app in (self, *self._children):
@@ -675,6 +675,15 @@ class MCP:
                         )
                     ready.set_result(state)
                     await asyncio.wrap_future(stopped)
+
+            async def run():
+                task = asyncio.ensure_future(hold())
+                stop = asyncio.wrap_future(stopped)
+                await asyncio.wait((task, stop), return_when=asyncio.FIRST_COMPLETED)
+                if not ready.done():
+                    # Nobody is waiting for this startup. Unwind what it opened.
+                    task.cancel()
+                await task
 
             owner = asyncio.wrap_future(bridge.submit(run()))
             started = asyncio.wrap_future(ready)
@@ -689,8 +698,18 @@ class MCP:
             finally:
                 stopped.set_result(None)
                 # A cancelled connection still finishes the application's cleanup.
+                # AnyIO shields its own scopes. Outlast plain asyncio cancellation too.
+                cancelled = None
                 with CancelScope(shield=True):
-                    await owner
+                    while not owner.done():
+                        try:
+                            await asyncio.wait((owner,))
+                        except asyncio.CancelledError as exc:
+                            cancelled = exc
+                if cancelled is not None:
+                    raise cancelled
+                if not owner.cancelled():
+                    owner.result()
 
         return manage
 
@@ -1365,7 +1384,7 @@ class MCP:
             nextCursor=str(end) if end < len(items) else None,
         )
 
-    def _attach(self, server, lock, bridge, catalog, visibility):
+    def _attach(self, server, lock, bridge, catalog, visibility, routes):
         import anyio
         from mcp import types
         from mcp.shared.exceptions import McpError
@@ -1413,7 +1432,7 @@ class MCP:
 
             owner, plan, _, convert = entry
             async with lock, anyio.from_thread.BlockingPortal() as portal:
-                with owner._request(portal, server.request_context):
+                with owner._request(portal, server.request_context, routes):
                     result = await anyio.to_thread.run_sync(
                         partial(_invoke, rendering=True),
                         types,
@@ -1490,6 +1509,22 @@ class MCP:
                 resources.append(item)
             visibility.add("template" if names else "resource", uri, item)
 
+        held = {_mcp_uri.address(uri) for uri in (*fixed, *reserved)}
+
+        def claims(template, uri):
+            """Whether a fixed address owns this URI, however it is spelled."""
+            if "#" not in template:
+                uri = uri.partition("#")[0]
+            if _mcp_uri.address(uri) in held:
+                return True
+            # Optional query fields cannot make a wildcard path a new address.
+            path = _mcp_uri._parts(template)[0]
+            return (
+                any(not isinstance(part, str) for part in path)
+                and not any(isinstance(part, str) and "?" in part for part in path)
+                and _mcp_uri.address(uri.partition("?")[0]) in held
+            )
+
         def visible(items):
             session = server.request_context.session
             return [item for item in items if visibility.visible(session, item)]
@@ -1522,11 +1557,8 @@ class MCP:
                 plan, item = fixed.get(key, (None, None))
                 args = {}
                 if plan is None and key not in reserved:
-                    # A fragment cannot turn a fixed address into a template match.
-                    base = key.partition("#")[0]
-                    claimed = base in fixed or base in reserved
                     for lists, candidate, template in templates.values():
-                        if claimed and "#" not in template.uriTemplate:
+                        if claims(template.uriTemplate, key):
                             continue
                         try:
                             bindings = _mcp_uri.match(
@@ -1693,7 +1725,10 @@ class MCP:
                     names = ", ".join(map(repr, sorted(missing)))
                     raise invalid(f"Missing required arguments: {{{names}}}")
                 for key, value in values.items():
-                    kind = fields.get(key, {}).get("type")
+                    field = fields.get(key, {})
+                    kind = field.get("type")
+                    if kind is None and "anyOf" in field:
+                        kind = [branch.get("type") for branch in field["anyOf"]]
                     if isinstance(kind, list) and len(kind) == 2 and "null" in kind:
                         kind = next((k for k in kind if k != "null"), None)
                         if value == "null" and kind != "string":
@@ -1716,16 +1751,17 @@ class MCP:
                 return reply
 
         if self._adapters:
-            from ._mcp_surfaces import routes
+            from ._mcp_surfaces import routes as adapted
 
-            return routes(
-                lambda: visible(resources),
-                lambda: visible(listed),
-                lambda: visible(prompts),
-                read_resource if resources or templates else None,
-                get_prompt if prompts else None,
+            routes.update(
+                adapted(
+                    lambda: visible(resources),
+                    lambda: visible(listed),
+                    lambda: visible(prompts),
+                    read_resource if resources or templates else None,
+                    get_prompt if prompts else None,
+                )
             )
-        return None
 
 
 class _Record(dict):

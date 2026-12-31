@@ -109,6 +109,8 @@ annotation resolution or SDK availability.
   Public `@hug.example` inputs except expected failures appear in the input
   schema. Use `hug test NAME` to run assertions. Output schemas describe
   supported declared types. An unknown result shape leaves `result` open.
+- A tool annotated `-> datetime` may return a value without a time zone, as an
+  HTTP route may. Hug sends it unchanged and adds no zone.
 - Calls run serially. A tool can write to disk or contact other services.
   No read-only guarantee is inferred. A rejected argument returns a field
   correction. An application exception returns a tool error without the

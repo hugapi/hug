@@ -507,6 +507,58 @@ def inline_schema(schema, spec=None):
     return inline(schema, schema, [1024])
 
 
+def _walk(shape, change):
+    """Rewrite each nested schema, leaving examples and other data alone."""
+    if not isinstance(shape, dict):
+        return shape
+    result = {}
+    for key, value in shape.items():
+        if key in ("properties", "patternProperties") and isinstance(value, dict):
+            value = {name: _walk(child, change) for name, child in value.items()}
+        elif key in ("anyOf", "allOf", "oneOf", "prefixItems"):
+            value = [_walk(child, change) for child in value]
+        elif key in ("items", "additionalProperties", "not"):
+            value = _walk(value, change)
+        result[key] = value
+    return change(result)
+
+
+def _modern(shape):
+    """Say what an OpenAPI 3.0 keyword means in current JSON Schema."""
+    for exclusive, limit in (
+        ("exclusiveMinimum", "minimum"),
+        ("exclusiveMaximum", "maximum"),
+    ):
+        if (
+            type(shape.get(exclusive)) is bool
+            and shape.pop(exclusive)
+            and limit in shape
+        ):
+            shape[exclusive] = shape.pop(limit)
+    if shape.pop("nullable", False) is not True:
+        return shape
+    if type(shape.get("type")) is str and not shape.keys() & {
+        "enum",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "not",
+    }:
+        return {**shape, "type": [shape["type"], "null"]}
+    return {"anyOf": [shape, {"type": "null"}]}
+
+
+def _without_private(shape):
+    """Underscore fields never leave Hug, so never promise them."""
+    if "properties" in shape:
+        shape["properties"] = {
+            k: v for k, v in shape["properties"].items() if not k.startswith("_")
+        }
+    if "required" in shape:
+        shape["required"] = [k for k in shape["required"] if not k.startswith("_")]
+    return shape
+
+
 def _response_contract(spec, route, validate):
     """Plan successful JSON replies separately from input and error schemas."""
     from jsonschema import Draft202012Validator
@@ -538,6 +590,9 @@ def _response_contract(spec, route, validate):
         paths = []
         resolved = _directional(resolved, "writeOnly", paths)
         exclusions[str(status)] = paths
+        if str(spec["openapi"]).startswith("3.0."):
+            resolved = _walk(resolved, _modern)
+        resolved = _walk(resolved, _without_private)
         Draft202012Validator.check_schema(resolved)
         if resolved.get("format") == "binary":
             incomplete = True
@@ -774,7 +829,11 @@ def _register(app, spec, client, name, validate_output):
         ):
             raise ValueError("Use an object form with default or JSON field encoding")
         if mime == "multipart/form-data":
+            if shape.get("type", "object") != "object":
+                raise ValueError("Use an object schema for multipart form data")
             media = {**media, "schema": shape}
+        elif mime.endswith("json") and str(spec["openapi"]).startswith("3.0."):
+            shape = _walk(shape, _modern)
         Draft202012Validator.check_schema(shape)
         validate_body = Draft202012Validator(shape, registry=Registry())
         fields = shape.get("properties")
@@ -910,7 +969,8 @@ def _register(app, spec, client, name, validate_output):
         for path_to_omit in paths:
             _omit(value, path_to_omit)
         if (
-            isinstance(value, (dict, list))
+            declared is not None
+            or isinstance(value, (dict, list))
             or "json" in response.headers.get("content-type", "").lower()
         ):
             public = project(value)

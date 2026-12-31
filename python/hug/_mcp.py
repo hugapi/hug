@@ -810,7 +810,8 @@ def _server(
                     active = False
 
     if app:
-        routes = app._attach(server, lock, bridge, catalog, visibility) or {}
+        routes = {}
+        app._attach(server, lock, bridge, catalog, visibility, routes)
         routes["log_level"] = lambda session: app.client_log_level
         routes["visible_tools"] = visibility.tools_for
         if stateful:

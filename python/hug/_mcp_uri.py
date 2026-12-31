@@ -129,6 +129,11 @@ def _capture(uri, path):
     return walk(0, 0, {})
 
 
+def address(uri):
+    """Decode an address once, so equal spellings of a literal compare equal."""
+    return unquote(uri, errors="surrogateescape")
+
+
 def match(uri, uri_template, *, list_params=()):
     """Return decoded bindings or None. Unknown query fields never become arguments."""
     try:

@@ -47,6 +47,7 @@ def adapters(app, kinds):
 
 def routes(resources, templates, prompts, read, render):
     from mcp.shared.exceptions import McpError
+    from pydantic import AnyUrl
 
     from ._mcp_app import MCP
 
@@ -77,7 +78,7 @@ def routes(resources, templates, prompts, read, render):
         if read is None:
             raise MCP.Error("Unknown resource")
         try:
-            parts = (await read(uri)).contents
+            parts = (await read(AnyUrl(uri))).contents
         except MCP.Error:
             raise
         except ValueError:
