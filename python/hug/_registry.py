@@ -98,7 +98,11 @@ def _validate_help(description, epilog, markup):
         raise ValueError("Choose markup='rich', 'markdown' or None.")
 
 
-def _validate_presentation(hidden, deprecated, panel):
+def _validate_presentation(hidden, deprecated, panel, short_help):
+    if short_help is not None and (
+        not isinstance(short_help, str) or not short_help.isprintable()
+    ):
+        raise ValueError("Use a single printable line for short_help.")
     if type(hidden) is not bool:
         raise TypeError("Use a boolean hidden setting.")
     if type(deprecated) is not bool:
@@ -182,6 +186,7 @@ class Registration:
     command_version: str | None = None
     command_panel: str | None = None
     command_help: str | None = None
+    command_short_help: str | None = None
     command_epilog: str | None = None
     command_markup: _Markup | None = None
     command_env_prefix: str | None = None
@@ -548,6 +553,7 @@ def _register(
     command_env_prefix=None,
     command_hidden=False,
     command_help=None,
+    command_short_help=None,
     command_epilog=None,
     command_markup=None,
     args=None,
@@ -557,7 +563,9 @@ def _register(
     if kind == "cli":
         _validate_help(command_help, command_epilog, command_markup)
         _validate_env_prefix(command_env_prefix)
-        _validate_presentation(command_hidden, deprecated, command_panel)
+        _validate_presentation(
+            command_hidden, deprecated, command_panel, command_short_help
+        )
     inherit_limit = max_body_size is UNSET
     if inherit_limit:
         max_body_size = (
@@ -840,6 +848,7 @@ def _register(
             command_version=command_version,
             command_panel=command_panel,
             command_help=command_help,
+            command_short_help=command_short_help,
             command_env_prefix=command_env_prefix,
             command_hidden=command_hidden,
             command_epilog=command_epilog,
@@ -887,6 +896,7 @@ def _register(
                 or command_env_prefix
                 or command_hidden
                 or command_help is not None
+                or command_short_help is not None
                 or command_epilog
                 or command_markup
                 or deprecated
@@ -939,6 +949,7 @@ def cli(
     requires: Callable | tuple[Callable, ...] | None = None,
     panel: str | None = None,
     help: str | None = None,
+    short_help: str | None = None,
     epilog: str | None = None,
     markup: _Markup | None = None,
     deprecated: bool = False,
@@ -959,6 +970,7 @@ def cli(
         command_version=version,
         command_panel=panel,
         command_help=help,
+        command_short_help=short_help,
         command_env_prefix=env_prefix,
         command_hidden=hidden,
         command_epilog=epilog,
@@ -1622,6 +1634,7 @@ class Group:
                     or registered.command_env_prefix
                     or registered.command_hidden
                     or registered.command_help is not None
+                    or registered.command_short_help is not None
                     or registered.command_epilog
                     or registered.command_markup
                     or registered.deprecated
@@ -1686,6 +1699,7 @@ class Group:
         options=None,
         panel: str | None = None,
         help: str | None = None,
+        short_help: str | None = None,
         epilog: str | None = None,
         markup: _Markup | None = None,
         deprecated: bool = False,
@@ -1708,6 +1722,7 @@ class Group:
                         options,
                         panel,
                         help,
+                        short_help,
                         epilog,
                         markup,
                         result,
@@ -1751,6 +1766,7 @@ class Group:
             command_options=options,
             command_panel=panel,
             command_help=help,
+            command_short_help=short_help,
             command_env_prefix=env_prefix,
             command_hidden=hidden,
             command_epilog=epilog,
@@ -1876,11 +1892,7 @@ class CLI(Group):
                 raise ValueError("Choose default= or require_command=True.")
             if not inspect.isfunction(default) or inspect.signature(default).parameters:
                 raise TypeError("Use a function without parameters for default=.")
-        _validate_presentation(hidden, deprecated, panel)
-        if short_help is not None and (
-            not isinstance(short_help, str) or not short_help.isprintable()
-        ):
-            raise ValueError("Use a single printable line for short_help.")
+        _validate_presentation(hidden, deprecated, panel, short_help)
         if (
             not isinstance(options_metavar, str)
             or not options_metavar.strip()

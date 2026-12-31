@@ -2019,7 +2019,9 @@ def _completion(paths, prog, shell, *, query=False):
                     flags[option.short] = choices
             command = {"flags": flags, "positional": positional}
             if path:
-                doc = plan[2] if entry.command_help is None else entry.command_help
+                doc = entry.command_short_help
+                if doc is None:
+                    doc = plan[2] if entry.command_help is None else entry.command_help
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
                 summary = _render_help(summary, entry.command_markup, plain=True)
                 if re.fullmatch(r"[A-Za-z0-9 .,!?_:/-]{1,240}", summary):
@@ -2125,7 +2127,9 @@ def _select(paths, args, prog, flags, group, root_panels):
                 leaf = path in paths
                 if leaf:
                     panel, deprecated = entry.command_panel, entry.deprecated
-                    doc = entry.command_help
+                    doc = entry.command_short_help
+                    if doc is None:
+                        doc = entry.command_help
                     if doc is None:
                         doc = inspect.getdoc(entry.function)
                 else:

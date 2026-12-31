@@ -169,3 +169,52 @@ class GroupPresentation(unittest.TestCase):
                     self.assertRaises(TypeError),
                 ):
                     factory(name="users", deprecated=setting)
+
+
+class CommandSummary(unittest.TestCase):
+    def test_summary_in_list_and_completion_only(self):
+        app = hug.CLI(epilog="More commands soon.")
+        events = []
+
+        @app.cli(short_help="Shorty", help="Regular help text.", deprecated=True)
+        def one():
+            events.append("one")
+
+        @app.cli(short_help="")
+        def two():
+            """Not a summary."""
+            events.append("two")
+
+        @app.cli(short_help="Internal", hidden=True)
+        def hidden():
+            events.append("hidden")
+
+        runner = hug.CliRunner(app)
+        listing = runner.invoke(["--help"])
+        self.assertIn("one  (deprecated) Shorty", listing.stdout)
+        self.assertIn("More commands soon.", listing.stdout)
+        suggestions = runner.invoke(
+            ["--completion", "zsh", "--stdin"], input="\n", prog_name="tool"
+        )
+        self.assertIn("Shorty", suggestions.stdout, suggestions)
+        for result in (listing, suggestions):
+            self.assertEqual((result.exit_code, result.stderr), (0, ""))
+            for text in ("Regular help text.", "Not a summary.", "Internal"):
+                self.assertNotIn(text, result.stdout)
+        for name, text in (("one", "Regular help text."), ("two", "Not a summary.")):
+            result = runner.invoke([name, "--help"])
+            self.assertEqual((result.exit_code, result.stderr), (0, ""))
+            self.assertIn(text, result.stdout)
+            self.assertNotIn("Shorty", result.stdout)
+        self.assertEqual(events, [])
+        one()
+        self.assertEqual(events, ["one"])
+
+    def test_summary_rejects_non_text_and_multiple_lines(self):
+        app = hug.CLI()
+        for register in (hug.cli, app.cli):
+            for value in (True, 3, "bad\nline", "bad\x1b"):
+                with self.assertRaisesRegex(ValueError, "short_help"):
+                    register(short_help=value)
+        with self.assertRaisesRegex(TypeError, "command-specific"):
+            app.cli(lambda: None, short_help="Ignored")

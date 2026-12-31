@@ -96,6 +96,10 @@ checks and keep sensitive information out of help text.
 
 A subgroup can use `short_help="Manage users"` in its parent’s command
 list and keep a longer explanation in `cli_help=` for its own help.
+An individual command can do the same with
+`@app.cli(short_help="Create a user", help="Create a user and send an invitation.")`.
+The command list and completion descriptions use the short text. The command’s
+own help uses `help=` or its docstring. Set `short_help=""` to omit the summary.
 Set `options_metavar="[OPTS]"` on a CLI to change the options placeholder
 in that group’s usage line.
 
