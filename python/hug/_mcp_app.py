@@ -706,10 +706,11 @@ class MCP:
                             await asyncio.wait((owner,))
                         except asyncio.CancelledError as exc:
                             cancelled = exc
+                failure = None if owner.cancelled() else owner.exception()
                 if cancelled is not None:
-                    raise cancelled
-                if not owner.cancelled():
-                    owner.result()
+                    raise cancelled from failure
+                if failure is not None:
+                    raise failure
 
         return manage
 
@@ -1517,11 +1518,9 @@ class MCP:
                 uri = uri.partition("#")[0]
             if _mcp_uri.address(uri) in held:
                 return True
-            # Optional query fields cannot make a wildcard path a new address.
-            path = _mcp_uri._parts(template)[0]
+            # Query fields cannot make a wildcard path a new address.
             return (
-                any(not isinstance(part, str) for part in path)
-                and not any(isinstance(part, str) and "?" in part for part in path)
+                "{" in re.sub(r"\{[?&][^{}]*\}", "", template).partition("?")[0]
                 and _mcp_uri.address(uri.partition("?")[0]) in held
             )
 

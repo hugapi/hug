@@ -969,7 +969,7 @@ def _register(app, spec, client, name, validate_output):
         for path_to_omit in paths:
             _omit(value, path_to_omit)
         if (
-            declared is not None
+            contract is not None
             or isinstance(value, (dict, list))
             or "json" in response.headers.get("content-type", "").lower()
         ):

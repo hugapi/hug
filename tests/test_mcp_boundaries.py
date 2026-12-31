@@ -44,6 +44,10 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         def item(name: str, q: str = "") -> str:
             return f"template {name} {q}"
 
+        @app.resource("data://items/{name}?sort={sort}")
+        def ordered(name: str, sort: str) -> str:
+            return f"ordered {name} {sort}"
+
         @app.resource("http://{host}")
         def site(host: str) -> str:
             return host
@@ -57,6 +61,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             "data://items/%73ecret",
             "data://items/secret?",
             "data://items/secret?q=1",
+            "data://items/secret?sort=up",
             "data://items/%73ecret?q=1#x",
             "http://example.com",
         ):
@@ -324,6 +329,11 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 transport=transport, base_url="https://example.invalid"
             ) as http:
                 app = hug.MCP.from_openapi(spec, http, "x")
+                permissive = hug.MCP.from_openapi(
+                    spec, http, "x", validate_output=False
+                )
+                with self.subTest(body, validate=False):
+                    self.assertFalse((await permissive.call_tool("x")).is_error)
                 with self.subTest(body):
                     reply = await app.call_tool("x")
                     self.assertEqual(
