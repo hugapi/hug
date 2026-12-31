@@ -1,5 +1,10 @@
 # Implementation status
 
+**Command groups.** [Named commands](docs/named-commands.md) support
+invocation-local parent state, public result transformations and optional
+case-insensitive command lookup. Tests can inspect the final public value
+without parsing stdout.
+
 **Atomic output checks.** A synchronous `check` on an atomic command
 output receives the staged stream after authorization. An explicit
 rejection discards the temporary file before repeating a prompted input.

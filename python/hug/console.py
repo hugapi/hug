@@ -4,6 +4,7 @@ import os
 import sys
 from contextvars import ContextVar
 from pathlib import Path
+from typing import TypeVar
 
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _env_prefix: ContextVar[str | None] = ContextVar("hug_env_prefix", default=None)
@@ -20,6 +21,65 @@ _COLORS = {
     "cyan": 36,
     "white": 37,
 }
+
+_T = TypeVar("_T")
+
+
+class CommandContext:
+    """One level of a CLI invocation, with optional application state.
+
+    The root has no name or parent. Other names are canonical path segments.
+    Keep access decisions in explicit command requirements and providers.
+    """
+
+    __slots__ = ("_name", "_parent", "obj")
+
+    def __init__(self, name: str | None, parent: "CommandContext | None" = None):
+        self._name = name
+        self._parent = parent
+        self.obj: object | None = None
+
+    @property
+    def name(self) -> str | None:
+        return self._name
+
+    @property
+    def parent(self) -> "CommandContext | None":
+        return self._parent
+
+    @property
+    def root(self) -> "CommandContext":
+        node = self
+        while node.parent is not None:
+            node = node.parent
+        return node
+
+    def find_object(self, cls: type[_T]) -> _T | None:
+        """Find the nearest object of the requested type, starting here."""
+        node: CommandContext | None = self
+        while node is not None:
+            if node.obj is not None and isinstance(node.obj, cls):
+                return node.obj
+            node = node.parent
+        return None
+
+
+_context: ContextVar[CommandContext | None] = ContextVar(
+    "hug_command_context", default=None
+)
+
+
+def _contexts(name: str | None) -> list[CommandContext]:
+    nodes = [CommandContext(None)]
+    if name:
+        for part in name.split():
+            nodes.append(CommandContext(part, nodes[-1]))
+    return nodes
+
+
+def context() -> CommandContext | None:
+    """Return the current CLI setup or command context, or None outside dispatch."""
+    return _context.get()
 
 
 def command_name() -> str | None:

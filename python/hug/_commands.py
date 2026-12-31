@@ -15,7 +15,7 @@ from contextlib import (
     redirect_stderr,
     redirect_stdout,
 )
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import EnumType
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -2771,6 +2771,7 @@ def _default_command(group):
         group_checks=group.group_checks,
         callbacks=tuple(f for f in group.callbacks if f is not fn),
         command_result=group.cli_result,
+        finishers=((-1, group.finish),) if group.finish is not None else (),
     )
 
 
@@ -3002,6 +3003,55 @@ def _check_debug_fields(names, fields, options):
             raise _Usage("Only public command inputs may be shown in a traceback.")
 
 
+def _finishers(entry):
+    """Prepare public result projections before the handler can have effects."""
+    if not entry.finishers or entry.command_result in ("status", "silent"):
+        return ()
+    from ._projection import compile_result
+
+    return tuple(
+        (scope, finish, compile_result(signature(finish).return_annotation))
+        for scope, finish in entry.finishers
+    )
+
+
+def _command_paths(entries, *, case_sensitive):
+    paths = {}
+    for entry in entries:
+        if entry.kind == "cli":
+            for path in (entry.name, *entry.aliases):
+                parts = tuple(path.split())
+                if parts in paths:
+                    raise _Usage(f"Conflicting command {path}.")
+                paths[parts] = entry
+    for path in paths:
+        if any(path[:index] in paths for index in range(1, len(path))):
+            raise _Usage(f"Command hides a nested command: {' '.join(path)}.")
+    folded = {}
+    if not case_sensitive:
+        for path in paths:
+            for depth, word in enumerate(path):
+                key = (path[:depth], word.casefold())
+                if folded.setdefault(key, word) != word:
+                    raise _Usage(
+                        "Conflicting case-insensitive command names or aliases."
+                    )
+    return paths, folded
+
+
+def _command_words(args, folded):
+    """Normalize only known path segments, stopping before option or payload words."""
+    if not folded:
+        return args
+    words = list(args)
+    for index, word in enumerate(words):
+        match = folded.get((tuple(words[:index]), word.casefold()))
+        if match is None:
+            break
+        words[index] = match
+    return words
+
+
 def _dispatch(
     group,
     args,
@@ -3013,6 +3063,7 @@ def _dispatch(
     caller_stdin,
     positional_collections,
     debug_show,
+    capture,
 ):
     from ._registry import CLI, Group, bindings
     from ._worker import _print_command
@@ -3022,17 +3073,10 @@ def _dispatch(
         group, inferred = _standalone(group)
         if positional_collections:
             inferred = replace(inferred, command_positional_collections=True)
-    paths = {}
-    for entry in (inferred,) if inferred else bindings(group):
-        if entry.kind == "cli":
-            for path in (entry.name, *entry.aliases):
-                parts = tuple(path.split())
-                if parts in paths:
-                    raise _Usage(f"Conflicting command {path}.")
-                paths[parts] = entry
-    for path in paths:
-        if any(path[:index] in paths for index in range(1, len(path))):
-            raise _Usage(f"Command hides a nested command: {' '.join(path)}.")
+    paths, folded = _command_paths(
+        (inferred,) if inferred else bindings(group),
+        case_sensitive=not isinstance(group, CLI) or group.case_sensitive,
+    )
     prog = _program_name()
     if not standalone and inspect.ismodule(group) and getattr(group, "__file__", None):
         prog = f"hug run {Path(group.__file__).name}"
@@ -3119,7 +3163,7 @@ def _dispatch(
             else:
                 selected = _select(
                     paths,
-                    args,
+                    _command_words(args, folded),
                     prog,
                     flags,
                     group if root else None,
@@ -3263,11 +3307,13 @@ def _dispatch(
             prompted=files.prompted,
             conversions=conversions,
         )
+        finishers = _finishers(entry)
         silent = False
         failed = False
+        returned = None
 
         def call(authorization, /, **kwargs):
-            nonlocal silent, failed
+            nonlocal silent, failed, returned
             for key, conversion in conversions.items():
                 if key not in typed:
                     conversion.restore(kwargs, key)
@@ -3278,13 +3324,19 @@ def _dispatch(
             console._env_prefix.set(entry.command_env_prefix)
             if not standalone and not default_action:
                 console._command_name.set(entry.name)
+            contexts = console._contexts(console.command_name())
+            console._context.set(contexts[0])
             with resources(registered(group, http=False), bridge):
-                callbacks = entry.callbacks
-                if root_plan:
-                    root_plan[0](**bound)
-                    callbacks = callbacks[1:]
-                for prepare in callbacks:
-                    bridge(prepare())
+                for index, prepare in enumerate(entry.callbacks):
+                    scopes = entry.callback_scopes
+                    console._context.set(
+                        contexts[scopes[index] if index < len(scopes) else -1]
+                    )
+                    if root_plan and index == 0:
+                        root_plan[0](**bound)
+                    else:
+                        bridge(prepare())
+                console._context.set(contexts[-1])
                 value = plan[0](authorization, **kwargs)
                 if entry.command_result == "status":
                     if type(value) is not bool:
@@ -3293,6 +3345,20 @@ def _dispatch(
                 if entry.command_result in ("status", "silent"):
                     silent = True
                     return None
+                if getattr(bridge, "command_status", 200) < 400:
+                    # Only the projected public value reaches a group. A failed
+                    # transformation can follow effects and must never retry them.
+                    for scope, finish, project in finishers:
+                        console._context.set(contexts[scope])
+                        try:
+                            value = project(bridge(finish(value)))
+                        except KeyboardInterrupt:
+                            raise
+                        except BaseException:  # noqa: BLE001 - even Exit(0) cannot commit an incomplete result
+                            raise console.CommandError(
+                                "Command result processing failed. Check the outcome before trying again."
+                            ) from None
+                    returned = value
                 # Native text rendering cannot distinguish None from the string "null".
                 silent = (
                     value is None
@@ -3331,7 +3397,10 @@ def _dispatch(
                 files.publish()
     if failed and not code:
         return 1
-    return _print_command(bridge, code, text, silent)
+    status = _print_command(bridge, code, text, silent)
+    if not status and capture is not None:
+        capture.append(returned)
+    return status
 
 
 def _run(
@@ -3348,6 +3417,7 @@ def _run(
     color=False,
     positional_collections=False,
     debug_show=None,
+    capture=None,
 ):
     args = list(args)
     diagnostic = False
@@ -3357,6 +3427,7 @@ def _run(
         else:
             simulated = None
     prefix_token = console._env_prefix.set(None)
+    context_token = console._context.set(None)
     name_token = console._command_name.set(None)
     token = console._input_enabled.set(simulated is not None)
     echo_token = console._echo_prompts.set(echo_prompts)
@@ -3373,6 +3444,7 @@ def _run(
             caller_stdin,
             positional_collections,
             debug_show,
+            capture,
         ), None
     except console.CommandError as exc:
         print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
@@ -3405,6 +3477,7 @@ def _run(
         console._echo_prompts.reset(echo_token)
         console._input_enabled.reset(token)
         console._command_name.reset(name_token)
+        console._context.reset(context_token)
         console._env_prefix.reset(prefix_token)
 
 
@@ -3494,6 +3567,7 @@ class CliResult:
     exception: BaseException | None
     stdout_bytes: bytes = b""
     stderr_bytes: bytes = b""
+    return_value: object = field(default=None, hash=False)
 
     def __repr__(self):
         error = type(self.exception).__name__ if self.exception is not None else None
@@ -3605,6 +3679,7 @@ class CliRunner:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+            captured = []
             code, error = _run(
                 self.group,
                 args,
@@ -3615,6 +3690,7 @@ class CliRunner:
                 echo_prompts=echo_prompts,
                 color=color,
                 positional_collections=self.positional_collections,
+                capture=captured,
             )
             stdout.seek(0)
             stderr.seek(0)
@@ -3626,4 +3702,5 @@ class CliRunner:
                 error,
                 out,
                 err,
+                captured[0] if not code and error is None and captured else None,
             )

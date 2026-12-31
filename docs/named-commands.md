@@ -205,6 +205,54 @@ such as `"users create"`, even when the caller used an alias. It returns
 standalone function. A nested invocation restores its caller's selection.
 Use the name for display. Keep access checks in `requires=`.
 
+### Share state and transform a public result
+
+```python
+import hug
+from hug.console import context
+
+
+def setup():
+    context().obj = "Hello"
+
+
+def finish(value):
+    return f"{value}!"
+
+
+app = hug.commands(setup, finish=finish, case_sensitive=False)
+
+
+@app.cli
+def greet(name: str):
+    return f"{context().root.obj}, {name}"
+
+
+assert app.resolve_command(["GREET", "Ada"]) == ("greet", greet, ["Ada"])
+assert hug.test.invoke(app, "GREET", "Ada").return_value == "Hello, Ada!"
+```
+
+Each invocation gets a root and one context per selected name. Setups
+run from root to leaf. Use `context().parent` to move one level up or
+`context().find_object(Settings)` to find the nearest matching object.
+Outside dispatch, `context()` returns `None`. Keep authorization in
+explicit requirements, separate from this application state.
+
+Each group can transform the public command result, starting with the
+innermost group. Hug applies the finish function's return annotation
+before passing its result outward. The test runner exposes the final
+public value separately from printed output. Silent and status-only
+commands skip these hooks and expose no return value. A failed hook
+prevents atomic output publication. Earlier handler effects may persist.
+
+Names are case-sensitive by default. Opting out on the root folds only
+command names and aliases during lookup and dispatch. Option names and
+argument values retain their spelling. Conflicting spellings fail before
+setup. Pass command words without root options to `resolve_command`.
+It returns the canonical path, function and remaining words or raises
+`LookupError` for an unknown command. It performs no authorization or
+dispatch. Use the CLI to execute the command with its checks.
+
 ### Accept unfamiliar flags as data
 
 A command that reads another tool's arguments can explicitly accept every

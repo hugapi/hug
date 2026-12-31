@@ -195,6 +195,10 @@ class Registration:
     command_hidden: bool = False
     command_show_extra: bool = False
     command_sections: tuple[_CommandSection, ...] = ()
+    # Negative indexes count from the selected command. Prefixing a path
+    # therefore keeps each included group's hooks on the same context.
+    callback_scopes: tuple[int, ...] = ()
+    finishers: tuple[tuple[int, Callable], ...] = field(default=(), repr=False)
     command_response: tuple | Literal["ambiguous"] | None = field(
         default=None, repr=False
     )
@@ -1420,6 +1424,7 @@ class Group:
         markup: _Markup | None = None,
         cli_stdout="stderr",
         cli_result=None,
+        finish: Callable | None = None,
         docs=True,
         openapi_url="/openapi.json",
         validation_status=UNSET,
@@ -1458,6 +1463,14 @@ class Group:
         if cli_result not in (None, "data", "status", "silent"):
             raise ValueError("Use cli_result='data', 'status' or 'silent'.")
         self.cli_result = cli_result
+        if finish is not None:
+            try:
+                inspect.signature(finish).bind(None)
+            except (TypeError, ValueError):
+                raise TypeError(
+                    "Use finish= with a callable accepting one result."
+                ) from None
+        self.finish = finish
         self.name = _word(name) if name is not None else ""
         self.prefix = _prefix(prefix)
         self.tags = _tags(tags)
@@ -1592,6 +1605,7 @@ class Group:
                     )
                     prefix_env = f"{self.env_prefix}_{suffix}"
                     _validate_env_prefix(prefix_env)
+                scope = -1 - len(entry.name.split()) - bool(name)
                 entry = replace(
                     entry,
                     grouped=True,
@@ -1608,6 +1622,10 @@ class Group:
                     command_reflow=entry.command_reflow or self.reflow,
                     aliases=tuple(map(nested, entry.aliases)),
                     callbacks=self.callbacks + entry.callbacks,
+                    callback_scopes=(scope,) * len(self.callbacks)
+                    + entry.callback_scopes,
+                    finishers=entry.finishers
+                    + (((scope, self.finish),) if self.finish is not None else ()),
                 )
             else:
                 path = self.prefix + prefix
@@ -1660,13 +1678,14 @@ class Group:
                     or registered.aliases
                     or registered.provide
                     or registered.callbacks
+                    or registered.finishers
                     or registered.group_checks
                 )
             ):
                 _grouped_cli[id(target)] = target
-            if (registered.callbacks or registered.group_checks) and inspect.isfunction(
-                target
-            ):
+            if (
+                registered.callbacks or registered.finishers or registered.group_checks
+            ) and inspect.isfunction(target):
                 target.__hug_protected__ = True
             if registered.provide:
                 _remember_providers(target, registered.provide)
@@ -1901,6 +1920,7 @@ class CLI(Group):
         deprecated: bool = False,
         options_metavar: str = "[OPTIONS]",
         require_command: bool = False,
+        case_sensitive: bool = True,
         suggest_commands: bool = True,
         completion: bool = True,
         reflow: bool = False,
@@ -1909,7 +1929,11 @@ class CLI(Group):
         version="1.0",
         requires=None,
         cli_result=None,
+        finish: Callable | None = None,
     ):
+        if type(case_sensitive) is not bool:
+            raise TypeError("Use a boolean for case_sensitive.")
+        self.case_sensitive = case_sensitive
         if default is not None:
             if require_command:
                 raise ValueError("Choose default= or require_command=True.")
@@ -1943,8 +1967,24 @@ class CLI(Group):
             version=version,
             requires=requires,
             cli_result=cli_result,
+            finish=finish,
             cli_stdout="inherit",
         )
+
+    def resolve_command(self, words):
+        """Inspect a registered command path without parsing options or dispatching."""
+        from ._commands import _command_paths, _command_words
+
+        if isinstance(words, (str, bytes)):
+            raise TypeError("Pass a sequence of command words.")
+        paths, folded = _command_paths(
+            bindings(self), case_sensitive=self.case_sensitive
+        )
+        args = _command_words(list(words), folded)
+        for path, entry in paths.items():
+            if tuple(args[: len(path)]) == path:
+                return entry.name, entry.function, args[len(path) :]
+        raise LookupError("No such command.")
 
     def _section(self):
         return _CommandSection(
