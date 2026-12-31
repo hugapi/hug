@@ -917,6 +917,24 @@ fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
     let compact = inspect("@hug.show_argument_default('target')\n@show_argument_default('secret', help='Destination', env='MY_NAME')",args).unwrap();
     assert_eq!(compact, explicit);
     assert!(!compact.to_string().contains("private"));
+    for marker in [
+        "@hug.argument",
+        "@hug.option",
+        "@hug.show_argument_default",
+        "@show_argument_default",
+    ] {
+        let bare = inspect(marker, "name:str='owner'").unwrap();
+        assert_eq!(
+            bare,
+            inspect(&format!("{marker}()"), "name:str='owner'").unwrap()
+        );
+        assert!(inspect(marker, args).is_err());
+        assert!(inspect(&format!("{marker}\n@hug.argument()"), "name:str").is_err());
+        assert!(!inspect(marker, "secret:str='private'")
+            .unwrap()
+            .to_string()
+            .contains("private"));
+    }
     let inferred = inspect("@hug.show_argument_default()", "name:str='owner'").unwrap();
     assert_eq!(
         inferred["commands"][0]["parameters"][0]["help"],

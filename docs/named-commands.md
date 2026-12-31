@@ -1142,7 +1142,25 @@ For a public Python default, end the parameter help with the standalone
 word `{default}`. Hug adds a literal default label to that parameter.
 Use `hug.Argument(help="Who to greet {default}")` or a final Args section.
 For a positional argument, the decorator `@hug.show_argument_default`
-requests the same label without a docstring.
+requests the same label without a docstring. For a single parameter you can
+write `@hug.argument`, `@hug.option` or `@hug.show_argument_default` without
+parentheses. The function keeps its Python signature, including keyword calls.
+
+```python
+import hug
+
+
+@hug.show_argument_default
+def greet(name: str = "World"):
+    print("Hello", name)
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Run `python hello.py Camila` or call `greet(name="Camila")` in Python.
+Add parentheses to supply settings such as an environment variable.
 
 ```python
 import hug

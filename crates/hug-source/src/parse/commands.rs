@@ -236,9 +236,9 @@ impl Reader<'_> {
                 .any(|d| {
                     !markers
                         .values()
-                        .map(|(_, call)| *call)
+                        .map(|(_, start)| *start)
                         .chain(public_choices.values().copied())
-                        .any(|call| call.start() == d.expression.start())
+                        .any(|start| start == d.expression.start())
                         && d.expression
                             .as_call_expr()
                             .and_then(surfaces::receiver)
@@ -259,9 +259,10 @@ impl Reader<'_> {
             && function.decorator_list.iter().any(|decorator| {
                 !original
                     .into_iter()
-                    .chain(markers.values().map(|(_, call)| *call))
+                    .map(Ranged::start)
+                    .chain(markers.values().map(|(_, start)| *start))
                     .chain(public_choices.values().copied())
-                    .any(|call| call.start() == decorator.expression.start())
+                    .any(|start| start == decorator.expression.start())
             })
         {
             return Err("Use a plain function or literal CLI decorators with hug.run_rich.".into());
@@ -360,7 +361,7 @@ impl Reader<'_> {
                     .and_then(super::literal)
                     .ok_or("Use a scalar default or annotate the command parameter.")?;
                 json!({"type":ty,"nullable":false})
-            } else if let Some((Input::Marker(kind), call)) = decorator {
+            } else if let Some((Input::Marker(kind, call), _)) = decorator {
                 let annotation = annotation?;
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
@@ -376,7 +377,7 @@ impl Reader<'_> {
                     {
                         return Err(format!("{key}: use count on a plain int."));
                     }
-                    let (field, bounds) = counter(call)?;
+                    let (field, bounds) = counter(call.ok_or("Supply a count declaration.")?)?;
                     (field, Some(bounds))
                 } else {
                     marked_field(annotation, body, call, kind != "option", true)?
@@ -967,65 +968,60 @@ fn read_bounds(scalar: &str, expr: &Expr) -> Result<Bounds> {
 
 #[derive(Clone, Copy)]
 enum Input<'a> {
-    Marker(&'a str),
+    Marker(&'a str, Option<&'a ExprCall>),
     Bounds(&'a Expr),
     Parser,
 }
 
 #[derive(Default)]
 struct Inputs<'a> {
-    markers: BTreeMap<&'a str, (Input<'a>, &'a ExprCall)>,
-    public_choices: BTreeMap<&'a str, &'a ExprCall>,
+    markers: BTreeMap<&'a str, (Input<'a>, TextSize)>,
+    public_choices: BTreeMap<&'a str, TextSize>,
 }
 
 /// Read only direct Hug declarations, without evaluating a decorator or its arguments.
 fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<Inputs<'a>> {
     let mut inputs = Inputs::default();
-    let mut add = |key: &'a str, input: Input<'a>, call: &'a ExprCall| -> Result<()> {
+    let mut add = |key: &'a str, input: Input<'a>, start: TextSize| -> Result<()> {
         if key.starts_with('_') || key.is_empty() {
             return Err("Use a public CLI parameter name.".into());
         }
-        if inputs.markers.insert(key, (input, call)).is_some() {
+        if inputs.markers.insert(key, (input, start)).is_some() {
             return Err(format!("{key}: declare only one CLI input marker."));
         }
         Ok(())
     };
+    let single = || {
+        let mut params = function.parameters.iter_non_variadic_params();
+        match (params.next(), params.next()) {
+            (Some(param), None) => Ok(param.name().as_str()),
+            _ => Err("Specify the CLI parameter name.".to_owned()),
+        }
+    };
     for decorator in &function.decorator_list {
-        let Some(call) = decorator.expression.as_call_expr() else {
-            continue;
+        let expr = &decorator.expression;
+        let start = expr.start();
+        let call = expr.as_call_expr();
+        let target = call.map_or(expr, |c| &c.func);
+        let (kind, qualified) = match target {
+            Expr::Attribute(attr) if name(&attr.value) == Some("hug") => (attr.attr.as_str(), true),
+            Expr::Name(id) => (id.id.as_str(), false),
+            _ => continue,
         };
-        let kind = match surfaces::receiver(call) {
-            Some((
-                "hug",
-                key @ ("option"
-                | "argument"
-                | "show_argument_default"
-                | "show_in_errors"
-                | "bounds"
-                | "count"
-                | "parse"),
-            )) => {
-                surfaces::hug_import(body, &mut None, false)
-                    .ok_or("Expected an unambiguous import hug.")?;
-                key
-            }
-            _ => match name(&call.func) {
-                Some(
-                    key @ ("option"
-                    | "argument"
-                    | "show_argument_default"
-                    | "show_in_errors"
-                    | "bounds"
-                    | "count"
-                    | "parse"),
-                ) => {
-                    if !imported(body, "hug", key) {
-                        return Err(format!("Expected an unambiguous import of hug.{key}."));
-                    }
-                    key
-                }
-                _ => continue,
-            },
+        match kind {
+            "option" | "argument" | "show_argument_default" => {}
+            "show_in_errors" | "bounds" | "count" | "parse" if call.is_some() => {}
+            _ => continue,
+        }
+        if qualified {
+            surfaces::hug_import(body, &mut None, false)
+                .ok_or("Expected an unambiguous import hug.")?;
+        } else if !imported(body, "hug", kind) {
+            return Err(format!("Expected an unambiguous import of hug.{kind}."));
+        }
+        let Some(call) = call else {
+            add(single()?, Input::Marker(kind, None), start)?;
+            continue;
         };
         let positional = matches!(kind, "argument" | "show_argument_default");
         let args = &call.arguments;
@@ -1043,7 +1039,7 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
                 let key = text(arg)?;
                 if key.starts_with('_')
                     || key.is_empty()
-                    || inputs.public_choices.insert(key, call).is_some()
+                    || inputs.public_choices.insert(key, start).is_some()
                 {
                     return Err("Supply distinct public parameter names to show_in_errors.".into());
                 }
@@ -1059,7 +1055,7 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
                     .arg
                     .as_deref()
                     .ok_or("Use literal parameter names for bounds.")?;
-                add(key, Input::Bounds(&kw.value), call)?;
+                add(key, Input::Bounds(&kw.value), start)?;
             }
             continue;
         }
@@ -1068,7 +1064,7 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
                 return Err("Supply a parser and explicit parameter names.".into());
             }
             for arg in args.args.iter().skip(1) {
-                add(text(arg)?, Input::Parser, call)?;
+                add(text(arg)?, Input::Parser, start)?;
             }
             continue;
         }
@@ -1083,13 +1079,9 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
         {
             key
         } else {
-            let mut params = function.parameters.iter_non_variadic_params();
-            match (params.next(), params.next()) {
-                (Some(param), None) => param.name().as_str(),
-                _ => return Err("Specify the CLI parameter name.".into()),
-            }
+            single()?
         };
-        add(key, Input::Marker(kind), call)?;
+        add(key, Input::Marker(kind, Some(call)), start)?;
     }
     Ok(inputs)
 }
@@ -1123,7 +1115,7 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
         _ if member(call, "Argument") == Some("hug") && qualified() => true,
         _ => return Err("Unknown command metadata.".into()),
     };
-    let (field, mut rule) = marked_field(base, body, call, positional, false)?;
+    let (field, mut rule) = marked_field(base, body, Some(call), positional, false)?;
     if let Some(range) = range {
         let scalar = bound_scalar(base, body)?;
         if !range.arguments.args.is_empty() || field.get("clamp").is_some() || rule.is_some() {
@@ -1296,7 +1288,7 @@ fn has_choice(base: &Expr, body: &[Stmt]) -> bool {
 fn marked_field(
     annotation: &Expr,
     body: &[Stmt],
-    call: &ExprCall,
+    call: Option<&ExprCall>,
     positional: bool,
     decorated: bool,
 ) -> Result<(Value, Option<Bounds>)> {
@@ -1317,13 +1309,13 @@ fn marked_field(
         json!({"type":kind,"nullable":nullable})
     };
     field["positional"] = json!(positional);
-    let args = &call.arguments.args;
+    let args = call.map_or(&[][..], |c| c.arguments.args.as_slice());
     if !decorated && args.len() > 1 {
         return Err("Use keyword arguments for additional command metadata.".into());
     } else if let Some(first) = args.first().filter(|_| !decorated) {
         field[if positional { "help" } else { "short" }] = json!(text(first)?);
     }
-    for keyword in &call.arguments.keywords {
+    for keyword in call.into_iter().flat_map(|c| &c.arguments.keywords) {
         let key = keyword
             .arg
             .as_ref()
@@ -1538,7 +1530,7 @@ fn marked_field(
     if field.get("file_mode").is_some() && field["check"] == true && field["atomic"] != true {
         return Err("Use check with atomic=True on TextOutput or BinaryOutput.".into());
     }
-    if decorated && !positional {
+    if let Some(call) = call.filter(|_| decorated && !positional) {
         option_flags(call, &mut field)?;
     }
     if let Some(words) = field.get("names") {

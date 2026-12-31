@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import InitVar, dataclass, field
 from datetime import datetime
-from typing import Annotated, Literal, Never, TypeVar
+from typing import Annotated, Literal, Never, TypeVar, overload
 from weakref import WeakValueDictionary
 
 from ._unset import UNSET
@@ -471,9 +471,19 @@ def _input_decorator(markers):
     return decorate
 
 
+@overload
+def option(name: _Function, /) -> _Function: ...
+
+
+@overload
 def option(
     name: str | None = None, *flags: str, **settings
-) -> Callable[[_Function], _Function]:
+) -> Callable[[_Function], _Function]: ...
+
+
+def option(
+    name: str | _Function | None = None, *flags: str, **settings
+) -> _Function | Callable[[_Function], _Function]:
     """Declare exact flags. Omit the parameter name for a single input.
 
     Use "--force" for a single spelling, "--accept/--reject" for a
@@ -482,6 +492,8 @@ def option(
     For named inputs, option("in_prod", "--demo", positive=False) also
     declares a negative-only switch.
     """
+    if inspect.isfunction(name) and not flags and not settings:
+        return option()(name)
     inferred = isinstance(name, str) and name.startswith(("-", "/"))
     if inferred:
         flags = (name, *flags)
@@ -549,8 +561,22 @@ def prompts(**labels: str) -> Callable[[_Function], _Function]:
     )
 
 
-def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
+@overload
+def argument(name: _Function, /) -> _Function: ...
+
+
+@overload
+def argument(
+    name: str | None = None, **settings
+) -> Callable[[_Function], _Function]: ...
+
+
+def argument(
+    name: str | _Function | None = None, **settings
+) -> _Function | Callable[[_Function], _Function]:
     """Describe a positional CLI input without changing the Python signature."""
+    if inspect.isfunction(name) and not settings:
+        return argument()(name)
     return _input_decorator({name: Argument(**settings)})
 
 
@@ -568,12 +594,24 @@ def show_in_errors(*names: str) -> Callable[[_Function], _Function]:
     return _input_decorator(dict.fromkeys(names, _PUBLIC_CHOICE))
 
 
+@overload
+def show_argument_default(name: _Function, /) -> _Function: ...
+
+
+@overload
 def show_argument_default(
     name: str | None = None, *, help: str = "", **settings
-) -> Callable[[_Function], _Function]:
+) -> Callable[[_Function], _Function]: ...
+
+
+def show_argument_default(
+    name: str | _Function | None = None, *, help: str = "", **settings
+) -> _Function | Callable[[_Function], _Function]:
     """Request a public positional default in help, subject to normal redaction."""
     if not isinstance(help, str):
         raise TypeError("Supply argument help as a string.")
+    if inspect.isfunction(name) and not help and not settings:
+        return argument(help="{default}")(name)
     if help == "{default}" or help.endswith(" {default}"):
         raise ValueError("Omit the trailing {default} with show_argument_default.")
     return argument(name, help=help + " {default}" if help else "{default}", **settings)
