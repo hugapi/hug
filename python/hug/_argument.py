@@ -163,6 +163,7 @@ class Option:
     show_choices: bool = True
     positive: bool = True
     suggest_once: bool = False
+    ignore_empty_env: bool = False
 
     @property
     def negative_names(self):
@@ -248,7 +249,10 @@ class Option:
             not re.fullmatch("-[a-zA-Z]", self.short) or self.short == "-h"
         ):
             raise ValueError("Use a short option such as -s. Help reserves -h.")
-        _env_names(self.env)
+        if type(self.ignore_empty_env) is not bool:
+            raise TypeError("Use a boolean ignore_empty_env setting.")
+        if not _env_names(self.env) and self.ignore_empty_env:
+            raise ValueError("Supply environment names with ignore_empty_env.")
         if (self.hide_input or self.confirmation) and not self.prompt:
             raise ValueError("Set prompt to enable masking or confirmation.")
 
@@ -279,9 +283,14 @@ class Argument:
     atomic: bool = False
     passthrough: bool = False
     show_choices: bool = True
+    empty_is_false: bool = False
 
     def __post_init__(self):
         _input_metadata(self)
+        if type(self.empty_is_false) is not bool:
+            raise TypeError("Use a boolean empty_is_false setting.")
+        if self.empty_is_false and self.parser is not None:
+            raise ValueError("Choose empty_is_false or a parser.")
         if type(self.passthrough) is not bool:
             raise TypeError("Use a boolean passthrough setting.")
         if self.passthrough and self.env is not None:

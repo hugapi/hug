@@ -160,7 +160,10 @@ replacement after successful command dispatch and exclusive text creation. `hug.
 configuration without creating directories. Fixed tuples and repeated rows
 validate each column before setup. Typed literal choices work in repeated
 options and tuple columns. Ambiguous spellings fail during planning. The runner captures exact bytes and
-accepts per-invocation defaults including borrowed streams. Boolean prompts
+accepts per-invocation defaults including borrowed streams, single numeric
+list items and byte defaults decoded for text inputs. Live commands can
+opt into empty positional words as false and skipping empty environment
+variables independently. Boolean prompts
 accept yes and no answers. Explicit prompt suffixes can display public
 text choices or offer a declared scalar default on an empty line. Plain
 boolean prompts still reject empty answers. Group help includes explicit child summaries. The

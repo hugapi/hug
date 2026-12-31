@@ -1,16 +1,105 @@
 """Exercise per-invocation defaults through an installed command runner."""
 
 import io
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Literal
+from unittest.mock import patch
 from uuid import UUID
 
 import hug
 
 
 class RunnerDefaults(unittest.TestCase):
+    def test_one_numeric_list_item_uses_the_normal_validators(self):
+        events = []
+
+        @hug.option("nums", default_factory=list)
+        def main(nums: list[int]):
+            events.append(nums)
+
+        runner = hug.CliRunner(main)
+        for value in (7, 0, [8, 9]):
+            result = runner.invoke([], default_map={"nums": value})
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(runner.invoke([]).exit_code, 0)
+        self.assertEqual(events, [[7], [0], [8, 9], []])
+        for value in (None, 1.5, "7", b"7", {"x": 1}):
+            result = runner.invoke([], default_map={"nums": value})
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(len(events), 4)
+
+        @hug.option(default_factory=lambda: 7)
+        def invalid(nums: list[int]):
+            events.append(nums)
+
+        def pair(nums: tuple[int, int]):
+            events.append(nums)
+
+        def series(nums: tuple[int, ...]):
+            events.append(nums)
+
+        def rows(*, nums: list[tuple[int, int]]):
+            events.append(nums)
+
+        self.assertEqual(hug.test.invoke(invalid).exit_code, 2)
+        for command in (pair, series, rows):
+            result = hug.test.invoke(command, default_map={"nums": 7})
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(len(events), 4)
+
+    def test_bad_list_declaration_identifies_parameter_before_setup(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def collect(items: list[str, int]):
+            events.append(items)
+
+        for args in (["collect", "hello", "342"], ["collect", "--help"]):
+            result = hug.CliRunner(app).invoke(args)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("items: expected one list item type", result.stderr)
+        self.assertFalse(events)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows uses the locale")
+    def test_byte_defaults_follow_input_then_filesystem_then_utf8(self):
+        events = []
+
+        def show(*, name: str, tags: list[str]):
+            events.append((name, tags, sys.stdin.encoding))
+
+        runner = hug.CliRunner(show)
+        for encoding, filesystem, value, expected in (
+            ("latin-1", "utf-8", b"\xc3\xa9", "Ã©"),
+            ("ascii", "latin-1", b"\xff", "ÿ"),
+            (None, "latin-1", b"\xff", "ÿ"),
+            ("ascii", "ascii", b"\xc3\xa9\xff", "é�"),
+            ("ascii", "utf-16", b"\xff", "�"),
+        ):
+            with (
+                patch("sys.stdin", SimpleNamespace(encoding=encoding)),
+                patch("sys.getfilesystemencoding", return_value=filesystem),
+            ):
+                result = runner.invoke(
+                    [], default_map={"name": value, "tags": [value, b"--help"]}
+                )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events.pop(), (expected, [expected, "--help"], "utf-8"))
+
+        with patch("sys.stdin", SimpleNamespace(encoding="private-unknown-codec")):
+            defaults = {"name": b"private-data", "tags": ["ok"]}
+            result = runner.invoke([], default_map=defaults)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.output)
+            self.assertEqual(events, [])
+            result = runner.invoke(["--name", "public"], default_map=defaults)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events, [("public", ["ok"], "utf-8")])
+
     def test_prompt_hints_use_declared_defaults_only_on_empty_answers(self):
         calls = []
 
@@ -424,6 +513,60 @@ class TypedCommandValues(unittest.TestCase):
                         seen.pop(),
                         (expected, expected, ("draft", expected), [expected]),
                     )
+
+    def test_empty_boolean_and_empty_environment_are_independent_opt_ins(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        @hug.argument("ready", empty_is_false=True)
+        @hug.option("verbose", env=("PRIMARY", "FALLBACK"), ignore_empty_env=True)
+        def show(ready: bool, verbose: bool = True):
+            events.append((ready, verbose))
+
+        runner = hug.CliRunner(app)
+        env = {"PRIMARY": "", "FALLBACK": None}
+        for args, source in (
+            ([], env),
+            ([" "], env),
+            (["maybe"], env),
+            ([""], {**env, "FALLBACK": " "}),
+        ):
+            result = runner.invoke(["show", *args], env=source)
+            self.assertEqual(result.exit_code, 2, result)
+        self.assertEqual(events, [])
+        for args, source, defaults, expected in (
+            ([""], env, {}, (False, True)),
+            (["yes"], {**env, "FALLBACK": "no"}, {}, (True, False)),
+            (["--no-verbose", "true"], {**env, "PRIMARY": "yes"}, {}, (True, False)),
+            (["--verbose", "off"], {**env, "PRIMARY": "bad"}, {}, (False, True)),
+            ([], env, {"ready": False, "verbose": False}, (False, False)),
+        ):
+            result = runner.invoke(
+                ["show", *args], env=source, default_map={"show": defaults}
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events, ["setup", expected])
+            events.clear()
+        show(False)
+        self.assertEqual(events, [(False, True)])
+        help_text = runner.invoke(["show", "--help"]).stdout
+        self.assertIn("empty means false", help_text)
+        self.assertIn("ignore empty values", help_text)
+
+    def test_invalid_empty_value_policies(self):
+        with self.assertRaises(ValueError):
+            hug.Option(ignore_empty_env=True)
+        with self.assertRaises(TypeError):
+            hug.Argument(empty_is_false=1)
+        with self.assertRaises(ValueError):
+            hug.Argument(empty_is_false=True, parser=bool)
+
+        @hug.argument(empty_is_false=True)
+        def wrong(value: str):
+            self.fail("Invalid declaration ran")
+
+        self.assertEqual(hug.test.invoke(wrong, "").exit_code, 2)
 
     def test_invalid_boolean_never_reaches_setup(self):
         events = []

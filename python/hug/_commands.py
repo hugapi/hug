@@ -286,7 +286,27 @@ def _bounded(annotation, key):
     return _Bounded(base, rule, _range_help(base.__name__, description))
 
 
+def _empty_false(word):
+    return False if word == "" else _native.command_boolean(word)
+
+
 def _scalar(param, hint):
+    if isinstance(hint, Argument) and hint.empty_is_false:
+        if (
+            param.annotation is not bool
+            or hint.formats
+            or not hint.case_sensitive
+            or (param.default is not param.empty and type(param.default) is not bool)
+        ):
+            raise _Usage(
+                f"{param.name}: use empty_is_false on a plain boolean argument."
+            )
+        return _Scalar(
+            bool,
+            param.default,
+            "boolean (empty means false)",
+            _empty_false,
+        )
     if hint and hint.parser is not None:
         target = param.annotation
         metadata = ()
@@ -595,6 +615,8 @@ def _collection(param, hint):
     ):
         base = next(arg for arg in get_args(base) if arg is not type(None))
     container, items = get_origin(base), get_args(base)
+    if container is list and len(items) > 1:
+        raise _Usage(f"{param.name}: expected one list item type.")
     if container not in (list, tuple, set, frozenset) or not items:
         return None
     item = items[0]
@@ -1550,6 +1572,8 @@ def _labels(
             label += " [env var: " + ", ".join(option.sources) + "]"
         if option.show_env and option.env:
             label += " [env var: " + ", ".join(_env_names(option.env)) + "]"
+            if option.ignore_empty_env:
+                label += " [ignore empty values]"
         help_text = _render_help(help_text, markup)
         rows = flags if named else positionals
         if option.panel:
@@ -1944,7 +1968,12 @@ def _arguments(
         ):
             continue
         value = next(
-            (os.environ[name] for name in _env_names(option.env) if name in os.environ),
+            (
+                value
+                for name in _env_names(option.env)
+                if (value := os.environ.get(name)) is not None
+                and (value != "" or not option.ignore_empty_env)
+            ),
             None,
         )
         if (
@@ -2416,7 +2445,26 @@ def _default_command(group):
     )
 
 
-def _runner_value(value):
+def _decode_default(value, caller_stdin):
+    """Read text defaults in the caller's input encoding, then the filesystem's."""
+    filesystem = sys.getfilesystemencoding()
+    if sys.platform == "win32":
+        import locale
+
+        encoding = locale.getpreferredencoding()
+    else:
+        encoding = getattr(caller_stdin, "encoding", None) or filesystem
+    for codec in dict.fromkeys((encoding, filesystem)):
+        try:
+            return value.decode(codec)
+        except UnicodeError:
+            continue
+        except LookupError:
+            raise ValueError from None
+    return value.decode("utf-8", "replace")
+
+
+def _runner_value(value, caller_stdin=UNSET):
     """Encode a test input as data for the command binder, never as argv."""
     from datetime import date, time
     from enum import Enum
@@ -2427,6 +2475,8 @@ def _runner_value(value):
     if isinstance(value, os.PathLike):
         return os.fsdecode(value)
     if isinstance(value, bytes):
+        if caller_stdin is not UNSET:
+            return _decode_default(value, caller_stdin)
         return value.decode("utf-8", "replace")
     if isinstance(value, (date, time)):
         return value.isoformat()
@@ -2437,7 +2487,9 @@ def _runner_value(value):
     raise TypeError
 
 
-def _runner_defaults(defaults, fields, options, conversions, files, typed):
+def _runner_defaults(
+    defaults, fields, options, conversions, files, typed, caller_stdin
+):
     """Select only absent public inputs. Retain borrowed streams in Python."""
     factories = {
         key: opt.default_factory
@@ -2458,6 +2510,15 @@ def _runner_defaults(defaults, fields, options, conversions, files, typed):
             label = _flag(key, options.get(key)) if named else key
             value = defaults[key] if key in defaults else factories[key]()
             conversion = conversions.get(key)
+            text_input = UNSET
+            if (
+                key in defaults
+                and kind in ("str", "strings")
+                and conversion is None
+                and key not in files
+                and not (key in options and (options[key].path or options[key].exists))
+            ):
+                text_input = caller_stdin
             try:
                 if key in files and isinstance(value, io.IOBase):
                     mode = files[key]
@@ -2469,6 +2530,12 @@ def _runner_defaults(defaults, fields, options, conversions, files, typed):
                     # An explicit dash always retains its standard meaning.
                     typed[key] = value
                     values[key] = "-"
+                elif (
+                    isinstance(conversion, _Scalar)
+                    and conversion.convert is _empty_false
+                    and type(value) is bool
+                ):
+                    values[key] = str(value)
                 elif (
                     isinstance(conversion, _Scalar)
                     and conversion.annotation in (datetime, timedelta)
@@ -2484,7 +2551,20 @@ def _runner_defaults(defaults, fields, options, conversions, files, typed):
                             raise _Usage(
                                 f"Invalid value for '{label}': value is not a valid tuple."
                             )
-                        raise TypeError
+                        # A numeric scalar is one item. Text is ambiguous
+                        # (one word or many), so still require a sequence.
+                        plain_list = conversion is None or (
+                            isinstance(conversion, _Collection)
+                            and conversion.container is list
+                            and not conversion.rows
+                        )
+                        if (
+                            key not in defaults
+                            or not plain_list
+                            or type(value) not in (int, float, bool)
+                        ):
+                            raise TypeError
+                        value = [value]
                     # A factory may supply zero items. Keep the required-input
                     # check for runner overrides and enforce fixed arity below.
                     if required and not value and key in defaults:
@@ -2512,9 +2592,11 @@ def _runner_defaults(defaults, fields, options, conversions, files, typed):
                             str(_runner_value(item)) for row in rows for item in row
                         ]
                     else:
-                        values[key] = [_runner_value(item) for item in value]
+                        values[key] = [
+                            _runner_value(item, text_input) for item in value
+                        ]
                 else:
-                    values[key] = _runner_value(value)
+                    values[key] = _runner_value(value, text_input)
             except _Usage:
                 raise
             except (ValueError, TypeError, OSError):
@@ -2575,6 +2657,7 @@ def _dispatch(
     sig,
     inferred,
     default_map,
+    caller_stdin,
     positional_collections,
     debug_show,
 ):
@@ -2749,7 +2832,7 @@ def _dispatch(
                 False,
                 spellings=_exact_flags(settings),
                 defaults=_runner_defaults(
-                    default_map, root_plan[3], settings, {}, {}, {}
+                    default_map, root_plan[3], settings, {}, {}, {}, caller_stdin
                 ),
             )
             if code:
@@ -2773,7 +2856,7 @@ def _dispatch(
             raise _Usage("Passthrough arguments come only from the command line.")
         typed = {}
         resolve = _runner_defaults(
-            defaults, plan[3], options, conversions, files, typed
+            defaults, plan[3], options, conversions, files, typed, caller_stdin
         )
         tokens = _arguments(
             args,
@@ -2866,6 +2949,7 @@ def _run(
     *,
     inferred=None,
     default_map=None,
+    caller_stdin=None,
     echo_prompts=False,
     color=False,
     positional_collections=False,
@@ -2892,6 +2976,7 @@ def _run(
             sig,
             inferred,
             default_map or {},
+            caller_stdin,
             positional_collections,
             debug_show,
         ), None
@@ -3095,6 +3180,8 @@ class CliRunner:
             raise TypeError("Use a boolean echo_prompts setting.")
         if default_map is not None and not isinstance(default_map, Mapping):
             raise TypeError("Supply a mapping of command defaults.")
+        # Keep the caller's stream for selected byte defaults only.
+        caller_stdin = sys.stdin
         args = list(args)
         if prog_name is None and inspect.isfunction(self.group):
             prog_name = self.group.__name__
@@ -3125,6 +3212,7 @@ class CliRunner:
                 self.overrides,
                 input is not None,
                 default_map=default_map,
+                caller_stdin=caller_stdin,
                 echo_prompts=echo_prompts,
                 color=color,
                 positional_collections=self.positional_collections,

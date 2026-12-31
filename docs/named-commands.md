@@ -489,18 +489,35 @@ Automatic lookup covers named options, including hidden ones. Positional
 arguments, prompted options and file streams need explicit environment
 names. Use `hug.Option(env=())` to disable lookup for an option, or
 `hug.Option(env=("PRIMARY", "FALLBACK"))` to replace the generated name
-and use the first variable present. An empty string counts as present.
+and use the first variable present. An empty string counts as present by default.
 Direct Python calls do not read the environment.
 
 An explicit argument wins over an environment variable, then an interactive
 prompt, then a command's `defaults={...}`, then the Python default.
-An empty environment value counts as supplied. Boolean values accept
+Boolean values accept
 `true`, `yes`, `on`, `1`, `t`, `y` and their counterparts `false`, `no`, `off`,
 `0`, `f`, `n`, ignoring case and surrounding whitespace. Empty and unknown
 values fail validation. This applies to explicit CLI values, including
 environment variables and runner defaults. A defaulted boolean still takes
 a switch such as `--verbose` or `--no-verbose`. Confirmation prompts use the
 narrower set of answers described below.
+
+For a command that reads a blank positional word as false and treats an
+empty environment variable as absent, choose each behavior explicitly.
+
+```python
+@hug.argument("ready", empty_is_false=True)
+@hug.option("verbose", env=("VERBOSE", "LOGGING"), ignore_empty_env=True)
+def show(ready: bool, verbose: bool = True):
+    print(ready, verbose)
+```
+
+With both variables empty, `show ""` prints `False True`. Omitting the
+required word still fails. Only the exact empty string gets special
+treatment. A whitespace-only word still fails. The option tries the next
+environment name before falling back to the usual sources. Choose
+`ignore_empty_env` only where that fallback is safe. Both settings
+apply to live commands. Static inspection rejects these settings.
 
 ```python
 @account.cli("register")
@@ -1184,7 +1201,15 @@ command names, as in `{"orders": {"ship": {"level": 2}}}`. Root setup
 parameters go at the top level. Explicit arguments and environment values
 win. Runner defaults precede prompts and Python defaults. They cannot
 replace private providers. Use a sequence for repeated options and a
-sequence of tuples for repeated rows. A selected open file or in-memory
+sequence of tuples for repeated rows. A numeric or boolean runner default
+can supply one list item, so `default_map={"nums": 7}` gives a `list[int]`
+parameter `[7]`. Text still requires a sequence such as `["one"]`. Factories
+must return the full collection.
+
+For plain text parameters and lists of text, the runner decodes byte
+defaults using the original stdin encoding (the preferred locale encoding
+on Windows), then the filesystem encoding, then UTF-8 with replacement.
+Simulated stdin remains UTF-8. A selected open file or in-memory
 stream stays open after dispatch. An explicit `-` still selects the
 standard stream.
 
