@@ -115,6 +115,25 @@ def secret():
             self.assertEqual(result.stdout.splitlines(), ["Commands:", *rows])
             self.assertFalse((self.root / "called").exists())
 
+    def test_private_only_docstring_never_becomes_help(self):
+        source = self.root / "notes.py"
+        source.write_text(
+            'import hug\n@hug.cli()\ndef notes():\n    """\\fPrivate notes."""\n',
+            encoding="utf-8",
+        )
+        for args in (["--help"], ["notes", "--help"]):
+            result = subprocess.run(
+                [HUG, "run", source.name, *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn("notes", result.stdout)
+            self.assertNotIn("Private", result.stdout)
+            self.assertFalse(result.stderr)
+
     def test_select_public_mounted_group(self):
         source = self.root / "team.py"
         source.write_text(

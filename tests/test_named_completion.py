@@ -528,6 +528,11 @@ check users ls extra ''
             """Fetch an image.\fPrivate notes."""
             self.fail("Completion invoked application code")
 
+        @self.group.cli
+        def notes():
+            """\fPrivate notes."""
+            self.fail("Completion invoked application code")
+
         app = hug.CliRunner(self.group).invoke(
             ["--completion", "bash"], prog_name="inventory"
         )

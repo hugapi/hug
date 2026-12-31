@@ -3001,7 +3001,9 @@ def _command_summary(entry):
     if doc is None:
         doc = entry.command_help
     if doc is None:
-        doc = inspect.getdoc(entry.function)
+        from ._worker import _command_doc
+
+        doc = _command_doc(entry.function)
     return (doc or "").partition("\f")[0].partition("\n")[0]
 
 

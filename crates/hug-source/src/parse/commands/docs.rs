@@ -19,7 +19,7 @@ pub(super) struct Prose {
 impl Prose {
     pub(super) fn command(&self, doc: &str) -> Self {
         Self {
-            help: clean(doc),
+            help: clean(doc.split('\x0c').next().unwrap()),
             markup: self.markup,
             hidden: self.hidden,
             ..Self::default()

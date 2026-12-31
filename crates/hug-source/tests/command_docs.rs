@@ -381,6 +381,13 @@ def report(name: str, other: str = "private"):
 if __name__ == "__main__":
     hug.run_rich(report)
 "#;
+    let private = source.replace("[bold]Report[/bold]", r"\fPrivate notes");
+    fs::write(root.join(file), private).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["commands"][0]["help"], "");
+    assert!(!report.to_string().contains("Private notes"));
+    assert!(!report.to_string().contains("First [green]name"));
+
     let marker = r#"@hug.argument("other", default_label="World")"#;
     for declaration in ["", marker, r#"@hug.cli(markup="rich")"#] {
         fs::write(root.join(file), source.replace(marker, declaration)).unwrap();

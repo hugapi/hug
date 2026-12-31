@@ -1493,6 +1493,14 @@ def _report_store_issue(error):
         print(advice, file=sys.stderr)
 
 
+def _command_doc(function):
+    # cleandoc strips leading form feeds, so remove private text first.
+    doc = getattr(function, "__doc__", None)
+    if isinstance(doc, str) and "\f" in doc:
+        return inspect.cleandoc(doc.partition("\f")[0])
+    return inspect.getdoc(function) or ""
+
+
 def _handler(
     function,
     signature,
@@ -2319,10 +2327,14 @@ def _adapter(
                 ) from None
             return text
 
-        return formatted, binding.name, inspect.getdoc(function) or "", fields
+        return formatted, binding.name, _command_doc(function), fields
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
-    doc = inspect.getdoc(function) or ""
+    doc = (
+        _command_doc(function)
+        if action == "command"
+        else inspect.getdoc(function) or ""
+    )
     if action in ("ui", "serve", "mcp"):
         # Keep the example transcript out of forms and OpenAPI descriptions.
         doc = doc.partition(">>>")[0].rstrip()
