@@ -63,6 +63,41 @@ app.include(sub)
 }
 
 #[test]
+fn required_prompted_booleans_offer_both_switches_without_a_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    fs::write(
+        root.join(file),
+        r#"
+raise AssertionError("never import")
+import hug
+from typing import Annotated
+app = hug.CLI()
+@app.cli
+def delete(
+    force: Annotated[bool, hug.Option(prompt="Delete?")],
+    confirm: Annotated[bool, hug.Option(names=("--approve",), prompt="Approve?")],
+    *,
+    dry_run: bool,
+): pass
+"#,
+    )
+    .unwrap();
+    for report in [
+        command_docs(root, file).unwrap(),
+        commands(root, file).unwrap(),
+    ] {
+        let fields = &report["commands"][0]["parameters"];
+        assert_eq!(fields[0]["negative"], "--no-force");
+        assert!(fields[0].get("default").is_none());
+        assert_eq!(fields[1]["flag"], "--approve");
+        assert!(fields[1].get("negative").is_none());
+        assert!(fields[2].get("negative").is_none());
+    }
+}
+
+#[test]
 fn standalone_requires_a_direct_guarded_run() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -142,6 +177,69 @@ app.include(branch)
     assert!(command_docs(root, file)
         .unwrap_err()
         .contains("one console root"));
+}
+
+#[test]
+fn help_option_is_literal_leaf_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let script = r#"
+import hug
+raise AssertionError("never import")
+@hug.cli(help_option=False)
+def copy(force: bool = False): pass
+if __name__ == "__main__":
+    hug.run(copy)
+"#;
+    fs::write(root.join(file), script).unwrap();
+    assert_eq!(
+        command_docs(root, file).unwrap()["commands"][0]["help_option"],
+        false
+    );
+    let flags = hug_source::mounted_command_completions(root, file).unwrap();
+    assert!(flags["copy"].contains("--force"));
+    assert!(!flags["copy"].contains("--help"));
+
+    let group = r#"
+import hug
+app = hug.CLI()
+@app.cli(help_option=False)
+def quiet(): pass
+@app.cli(help_option=True)
+def normal(): pass
+hug.mount(app)
+"#;
+    fs::write(root.join(file), group).unwrap();
+    for report in [
+        commands(root, file).unwrap(),
+        command_docs(root, file).unwrap(),
+    ] {
+        let rows = report["commands"].as_array().unwrap();
+        for row in rows {
+            assert_eq!(row["help_option"] == false, row["name"] == "quiet");
+        }
+    }
+    let flags = hug_source::mounted_command_completions(root, file).unwrap();
+    assert!(flags["quiet"].is_empty());
+    assert!(flags["normal"].contains("--help"));
+    fs::write(
+        root.join(file),
+        "import hug\n@hug.cli(help_option=False)\ndef quiet(): pass\napp = hug.CLI()\napp.cli(help_option=True)(quiet)\n",
+    )
+    .unwrap();
+    assert_eq!(
+        commands(root, file).unwrap()["commands"][0]["help_option"],
+        false
+    );
+    for invalid in [
+        group.replace("help_option=False", "help_option=compute()"),
+        group.replace("help_option=True", "help_option=1"),
+        group.replace("CLI()", "CLI(help_option=False)"),
+    ] {
+        fs::write(root.join(file), invalid).unwrap();
+        assert!(hug_source::mounted_command_completions(root, file).is_err());
+    }
 }
 
 #[test]
@@ -260,5 +358,208 @@ fn launcher_uses_scalar_defaults_only_for_explicit_commands() {
     ] {
         fs::write(root.join(file), other).unwrap();
         assert!(hug_source::mounted_command_flags(root, file).is_err());
+    }
+}
+
+#[test]
+fn rich_script_docs_follow_the_guard_without_importing_or_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("report.py");
+    let source = r#"
+import hug
+raise RuntimeError("do not import")
+@hug.argument("other", default_label="World")
+def report(name: str, other: str = "private"):
+    """[bold]Report[/bold]
+
+    Args:
+        name: First [green]name[/green]
+        other: Another name
+    """
+    raise RuntimeError("do not run")
+if __name__ == "__main__":
+    hug.run(report, markup="rich")
+"#;
+    let private = source.replace("[bold]Report[/bold]", r"\fPrivate notes");
+    fs::write(root.join(file), private).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["commands"][0]["help"], "");
+    assert!(!report.to_string().contains("Private notes"));
+    assert!(!report.to_string().contains("First [green]name"));
+
+    let marker = r#"@hug.argument("other", default_label="World")"#;
+    for declaration in ["", marker, r#"@hug.cli(markup="rich")"#] {
+        fs::write(root.join(file), source.replace(marker, declaration)).unwrap();
+        let report = command_docs(root, file).unwrap();
+        assert_eq!(report["standalone"], true);
+        let command = &report["commands"][0];
+        assert_eq!(command["markup"], "rich");
+        assert_eq!(command["help"], "[bold]Report[/bold]");
+        assert_eq!(
+            command["parameters"][0]["help"],
+            "First [green]name[/green]"
+        );
+        if declaration == marker {
+            assert_eq!(command["parameters"][1]["positional"], true);
+        }
+        assert!(!report.to_string().contains("private"));
+    }
+    for invalid in [
+        source.replace(marker, "@wrapper"),
+        source.replace(marker, r#"@hug.cli(markup="markdown")"#),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(factory(), markup=\"rich\")",
+        ),
+        source.replace("run(report, markup=\"rich\")", "run(report, debug=True)"),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(report, markup=\"rich\")\n    hug.run(report)",
+        ),
+        source.replace(
+            "run(report, markup=\"rich\")",
+            "run(other, markup=\"rich\")",
+        ),
+        source.replace("run(report, markup=\"rich\")", "run_rich(report)"),
+        source.replace("import hug", "import hug\nhug = other"),
+    ] {
+        fs::write(root.join(file), &invalid).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+
+    // Composed hug.run with explicit argv, public_choices, positional_collections and markup.
+    let composed = r#"
+import hug
+from pathlib import Path
+from typing import Literal
+raise AssertionError("do not import")
+def order(items: list[Path], flavor: Literal["vanilla", "chocolate"] = "vanilla"):
+    """Order [bold]gelato[/bold]."""
+    raise AssertionError("do not run")
+if __name__ == "__main__":
+    hug.run(
+        order,
+        argv=["a.txt"],
+        positional_collections=True,
+        public_choices=("flavor",),
+        markup="rich",
+    )
+"#;
+    fs::write(root.join(file), composed).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["standalone"], true);
+    let command = &report["commands"][0];
+    assert_eq!(command["markup"], "rich");
+    assert_eq!(command["parameters"][0]["positional"], true);
+    assert_eq!(command["parameters"][1]["show_in_errors"], true);
+
+    // Unicode public_choices parameter name and set[str] positional collection succeed statically.
+    let unicode_and_set = r#"
+import hug
+from typing import Literal
+def order(tags: set[str], café: Literal["latte", "mocha"] = "latte"):
+    pass
+if __name__ == "__main__":
+    hug.run(order, positional_collections=True, public_choices=("café",))
+"#;
+    fs::write(root.join(file), unicode_and_set).unwrap();
+    let report = command_docs(root, file).unwrap();
+    let fields = &report["commands"][0]["parameters"];
+    assert_eq!(fields[0]["positional"], true);
+    assert_eq!(fields[1]["show_in_errors"], true);
+
+    // Runtime-rejected positional_collections shapes and shadowed list are refused statically.
+    for invalid_pc in [
+        "import hug\ndef f(a: list[str], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\nfrom typing import Annotated\ndef f(a: Annotated[list[str], hug.Argument()], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\n@hug.argument('a')\n@hug.argument('b')\ndef f(a: list[str], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f)\n",
+        "import hug\ndef f(items: list[tuple[str, int]]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[dict]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[str] = []): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\ndef f(items: list[str] = None): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\nfrom other import list\ndef f(items: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\napp = hug.CLI()\n@app.cli\ndef greet(name: str): pass\nif __name__ == '__main__':\n    hug.run(app, markup='rich')\n",
+    ] {
+        fs::write(root.join(file), invalid_pc).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid_pc}");
+    }
+}
+
+#[test]
+fn published_cli_is_an_explicit_static_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("app.py");
+    let source = r#"
+import hug
+raise AssertionError("never import")
+def greet(name: str = "World"):
+    """Say hello"""
+    print("Hello", name)
+def bye(): pass
+def helper(): pass
+application = hug.CLI.publish(greet, bye)
+"#;
+    fs::write(root.join(file), source).unwrap();
+    let report = command_docs(root, file).unwrap();
+    assert_eq!(report["commands"][0]["help"], "Say hello");
+    assert_eq!(report["commands"].as_array().unwrap().len(), 2);
+    let flags = hug_source::mounted_command_flags(root, file).unwrap();
+    assert!(flags["greet"].contains("--name"));
+    assert!(!flags.contains_key("helper"));
+    for invalid in [
+        "",
+        "later",
+        "greet, greet",
+        "*commands",
+        "helper()",
+        "first=greet",
+    ] {
+        fs::write(root.join(file), source.replace("greet, bye", invalid)).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn guarded_plain_functions_use_explicit_input_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("greet.py");
+    let source = r#"
+import hug
+from typing import Annotated
+raise AssertionError("do not import")
+@hug.option("/last-name")
+def greet(name: Annotated[str, hug.Argument()] = "private", last_name: str = "private"):
+    """Greet a visitor."""
+    raise AssertionError("do not call")
+if __name__ == "__main__":
+    hug.run(greet)
+"#;
+    for program in [
+        source.to_owned(),
+        source.replace("@hug.option(\"/last-name\")", "").replace(
+            "last_name: str",
+            r#"last_name: Annotated[str, hug.Option(names=("/last-name",))]"#,
+        ),
+    ] {
+        fs::write(root.join(file), program).unwrap();
+        let report = command_docs(root, file).unwrap();
+        let command = &report["commands"][0];
+        assert_eq!(command["help"], "Greet a visitor.");
+        assert_eq!(command["parameters"][0]["positional"], true);
+        assert_eq!(command["parameters"][1]["flag"], "/last-name");
+        assert!(!report.to_string().contains("private"));
+    }
+    for invalid in [
+        source.replace("/last-name", "/wrong"),
+        source.replace("/last-name", "/last/name"),
+        source.replace("def greet(", "def greet(*, "),
+        source.replace("def greet(", "@wrapper\ndef greet("),
+        source.replace("hug.run(greet)", "hug.run(factory())"),
+    ] {
+        fs::write(root.join(file), &invalid).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
     }
 }

@@ -33,6 +33,34 @@ share one choice. Every choice is public. A Python default must be a member
 of the declared enum. For a registered command, set a CLI-specific default
 with a string such as `@hug.cli(defaults={"speed": "next-day"})`.
 
+## Check equality and identity
+
+In `examples/fidelity/scalars.py`, compare `equal` and `identical`.
+
+```python
+@hug.example(speed="fast").returns(True)
+def equal(speed: Speed) -> bool:
+    return speed == Speed.FAST
+
+
+@hug.example(speed=Speed.FAST).returns(True)
+def identical(speed: Speed) -> bool:
+    return speed is Speed.FAST
+```
+
+When `Speed` is a `StrEnum`, both checks pass across the seven adapters.
+The first direct Python call receives a string. Its equality comparison
+works, but `speed is Speed.FAST` would be false. A plain `Enum` normally
+also compares unequal to a string. Explicit members preserve identity
+for Python and send the declared string value to typed adapters. Aliases
+resolve to the same member. No coercion is applied to plain Python calls.
+
+Run `hug check --examples scalars.py` for the informational
+`HUG-EXAMPLE-004` note. The [interface plan](fixtures.md) identifies the
+case and parameter by number. Existing raw examples and companion JSON
+keep their meaning. To require member identity in every check, replace
+only the intended decorator input with the public member.
+
 ## Reuse the same choices on records
 
 Try this in a fresh directory. Save it as `tasks.py`.

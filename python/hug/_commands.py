@@ -7,7 +7,7 @@ import math
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import (
     chdir,
     contextmanager,
@@ -16,6 +16,7 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import dataclass, field, replace
+from dataclasses import fields as dataclass_fields
 from enum import EnumType
 from functools import partial
 from pathlib import Path
@@ -25,13 +26,13 @@ from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _help_layout, _native, console
 from ._argument import (
-    _PUBLIC_CHOICE,
     _PYDANTIC_DATETIME,
     Argument,
     Option,
     _Count,
     _env_names,
     _Parser,
+    _suggestion_inputs,
 )
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
@@ -54,11 +55,24 @@ def _clamp(value, limits):
 
 @dataclass(frozen=True, slots=True)
 class _Positional(Option):
+    suggest_files: bool = False
     sources: tuple[str, ...] = ()
     passthrough: bool = False
 
 
-class ParameterConflict(ValueError):
+class UsageError(ValueError):
+    """A public command usage diagnostic captured without a traceback."""
+
+
+class UnknownOption(UsageError):
+    """A rejected switch, without an attached argument."""
+
+    def __init__(self, option_name: str, message: str):
+        super().__init__(message)
+        self.option_name = option_name
+
+
+class ParameterConflict(UsageError):
     """Incompatible CLI declarations. Only store names and public marker types."""
 
     def __init__(
@@ -71,7 +85,15 @@ class ParameterConflict(ValueError):
 
 
 class _Usage(ValueError):
-    detail: console.MissingParameter | ParameterConflict | None = None
+    detail: console.MissingParameter | UsageError | None = None
+
+
+def _unknown(option, message):
+    error = _Usage(message)
+    error.detail = UnknownOption(
+        console._diagnostic(option), console._diagnostic(message)
+    )
+    return error
 
 
 class _Rejected(_Usage):
@@ -125,22 +147,27 @@ def _literal_parameter(param):
     return get_origin(annotation) is Literal
 
 
+def _private_input(key, option):
+    if _hide_default(key):
+        return True
+    if option is None:
+        return False
+    return any(
+        _hide_default(name.removeprefix("/").replace("-", "_"))
+        for name in (*option.names, *option.aliases, *option.negative_names)
+    )
+
+
 def _public_hint(key, option):
     return not (
         option.hidden
         or option.hide_input
         or option.confirmation
         or not option.show_choices
-        or _hide_default(key)
+        or _private_input(key, option)
         or any(
             _hide_default(name.replace("-", "_"))
-            for name in (
-                *option.names,
-                *option.aliases,
-                *option.negative_names,
-                *_env_names(option.env),
-                *getattr(option, "sources", ()),
-            )
+            for name in (*_env_names(option.env), *getattr(option, "sources", ()))
         )
     )
 
@@ -206,6 +233,17 @@ def _input_markers(function):
         function = getattr(function, "__wrapped__", None)
 
 
+def _prints_only(sig, entry):
+    """An explicit -> None on a module command leaves stdout to the function."""
+    return (
+        sig is not None
+        and not entry.grouped
+        and entry.command_result is None
+        and entry.output is None
+        and (sig.return_annotation is None or sig.return_annotation is type(None))
+    )
+
+
 def has_command_metadata(sig, function):
     """Explicit CLI parameters opt a module command into named dispatch."""
     validate_metadata(sig)
@@ -232,9 +270,15 @@ class _Scalar:
     limit: "_Bounded | None" = None
     path: bool = False
     show_in_errors: bool = False
+    default_only: bool = False
 
     def restore(self, values, key):
         supplied = key in values
+        if supplied and self.default_only:
+            raise _Usage(
+                f"Invalid value for '{self.flag or key}': input is not a valid {self.label}. "
+                "Omit this input or declare a parser."
+            )
         if not supplied:
             if self.default is inspect.Parameter.empty:
                 return
@@ -675,6 +719,15 @@ class _Collection:
     def restore(self, values, key):
         if key not in values:
             if self.default is not inspect.Parameter.empty and self.default is not None:
+                if self.count:
+                    for index, value in enumerate(self.default):
+                        if value is None:
+                            column = self.columns[index] if self.columns else self.item
+                            kind = "string" if column is str else "tuple item"
+                            raise _Usage(
+                                f"Invalid value for '{self.flag or key}': "
+                                f"None is not a valid {kind} at position {index + 1}."
+                            )
                 values[key] = self.container(self.default)
             return
         items = values[key]
@@ -739,7 +792,11 @@ def _column_label(column):
     )
 
 
-def _matches(column, value):
+def _matches(column, value, *, fixed):
+    # A fixed tuple may contain a missing Python default. Reject it only
+    # when selected, so help and a complete replacement remain available.
+    if fixed and value is None:
+        return True
     if isinstance(column, _Bounded):
         try:
             return type(value) is column.base and column.rule.accepts(value)
@@ -805,7 +862,8 @@ def _collection(param, hint):
                     not isinstance(row, tuple)
                     or len(row) != len(columns)
                     or any(
-                        not _matches(t, v) for v, t in zip(row, columns, strict=True)
+                        not _matches(t, v, fixed=not rows)
+                        for v, t in zip(row, columns, strict=True)
                     )
                     for row in (default if rows else [default])
                 )
@@ -832,7 +890,10 @@ def _collection(param, hint):
         and (
             type(default) is not container
             or (count and len(default) != count)
-            or any(not _matches(limit or members or item, value) for value in default)
+            or any(
+                not _matches(limit or members or item, value, fixed=count is not None)
+                for value in default
+            )
         )
     ):
         raise _Usage(f"{param.name}: expected a matching collection default.")
@@ -862,6 +923,60 @@ def _check_stem_source(key, source, fields, options, conversions, files):
         raise _Usage(f"{key}: suggest_stem needs a public named file or path option.")
 
 
+def _with_bounds(param, rule):
+    """Attach a CLI-only range without changing direct calls or other interfaces."""
+    if param.annotation is not int and param.annotation is not float:
+        raise _Usage(
+            f"{param.name}: use bounds on a plain int or float without another range."
+        )
+    if type(param.default) is int and not -(2**63) <= param.default < 2**63:
+        raise _Usage(f"{param.name}: choose a signed 64-bit default.")
+    return param.replace(annotation=Annotated[param.annotation, rule])
+
+
+def _check_extra_option(entry, fields, options, conversions, files):
+    """Only a literal, public text option can authorize a misplaced pair."""
+    if entry.command_hidden or any(
+        section.hidden for section in entry.command_sections
+    ):
+        raise _Usage("show_extra needs a public command.")
+    flag = entry.command_show_extra
+    found = False
+    for key, kind, choices, _, keyword, nullable, required in fields:
+        option = options.get(key)
+        if not _named(kind, keyword, nullable, required, option):
+            raise _Usage(
+                "Use a named show_extra flag only on commands without positional inputs."
+            )
+        if flag != "--" + key.replace("_", "-"):
+            continue
+        if (
+            kind != "str"
+            or choices
+            or nullable
+            or key in conversions
+            or key in files
+            or (
+                option
+                and (
+                    option.names
+                    or option.env
+                    or option.prompt
+                    or option.path
+                    or option.parser is not None
+                    or option.default_factory is not None
+                    or option.format
+                )
+            )
+        ):
+            raise _Usage(
+                "show_extra needs a public text option without custom names, conversions or fallbacks."
+            )
+        found = True
+    if not found:
+        raise _Usage("Name an existing public long option for show_extra.")
+
+
 def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     from ._worker import _handler
 
@@ -873,34 +988,12 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     if entry:
         env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
-    declared_arguments = set()
     public_choices = set()
     if entry and entry.command_public_choices is not None:
-        names = entry.command_public_choices
-        if not names:
-            if (
-                len(sig.parameters) != 1
-                or hasattr(function, "__wrapped__")
-                or hasattr(function, "__signature__")
-            ):
-                raise _Usage("Name the public choice parameters for this command.")
-            param = next(iter(sig.parameters.values()))
-            annotation = param.annotation
-            if get_origin(annotation) is Annotated:
-                annotation = get_args(annotation)[0]
-            if not (
-                isinstance(annotation, EnumType) or get_origin(annotation) is Literal
-            ):
-                raise _Usage(
-                    "Name the public fields unless the command takes a single Enum or Literal."
-                )
-            names = (param.name,)
-        for key in names:
-            if (
-                key.startswith("_")
-                or key not in sig.parameters
-                or key in public_choices
-            ):
+        for key in entry.command_public_choices:
+            if key not in sig.parameters:
+                raise _Usage(f"Unknown public choice parameter {key}.")
+            if key.startswith("_") or key in public_choices:
                 raise _Usage("Name each public choice parameter once.")
             public_choices.add(key)
     for key, marker in _input_markers(function):
@@ -910,11 +1003,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             key = next(iter(sig.parameters))
         if key.startswith("_") or key not in sig.parameters:
             raise _Usage(f"{key}: use a public command parameter.")
-        if marker is _PUBLIC_CHOICE:
-            if key in public_choices:
-                raise _Usage(f"{key}: declare show_in_errors only once.")
-            public_choices.add(key)
-            continue
         if key in hints:
             raise _conflict(
                 key,
@@ -933,8 +1021,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             )
             marker = (Argument if positional else Option)(parser=marker.parser)
         hints[key] = marker
-        if isinstance(marker, Argument):
-            declared_arguments.add(key)
     paths = set()
     conversions = {}
     files = _Files()
@@ -961,13 +1047,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         elif isinstance(rule, Range):
             del hints[param.name]
         if isinstance(rule, Range):
-            if param.annotation is not int and param.annotation is not float:
-                raise _Usage(f"{param.name}: use bounds on a plain int or float.")
-            if type(param.default) is int and not -(2**63) <= param.default < 2**63:
-                raise _Usage(f"{param.name}: choose a signed 64-bit default.")
-            # Apply the existing scalar rule to the CLI plan only. Direct
-            # calls and other interfaces retain the original annotation.
-            param = param.replace(annotation=Annotated[param.annotation, rule])
+            param = _with_bounds(param, rule)
         if entry and param.annotation is list and param.default is None:
             param = param.replace(annotation=list[str] | None)
         if (
@@ -1006,6 +1086,37 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 annotation=Annotated[base, *others] if others else base
             )
         hint = hints.get(param.name)
+        if isinstance(hint, Argument) and hint._has_default:
+            raise _conflict(
+                param.name,
+                "argument_default",
+                "put the positional default in the Python signature.",
+                hint,
+            )
+        # A word before the command must not need conversion or a
+        # callback to determine the boundary during discovery.
+        if (
+            entry is None
+            and isinstance(hint, Argument)
+            and (
+                param.annotation != (str | None)
+                or param.default is not None
+                or any(
+                    getattr(hint, field.name) is not field.default
+                    for field in dataclass_fields(Argument)
+                )
+            )
+        ):
+            raise _Usage(
+                "Use a plain Argument() on an optional str | None = None root parameter."
+            )
+        if hint and hint.bounds is not None:
+            low, high = hint.bounds
+            param = _with_bounds(param, Range(ge=low, le=high))
+        elif hint and hint._has_endpoints:
+            param = _with_bounds(
+                param, Range(ge=hint.ge, gt=hint.gt, le=hint.le, lt=hint.lt)
+            )
         if hint and isinstance(param.default, (Argument, Option)):
             raise _conflict(
                 param.name,
@@ -1179,6 +1290,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if entry is None:
             raise _Usage("Use Option(default=...) on a command parameter.")
         entry = replace(entry, defaults={**option_defaults, **entry.defaults})
+    object_defaults = {} if entry else None
     handler, name, doc, fields = _handler(
         function,
         sig.replace(parameters=params),
@@ -1186,7 +1298,17 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         entry,
         bridge,
         command_files=files,
+        object_defaults=object_defaults,
     )
+    if object_defaults:
+        for key, value in object_defaults.items():
+            marker = hints.get(key)
+            if marker and (getattr(marker, "prompt", None) or marker.suggest):
+                raise _Usage(
+                    f"{key}: declare a parser before prompting or suggesting values."
+                )
+            label = console._diagnostic(type(value).__name__)
+            conversions[key] = _Scalar(type(value), value, label, default_only=True)
     if unknown := hints.keys() - {f[0] for f in fields}:
         raise _Usage(
             f"{min(unknown)}: use Argument or Option on a public command field."
@@ -1222,13 +1344,17 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             if isinstance(conversion, _Collection):
                 choices = list(conversion.members.words) if conversion.members else []
         hint = hints.get(key)
-        keyword = keyword or isinstance(hint, Option) or entry is None
+        keyword = (
+            keyword
+            or isinstance(hint, Option)
+            or (entry is None and not isinstance(hint, Argument))
+        )
         positional = sig.parameters.get(key)
         before_slash = (
             positional is not None and positional.kind == positional.POSITIONAL_ONLY
         )
-        # Fixed tuples use positional words by default. Only run_args extends
-        # that rule to variable-length collections without an explicit marker.
+        # Fixed tuples use positional words by default. Only positional_collections
+        # extends that to variable-length collections.
         fixed = isinstance(conversions.get(key), _Collection) and conversions[key].count
         repeated = kind in ("strings", "integers", "floats", "booleans")
         positional_collection = fixed or (
@@ -1239,14 +1365,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             and not keyword
             and hint is None
         ):
-            if (
-                keyword
-                or kind == "records"
-                or (not required and not before_slash and key not in declared_arguments)
-            ):
-                raise _Usage(
-                    f"{key}: use Argument on a scalar positional parameter. Put defaults before /."
-                )
+            if keyword or kind == "records":
+                raise _Usage(f"{key}: use Argument on a positional parameter.")
             marker = hint or Argument()
             sources = _env_names(marker.env)
             if marker.passthrough:
@@ -1271,6 +1391,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 sources=sources,
                 check=marker.check,
                 suggest=marker.suggest,
+                on_suggest=marker.on_suggest,
+                suggest_files=marker.suggest_files,
                 path=marker.path,
                 exists=marker.exists,
                 readable=marker.readable,
@@ -1290,21 +1412,26 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             raise _Usage(f"{key}: declare show_in_errors only once.")
         show_value = key in public_choices or (hint and hint.show_in_errors)
         before_version = hint and hint.check_before_version
+        if (
+            hint
+            and hint.on_suggest is not None
+            and (
+                not entry
+                or not _public_hint(key, hint)
+                or hint.env
+                or getattr(hint, "sources", ())
+                or hint.prompt
+                or hint.parser
+                or hint.on_suggest is function
+            )
+        ):
+            raise _Usage(
+                f"{key}: on_suggest needs a separate diagnostic function and a public input without prompts or environment sources."
+            )
         trace = hint and hint.trace_suggestions
         if (show_extra or show_value or before_version or trace) and (
-            _hide_default(key)
-            or (
-                hint
-                and (
-                    hint.hidden
-                    or hint.hide_input
-                    or not hint.show_choices
-                    or any(
-                        _hide_default(flag.replace("-", "_"))
-                        for flag in (*hint.names, *hint.aliases, *hint.negative_names)
-                    )
-                )
-            )
+            _private_input(key, hint)
+            or (hint and (hint.hidden or hint.hide_input or not hint.show_choices))
         ):
             setting = "show_extra" if show_extra else "show_in_errors"
             if before_version:
@@ -1359,7 +1486,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 and conversion.has_choices
             )
             if key in public_choices and not choice:
-                raise _Usage(f"{key}: @show_in_errors needs an Enum or Literal choice.")
+                raise _Usage(f"{key}: public_choices needs an Enum or Literal choice.")
             if key in files or (
                 hint
                 and (
@@ -1455,6 +1582,19 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             ):
                 raise _Usage(f"{key}: use a check on a plain scalar or list option.")
+            if (
+                isinstance(hint, _Positional)
+                and hint.suggest_files
+                and (
+                    kind != "str"
+                    or choices
+                    or key in conversions
+                    or key in files
+                    or hint.path
+                    or not _public_hint(key, hint)
+                )
+            ):
+                raise _Usage(f"{key}: suggest_files needs a public free-text argument.")
             if hint.suggest_stem and (
                 entry is None
                 or not named
@@ -1474,7 +1614,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 or hint.format
                 or choices
                 or hint.hide_input
-                or _hide_default(key)
+                or _private_input(key, hint)
             ):
                 raise _Usage(
                     f"{key}: only public free-text options accept suggestions."
@@ -1559,6 +1699,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             _check_stem_source(
                 key, option.suggest_stem, fields, options, conversions, files
             )
+    if entry and type(entry.command_show_extra) is str:
+        _check_extra_option(entry, fields, options, conversions, files)
     plan = (handler, name, doc, fields)
     if error := _native.check_plan(plan, True):
         raise _Usage(error)
@@ -1603,7 +1745,8 @@ def _command_help(entry, bridge, sig, prog, standalone):
                         (isinstance(marker, Option) and marker.default is UNSET)
                         or (
                             isinstance(marker, Argument)
-                            and param.kind == param.POSITIONAL_ONLY
+                            and param.kind
+                            in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
                         )
                     )
                     and marker.default_factory is None
@@ -1655,7 +1798,7 @@ def _argument_help(doc, fields):
     return "\n".join(lines[:start]).rstrip(), descriptions
 
 
-def _render_help(text, markup, *, plain=False):
+def _render_help(text, markup, *, completion=False):
     """Render authored prose only. Argument values and labels stay literal."""
     if not markup:
         return text
@@ -1663,9 +1806,10 @@ def _render_help(text, markup, *, plain=False):
         from rich.console import Console
         from rich.errors import MarkupError
     except ImportError:
-        raise _Usage(
-            "Install rich to render formatted help, or omit markup=."
-        ) from None
+        if completion:
+            # Descriptions are optional. Never put raw markup into a shell script.
+            return ""
+        raise _Usage("Install rich to render formatted help.") from None
 
     # Check the dependency before any part of formatted help is emitted,
     # even for a command with no description.
@@ -1673,7 +1817,7 @@ def _render_help(text, markup, *, plain=False):
         return text
     output = Console(
         file=sys.stdout,
-        force_terminal=not plain and sys.stdout.isatty(),
+        force_terminal=not completion and sys.stdout.isatty(),
         highlight=False,
     )
     try:
@@ -1744,11 +1888,7 @@ def _public_default(param, option, conversion):
     """Only show declared, literal data. Never stringify application objects."""
     if (
         param is None
-        or _hide_default(param.name)
-        or any(
-            _hide_default(flag.replace("-", "_"))
-            for flag in (*option.names, *option.aliases)
-        )
+        or _private_input(param.name, option)
         or option.hide_input
         or not option.show_choices
         or option.default_factory is not None
@@ -1967,6 +2107,8 @@ def _labels(
             and _public_hint(key, option)
         ):
             label += " [default: " + _choice_label([conversion.choice_default]) + "]"
+        elif isinstance(conversion, _Scalar) and conversion.default_only:
+            label += " (Python default only)"
         elif conversion:
             label += " (default hidden)"
         elif (
@@ -1974,12 +2116,12 @@ def _labels(
             and choices
             and option.show_choices
             and type(default) is str
-            and not _hide_default(key)
+            and not _private_input(key, option)
             and not option.hide_input
         ):
             label += " [default: " + _choice_label([default]) + "]"
         elif (
-            not _hide_default(key)
+            not _private_input(key, option)
             and not option.hide_input
             and (default is None or type(default) in (int, float, bool))
         ):
@@ -2028,7 +2170,7 @@ def _print_options(
                 _help_layout.option(
                     width,
                     "--install-completion [SHELL]",
-                    "Save a Bash or Fish autoload file for this user.",
+                    "Save completion for Bash, Fish, Zsh or PowerShell.",
                 )
             )
     if root:
@@ -2042,6 +2184,26 @@ def _print_options(
         )
     flags.append(_help_layout.option(width, "-h, --help", "Show this help."))
     write(_help_layout.section("Options", flags, markup))
+
+
+def _command_usage(width, program, entry, fields, options):
+    usage = []
+    for key, kind, _, _, keyword, nullable, required in fields:
+        option = options.get(key)
+        if _named(kind, keyword, nullable, required, option):
+            continue
+        word = option.metavar if option and option.metavar else key
+        if not required or option and option.default_factory is not None:
+            if not (word.startswith("[") and word.endswith("]")):
+                word = f"[{word}]"
+        elif not (option and option.metavar):
+            word = "{" + word + "}"
+        if kind in ("strings", "integers", "floats", "booleans"):
+            word += "..."
+        usage.append(word)
+    return _help_layout.usage(
+        width, program, entry.command_options_metavar or "[OPTIONS]", *usage
+    )
 
 
 def _help(
@@ -2078,28 +2240,8 @@ def _help(
         flags.append(
             _help_layout.option(width, "--version", "Show the application version.")
         )
-    usage = []
-    for key, kind, _, _, keyword, nullable, required in fields:
-        option = options.get(key)
-        if _named(kind, keyword, nullable, required, option):
-            continue
-        word = option.metavar if option and option.metavar else key
-        if not required or option and option.default_factory is not None:
-            if not (word.startswith("[") and word.endswith("]")):
-                word = f"[{word}]"
-        elif not (option and option.metavar):
-            word = "{" + word + "}"
-        if kind in ("strings", "integers", "floats", "booleans"):
-            word += "..."
-        usage.append(word)
-    _output(
-        _help_layout.usage(
-            width,
-            prog if standalone else f"{prog} {name}",
-            entry.command_options_metavar or "[OPTIONS]",
-            *usage,
-        )
-    )
+    program = prog if standalone else f"{prog} {name}"
+    _output(_command_usage(width, program, entry, fields, options))
     if entry.deprecated:
         _output("\n(deprecated)")
     if doc:
@@ -2231,7 +2373,7 @@ def _passthrough_args(args, fields, options, aliases):
     words = []
     for arg in args[:stop]:
         name, equals, value = arg.partition("=")
-        if name.startswith("--"):
+        if name.startswith(("--", "/")):
             if aliases.get(name, name) in switches:
                 flags.append(arg)
                 continue
@@ -2251,11 +2393,13 @@ def _passthrough_args(args, fields, options, aliases):
 
 
 def _expand(arg, aliases, switches):
-    if arg.startswith("--"):
+    # Resolve only explicitly declared slash spellings. A path cannot be
+    # a cluster or a value attached to a shorter slash option.
+    if arg.startswith(("--", "/")):
         name, equals, value = arg.partition("=")
         canonical = aliases.get(name, name)
         if canonical is None:
-            raise _Usage(f"No such option: {name}.")
+            raise _unknown(name, f"No such option: {name}.")
         return [canonical + equals + value]
     tokens = []
     while arg[:2] in aliases:
@@ -2267,7 +2411,9 @@ def _expand(arg, aliases, switches):
         tokens.append(flag)
         arg = "-" + suffix
     if tokens or (re.match(r"^-[a-zA-Z]", arg) and arg != "-h"):
-        raise _Usage(f"Unknown short option {arg[:2]}. Use -- before positional text.")
+        raise _unknown(
+            arg[:2], f"Unknown short option {arg[:2]}. Use -- before positional text."
+        )
     return [arg]
 
 
@@ -2303,6 +2449,7 @@ def _tuple_options(tokens, conversions, options, fields, switches):
             if flag in seen:
                 repeated.add(flag)
             seen.add(flag)
+    complete = set()
     result = []
     i = 0
     while i < len(tokens):
@@ -2341,6 +2488,12 @@ def _tuple_options(tokens, conversions, options, fields, switches):
                 )
             words.append(tokens[i])
             i += 1
+        if group.count and flag in repeated:
+            if flag in complete:
+                raise _Usage(
+                    f"Option '{_public_flag(flag, options)}' was supplied twice."
+                )
+            complete.add(flag)
         result.extend(f"{flag}={word}" for word in words)
     return result
 
@@ -2513,7 +2666,41 @@ def _arguments(
     return tokens + args[stop:]
 
 
-def _query_completion(manifest, shell, *, trace):
+@dataclass(frozen=True, slots=True)
+class _SuggestionContext:
+    info_name: str
+    command: tuple[str, ...]
+    shell: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SuggestionParameter:
+    name: str
+
+
+def _report_suggestion(diagnostics, event):
+    # Decode only indexes into our own public snapshot. Do not send the hook
+    # any input from stdin, even if the native executable is out of date.
+    try:
+        index, word, length = (event[key] for key in ("diagnostic", "word", "length"))
+        if any(type(value) is not int or value < 0 for value in (index, word, length)):
+            raise ValueError
+        callback, ctx, param, words = diagnostics[index]
+        suggestion = words[word]
+        if length > len(suggestion) or len(suggestion) > 128:
+            raise ValueError
+    except (IndexError, KeyError, ValueError, TypeError):
+        raise console.CommandError("Invalid completion diagnostic.") from None
+    # The native parser emits an event only after consuming all prior words.
+    values = {"ctx": ctx, "param": param, "args": [], "incomplete": suggestion[:length]}
+    try:
+        with redirect_stdout(sys.stderr):
+            callback(**{key: values[key] for key in _suggestion_inputs(callback)})
+    except (Exception, SystemExit):  # noqa: BLE001 - keep diagnostic failures private
+        raise console.CommandError("Completion diagnostic failed.") from None
+
+
+def _query_completion(manifest, shell, *, trace, diagnostics):
     """Send the same bounded public snapshot and words as the shell adapters."""
     import subprocess
 
@@ -2539,15 +2726,22 @@ def _query_completion(manifest, shell, *, trace):
         raise console.CommandError(
             "Cannot query the installed Hug executable."
         ) from None
-    if trace and result.stderr:
-        # A successful native request emits at most one public JSON diagnostic.
-        print(result.stderr.decode("utf-8").rstrip("\n"), file=sys.stderr)
+    if result.stderr and (trace or diagnostics):
+        # Only the active slot can emit a diagnostic.
+        try:
+            event = json.loads(result.stderr)
+        except (ValueError, UnicodeError):
+            raise console.CommandError("Invalid completion diagnostic.") from None
+        if isinstance(event, dict) and "diagnostic" in event:
+            _report_suggestion(diagnostics, event)
+        elif trace:
+            print(result.stderr.decode("utf-8").rstrip("\n"), file=sys.stderr)
     if not result.stdout:
         return 0
     return _output(result.stdout.decode("utf-8").removesuffix("\n"))
 
 
-def _completion(paths, prog, shell, *, query=False, installing=False):
+def _completion(paths, prog, shell, *, query=False, installing=False, default=None):
     """Export public choices once. No app discovery or execution on Tab."""
 
     def inert(word):
@@ -2555,6 +2749,14 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
 
     commands = {}
     trace = False
+    diagnostics = []
+    if query:
+        # Reject reusing an application operation as the diagnostic hook.
+        operations = {id(default)}
+        for entry in paths.values():
+            operations.add(id(entry.function))
+            operations.update(map(id, entry.callbacks))
+            operations.update(id(finish) for _, finish in entry.finishers)
     with AsyncBridge() as bridge:
         for path, entry in paths.items():
             if entry.command_hidden or any(
@@ -2576,7 +2778,7 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                 conversion = conversions.get(key)
                 if isinstance(conversion, _Scalar) and conversion.choices:
                     values = conversion.choices
-                if not option.hide_input and not _hide_default(key):
+                if not option.hide_input and not _private_input(key, option):
                     if kind in ("str", "strings") and values and option.show_choices:
                         choices = [v for v in values if inert(v)]
                         if choices and not option.case_sensitive:
@@ -2600,18 +2802,45 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                             else:
                                 word = item
                             choices.append(word)
-                        if labels or option.suggest_once or option.trace_suggestions:
+                        observe = query and option.on_suggest is not None
+                        if (
+                            labels
+                            or option.suggest_once
+                            or option.trace_suggestions
+                            or observe
+                        ):
                             choices = {"words": choices, "descriptions": labels}
                             # Aliases share a public spelling, never a private Python name.
                             public = (option.names or ("--" + key.replace("_", "-"),))[
                                 0
                             ]
+                            if observe:
+                                if id(option.on_suggest) in operations:
+                                    raise _Usage(
+                                        "Use a separate diagnostic function for on_suggest."
+                                    )
+                                choices["diagnostic"] = len(diagnostics)
+                                label = (
+                                    key
+                                    if isinstance(option, _Positional)
+                                    else public.lstrip("-/").replace("-", "_")
+                                )
+                                diagnostics.append(
+                                    (
+                                        option.on_suggest,
+                                        _SuggestionContext(prog, path, shell),
+                                        _SuggestionParameter(label),
+                                        choices["words"],
+                                    )
+                                )
                             if option.suggest_once:
                                 choices["once"] = public
                             if option.trace_suggestions:
                                 choices["trace"] = public
                                 trace = True
-                    elif _path_option(key, option, conversions, files):
+                    elif (
+                        isinstance(option, _Positional) and option.suggest_files
+                    ) or _path_option(key, option, conversions, files):
                         choices = ["/"]
                 if not _named(kind, keyword, nullable, required, option):
                     positional.append(choices)
@@ -2636,12 +2865,14 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                 if option.short:
                     flags[option.short] = choices
             command = {"flags": flags, "positional": positional}
+            if not entry.command_help_option:
+                command["help_option"] = False
             if path:
                 doc = entry.command_short_help
                 if doc is None:
                     doc = plan[2] if entry.command_help is None else entry.command_help
                 summary = (doc or "").partition("\f")[0].partition("\n")[0]
-                summary = _render_help(summary, entry.command_markup, plain=True)
+                summary = _render_help(summary, entry.command_markup, completion=True)
                 if re.fullmatch(r"[A-Za-z0-9 .,!?_:/-]{1,240}", summary):
                     command["description"] = summary
             commands[" ".join(path)] = command
@@ -2654,17 +2885,20 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
             "Use --completion bash, zsh, fish or powershell on a named console script."
         )
     if installing:
-        from ._completion_install import install
+        from ._completion_install import activation, install
 
         try:
             path = install(shell, prog.removesuffix(".exe"), script + "\n")
         except ValueError as error:
             raise _Usage(str(error)) from None
-        loader = " with bash-completion enabled" if shell == "bash" else ""
         return _output(
-            f"{shell} completion installed in {path}. Restart your shell{loader}."
+            f"{shell} completion installed in {path}. {activation(shell, path)}"
         )
-    return _query_completion(manifest, shell, trace=trace) if query else _output(script)
+    return (
+        _query_completion(manifest, shell, trace=trace, diagnostics=diagnostics)
+        if query
+        else _output(script)
+    )
 
 
 def _root_options(callback):
@@ -2674,13 +2908,21 @@ def _root_options(callback):
                 yield param
 
 
-def _split_root(args, plan, aliases, options):
+def _split_root(args, plan, aliases, options, paths, folded):
     # Find the command boundary only. Leave all parsing and validation to Rust.
     flags = {}
     public = set()
+    argument = None
     for key, kind, _, _, _, nullable, required in plan[3]:
         name = key.replace("_", "-")
         marker = options.get(key, Option())
+        if isinstance(marker, _Positional):
+            if argument is not None:
+                raise _Usage(
+                    "Use at most one optional root argument before the command."
+                )
+            argument = key
+            continue
         switch = _switch(kind, required, options.get(key))
         if _public_hint(key, marker):
             if marker.positive:
@@ -2705,12 +2947,14 @@ def _split_root(args, plan, aliases, options):
     for counter in _counters(options):
         flags[counter] = True
     index = 0
-    while index < len(args) and args[index].startswith("-"):
-        if args[index] in ("--help", "-h"):
+    while index < len(args) and (
+        args[index].startswith("-") or args[index].partition("=")[0] in aliases
+    ):
+        if args[index] in ("--help", "-h") or (argument and args[index] == "--"):
             break
         flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
         if flag not in flags:
-            raise _Usage(f"Unknown root option {flag}.")
+            raise _unknown(flag, f"Unknown root option {flag}.")
         index += 1
         if not flags[flag] and not equals:
             if (
@@ -2720,13 +2964,36 @@ def _split_root(args, plan, aliases, options):
             ):
                 raise _Usage(f"Missing value for {_public_flag(flag, options)}.")
             index += 1
-    return args[:index], args[index:], public
+    if argument and index < len(args):
+        word = args[index]
+        # Known commands (including aliases) win over the optional value.
+        # An explicit separator quotes one word, even a command name.
+        if word == "--":
+            if index + 2 >= len(args):
+                raise _Usage("Supply a root argument and command after --.")
+            index += 2
+        elif word not in ("--help", "-h") and index + 1 < len(args):
+            first = folded.get(((), word.casefold()), word)
+            if not any(path[0] == first for path in paths):
+                index += 1
+    return args[:index], args[index:], public, argument
 
 
-def _select(paths, args, prog, flags, group, root_panels):
+def _command_summary(entry):
+    doc = entry.command_short_help
+    if doc is None:
+        doc = entry.command_help
+    if doc is None:
+        from ._worker import _command_doc
+
+        doc = _command_doc(entry.function)
+    return (doc or "").partition("\f")[0].partition("\n")[0]
+
+
+def _select(paths, args, prog, flags, group, root_panels, root_argument):
     from ._registry import _CommandSection
 
-    markup = group.markup if group else None
+    markup = None
     empty = _CommandSection()
     sections = {(): group._section() if group else empty}
     for parts, entry in paths.items():
@@ -2744,6 +3011,8 @@ def _select(paths, args, prog, flags, group, root_panels):
                 sections[key] = section
     prefix = ()
     while prefix not in paths:
+        section = sections.get(prefix, empty)
+        markup = section.markup or markup
         depth = len(prefix)
         children = set()
         visible = {}
@@ -2758,11 +3027,10 @@ def _select(paths, args, prog, flags, group, root_panels):
                 ):
                     visible[key] = entry
         if len(args) == depth or args[depth] in ("--help", "-h"):
-            section = sections.get(prefix, empty)
             width = _help_layout.columns(markup)
             description, epilog = _help_prose(
                 section.help,
-                group.epilog if group and not depth else None,
+                section.epilog,
                 markup,
                 width,
                 section.reflow or (group and group.reflow),
@@ -2774,16 +3042,12 @@ def _select(paths, args, prog, flags, group, root_panels):
                 leaf = path in paths
                 if leaf:
                     panel, deprecated = entry.command_panel, entry.deprecated
-                    doc = entry.command_short_help
-                    if doc is None:
-                        doc = entry.command_help
-                    if doc is None:
-                        doc = inspect.getdoc(entry.function)
+                    summary = _command_summary(entry)
                 else:
                     child = sections.get(path, empty)
                     panel, deprecated = child.panel, child.deprecated
                     doc = child.help if child.summary is None else child.summary
-                summary = (doc or "").partition("\f")[0].partition("\n")[0]
+                    summary = (doc or "").partition("\f")[0].partition("\n")[0]
                 style = entry.command_markup if leaf else markup
                 summary = _render_help(summary, style)
                 warning = "(deprecated) " if deprecated else ""
@@ -2797,11 +3061,17 @@ def _select(paths, args, prog, flags, group, root_panels):
                 )
             missing = len(args) == depth and group is not None and group.require_command
             write = partial(print, file=sys.stderr) if missing == "stderr" else _output
+            usage = [section.options_metavar]
+            if root_argument:
+                if depth:
+                    prog = f"{prog} {root_argument}"
+                else:
+                    usage.append(root_argument)
             write(
                 _help_layout.usage(
                     width,
                     " ".join((prog, *prefix)),
-                    section.options_metavar,
+                    *usage,
                     "[COMMAND [ARGS]...]"
                     if not depth and getattr(group, "default", None) is not None
                     else "COMMAND [ARGS]...",
@@ -2829,10 +3099,15 @@ def _select(paths, args, prog, flags, group, root_panels):
                     write=write,
                 )
                 _print_panels(root_panels, markup, write=write)
-                if epilog:
-                    write("\n" + epilog)
+            if epilog:
+                write("\n" + epilog)
             return 2 if missing else 0
         if args[depth] not in children:
+            word = args[depth]
+            if word.startswith("--") and word != "--":
+                raise _unknown(word.partition("=")[0], "No such option.")
+            if re.match(r"^-[a-zA-Z]", word):
+                raise _unknown(word[:2], "No such option.")
             message = "No such command."
             if (not group or group.suggest_commands) and 2 <= len(args[depth]) <= 64:
                 from difflib import get_close_matches
@@ -3288,19 +3563,17 @@ def _program_name():
 def _check_debug_fields(names, fields, options):
     public = {field[0] for field in fields}
     for name in names:
-        if name not in public or _hide_default(name):
-            raise _Usage("Only public command inputs may be shown in a traceback.")
         marker = options.get(name)
+        if name not in public or _private_input(name, marker):
+            raise _Usage("Only public command inputs may be shown in a traceback.")
         if marker is None:
             continue
-        flags = (*marker.names, *marker.aliases, *marker.negative_names)
         if (
             marker.hidden
             or marker.hide_input
             or not marker.show_choices
             or marker.env
             or getattr(marker, "sources", ())
-            or any(_hide_default(flag.replace("-", "_")) for flag in flags)
         ):
             raise _Usage("Only public command inputs may be shown in a traceback.")
 
@@ -3354,6 +3627,12 @@ def _command_words(args, folded):
     return words
 
 
+@dataclass(slots=True)
+class _UsageReport:
+    as_exception: bool
+    help_available: bool = True
+
+
 def _dispatch(
     group,
     args,
@@ -3365,8 +3644,10 @@ def _dispatch(
     caller_stdin,
     positional_collections,
     public_choices,
+    markup,
     debug_show,
     capture,
+    usage,
 ):
     from ._registry import CLI, Group, bindings
     from ._worker import _print_command
@@ -3374,6 +3655,18 @@ def _dispatch(
     standalone = inspect.isfunction(group)
     if standalone:
         group, inferred = _standalone(group)
+        if markup is not None:
+            if (
+                inferred.command_markup is not None
+                and inferred.command_markup != markup
+            ):
+                declared = (
+                    "Markdown" if inferred.command_markup == "markdown" else "Rich"
+                )
+                raise _Usage(
+                    f"Use a matching markup setting or omit markup= for a command declaring {declared} help."
+                )
+            inferred = replace(inferred, command_markup=markup)
         if positional_collections or public_choices is not None:
             inferred = replace(
                 inferred,
@@ -3393,7 +3686,7 @@ def _dispatch(
         if root and not group.completion:
             raise _Usage("Completion is disabled for this application.")
         if installing and len(args) > 2:
-            raise _Usage("Use --install-completion [bash|fish].")
+            raise _Usage("Use --install-completion [bash|fish|zsh|powershell].")
         query = args[2:] == ["--stdin"]
         if len(args) > 2 and not query:
             raise _Usage(
@@ -3403,15 +3696,17 @@ def _dispatch(
         shell = (
             args[1] if len(args) > 1 else os.path.basename(os.environ.get("SHELL", ""))
         )
+        if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
+            shell = "powershell"
         if installing:
-            if shell not in ("bash", "fish"):
+            if shell not in ("bash", "fish", "zsh", "powershell"):
                 label = (
                     f"Shell {shell}"
                     if len(args) == 2 and re.fullmatch(r"[a-zA-Z0-9.-]{1,32}", shell)
                     else "Shell"
                 )
                 raise _Usage(
-                    f"{label} is not supported or SHELL is unset. Use --install-completion bash or fish."
+                    f"{label} is not supported or SHELL is unset. Use --install-completion bash, fish, zsh or powershell."
                 )
             # An existing application option must never turn into a file write.
             target = (
@@ -3424,8 +3719,6 @@ def _dispatch(
                 and "install_completion" in inspect.signature(target).parameters
             ):
                 raise _Usage("Reserved option --install-completion.")
-        if shell in ("pwsh", "pwsh.exe", "powershell.exe"):
-            shell = "powershell"
         if len(args) == 1 and shell not in ("bash", "zsh", "fish", "powershell"):
             raise _Usage(
                 "Unsupported or missing SHELL. Use --completion bash, zsh, fish or powershell."
@@ -3436,6 +3729,7 @@ def _dispatch(
             shell,
             query=query,
             installing=installing,
+            default=group.default if isinstance(group, CLI) else None,
         )
     if root and args == ["--version"]:
         return _output(prog, group.version)
@@ -3445,15 +3739,28 @@ def _dispatch(
         callback = group.callbacks[0] if root and group.callbacks else None
         root_plan = None
         root_flags = ()
+        root_argument = None
         root_panels = {}
         try:
-            if any(_root_options(callback)):
+            if any(_root_options(callback)) or (
+                (inspect.isfunction(callback) or inspect.ismethod(callback))
+                and any(
+                    isinstance(marker, Argument)
+                    for _, marker in _input_markers(callback)
+                )
+            ):
                 root_plan, settings, aliases, _, _ = _plan(
                     callback, bridge, env_prefix=getattr(group, "env_prefix", None)
                 )
-                root_args, args, root_flags = _split_root(
-                    args, root_plan, aliases, settings
+                root_args, args, root_flags, root_argument = _split_root(
+                    args, root_plan, aliases, settings, paths, folded
                 )
+                if root_argument and (
+                    not paths or getattr(group, "default", None) is not None
+                ):
+                    raise _Usage(
+                        "Use a root argument with named commands and no default action."
+                    )
                 if not args or args[0] in ("--help", "-h"):
                     flags.extend(
                         _labels(
@@ -3478,10 +3785,12 @@ def _dispatch(
                     flags,
                     group if root else None,
                     root_panels,
+                    f"[{root_argument}]" if root_argument else None,
                 )
             if isinstance(selected, int):
                 return selected
             entry, args = selected
+            usage.help_available = entry.command_help_option
             if root_plan and (
                 not entry.callbacks or entry.callbacks[0] is not callback
             ):
@@ -3493,7 +3802,17 @@ def _dispatch(
             raise
         except (TypeError, ValueError) as error:
             raise _Usage(str(error)) from None
-        if args in (["--help"], ["-h"]):
+        if root_argument:
+            prog = f"{prog} [{root_argument}]"
+        if not entry.command_help_option:
+            for word in args:
+                if word == "--":
+                    break
+                flag = word.partition("=")[0]
+                if flag in ("--help", "-h"):
+                    raise _unknown(flag, f"Unknown option {flag}")
+        elif args in (["--help"], ["-h"]):
+            usage.help_available = False
             return _command_help(entry, bridge, sig, prog, standalone)
         plan, options, command_aliases, conversions, files = _command_plan(
             entry, bridge, sig
@@ -3514,7 +3833,9 @@ def _dispatch(
             None,
         )
         before_separator = args[: args.index("--") if "--" in args else None]
-        show_help = any(word in ("--help", "-h") for word in before_separator)
+        show_help = entry.command_help_option and any(
+            word in ("--help", "-h") for word in before_separator
+        )
         show_version = (
             entry.command_version is not None and "--version" in before_separator
         )
@@ -3538,6 +3859,7 @@ def _dispatch(
         if show_version and args == ["--version"]:
             return _output(entry.name, entry.command_version)
         if show_help:
+            usage.help_available = False
             _help(
                 plan,
                 options,
@@ -3571,6 +3893,8 @@ def _dispatch(
                 (collect, prog, "", root_plan[3]),
                 root_tokens,
                 False,
+                [(root_argument, None)] if root_argument else [],
+                return_unknown=usage.as_exception,
                 spellings=_exact_flags(settings),
                 **_binding_hints(root_plan[3], settings, entry, {}),
                 defaults=_runner_defaults(
@@ -3615,6 +3939,8 @@ def _dispatch(
         silent = False
         failed = False
         returned = None
+
+        prints_only = _prints_only(sig, entry)
 
         def call(authorization, /, **kwargs):
             nonlocal silent, failed, returned
@@ -3668,13 +3994,20 @@ def _dispatch(
                 # Native text rendering cannot distinguish None from the string "null".
                 silent = (
                     value is None
-                    and (standalone or entry.grouped)
+                    and (standalone or entry.grouped or prints_only)
                     and entry.output is None
                 )
                 return value
 
         inherit = (
             entry.command_result == "stdout"
+            or (
+                entry.command_inherit_stdout
+                and not root
+                and entry.output is None
+                and entry.command_result is None
+            )
+            or prints_only
             or (standalone and entry.output is None)
             or (
                 root
@@ -3692,6 +4025,7 @@ def _dispatch(
                 entry.output == "json",
                 positionals,
                 resolve,
+                return_unknown=usage.as_exception,
                 spellings=_exact_flags(options),
                 widths={
                     key: conversion.count
@@ -3701,12 +4035,37 @@ def _dispatch(
                     and isinstance(options.get(key), _Positional)
                 },
                 **_binding_hints(plan[3], options, entry, conversions),
-                show_extra=entry.command_show_extra,
+                show_extra=entry.command_show_extra is True,
+                show_extra_option=entry.command_show_extra
+                if type(entry.command_show_extra) is str
+                else None,
             )
             if not code and not failed:
                 files.publish()
     if failed and not code:
         return 1
+    if code == 2 and usage.as_exception:
+        raise _Usage(text)
+    if (
+        code == 2
+        # Only infer a missing positional from a plain sequence of words.
+        # An unknown switch already carries its own diagnostic.
+        and (
+            (root_argument and not args)
+            or (standalone and all(not word.startswith("-") for word in tokens))
+        )
+        and len(tokens)
+        < sum(
+            1
+            for key, kind, _, _, keyword, nullable, required in plan[3]
+            if required
+            and not _named(kind, keyword, nullable, required, options.get(key))
+        )
+    ):
+        program = console._diagnostic(prog if standalone else f"{prog} {entry.name}")
+        print(_command_usage(None, program, entry, plan[3], options), file=sys.stderr)
+        if entry.command_help_option:
+            print(f"Try '{program} --help' for help.", file=sys.stderr)
     status = _print_command(bridge, code, text, silent)
     if not status and capture is not None:
         capture.append(returned)
@@ -3727,10 +4086,14 @@ def _run(
     color=False,
     positional_collections=False,
     public_choices=None,
+    markup=None,
     debug_show=None,
     capture=None,
+    usage_errors="print",
+    exit_stream=None,
 ):
     args = list(args)
+    usage = _UsageReport(usage_errors == "exception")
     diagnostic = False
     while args and args[0] in ("--traceback", "--no-input"):
         if args.pop(0) == "--traceback":
@@ -3755,17 +4118,25 @@ def _run(
             caller_stdin,
             positional_collections,
             public_choices,
+            markup,
             debug_show,
             capture,
+            usage,
         ), None
     except console.CommandError as exc:
         print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
         return 1, exc
     except console.Exit as exc:
         return exc.code, None
+    except _native._UnknownOption as exc:
+        return 1, UnknownOption(*exc.args)
     except (_Usage, _native.PlanError) as exc:
-        print(f"{console._diagnostic(exc)} Try --help.", file=sys.stderr)
-        return 2, exc.detail if isinstance(exc, _Usage) and exc.detail else exc
+        detail = exc.detail if isinstance(exc, _Usage) else None
+        if usage.as_exception:
+            return 1, detail or UsageError(console._diagnostic(exc))
+        hint = " Try --help." if usage.help_available else ""
+        print(f"{console._diagnostic(exc)}{hint}", file=sys.stderr)
+        return 2, detail or exc
     except PermissionError as exc:
         print("Permission denied.", file=sys.stderr)
         return 1, exc
@@ -3773,6 +4144,14 @@ def _run(
         print("Interrupted.", file=sys.stderr)
         return 130, exc
     except SystemExit as exc:
+        if type(exc) is SystemExit and type(exc.code) is str:
+            if exit_stream is not None:
+                print(console._diagnostic(exc.code), file=exit_stream)
+                # The runner opted into this text, never a cause or traceback.
+                return 1, SystemExit(exc.code)
+            # A handler can remove stderr. print(file=None) would write to stdout.
+            if sys.stderr is not None:
+                print("Command failed. Exit message withheld.", file=sys.stderr)
         code = 0 if exc.code is None else exc.code if type(exc.code) is int else 1
         return code, exc if code else None
     except Exception as exc:
@@ -3793,19 +4172,122 @@ def _run(
         console._env_prefix.reset(prefix_token)
 
 
-def run(command, /) -> Never:
-    """Run a single function or an explicit Group as a script and exit with its status."""
+def _normalize_argv(argv):
+    if argv is None:
+        return None
+    if isinstance(argv, (str, bytes)) or not isinstance(argv, Sequence):
+        raise TypeError(
+            "Pass argv as a sequence of strings, or omit it to use sys.argv."
+        )
+    items = list(argv)
+    if not all(type(item) is str for item in items):
+        raise TypeError(
+            "Pass argv as a sequence of strings, or omit it to use sys.argv."
+        )
+    return items
+
+
+def _public_choice_names(fields):
+    if type(fields) is str:
+        names = tuple(fields.split())
+        if not names:
+            raise TypeError(
+                "Supply explicit public choice parameter names as a string or sequence of strings."
+            )
+    elif isinstance(fields, (tuple, list)):
+        if not fields or any(type(name) is not str for name in fields):
+            raise TypeError(
+                "Supply explicit public choice parameter names as a string or sequence of strings."
+            )
+        names = tuple(fields)
+    else:
+        raise TypeError(
+            "Supply explicit public choice parameter names as a string or sequence of strings."
+        )
+    if any(not name.isidentifier() or name.startswith("_") for name in names):
+        raise ValueError("Use public Python parameter names for public_choices.")
+    if len(set(names)) != len(names):
+        raise ValueError("Name each public choice parameter once.")
+    return names
+
+
+def _launcher_settings(
+    target,
+    *,
+    positional_collections: bool = False,
+    public_choices: str | Sequence[str] | None = None,
+    markup: Literal["rich", "markdown"] | None = None,
+):
+    if type(positional_collections) is not bool:
+        raise TypeError("Use a boolean positional_collections setting.")
+    if markup is not None and (
+        type(markup) is not str or markup not in ("rich", "markdown")
+    ):
+        raise ValueError("Choose markup='rich', 'markdown' or None.")
+    choices = None if public_choices is None else _public_choice_names(public_choices)
+    if not inspect.isfunction(target):
+        if positional_collections:
+            raise TypeError(
+                "positional_collections=True applies only to a standalone function. "
+                "Use @hug.argument in a Group."
+            )
+        if choices is not None:
+            raise TypeError(
+                "public_choices applies only to a standalone function. "
+                "Use show_in_errors=True on Option or Argument in a Group."
+            )
+        if markup is not None:
+            raise TypeError(
+                "markup= applies only to a standalone function. "
+                "Set markup= on hug.CLI() or hug.Group()."
+            )
+    return positional_collections, choices, markup
+
+
+def run(
+    command,
+    /,
+    *,
+    argv: Sequence[str] | None = None,
+    positional_collections: bool = False,
+    public_choices: str | Sequence[str] | None = None,
+    markup: Literal["rich", "markdown"] | None = None,
+) -> Never:
+    """Run a single function or an explicit Group as a script and exit with its status.
+
+    Pass explicit keyword-only settings to compose invocation options:
+    - argv: sequence of CLI words instead of sys.argv[1:].
+    - positional_collections: treat one required list or variable tuple as positional.
+    - public_choices: explicit public Enum/Literal parameter names to quote on error.
+    - markup: 'rich' or 'markdown' for authored help on this standalone function.
+    """
     from ._registry import Group
 
     if not inspect.isfunction(command) and not isinstance(command, Group):
         raise TypeError("Pass a Python function or a Group to hug.run.")
-    raise SystemExit(main(command))
+    args = _normalize_argv(argv)
+    positional_collections, choices, markup = _launcher_settings(
+        command,
+        positional_collections=positional_collections,
+        public_choices=public_choices,
+        markup=markup,
+    )
+    raise SystemExit(
+        main(
+            command,
+            args,
+            positional_collections=positional_collections,
+            public_choices=choices,
+            markup=markup,
+        )
+    )
 
 
 def debug(
     command,
     /,
     *,
+    argv: Sequence[str] | None = None,
     show: tuple[str, ...] = (),
     full: bool = False,
     rich: bool = True,
@@ -3815,6 +4297,7 @@ def debug(
 
     Source lines and exception messages can contain private data. Use run()
     instead in production. Only name public handler inputs in show.
+    Use context=1 to include one preceding handler source line.
     """
     if not inspect.isfunction(command):
         raise TypeError("Pass a Python function to hug.debug.")
@@ -3829,10 +4312,17 @@ def debug(
         raise ValueError("Use a nonnegative number of source lines for context.")
     if not rich and (show or full or context):
         raise ValueError("Use show, full and context only with formatted tracebacks.")
+    args = _normalize_argv(argv)
     if sys.stderr is None:
-        run(command)
+        run(command, argv=args)
     try:
-        status, _ = _run(command, sys.argv[1:], {}, False, debug_show=show)
+        status, _ = _run(
+            command,
+            sys.argv[1:] if args is None else args,
+            {},
+            False,
+            debug_show=show,
+        )
     except Exception as exc:
         if not rich or os.environ.get("HUG_STANDARD_TRACEBACK", "").lower() in (
             "1",
@@ -3846,37 +4336,26 @@ def debug(
     raise SystemExit(status)
 
 
-def run_args(command, /) -> Never:
-    """Run a function with a required collection as positional words.
-
-    Use a keyword-only parameter or an explicit option for repeated flags.
-    The Python signature and normal hug.run binding are unchanged.
-    """
-    if not inspect.isfunction(command):
-        raise TypeError("Pass a Python function to hug.run_args.")
-    raise SystemExit(main(command, positional_collections=True))
-
-
-def run_public_choices(command, fields=None, /) -> Never:
-    """Run a script and quote rejected choices for the named public inputs.
-
-    Give space-separated parameter names. Omit the names only for an
-    unwrapped function taking a single Enum or Literal parameter.
-    """
-    if not inspect.isfunction(command):
-        raise TypeError("Pass a Python function to hug.run_public_choices.")
-    if fields is not None and (type(fields) is not str or not fields.strip()):
-        raise TypeError("Supply space-separated public choice parameter names.")
-    names = () if fields is None else tuple(fields.split())
-    raise SystemExit(main(command, public_choices=names))
-
-
-def main(group, argv=None, *, positional_collections=False, public_choices=None) -> int:
+def main(
+    group,
+    argv=None,
+    *,
+    positional_collections=False,
+    public_choices=None,
+    markup=None,
+) -> int:
     """Return a console entry point's exit status."""
     args = sys.argv[1:] if argv is None else argv
+    positional_collections, choices, markup = _launcher_settings(
+        group,
+        positional_collections=positional_collections,
+        public_choices=public_choices,
+        markup=markup,
+    )
     settings = {
         "positional_collections": positional_collections,
-        "public_choices": public_choices,
+        "public_choices": choices,
+        "markup": markup,
     }
     if sys.stderr is None:
         # print(file=None) would mix diagnostics into a data pipeline.
@@ -3945,12 +4424,19 @@ class CliRunner:
         overrides=None,
         capture_fds=False,
         positional_collections=False,
+        markup: Literal["rich", "markdown"] | None = None,
+        public_choices: str | Sequence[str] | None = None,
     ):
-        if type(positional_collections) is not bool:
-            raise TypeError("Use a boolean positional_collections setting.")
-        if positional_collections and not inspect.isfunction(group):
-            raise TypeError("Pass a Python function to test hug.run_args.")
-        self.positional_collections = positional_collections
+        (
+            self.positional_collections,
+            self.public_choices,
+            self.markup,
+        ) = _launcher_settings(
+            group,
+            positional_collections=positional_collections,
+            public_choices=public_choices,
+            markup=markup,
+        )
         self.prog_name = prog_name
         self.capture_fds = capture_fds
         self.group = group
@@ -3972,9 +4458,18 @@ class CliRunner:
         default_map=None,
         echo_prompts=False,
         color=False,
+        exit_message: Literal["stdout", "stderr"] | None = None,
+        usage_errors: Literal["print", "exception"] = "print",
     ):
+        """Select a test stream for public SystemExit strings. Omit for silence."""
         from unittest.mock import patch
 
+        if type(usage_errors) is not str or usage_errors not in ("print", "exception"):
+            raise ValueError("Use 'print' or 'exception' for usage_errors.")
+        if exit_message is not None and (
+            type(exit_message) is not str or exit_message not in ("stdout", "stderr")
+        ):
+            raise ValueError("Use 'stdout', 'stderr' or None for exit_message.")
         if type(color) is not bool:
             raise TypeError("Use a boolean color setting.")
         if type(echo_prompts) is not bool:
@@ -4025,7 +4520,11 @@ class CliRunner:
                 echo_prompts=echo_prompts,
                 color=color,
                 positional_collections=self.positional_collections,
+                markup=self.markup,
+                public_choices=self.public_choices,
                 capture=captured,
+                usage_errors=usage_errors,
+                exit_stream={"stdout": stdout, "stderr": stderr}.get(exit_message),
             )
             stdout.seek(0)
             stderr.seek(0)

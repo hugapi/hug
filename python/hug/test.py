@@ -1,6 +1,8 @@
 """One-shot HTTP requests and command tests."""
 
+from collections.abc import Sequence
 from functools import partial
+from typing import Literal
 
 from ._client import TestClient
 
@@ -55,14 +57,21 @@ def invoke(
     default_map=None,
     echo_prompts=False,
     color=False,
+    exit_message=None,
+    usage_errors="print",
     overrides=None,
     capture_fds=False,
     positional_collections=False,
+    markup: Literal["rich", "markdown"] | None = None,
+    public_choices: str | Sequence[str] | None = None,
 ):
     """Run a trusted function or group once, passing each CLI word separately.
 
     Return the same result as CliRunner.invoke. Run serially because the
     runner temporarily changes process streams, environment and directory.
+    For tests where every string SystemExit message is public, explicitly
+    select exit_message="stdout" or "stderr". The runner quotes terminal
+    controls. By default it leaves both streams unchanged.
     """
     from ._commands import CliRunner
 
@@ -73,6 +82,8 @@ def invoke(
         overrides=overrides,
         capture_fds=capture_fds,
         positional_collections=positional_collections,
+        markup=markup,
+        public_choices=public_choices,
     ).invoke(
         args,
         input=input,
@@ -82,6 +93,8 @@ def invoke(
         default_map=default_map,
         echo_prompts=echo_prompts,
         color=color,
+        exit_message=exit_message,
+        usage_errors=usage_errors,
     )
 
 
@@ -140,7 +153,3 @@ def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
         return json.loads(result.stdout)
     except ValueError:
         return result.stdout.removesuffix("\n")
-
-
-head = partial(call, "HEAD")
-options = partial(call, "OPTIONS")

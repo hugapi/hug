@@ -30,6 +30,57 @@ class CommandDocsTests(unittest.TestCase):
         (self.root / "file.py").write_text(shipping, encoding="utf-8")
         (self.root / "timer.py").write_text(timer, encoding="utf-8")
 
+    def test_plain_script_guide_matches_the_guarded_program(self):
+        script = self.root / "greet.py"
+        for definition, arguments, greeting, spelling in (
+            ("def greet(name: str):\n    print(name)", ["Ada"], "Ada", "name"),
+            (
+                (
+                    '@hug.option("/last-name")\n'
+                    'def greet(name: str, last_name: str = ""):\n'
+                    "    print(name, last_name)"
+                ),
+                ["Ada", "/last-name", "Lovelace"],
+                "Ada Lovelace",
+                "/last-name",
+            ),
+            (
+                (
+                    "@hug.cli()\n"
+                    'def greet(name: Annotated[str, hug.Argument()] = "World"):\n'
+                    "    print(name)"
+                ),
+                [],
+                "World",
+                "name",
+            ),
+        ):
+            with self.subTest(definition=definition):
+                source = f"""import hug
+from typing import Annotated
+from pathlib import Path
+Path("imported").touch()
+{definition}
+if __name__ == "__main__":
+    hug.run(greet)
+"""
+                script.write_text(source, encoding="utf-8")
+                sentinel = self.root / "imported"
+                sentinel.unlink(missing_ok=True)
+                guide = self.cli("docs", script.name, "--commands")
+                self.assertFalse(sentinel.exists())
+                self.assertIn(spelling, guide)
+                result = subprocess.run(
+                    [sys.executable, "-I", script.name, *arguments],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.stdout, greeting + "\n")
+                self.assertTrue(sentinel.exists())
+
     def test_documented_second_function(self):
         with (self.root / "file.py").open("a", encoding="utf-8") as source:
             source.write("\n" + self.addition)

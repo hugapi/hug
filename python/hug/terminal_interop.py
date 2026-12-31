@@ -82,7 +82,12 @@ def textual_view(session, options=None, **kwargs):
             if self.view.key(key, embedded=True):
                 event.stop()
                 event.prevent_default()
-                self.schedule_frame()
+            self.schedule_frame()
+
+        def on_paste(self, event):
+            event.stop()
+            self.view.paste(event.text)
+            self.schedule_frame()
 
         def on_click(self, event):
             self.focus()

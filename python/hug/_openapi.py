@@ -8,7 +8,7 @@ from http import HTTPStatus
 from itertools import count
 
 from ._effects import describe
-from ._examples import examples
+from ._examples import examples, wire_value
 from ._projection import planning
 from ._response import (
     FileResponse,
@@ -94,7 +94,7 @@ def _inputs(entry, plan, result):
             if param["in"] == "header" and param["schema"].get("type") == "array":
                 param.update(style="simple", explode=False)
         samples = {
-            f"case{i}": {"value": case.inputs[name]}
+            f"case{i}": {"value": wire_value(case.inputs[name])}
             for i, case in enumerate(cases, 1)
             if case.inputs.get(name) is not None
         }
@@ -117,7 +117,7 @@ def _inputs(entry, plan, result):
                 value = None
             else:
                 value = {
-                    k: v
+                    k: wire_value(v)
                     for k, v in case.inputs.items()
                     if k in media["schema"]["properties"]
                 }

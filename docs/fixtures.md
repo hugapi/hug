@@ -81,6 +81,76 @@ strict checks and pass counts unchanged. Hug never rewrites the literal
 or supplies an omitted default. A boolean such as `True` remains invalid
 for a float input.
 
+## Compare a direct call with a typed adapter
+
+From `examples/fidelity`, start with one named Python assertion. Then
+review the transport checks before authorizing them.
+
+```sh
+hug inspect arithmetic.py:calculate --examples
+hug test arithmetic.py:calculate --example Tenths
+hug test arithmetic.py:calculate --interfaces --examples all --plan
+hug test arithmetic.py:calculate --interfaces --examples all --include-failures --plan
+hug test arithmetic.py:calculate --interfaces --examples all --include-failures --json
+```
+
+The default suite requests 21 calls. Adding `--include-failures` requests
+28, including seven attempts to divide by zero. One failed check does
+not authorize a retry. Read `calls` as a budget. Missing dependencies stop
+the suite and invalid inputs can stop before a handler runs. The plan
+lists required runtimes, omissions and evidence per adapter. External
+effects are unknown. The plan is import-free and grants no authority.
+Use a reviewed fixture for revision-bound execution of a single adapter.
+
+```python
+@hug.example(a=10, b=0).raises(
+    hug.InputError, field="b", message="Choose a nonzero divisor."
+)
+def divide(a: int, b: int) -> float:
+    if not b:
+        raise hug.InputError("b", "Choose a nonzero divisor.")
+    return a / b
+```
+
+Only qualified `.raises(hug.InputError)` decorators enter this opt-in
+selection. Without a field or message, any single safe correction on a
+declared public field matches. Supply both to pin the exact public promise.
+Use synthetic public text. Inspection publishes the declaration. Plans and
+reports withhold the values. Python checks the actual exception. CLI checks
+exit 2, an empty result and the correction diagnostic. HTTP checks status
+400 and the error object. Sessions check the invalid result and matching
+display text. MCP checks `isError` and the structured correction. MCP now
+includes an `errors` object member on field corrections, retaining the
+existing text. No successful result envelope changes.
+
+Keep failure examples on plain operations with only example decorators.
+Wrappers, authorization and preconditions need their own tests. Neither a
+generic exception nor a companion string naming an exception establishes
+a public correction. Select those Python expectations individually with
+`--example`. Rendered HTML and the legacy `native` selection do not replay
+these failures. The seven-adapter selection includes Flutter sessions.
+
+### Exact numbers and dates
+
+Use `from decimal import Decimal` and `Decimal("0.10")` for explicit
+fixed-point example inputs, defaults and independent expected results.
+Use `from datetime import date` and `date.fromisoformat("2024-02-29")`
+for dates. The static reader recognizes these forms only with an
+unambiguous earlier import. It never evaluates constructors. Direct
+assertions restore only the explicitly typed values. Keep normal Python
+defaults in the signature. Omitted inputs stay omitted.
+
+Pass Decimal as text to CLI and forms and as a JSON string to HTTP and
+MCP. A JSON number is rejected. A declared Decimal result travels as a
+string, preserving significant zeros. For example, `"0.30"` differs from
+`"0.3"` in this check. The application owns Decimal context, rounding and
+range policy. Use Decimal comparisons and raise a field correction for a
+domain limit. The portable `hug.Range` rule covers int and float. Ordinary
+float arithmetic still gives `0.30000000000000004` for `0.1 + 0.2`.
+
+See the matrix in `examples/fidelity/README.md` for independent
+answers, limits and rendered-client checks.
+
 ## Run one reviewed check
 
 In `examples/quotes`, run `hug test quote_shipping --interfaces --plan`.

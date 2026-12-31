@@ -43,6 +43,7 @@ const COMMANDS: &str = "  --build-id Identify the installed core and launcher by
   extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
+  --install-completion [SHELL] Save completion for this user on POSIX
   completion Print shell suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
   example    Review and save a public return example for a standalone function
@@ -408,7 +409,15 @@ fn dispatch() -> Result<u8, String> {
     }
     if matches!(
         action.as_str(),
-        "adapt" | "build" | "install" | "mcp" | "review" | "example" | "extensions" | "--build-id"
+        "adapt"
+            | "build"
+            | "install"
+            | "mcp"
+            | "review"
+            | "example"
+            | "extensions"
+            | "--build-id"
+            | "--install-completion"
     ) && args
         .peek()
         .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
@@ -698,6 +707,9 @@ fn dispatch() -> Result<u8, String> {
         }
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
+        "--install-completion" => {
+            return launch(catalog(&catalog_python()?, "hug._completion_install"), args);
+        }
         "completion" => return completion::run(args),
         "design" => return designer::run(args),
         "library" => return library::run(args),
@@ -1858,6 +1870,12 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
 
 fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let words: Vec<_> = options.iter().map(String::as_str).collect();
+    let mut words = words;
+    let failures =
+        words.starts_with(&["--examples"]) && words.get(2) == Some(&"--include-failures");
+    if failures {
+        words.remove(2);
+    }
     let examples = match words.as_slice() {
         ["--examples", adapters] => Some((*adapters, "text")),
         ["--examples", adapters, "--json"] => Some((*adapters, "json")),
@@ -1903,6 +1921,9 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     }
     if let Some((adapters, mode)) = examples {
         cmd.args([adapters, mode]);
+        if failures {
+            cmd.arg("--include-failures");
+        }
     }
     launch(cmd, std::iter::empty())
 }

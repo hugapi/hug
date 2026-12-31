@@ -56,6 +56,38 @@ group to the command, then Hug acquires the command's explicit providers and
 calls the function. Put access checks in those providers or the application.
 A direct Python call skips CLI callbacks, provider injection and projection.
 
+If you create the CLI before defining setup, use `@app.callback` once,
+before registering commands.
+
+```python
+import hug
+
+app = hug.CLI()
+
+
+@app.callback
+def prepare(verbose: bool = False):
+    if verbose:
+        hug.echo("Starting", err=True)
+
+
+@app.cli
+def greet(name: str):
+    return f"Hello {name}"
+
+
+if __name__ == "__main__":
+    app()
+```
+
+Run `python team.py --verbose greet Ada` to see the startup message.
+Invalid arguments and help skip setup. An included group keeps its
+callback even without a group name. If the child has no CLI commands,
+there is nothing in the parent to run the callback. Hug warns when you
+include that child or try to add setup to the already included empty
+child. The latter leaves the callback unregistered. Changing setup after
+commands have been registered raises `ValueError`.
+
 A callable `hug.CLI()` can be the console entry point itself. For example,
 use `inventory = "inventory.main:app"` when your group is named `app` in
 `inventory/main.py`. To provide the same commands through
@@ -73,10 +105,28 @@ console script name when generating shell completion.
 Within each help panel, commands follow registration order. A subgroup
 appears at its first registration, and aliases follow their command.
 
+Commands normally accept `-h` and `--help`. Use `@app.cli(help_option=False)`
+on a command that must reject these options, or `@hug.cli(help_option=False)`
+on a standalone function. Parent help still lists the command. To pass the
+literal word `--help` to a positional parameter, put it after `--`.
+
+Run `hug run team.py --help` to see each visible registered command and its
+short description. Without `--help`, the file launcher lists names alone.
+
+If you mount an app in a file with `hug.mount(app)`, you can require
+a group when launching it. For example, `hug run team.py --group users list`
+uses the same setup and checks as `hug run team.py users list`. Use
+`hug run team.py --group users --help` to list that group's commands.
+The selector accepts the public name of a top-level group with a visible
+command. Names starting with `-` or `_` are reserved.
+A leaf command, hidden group or Python variable alone cannot
+match. This is useful in scripts where the group name comes from input.
+
 Use `hug.commands()` when the caller must choose a command. Empty input
-prints help and exits with status 2. Pass a setup function as the first
-argument and a group name by keyword, as in
-`app = hug.commands(prepare, name="inventory")`. Setup runs only after
+prints help and exits with status 2. The optional positional argument is the
+group name (matching `hug.CLI("inventory")` and `hug.Group("inventory")`);
+pass setup with `callback=` and pre-registered functions with `commands=`, as
+in `app = hug.commands("inventory", callback=prepare)`. Setup runs only after
 validation. To run an action on empty input, supply `default=` instead.
 
 `hug.CLI()` prints help and exits successfully on empty input. Its
@@ -162,9 +212,12 @@ omits hidden inputs and leaves private string defaults out. Use
 The destination must end in `.md` and its directory must already exist.
 Existing files are never replaced.
 
-This command covers literal named groups and a single `@hug.cli(...)`
-function called with `hug.run(function)` under a main guard. Use simple
-command names, named subgroups and one line per parameter in `Args:`.
+This command reads literal named groups and a single local function called
+with `hug.run(function, ...)` under a main guard (including literal `markup=`,
+`positional_collections=`, `public_choices=` and `argv=` settings).
+A plain function needs no registration decorator. Use simple command
+names, literal CLI declarations, named subgroups and one line per
+parameter in `Args:`.
 It does not document options supplied by callbacks or dynamic registrations.
 Rich prose supports bold, red, green and bold red. Other markup stays literal.
 Review the generated guide before sharing it.
@@ -194,7 +247,7 @@ if __name__ == "__main__":
     app()
 ```
 
-Use `hug.commands(welcome, default=welcome)` to also greet before
+Use `hug.commands(callback=welcome, default=welcome)` to also greet before
 named commands. The empty invocation calls the function once. A separate
 callback can take root options. The default follows the group's requirements
 and result settings. It applies only at the root, including when the user
@@ -224,7 +277,7 @@ def finish(value):
     return f"{value}!"
 
 
-app = hug.commands(setup, finish=finish, case_sensitive=False)
+app = hug.commands(callback=setup, finish=finish, case_sensitive=False)
 
 
 @app.cli
@@ -235,6 +288,28 @@ def greet(name: str):
 assert app.resolve_command(["GREET", "Ada"]) == ("greet", greet, ["Ada"])
 assert hug.test.invoke(app, "GREET", "Ada").return_value == "Hello, Ada!"
 ```
+
+To start with existing functions, pass a list or tuple. The group keeps
+the functions callable directly and checks the entire batch before adding it.
+
+```python
+import hug
+
+
+def greet(name: str):
+    print("Hello", name)
+
+
+app = hug.CLI(commands=[greet])
+assert app.commands == {"greet": greet}
+```
+
+The constructor skips anonymous lambdas and functions with an empty name.
+Use `@app.cli("name")` for an explicit command name. The read-only
+`app.commands` snapshot maps canonical paths relative to the group to
+functions. It includes hidden commands, so keep it for application code.
+Use `resolve_command` for aliases and dispatch through the CLI to enforce
+its requirements.
 
 Each invocation gets a root and one context per selected name. Setups
 run from root to leaf. Use `context().parent` to move one level up or
@@ -328,14 +403,21 @@ the generated long one. When there is exactly one parameter, you can
 omit its name, as in `@hug.option(prompt="Email")`. Give the name when
 adding a second parameter.
 
+For a slash spelling, `@hug.option("/last-name")` selects the Python
+parameter `last_name` and accepts `/last-name Roe` or `/last-name=Roe`.
+It replaces the generated `--last-name`. Only an exact declared option
+matches, so `/last-name/data` remains a path. Use `--` before positional
+paths that would otherwise match an option.
+
 These decorators return the original function. They neither register
 a command nor alter its Python defaults. `greet("Ada")` always uses
 `"guest"`. The CLI reads `TEAM_PROFILE` when no option was supplied.
 The decorators accept the settings of `hug.Argument` and `hug.Option`.
 Use one declaration per parameter. With `@hug.argument`, the CLI accepts
 a positional value even when the parameter has a default. Python callers
-can still write `greet(name="Ada")`. With `Annotated` metadata alone, put
-a defaulted positional before `/`. For a named command, put `@app.cli` above the input decorators.
+can still write `greet(name="Ada")`. An explicit `Annotated[str, hug.Argument()]`
+has the same effect. Use `/` only when Python callers should also pass
+the value positionally. For a named command, put `@app.cli` above the input decorators.
 
 For an interactive step inside the handler, `hug.prompt("Label")` and
 `hug.confirm("Continue?")` use the same streams and input rules as
@@ -346,6 +428,13 @@ raises the same exception.
 `hug.prompt("Flavor", choices=("a", "b"))` sends the question and retry
 messages to stderr. Pass `err=False` to put the entire exchange on stdout.
 A retry explains the problem without repeating the rejected answer.
+
+Press Enter to keep a default, as in `hug.prompt("Copies", 1)`. A reply
+uses the type of the default for text, integers, finite floats and booleans.
+For a custom object, Enter returns the original instance. Hug never
+prints the object or calls its constructor on typed text. A nonempty
+reply asks again. To accept a new object, prompt for text and validate it
+in your own code. Use string defaults with `choices`.
 
 For a terminal progress bar, install Click 8 and use
 `with hug.progressbar(items, label="Processing") as bar:` inside your
@@ -467,12 +556,44 @@ The root group's version also works with `docs=False`. Public annotated
 parameters of its callback function become options before the command.
 Use a leading underscore for private defaults. Pass `--no-input` before
 root options to suppress prompts. The root and the command can each use the same
-short option. Help, version and completion never run callbacks. Keep
+short option. Help, version and completion skip command callbacks. Keep
 callbacks on included groups and individual commands callable without
 arguments. The module launcher (`hug run`) starts at the command name
 and uses callback defaults. For a required root option such as `--env`,
 use the installed entry point, for example `inventory --env dev users list`
 if you add that option. A group with one command still uses its name.
+
+For an optional word before a named command, declare a single plain
+text argument on the root callback. In this script `python tool.py run Ada`
+uses the default. `python tool.py staging run Ada` selects staging.
+
+```python
+import hug
+
+
+@hug.argument()
+def prepare(profile: str | None = None):
+    if profile:
+        print(f"Using {profile}")
+
+
+app = hug.commands(callback=prepare)
+
+
+@app.cli
+def run(name: str):
+    print(f"Hello {name}")
+
+
+if __name__ == "__main__":
+    app()
+```
+
+A command name or alias takes priority over the optional word. To select
+a profile literally named `run`, use `python tool.py -- run run Ada`.
+Put root options before the optional word. This form requires named
+commands without a default action. The callback runs only after the child
+inputs validate. Help and errors use `[profile]` in the usage line.
 
 ## Arguments, prompts and output
 
@@ -481,8 +602,30 @@ defaulted and `hug.Option` parameters use long flags. Pass `-s active`,
 `-sactive`, `-s=active`, `--status active` or `--status=active`. A short
 option takes one attached value. Write boolean switches separately.
 Repeat `--tag red --tag blue` for `tag: list[str]`. For an optional list,
-use `tag: list[str] | None = None`. A mutable list default prevents command
-planning and completion generation. Pass `--show` or `--no-show` for
+use `tag: list[str] | None = None`. Keep the item type when making a list
+optional. For example, `port: list[int] | None = None` turns
+`--port 80 --port 443` into `[80, 443]`. Use `None` and create a fresh list
+inside the function if Python callers need one. Hug does not infer a type
+from a mutable list default.
+
+For a read-only fallback in a script or named command, use a tuple.
+Passing `--port 80 --port 443` replaces the fallback with `(80, 443)`.
+Calling `ports()` in Python returns the same text as the command prints
+when you omit the flags.
+
+```python
+import hug
+
+
+def ports(port: tuple[int, ...] = (8000,)):
+    return ", ".join(map(str, port))
+
+
+if __name__ == "__main__":
+    hug.run(ports)
+```
+
+Pass `--show` or `--no-show` for
 `show: bool = True`.
 In a script or named command, put a list before `/` for a variable number
 of positional words. Required scalars and fixed tuples can follow it. This script
@@ -504,8 +647,9 @@ if __name__ == "__main__":
 
 Try `python show.py a.txt b.txt Report`. To keep Python keyword calls
 like `show(files=paths, caption="Report")`, omit the slash and use
-`hug.run_args(show)` in the main guard. This script entry point treats
-one unmarked required list or variable-length tuple as positional.
+`hug.run(show, positional_collections=True)` in the main guard. This script
+setting treats one unmarked required list or variable-length tuple as
+positional, and composes cleanly with `argv=`, `public_choices=` and `markup=`.
 Use a keyword-only parameter or an explicit option for repeated flags.
 Two positional collections of variable length are ambiguous and fail
 before the function runs. The choice applies only to this invocation.
@@ -515,8 +659,9 @@ entry point. For a single call, use
 A runner with no setting uses normal `hug.run` rules.
 
 For `def split(items: list[str], pair: tuple[str, str])`, use
-`hug.run_args(split)` or decorate the function with `@hug.argument("items")`
-in a group. With `a b c x y`, the list receives the first three words and
+`hug.run(split, positional_collections=True)` or decorate the function with
+`@hug.argument("items")` in a group. With `a b c x y`, the list receives the
+first three words and
 the tuple receives `("x", "y")`. Switches and their values do not count.
 An argument with `env="NAMES"` takes fallback words only when omitted.
 Lists split on whitespace and path lists use the platform path separator.
@@ -526,7 +671,12 @@ Use a homogeneous fixed tuple,
 such as `names: tuple[str, str, str]`, to require an exact count. A list
 of string enum members accepts repeated named options. Invalid choices
 and wrong counts stop dispatch before group setup. Collection defaults
-stay out of help.
+stay out of help unless you request them with `help="{default}"`.
+
+If a Python default such as `pair: tuple[int, str] = (1, None)` has a
+missing item, `--help` still works and `--pair 2 pencil` supplies a full
+replacement. Omitting the pair reports the missing item before group
+setup. Direct Python calls keep the original default.
 
 A nonempty tuple default such as `def show(pair=(1, "book"))` declares a
 fixed group without a separate annotation. Try `--pair 2 pencil`. Each
@@ -565,21 +715,29 @@ A missing required enum or literal shows its public choices in their
 declared spelling. Set `show_choices=False` to omit them.
 
 By default, an error leaves out the rejected word. When a choice is safe
-to print, name the parameter in `@hug.show_in_errors`. For the example above,
-put `@hug.show_in_errors("scoops", "toppings")` above `@hug.option`. Entering
+to print, set `show_in_errors=True` on its `Option` or `Argument` declaration.
+For the example above, put `@hug.argument("scoops", show_in_errors=True)` and
+`@hug.option("toppings", "--topping", show_in_errors=True)` on `main`. Entering
 `2 mint --topping nuts` then reports that `'mint'` is not one of the allowed
 flavors. Hug quotes only the rejected choice. Other tuple columns, earlier
-list entries and runner defaults stay private. An existing `Option` or
-`Argument` can instead set `show_in_errors=True`. Use only one declaration
+list entries and runner defaults stay private. Use only one declaration
 per parameter. Hidden, sensitive, prompted and environment-backed inputs
 cannot opt in.
 
-For a standalone script, use `hug.run_public_choices(order, "scoops toppings")`
-inside the main guard to make the same disclosure for that invocation only.
-Separate Python parameter names with spaces. For an unwrapped function with
-just one scalar enum or literal, `hug.run_public_choices(train)` can infer
-the name. If you add another parameter, Hug requires explicit names before
-running the command. Use `hug.run` to keep rejected values private.
+For a standalone script, use
+`hug.run(order, public_choices=("scoops", "toppings"))` (or the space-separated
+string `public_choices="scoops toppings"`) inside the main guard to make the
+same disclosure for that invocation only. Always name the public choice
+parameters explicitly; `hug.run` never infers disclosure from parameter count
+or type. This setting composes with `argv=`, `positional_collections=True` and
+`markup="rich"`. Omit `public_choices` to keep rejected values private.
+
+To test that script, name the same public inputs on the runner. For example,
+`hug.test.invoke(train, "--network", "other", public_choices="network")`
+can quote the rejected network. Use
+`hug.CliRunner(order, public_choices=("scoops", "toppings"))`
+to share that setting across calls. Tests and `hug.run` enforce the same
+explicit names. Other runners and direct calls are unaffected.
 
 For a fixed group of values use a tuple. Each occurrence of a repeated
 option supplies one complete row.
@@ -603,7 +761,7 @@ Collection options read whitespace-separated environment values. Lists
 of paths use the platform path separator instead.
 
 Use `--` before positional text that looks like a flag. Attach such option
-values with `=`. Use `-h` or `--help` after any command path, even after entering
+values with `=`. By default, use `-h` or `--help` after a command path, even after entering
 some arguments. Hug checks option syntax but skips value conversion,
 prompts, setup and the handler. For example, `python order.py --user Camila 50 yes --help`
 shows help. After `--`, both help spellings are literal text.
@@ -724,8 +882,12 @@ A repeated row with a text label can take a flag as data, such as
 `--item --width 2`. Use `--item=--width 2` if the label is also an option
 on this command.
 
-For inclusive checks on several CLI parameters, keep the types in the
-signature and put their limits together.
+For numeric limits shared across CLI and HTTP routes, lead with
+`Annotated[int, hug.Range(ge=18)]` so both interfaces enforce the same rule.
+Validate inside the function if direct Python callers must follow the same rule.
+
+For CLI-only inclusive checks on several parameters, keep the types in the
+signature and put their limits together with `@hug.bounds`.
 
 ```python
 import hug
@@ -741,9 +903,52 @@ if __name__ == "__main__":
 ```
 
 `python rate.py 25 --age 17` fails before the function runs. Use `None` for
-an open end. The bounds apply only to plain `int` and `float` CLI inputs.
-Direct calls such as `rate(25, age=17)` keep Python behavior. Keep domain
-constraints shared by other interfaces in the function or use `hug.Range`.
+an open end. `@hug.bounds` applies only to plain `int` and `float` CLI inputs.
+Direct calls such as `rate(25, age=17)` keep Python behavior.
+
+If you also register the function as an HTTP route, `hug check` flags
+CLI-only limits with a nonblocking note (`HUG-CLI-002`) when you run
+`hug check`, so you can spot CLI-only bounds on shared HTTP routes early.
+
+When the same input needs other settings, keep them together.
+For example, `@hug.option("age", bounds=(18, None), env="AGE")` checks
+both command-line and environment values. `hug.Argument` accepts the
+same pair. Choose `bounds` to reject out-of-range values or `clamp` to
+adjust them. Combining the two or adding another range is an error.
+
+For inclusive limits you can use the same words as `hug.count`.
+`@hug.option("age", minimum=18, env="AGE")` rejects ages below 18.
+To adjust an input instead, say so explicitly. For example,
+`@hug.option("volume", minimum=0, maximum=100, clamp=True)` turns
+`--volume 110` into 100. A direct Python call still receives 110.
+Clamping needs at least one inclusive limit and cannot use `gt` or `lt`.
+
+For an exclusive endpoint, use the same names as `hug.Range`
+on the CLI declaration. For example, a discount can be zero and must be
+less than 100.
+
+```python
+import hug
+
+
+@hug.option("discount", ge=0, lt=100, env="DISCOUNT")
+def price(amount: float, discount: float = 0.0):
+    print(amount * (1 - discount / 100))
+
+
+if __name__ == "__main__":
+    hug.run(price)
+```
+
+Run `python price.py 20 --discount 25` to print `15.0`. Use `ge` or `gt` for
+the lower limit and `le` or `lt` for the upper limit. These keywords also work
+with `@hug.argument`, `hug.Argument` and `hug.Option`. Use one spelling per
+side. For example, `minimum` and `ge` both include the lower limit.
+Keep endpoint keywords separate from `bounds` and `clamp` pairs.
+Hug rejects conflicting settings when
+you declare them. It checks type-specific limits when it plans the command.
+For example, no integer fits between `gt=0` and `lt=1`.
+
 
 Use `@hug.parse(parse_color, "foreground", "background")` to apply one
 synchronous text converter to several named parameters. Annotate each
@@ -751,6 +956,14 @@ with the type it returns. Required parameters stay positional and
 defaulted parameters stay options unless the signature specifies
 `/` or `*`. Help and completion do not run the converter. Use a single
 input declaration per parameter.
+
+A function like `def view(val=Widget(42))` can keep its existing Python
+object on the CLI. Without a converter, Hug passes the same instance
+when the caller omits `--val`. Help labels it as a Python default only.
+Hug rejects a supplied word before setup and never treats the class as
+a text parser. To accept new values, annotate `val: Widget` and declare
+`@hug.option(parser=parse_widget)`. Use a factory for fresh mutable state
+on each invocation.
 
 A numeric parser can preserve a custom type, as in
 `Annotated[Port, hug.Option(parser=Port), hug.Range(gt=0, le=65535)]`
@@ -830,10 +1043,40 @@ counts Python characters, so wide glyphs may occupy more terminal cells.
 
 Help is plain by default. Install `rich` separately and set
 `hug.CLI(markup="rich")` for Rich tags or `markup="markdown"` for Markdown.
-For one script, use `@hug.cli(markup="rich")` on the function passed to
-`hug.run`. Only authored descriptions, parameter help and epilogs use
-markup. Keep markup in trusted source text. Values and parameter labels
-stay literal. Formatted help frames sections when the heading and rows
+A subgroup inherits its parent’s format unless it sets its own. Its
+`epilog` appears only on that subgroup’s help page. Without Rich, formatted
+help reports the missing dependency. Completion scripts still work and
+omit descriptions that need formatting.
+
+For a single function, pass `markup="rich"` (or `markup="markdown"`) to
+`hug.run` to opt into formatted help for that invocation. It composes with
+`argv=`, `positional_collections=` and `public_choices=`, and leaves command
+output and normal Python calls alone.
+
+```python
+import hug
+
+
+def show(name: str):
+    r"""Print a [bold]name[/bold] from list\[str]."""
+    print(name)
+
+
+if __name__ == "__main__":
+    hug.run(show, markup="rich")
+```
+
+Use a raw docstring and escape a literal opening bracket as in `list\[str]`.
+Without the backslash Rich can treat `[str]` as a style and remove it.
+Test this mode with `hug.test.invoke(show, "--help", markup="rich")` or
+`hug.CliRunner(show, markup="rich")`.
+To keep a markup setting on the function across invocations, use
+`@hug.cli(markup="rich")` and `hug.run(show)`. For Markdown use
+`@hug.cli(markup="markdown")` and `hug.run(show)`.
+
+Only authored descriptions, parameter help and epilogs use markup. Keep
+markup in trusted source text. Values and parameter labels stay literal.
+Formatted help frames sections when the heading and rows
 fit the available width. Wider sections and ASCII streams keep plain
 headings so names and flags remain intact. Redirected help keeps the
 layout without terminal colors. Normal dispatch
@@ -919,15 +1162,32 @@ lists environment sources in lookup order. It never reads their values.
 
 For a public Python default, end the parameter help with the standalone
 word `{default}`. Hug adds a literal default label to that parameter.
-Use `hug.Argument(help="Who to greet {default}")` or a final Args section.
-For a positional argument, the decorator `@hug.show_argument_default`
-requests the same label without a docstring.
+Use `@hug.argument(help="{default}")`, `hug.Argument(help="Who to greet {default}")`
+or a final `Args:` section. For a single parameter you can write `@hug.argument`
+or `@hug.option` without parentheses. The function keeps its Python signature,
+including keyword calls.
 
 ```python
 import hug
 
 
-@hug.show_argument_default(env="AWESOME_NAME")
+@hug.argument(help="{default}")
+def greet(name: str = "World"):
+    print("Hello", name)
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Run `python hello.py Camila` or call `greet(name="Camila")` in Python.
+Combine this with an environment variable or other settings in the same decorator.
+
+```python
+import hug
+
+
+@hug.argument(env="AWESOME_NAME", help="{default}")
 def greet(name: str = "World"):
     print("Hello", name)
 
@@ -1030,6 +1290,9 @@ assert error.markers == (hug.Option,)
 Remove `= None` and use `names: list[str]` for a new list on each CLI call.
 The runner reports `duplicate_marker` when an input has multiple declarations
 and `marker_default` when another marker occupies the Python default slot.
+For `argument_default`, move the default out of `Argument(default=...)`
+and into the signature, as in `name: Annotated[str, hug.Argument()] = "World"`.
+The first positional value of `Argument` is help text.
 The error includes the public argument and option classes in declaration
 order. It contains no default values or factory objects.
 
@@ -1055,6 +1318,28 @@ stay private. Other words, including URLs and words after `--`, can appear
 in full. Leave this disabled if a caller might paste a secret. Hidden or
 sensitive parameters preclude this option. Registering the function as a
 new command requires a fresh opt-in.
+
+On a command that takes only named options, you can instead name one
+public text option whose value is safe to repeat in an error.
+
+```python
+import hug
+
+
+@hug.cli(show_extra="--name")
+def hello(name: str = "World") -> None:
+    print(f"Hello {name}!")
+```
+
+With this saved as `greet.py`, run `hug run greet.py hello --name Ada`.
+If you enter `hello -- --name Ada`, the separator makes both words
+positional. The error identifies `--name Ada` and the function stays idle.
+Hug shows this pair only when those are the only two words after `--`.
+The value can contain letters, numbers, underscores and hyphens, cannot
+start with a dash and must fit in 256 UTF-8 bytes. Other surplus words stay
+private. Use the generated long name of a plain text option without a
+prompt, environment fallback, custom parser or factory. A simple word can
+still be a secret. Leave this off whenever values might be private.
 
 For a short description beside each argument or option, end the function
 docstring with an `Args:` section. Keep each description on a single line.
@@ -1365,10 +1650,21 @@ Python string, integer, float or boolean. A factory, command override
 or display label cannot supply it. `Size (small, large):` lists the text
 choices and still requires an answer. Both suffixes are for public,
 visible options only. Hidden input and confirmation reject them.
-Use `@hug.prompts` for several public labels, or
-`@hug.option("city", prompt="City {default}")` for one. Use a separate
-`@hug.option("password", prompt="Password", hide_input=True, confirmation=True)`
-for masked input. The usual flag, environment and runner overrides still bypass prompts.
+For several public inputs, pass labels by parameter name. For one input
+that needs confirmation or masking, give the parameter name and label
+first. Keep both settings explicit when asking twice for a password.
+
+```python
+@hug.prompts("email", "Email", confirmation=True)
+@hug.prompts("password", "Password", hide_input=True, confirmation=True)
+def register(email: str, password: str):
+    print("Registering", email)
+```
+
+Masking suppresses terminal echo. It cannot protect values passed on the
+command line or printed by the handler. For additional settings such as an
+environment variable, use `@hug.option("city", prompt="City", env="CITY")`.
+The usual flag, environment and runner overrides still bypass prompts.
 
 For a question inside a handler, use
 `hug.console.confirm("Continue?", abort=True)`. The prompt marks the
@@ -1394,7 +1690,39 @@ to omit the newline. Bytes go to a binary stream or the binary buffer
 under a text stream. Write text for terminal color, for example
 `hug.echo("Done", fg="green", bold=True)`. Use `bg="red"` for a red
 background. To style just one word, write the prefix with `nl=False`.
-Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
+Hug uses color on terminals and active ipykernel stdout and stderr streams.
+Ordinary redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable
+automatic color in both terminals and notebooks.
+
+Use `hug.echo("Done", fg="green", color=True)` when the destination explicitly
+needs ANSI, even on a pipe or with `NO_COLOR` set. The override applies to
+one write. Use `color=False` for plain text, including text previously styled
+with `hug.style`. This removes style codes only. Other terminal controls and
+raw bytes pass through. For a diagnostic showing untrusted text, use
+`hug.echo(repr(value))`.
+
+For a buffered binary destination such as `io.BytesIO`, `hug.echo` writes
+text as UTF-8 and flushes without closing the stream. Pass bytes to preserve
+the exact encoding. Color settings require text.
+
+```python
+from io import BytesIO
+
+import hug
+
+output = BytesIO()
+hug.echo("café", file=output)
+assert output.getvalue() == "café\n".encode()
+```
+
+For a terminal that needs explicit ANSI text, `hug.style("Done", fg=123)`
+returns a string without writing it. Both `style` and `echo` accept a color
+name, a palette index from 0 through 255, or an RGB triple such as
+`bg=(20, 40, 60)`. In `style`, use `True` to enable an attribute such as
+`underline`, `False` to turn it off and `None` to leave it alone.
+The string ends with a reset unless you pass `reset=False`.
+It contains escape codes even when redirected. Use `echo` with color
+options for automatic terminal detection.
 
 | Named command result | Standard output |
 | --- | --- |
@@ -1404,8 +1732,18 @@ Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
 | Set `output="json"` | JSON including quoted strings and `null` for `None` |
 | Set a custom formatter | The text it returns for the projected value |
 
-This applies to named group commands, including mounted ones. Plain
-`@hug.cli` commands under `hug run` still print `null` for `None`.
+This applies to named group commands, including mounted ones. An ordinary
+function with no registration also keeps its own printed lines when run
+as a command with `hug run file.py main`. Returning `None` adds no output.
+Returning the string `"null"` still prints that text. Use the explicit
+function selector `hug run file.py:main` to see the return value as data,
+including `null` for `None`.
+
+For registered module
+commands under `hug run`, annotate a printing function with `-> None` to
+keep its printed lines without a trailing `null`. An unannotated
+`@hug.cli()` command still prints `null` for `None`. Explicit output and
+result settings take precedence.
 
 If the function prints its own output, use `result="stdout"`. For example,
 save this as `team.py` and run `hug run team.py greet --name Ada`.
@@ -1462,8 +1800,10 @@ Hug rejects hidden, masked, sensitive and environment-backed inputs before
 dispatch. It only displays simple built-in scalar values in the first
 handler frame. This does not sanitize the source line or exception message.
 
-Use `context=1` to include the preceding source line in the handler.
+Use `hug.debug(main, context=1)` to include one preceding handler line.
+Check that line for private data before sharing a traceback.
 Larger counts may reveal other code or comments. The default is zero.
+Pass `argv=[...]` to debug a fixed invocation without modifying `sys.argv`.
 Use `full=True` to include the script call and dispatch frames. With Rich
 installed, Hug styles the selected lines. Without it the same information
 is plain text. These views skip chained errors and avoid formatting
@@ -1512,6 +1852,39 @@ words, especially Windows paths and user-supplied data.
 Use `color=True` on either form of `invoke` to capture ANSI styles from
 `hug.echo` on stdout and stderr. Color opt-outs still apply. This leaves
 other files and terminal detection alone.
+
+A string passed to `sys.exit` can include private data. Scripts and runners
+exit with status 1 and write `Command failed. Exit message withheld.` to
+stderr. To tell users how to recover, raise a public error such as
+`hug.CommandError("Choose a different file.")`. Numeric exit codes stay silent.
+
+When every string exit message in a test is public, use
+`hug.test.invoke(main, exit_message="stdout")` or pass
+`exit_message="stderr"` to either runner. This records the message on
+the chosen stream with terminal controls quoted. It affects only that
+test invocation and replaces the generic message.
+
+For tests that need to inspect a rejected option, use
+`usage_errors="exception"`. The runner captures a parsing error as a
+failed invocation with status 1 instead of printing it with status 2.
+At a command group, an unknown flag also produces `hug.UnknownOption`.
+A misspelled subcommand can still suggest a visible command. The option
+name excludes attached values. Explicit handler exits retain their own status.
+
+```python
+import hug
+
+
+@hug.cli(help_option=False)
+def greet(name: str):
+    print(f"Hello {name}")
+
+
+result = hug.test.invoke(greet, "--help", usage_errors="exception")
+assert result.exit_code == 1
+assert isinstance(result.exception, hug.UnknownOption)
+assert result.exception.option_name == "--help"
+```
 
 Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
 work as input. The runner keeps answers private by default. Pass
@@ -1621,8 +1994,8 @@ application help and command output alone.
 ## Completion without imports on Tab
 
 Generate scripts once from trusted code. Replace `inventory --completion`
-with `hug completion` for Hug itself. Keep the installed native `hug`
-executable on PATH. Regenerate the application script after changing commands.
+with `hug completion` for Hug itself. Regenerate the application script
+after changing commands or options.
 
 | Shell | Load for this session |
 | --- | --- |
@@ -1631,17 +2004,48 @@ executable on PATH. Regenerate the application script after changing commands.
 | Fish | `inventory --completion fish \| source` |
 | PowerShell | `inventory --completion powershell \| Out-String \| Invoke-Expression` |
 
-To keep completion for a trusted command on POSIX, run
-`inventory --install-completion fish` or `inventory --install-completion bash`.
+Use `python -m hug` to run the native launcher from the current Python
+environment. For example, `python -m hug docs inventory.py --commands`
+uses the same offline command guide as the installed executable.
+
+On POSIX, run `hug --install-completion SHELL` to install completion for
+the launcher itself, or `inventory --install-completion SHELL` for a trusted command.
+Choose `fish`, `bash`, `zsh` or `powershell`. Hug never edits shell profiles.
+An application with only named commands and no public parameters can
+complete from the exported command list alone. For example, an isolated
+`uv tool install` can expose just your command. Its completion script
+includes names, aliases, descriptions and available help flags. An unknown
+command path or extra arguments stop suggestions.
+
+For commands with parameters, the shell uses the native `hug` executable
+on PATH to match values. If a tool manager exposes only your application,
+also expose the launcher. With uv, use
+`uv tool install --with-executables-from hug your-package`.
+Single functions, extensions, version switches and large or unsupported
+command lists also use the launcher.
+
+With launcher completion enabled, type `hug run inventory.py list --name `
+and press Tab. A registered command can offer literal public `suggest=`
+words and labels. A plain file without registrations can offer public
+function names and named options. Discovery reads source and skips
+runtime callbacks, including `on_suggest`.
+
 Fish loads the file from `~/.config/fish/completions`. Bash needs
 `bash-completion` enabled and reads `~/.local/share/bash-completion/completions`.
 Hug honors absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and Bash's
 `BASH_COMPLETION_USER_DIR`. Omit the shell to use the basename of `SHELL`.
+
+Zsh and PowerShell need a one-time setup. Hug prints the instructions.
+
+- For Zsh, add `fpath+=("$HOME/.zfunc")` in `.zshrc` before
+  `autoload -Uz compinit && compinit`. This lets Zsh find the installed file.
+- For PowerShell, add `. "$HOME/.config/powershell/completions/inventory.ps1"`
+  to `$PROFILE`. Load only the commands you trust.
+
 Restart the shell after installation. Hug prints the installed path.
 An identical installation is a no-op. To update or remove it, review and
 remove that file first. Hug rejects symbolic links and conflicting files.
-It never edits shell profiles. Use the session commands above for Zsh and
-PowerShell. Set `completion=False` on a group to disable export and installation.
+Set `completion=False` on a group to disable export and installation.
 
 With a named application or a standalone script, bare `--completion` uses
 the last component of `SHELL` as a hint. It accepts bash, zsh, fish,
@@ -1661,6 +2065,11 @@ short plain descriptions and the first line of public command help when
 it fits the same format. Use up to 240 ASCII letters, digits, spaces or
 `.,!?_:/-` in a description. Words may include colons and slashes between
 segments. Case-insensitive choices retain their declared spelling.
+
+Use `@hug.argument("name", suggest_files=True)` on a public `str` argument
+when a filename is one useful input. The shell suggests local files. Help
+still describes text and Hug passes the original string to the function.
+Use `path=True` instead when the argument represents a path.
 
 Use `suggest_stem` to offer a name from a public file option already
 on the command line. With `--output reports/April.csv --name Ap`, Tab
@@ -1726,6 +2135,46 @@ limits the snapshot and request together to 1 MiB. Running the application
 for this explicit check executes its module-level code. Keep using the
 generated script for Tab so the shell never reloads the application.
 
+To inspect the active suggestion in an explicit `--stdin` query, add
+`on_suggest` to a public argument or option with a declared list.
+
+```python
+import hug
+
+
+def report(incomplete, ctx, param):
+    print(f"{ctx.info_name} is matching {param.name} against {incomplete!r}")
+
+
+@hug.option(suggest=["Camila", "Carlos"], on_suggest=report)
+def invite(name: str = "World"):
+    print(f"Hello {name}")
+
+
+if __name__ == "__main__":
+    hug.run(invite)
+```
+
+Save this as `invite.py` and try
+`printf '%s\n' --name Ca | python invite.py --completion zsh --stdin`.
+Both candidates go to stdout. The diagnostic goes to stderr. The hook
+runs only on this explicit query path. Exporting or installing a script,
+pressing Tab, calling `invite()` or running the command skips the hook.
+
+Declare any of these parameters by name in any order. `ctx.info_name`
+is the program name, `ctx.command` is the tuple of command words and
+`ctx.shell` identifies the requested shell. `param.name` is the public
+parameter name. `incomplete` comes from a matching declared suggestion,
+including an empty prefix. `args` lists unconsumed words and is empty
+because the hook requires an unambiguous request with all prior words
+consumed. Unmatched prefixes, extra arguments and unknown flags suppress
+the diagnostic. The synchronous hook can print a message. Its return
+value is ignored. Hug does not pass raw input to the hook. Like any
+trusted Python function, it can still read process state.
+Choose a separate function from the command. Keep it free of side effects
+beyond diagnostics. Hidden, sensitive, prompted and environment-backed
+inputs cannot opt in.
+
 For a public option, add `trace_suggestions=True` alongside `suggest=`
 to debug which earlier selections the shell supplied. For example,
 `@hug.option(suggest=["Camila", "Carlos"], trace_suggestions=True)`
@@ -1743,8 +2192,12 @@ suggestions appear as `null`, with their zero-based word indexes in
 Hidden, sensitive, prompted and environment-backed options cannot opt in.
 Unknown flags, ambiguous option values and requests with more than 64
 preceding words suppress tracing. Words longer than 128 bytes are redacted.
-Regenerate the shell script after changing this setting. The shell can
-capture or hide stderr, so use the explicit query above to inspect it.
+The launcher also reads this setting on registered commands. For example,
+Tab after `hug run people.py invite --name Camila --name C` produces the
+same trace without importing people.py. The file name, command path and
+other options stay out of the trace. Regenerate older launcher scripts
+and re-export standalone completion after changing the setting. The shell
+can capture or hide stderr, so use the explicit query above to inspect it.
 
 File parameters, `Path` parameters and
 `hug.Option(path=True)` on text suggest relative file names. The completion
@@ -1752,7 +2205,7 @@ script expects the command path first and omits root callback options.
 Use plain letters, digits, underscores, hyphens and dots for portable
 suggestions. Completion omits unsafe words, hidden files,
 private defaults and arbitrary values. Tokens go to the native executable
-on stdin. Completion never runs application callbacks or handlers.
+on stdin. Tab completion never calls Python.
 
 ## Ship one installed command
 
@@ -1848,12 +2301,19 @@ tools.cli(copy)
 
 Both `script.main(["a", "b", "-m", "fast"])` and
 `tools.main(["copy", "a", "b", "-m", "fast"])` bind the same values.
-The group owns output and status handling. Both forms support `panel=`
-on arguments and options. Keep exact names, exclusive sets, implicit
-values and explicit
-`choices=` in standalone scripts. Use `Literal` for portable choices.
-Use `hug.run` or a group for prompts, environment lookup, path checks,
-JSON and option defaults. Unsupported settings fail before the function runs.
+The group owns output and status handling. Deliberate capability boundaries:
+
+- **Shared between `hug.Command` and `hug.run` / `hug.CLI` / `hug.Group`**:
+  `Option` settings `names`, `short`, `aliases`, `negative`, `positive`,
+  `help`, `panel`; `Argument` settings `help`, `panel`; plus `Literal` choices.
+- **Standalone `hug.Command` only** (zero native/worker imports):
+  `Option` settings `group`, `exclusive`, `implicit`, `choices`, plus
+  `Unpack[TypedDict]`, `parse_args`, `parse_as` and `supplied()`.
+- **`hug.run` / `hug.CLI` / `hug.Group` only**:
+  `@hug.option`/`@hug.argument` decorators, prompts, environment lookup,
+  numeric bounds/clamping, path checks, JSON, streams, completion and providers.
+
+Unsupported settings and decorator combinations fail early before the function runs.
 
 Run `hug inspect tool.py --commands --json` for a direct top-level
 `hug.Command` binding to a local function. Use literal declarations.

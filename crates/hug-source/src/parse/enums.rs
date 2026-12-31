@@ -24,6 +24,17 @@ impl Enums<'_> {
         self.0.is_empty()
     }
 
+    pub(super) fn example(&self, ty: &str, value: &Expr) -> Option<usize> {
+        let Expr::Attribute(attr) = value else {
+            return None;
+        };
+        let (end, def) = self.0.get(ty)?;
+        if *end >= value.start() || !std::ptr::eq(def.as_ref(), self.get(&attr.value)?) {
+            return None;
+        }
+        def.members.get(attr.attr.as_str()).copied()
+    }
+
     pub(super) fn member(&self, ty: &Expr, value: &Expr) -> Option<usize> {
         let Expr::Attribute(attr) = value else {
             return None;

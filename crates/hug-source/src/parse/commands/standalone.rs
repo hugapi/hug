@@ -34,19 +34,11 @@ impl<'a> Imports<'a> {
 fn metadata(call: &ExprCall, field: &mut Value, imports: &Imports) -> Result<()> {
     let is = |key| imports.matches(call, key);
     let positional = is("Argument");
-    let legacy = is("Flag");
-    if !positional && !legacy && !is("Option") {
+    if !positional && !is("Option") {
         return Err("Expected a literal hug.Option or hug.Argument.".into());
     }
     field["positional"] = json!(positional);
-    if legacy {
-        field["names"] = json!(call
-            .arguments
-            .args
-            .iter()
-            .map(text)
-            .collect::<Result<Vec<_>>>()?);
-    } else if let Some(first) = call.arguments.args.first() {
+    if let Some(first) = call.arguments.args.first() {
         if call.arguments.args.len() != 1 {
             return Err("Use one short name or names=(...).".into());
         }
@@ -358,7 +350,7 @@ fn describe(body: &[Stmt], call: &ExprCall, bindings: &Names, imports: &Imports)
             "section_starts" | "help" | "handler" | "version" | "usage" | "description"
             | "group" | "positional_group" | "version_help" | "abbreviate" | "repeat"
             | "error_format" => continue,
-            "flags" | "options" => (),
+            "options" => (),
             _ => return Err(format!("Unknown command setting {label}.")),
         }
         if mapping {

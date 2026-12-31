@@ -19,9 +19,9 @@ class ScriptCommands(unittest.TestCase):
             """Internal setup details."""
             calls.append(verbose)
 
-        app = hug.commands(prepare, cli_help="Manage teams.")
+        app = hug.commands(callback=prepare, cli_help="Manage teams.")
         self.assertIsInstance(app, hug.CLI)
-        team = hug.commands(name="team")
+        team = hug.commands("team")
 
         @team.cli
         def create(name: str):
@@ -53,7 +53,9 @@ class ScriptCommands(unittest.TestCase):
         def initialize():
             calls.append("init")
 
-        app = hug.commands(initialize, default=initialize, cli_help="Start a team.")
+        app = hug.commands(
+            callback=initialize, default=initialize, cli_help="Start a team."
+        )
         app.cli(create)
         runner = hug.CliRunner(app)
         self.assertEqual(runner.invoke(["--help"]).exit_code, 0)
@@ -65,7 +67,7 @@ class ScriptCommands(unittest.TestCase):
         with self.assertRaises(TypeError):
             hug.commands(require_command=False)
         with self.assertRaises(TypeError):
-            hug.commands("team")
+            hug.commands(prepare)
 
     def test_command_help_retains_registration_order_without_setup(self):
         calls = []
@@ -526,6 +528,99 @@ if __name__ == "__main__":
             self.assertEqual(result.exit_code, 2)
             self.assertIn("Install rich", result.stderr)
             self.assertFalse(result.stdout)
+
+    def test_completion_skips_formatted_descriptions_without_rich(self):
+        for mode in ("rich", "markdown"):
+            app = hug.CLI(markup=mode)
+
+            @app.cli
+            def greet(name: str = "World"):
+                """Welcome a visitor."""
+                self.fail("completion ran the command")
+
+            with patch.dict(sys.modules, {"rich.console": None}):
+                for shell in ("bash", "fish", "zsh", "powershell"):
+                    with self.subTest(mode=mode, shell=shell):
+                        result = hug.test.invoke(
+                            app, "--completion", shell, prog_name="example"
+                        )
+                        self.assertEqual(
+                            (result.exit_code, result.stderr), (0, ""), result
+                        )
+                        self.assertIn("greet", result.stdout)
+                        self.assertNotIn("Welcome a visitor", result.stdout)
+
+    def test_run_rich_only_requires_rich_for_help(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        calls = []
+
+        def show(name: str):
+            """[bold]Show[/bold] a name."""
+            calls.append(name)
+            print(name)
+
+        with patch.dict(sys.modules, {"rich.console": None}):
+            for args, status in ((["--help"], 2), (["[red]Ada[/red]"], 0)):
+                out, err = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(sys, "argv", ["sample.py", *args]),
+                    redirect_stdout(out),
+                    redirect_stderr(err),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    hug.run(show, markup="rich")
+                self.assertEqual(stopped.exception.code, status)
+                if status:
+                    self.assertFalse(out.getvalue())
+                    self.assertEqual(
+                        err.getvalue(), "Install rich to render formatted help.\n"
+                    )
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(out.getvalue(), "[red]Ada[/red]\n")
+                    self.assertFalse(err.getvalue())
+        self.assertEqual(calls, ["[red]Ada[/red]"])
+        self.assertIn("[bold]Show[/bold]", hug.test.invoke(show, "--help").stdout)
+
+    def test_rich_script_help_respects_existing_declarations(self):
+        @hug.cli(markup="markdown")
+        def markdown_report():
+            self.fail("conflicting help ran the command")
+
+        result = hug.test.invoke(markdown_report, markup="rich")
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Markdown", result.stderr)
+        self.assertFalse(result.stdout)
+        with self.assertRaises(TypeError):
+            hug.run(hug.CLI(), markup="rich")
+        with self.assertRaises(TypeError):
+            hug.CliRunner(hug.CLI(), markup="rich")
+        with self.assertRaises(ValueError):
+            hug.test.invoke(markdown_report, markup="yes")
+
+    def test_rich_script_help_is_local_to_the_invocation(self):
+        try:
+            import rich.console  # noqa: F401
+        except ImportError:
+            self.skipTest("Install rich to test styled help")
+        calls = []
+
+        def report(name: str):
+            r"""Show a [bold]report[/bold] for list\[str]."""
+            calls.append(name)
+
+        runner = hug.CliRunner(report, markup="rich")
+        help_result = runner.invoke(["--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("Show a report for list[str].", help_result.stdout)
+        self.assertIn("[bold]report[/bold]", hug.test.invoke(report, "--help").stdout)
+        self.assertEqual(runner.invoke([]).exit_code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["one"]).exit_code, 0)
+        report("two")
+        self.assertEqual(calls, ["one", "two"])
 
     def test_optional_rich_rendering(self):
         try:
@@ -1136,6 +1231,84 @@ if __name__ == "__main__":
         self.assertEqual(
             events, ["setup", (IPv4Network("192.0.2.0/24"), "café".encode())]
         )
+
+    def test_list_default_repair_preserves_the_declared_item_type(self):
+        events = []
+        for item, word, expected in (
+            (str, "word", "word"),
+            (int, "17", 17),
+            (float, "2.5", 2.5),
+            (bool, "yes", True),
+        ):
+            with self.subTest(item=item):
+
+                def invalid(tags: list[item] = []):  # noqa: B006 - rejected declaration
+                    self.fail("invalid default reached the handler")
+
+                result = hug.test.invoke(invalid, "--help")
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn(
+                    f"tags: list[{item.__name__}] | None = None", result.stderr
+                )
+                self.assertIn(f"tags: tuple[{item.__name__}, ...] = ()", result.stderr)
+
+                def immutable(tags: tuple[item, ...] = ()):
+                    events.append(tags)
+
+                for args, values in (
+                    ((), ()),
+                    (("--tags", word, "--tags", word), (expected, expected)),
+                ):
+                    result = hug.test.invoke(immutable, *args)
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertEqual(events.pop(), values)
+                immutable()
+                self.assertEqual(events.pop(), ())
+
+                def repaired(tags: list[item] | None = None):
+                    events.append(tags)
+
+                self.assertEqual(hug.test.invoke(repaired).exit_code, 0)
+                self.assertEqual(
+                    hug.test.invoke(repaired, "--tags", word, "--tags", word).exit_code,
+                    0,
+                )
+                self.assertEqual(events.pop(), [expected, expected])
+                self.assertIsNone(events.pop())
+
+    def test_typed_list_repair_keeps_fallback_private(self):
+        def invalid(tags: list[str] = ["private-fallback"]):  # noqa: B006
+            self.fail("invalid default reached the handler")
+
+        def repaired(tags: tuple[str, ...] = ("private-fallback",)):
+            return ", ".join(tags)
+
+        for args in ((), ("--tags", "one"), ("--help",), ("--completion", "bash")):
+            result = hug.test.invoke(invalid, *args)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("tags: tuple[str, ...]", result.stderr)
+            self.assertNotIn("private-fallback", result.stdout + result.stderr)
+        for args in (("--help",), ("--completion", "bash")):
+            result = hug.test.invoke(repaired, *args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("private-fallback", result.stdout + result.stderr)
+        self.assertEqual(hug.test.invoke(repaired).stdout, "private-fallback\n")
+        self.assertEqual(hug.test.invoke(repaired, "--tags", "new").stdout, "new\n")
+        self.assertEqual(repaired(), "private-fallback")
+
+    def test_untyped_list_default_diagnostic_keeps_contents_private(self):
+        for default in ([], [1], [[1, "private-default"]]):
+
+            def show(tags=default):
+                self.fail("invalid default reached the handler")
+
+            for args in ((), ("--tags", "17"), ("--help",), ("--completion", "bash")):
+                result = hug.test.invoke(show, *args)
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("mutable list default", result.stderr)
+                self.assertIn("tags: list[str] | None = None", result.stderr)
+                self.assertNotIn("private-default", result.stderr)
 
     def test_infer_immutable_tuple_columns_from_public_defaults(self):
         events = []

@@ -18,7 +18,9 @@ class StandaloneCommand(unittest.TestCase):
         def run(
             files: Annotated[list[str], hug.Argument(help="Sources")],
             *,
-            jobs: Annotated[int, hug.Flag("-j", "-w", "--jobs", implicit=-1)] = 1,
+            jobs: Annotated[
+                int, hug.Option(names=("-j", "-w", "--jobs"), implicit=-1)
+            ] = 1,
             quiet: bool = False,
             verbose: bool = False,
             tag: list[str] | None = None,
@@ -29,9 +31,13 @@ class StandaloneCommand(unittest.TestCase):
         self.run_command = run
         self.command = hug.Command(
             run,
-            flags={
-                "quiet": hug.Flag("-q", "--quiet", group="Output", exclusive="log"),
-                "verbose": hug.Flag("-v", "--verbose", group="Output", exclusive="log"),
+            options={
+                "quiet": hug.Option(
+                    names=("-q", "--quiet"), group="Output", exclusive="log"
+                ),
+                "verbose": hug.Option(
+                    names=("-v", "--verbose"), group="Output", exclusive="log"
+                ),
             },
             version="2.0",
             error_format="invalid: {message}",
@@ -82,14 +88,22 @@ class StandaloneCommand(unittest.TestCase):
         self.assertEqual(self.calls, [(["a"], 4, False, False, None)])
 
     def test_rejects_conflicting_or_unused_metadata(self):
-        for flags in [
-            {"unknown": hug.Flag()},
-            {"quiet": hug.Flag("-h")},
-            {"quiet": hug.Flag("-w")},
-            {"jobs": hug.Flag()},
+        for options in [
+            {"unknown": hug.Option()},
+            {"quiet": hug.Option(names=("-h",))},
+            {"quiet": hug.Option(names=("-w",))},
+            {"jobs": hug.Option()},
         ]:
             with self.assertRaises((TypeError, ValueError)):
-                hug.Command(self.run_command, flags=flags)
+                hug.Command(self.run_command, options=options)
+
+    def test_group_only_decorators_name_the_full_runner(self):
+        @hug.option("count", "-c")
+        def decorated(count: int = 1):
+            return count
+
+        with self.assertRaisesRegex(TypeError, "hug.run|hug.CLI"):
+            hug.Command(decorated)
 
     def test_rechecks_policy_before_call(self):
         self.run_command.__hug_protected__ = True
@@ -161,7 +175,9 @@ assert not {"hug._worker", "hug._registry", "hug._native", "hug._components", "h
         self.assertFalse(self.calls)
 
     def test_group_rejects_standalone_constraints(self):
-        def report(count: Annotated[int, hug.Flag("-n", choices=(1, 2))] = 1):
+        def report(
+            count: Annotated[int, hug.Option(names=("-n",), choices=(1, 2))] = 1,
+        ):
             self.calls.append(count)
 
         with self.assertRaisesRegex(ValueError, "count.*standalone"):

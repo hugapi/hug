@@ -6,7 +6,6 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from dataclasses import fields as dataclass_fields
 from pathlib import Path
 from types import UnionType
 from typing import (
@@ -25,14 +24,15 @@ from typing import (
     is_typeddict,
 )
 
-from ._argument import Argument, Option, _declared_cli, _grouped_cli
+from ._argument import (
+    Argument,
+    Option,
+    _declared_cli,
+    _grouped_cli,
+    resolve_option_names,
+)
 
 _Schema = TypeVar("_Schema")
-
-
-def Flag(*names, **settings):
-    """Compatibility spelling for the original standalone experiment."""
-    return Option(names=names, **settings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,8 +92,16 @@ def _plain(handler):
         or inspect.isgeneratorfunction(handler)
         or inspect.isasyncgenfunction(handler)
         or hasattr(handler, "__wrapped__")
-        or any(k.startswith("__hug_") for k in vars(handler))
     ):
+        raise TypeError(
+            "Command needs an ordinary, synchronous function without Hug policies."
+        )
+    if "__hug_cli_inputs__" in vars(handler):
+        raise TypeError(
+            "Command does not read @hug.option/@hug.argument decorators. "
+            "Use hug.run or hug.CLI, or pass options= to hug.Command."
+        )
+    if any(k.startswith("__hug_") for k in vars(handler)):
         raise TypeError(
             "Command needs an ordinary, synchronous function without Hug policies."
         )
@@ -132,7 +140,6 @@ class Command:
         options: Mapping[str, Option | Argument] | None = None,
         help: Mapping[str, Mapping[str, str]] | None = None,
         section_starts: Mapping[str, str] | None = None,
-        flags: Mapping[str, Option | Argument] | None = None,
         version: str | None = None,
         usage: str | Sequence[str] | None = None,
         description: str | None = None,
@@ -175,9 +182,7 @@ class Command:
                 ),
                 group,
             )
-        if options is not None and flags is not None:
-            raise TypeError("Supply options only once.")
-        declarations = dict(options if options is not None else flags or {})
+        declarations = dict(options or {})
         descriptions = {}
         for title, fields in (help or {}).items():
             if (
@@ -265,29 +270,7 @@ class Command:
                     f"{name}: expected bool, int, str, Path, Literal, list[str] or list[Path]."
                 )
             if isinstance(marker, (Option, Argument)):
-                supported = {"help", "panel"}
-                if isinstance(marker, Option):
-                    supported.update(
-                        (
-                            "names",
-                            "short",
-                            "aliases",
-                            "negative",
-                            "positive",
-                            "group",
-                            "exclusive",
-                            "choices",
-                            "implicit",
-                        )
-                    )
-                for setting in dataclass_fields(type(marker)):
-                    if (
-                        setting.name not in supported
-                        and getattr(marker, setting.name) != setting.default
-                    ):
-                        raise TypeError(
-                            f"{name}: {setting.name} requires Group or hug.run."
-                        )
+                marker.check_standalone(name)
                 if marker.panel:
                     if title or getattr(marker, "group", ""):
                         raise TypeError(f"{name}: declare a help panel only once.")
@@ -317,42 +300,25 @@ class Command:
                 marker = Option()
             if not isinstance(marker, Option):
                 raise TypeError(f"{name}: expected Option or Argument.")
-            names = marker.names or tuple(
-                filter(
-                    None, (marker.short, "--" + name.replace("_", "-"), *marker.aliases)
-                )
-            )
             if choices and marker.choices:
                 raise TypeError(f"{name}: use Literal or choices, not both.")
             if choices:
                 marker = replace(marker, choices=choices)
             if any(type(choice) is not kind for choice in marker.choices):
                 raise TypeError(f"{name}: choices must match the parameter type.")
-            if kind is bool and (marker.choices or marker.implicit is not None):
-                raise ValueError(f"{name}: boolean switches take no values.")
-            if marker.negative is not None and (kind is not bool or required):
-                raise ValueError(f"{name}: negative requires an optional boolean.")
-            if kind is bool and default_true and marker.negative is None:
-                marker = replace(marker, negative="--no-" + name.replace("_", "-"))
-            names = (
-                (*names, *marker.negative_names)
-                if marker.positive
-                else marker.negative_names
-            )
             if marker.implicit is not None and (
                 many or type(marker.implicit) is not kind
             ):
                 raise TypeError(
                     f"{name}: implicit value must match the parameter type."
                 )
-            if not marker.names or marker.negative_names:
-                marker = replace(
-                    marker,
-                    names=names,
-                    positive=True,  # names now contains every accepted spelling
-                    short=None,
-                    aliases=(),
-                )
+            marker = resolve_option_names(
+                name,
+                marker,
+                is_bool=kind is bool,
+                required=required,
+                default_true=default_true,
+            )
             field = _Field(name, kind, marker, required, many, help_text or "")
             self._add(field, title or marker.group or section or group)
             if required:
@@ -444,6 +410,8 @@ class Command:
         raise SystemExit(2)
 
     def _switch(self, word):
+        if word.startswith("/"):
+            return word.partition("=")[0] in self.flags
         if (
             not word.startswith("-")
             or word == "-"

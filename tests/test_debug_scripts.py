@@ -78,6 +78,7 @@ class DebugScripts(unittest.TestCase):
             raise ValueError("stop")
 
         err = self.invoke(fail, context=1)[1]
+        self.assertEqual(self.invoke(fail, argv=[], context=1)[1], err)
         self.assertIn("Public explanation", err)
         self.assertNotIn("Private neighboring", err)
         self.assertNotIn("Public explanation", self.invoke(fail)[1])

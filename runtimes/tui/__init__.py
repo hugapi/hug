@@ -6,7 +6,7 @@ import sys
 from hug_core import InputError, require
 
 from ._terminal_view import Canvas, Options, View, Widget, configure
-from ._ui import UI
+from ._ui import ui
 
 require("@VERSION@")
 __all__ = [
@@ -20,17 +20,6 @@ __all__ = [
     "run",
     "ui",
 ]
-
-
-class _TerminalUI(UI):
-    @staticmethod
-    def checkbox(*args, **kwargs):
-        raise NotImplementedError(
-            "Use a button for terminal toggles. Install full hug[ui] for component v2 checkboxes."
-        )
-
-
-ui = _TerminalUI()
 
 
 def _host():

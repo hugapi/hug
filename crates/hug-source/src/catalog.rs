@@ -206,6 +206,9 @@ pub fn example_catalog(target: &Symbol, companion: Option<&str>) -> ExampleCatal
                 source: "companion",
                 line: 0,
                 name: entry.name,
+                typed: Default::default(),
+                correction: None,
+                typed_return: None,
                 inputs: entry.inputs,
                 expectation: entry.expectation,
             },
@@ -242,7 +245,7 @@ pub fn read_examples(target: &Symbol) -> Result<ExampleCatalog, String> {
 }
 
 // A guard against accidental reuse. Authors still review which synthetic inputs to share.
-fn shareable(text: &str) -> bool {
+pub(crate) fn shareable(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
     !lower.contains(['\\', '\0'])
         && !lower.split_whitespace().any(|part| {

@@ -191,8 +191,12 @@ fn section(
     if !arguments.is_empty() {
         blocks.push(format!("**Arguments**:\n\n{}", arguments.join("\n")));
     }
-    options.push("* `--help`: Show this message and exit.".to_owned());
-    blocks.push(format!("**Options**:\n\n{}", options.join("\n")));
+    if group || node["help_option"] != false {
+        options.push("* `--help`: Show this message and exit.".to_owned());
+    }
+    if !options.is_empty() {
+        blocks.push(format!("**Options**:\n\n{}", options.join("\n")));
+    }
     if let Some(epilog) = node["epilog"].as_str() {
         blocks.push(prose(epilog, rich));
     }
@@ -249,6 +253,19 @@ pub(super) fn render(report: &Value, name: &str, title: Option<&str>) -> String 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn help_option_can_be_disabled_without_hiding_group_help() {
+        let report = json!({
+            "groups": [{"name": ""}],
+            "commands": [{"name": "quiet", "help_option": false}]
+        });
+        let text = render(&report, "app", None);
+        let (root, leaf) = text.split_once("## `app quiet`").unwrap();
+        assert!(root.contains("`--help`"));
+        assert!(!leaf.contains("`--help`"));
+        assert!(!leaf.contains("**Options**"));
+    }
 
     #[test]
     fn groups_keep_the_command_path_and_omit_hidden_subtrees() {

@@ -13,6 +13,108 @@ def reject(value):
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_group_options_are_distinct_from_misspelled_commands(self):
+        calls = []
+
+        def setup(verbose: bool = False):
+            calls.append(verbose)
+
+        def create():
+            calls.append("create")
+
+        for callback in (lambda: calls.append("setup"), setup):
+            app = hug.CLI(callback=callback)
+            child = hug.CLI()
+            child.cli(create)
+            app.include(child, name="users")
+            runner = hug.CliRunner(app)
+            for prefix in ([], ["users"]):
+                for word, name in (("--users=private", "--users"), ("-zprivate", "-z")):
+                    args = [*prefix, word]
+                    result = runner.invoke(args)
+                    self.assertEqual((result.exit_code, result.stdout), (2, ""))
+                    self.assertIn("option", result.stderr)
+                    self.assertIn("--help", result.stderr)
+                    self.assertNotIn("private", result.stderr)
+                    self.assertNotIn("Did you mean", result.stderr)
+                    caught = runner.invoke(args, usage_errors="exception")
+                    self.assertEqual(
+                        (caught.exit_code, caught.stdout, caught.stderr), (1, "", "")
+                    )
+                    self.assertIsInstance(caught.exception, hug.UnknownOption)
+                    self.assertEqual(caught.exception.option_name, name)
+                    self.assertIsNone(caught.exception.__traceback__)
+                    self.assertNotIn("private", repr(caught.exception))
+            typo = runner.invoke(["users", "creat"])
+            self.assertIn("No such command", typo.stderr)
+            self.assertIn("Did you mean 'create'", typo.stderr)
+            self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["--verbose", "users", "create"]).exit_code, 0)
+        self.assertEqual(calls, [True, "create"])
+
+    def test_disabled_help_is_local_and_stops_before_setup(self):
+        calls = []
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli(help_option=False, aliases=("send",))
+        def forward(text: str):
+            calls.append(text)
+
+        @app.cli
+        def other():
+            self.fail()
+
+        runner = hug.CliRunner(app)
+        for args in (["--help"], ["other", "-h"]):
+            self.assertEqual(runner.invoke(args).exit_code, 0)
+        for args in (
+            ["forward", "--help"],
+            ["send", "-h"],
+            ["forward", "text", "--help=private"],
+        ):
+            result = runner.invoke(args)
+            self.assertEqual((result.exit_code, result.stdout), (2, ""))
+            self.assertIn("Unknown option", result.stderr)
+            self.assertNotIn("Try", result.stderr)
+            self.assertNotIn("private", result.stderr)
+            result = runner.invoke(args, usage_errors="exception")
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr), (1, "", "")
+            )
+            self.assertIsInstance(result.exception, hug.UnknownOption)
+            self.assertEqual(result.exception.option_name, args[-1].partition("=")[0])
+            self.assertIsNone(result.exception.__traceback__)
+            self.assertNotIn("private", repr(result.exception))
+        self.assertFalse(calls)
+        self.assertEqual(runner.invoke(["forward", "--", "--help"]).exit_code, 0)
+        self.assertEqual(calls, ["setup", "--help"])
+
+    def test_usage_exceptions_distinguish_parse_errors_from_handler_exits(self):
+        @hug.cli(help_option=False)
+        def main(number: int):
+            raise SystemExit(2)
+
+        with self.assertRaisesRegex(ValueError, "usage_errors"):
+            hug.test.invoke(main, usage_errors=True)
+        for word in ("--help", "-h", "--bad=private", "-zprivate"):
+            result = hug.test.invoke(main, word, usage_errors="exception")
+            self.assertEqual(
+                (result.exit_code, result.stdout, result.stderr), (1, "", "")
+            )
+            self.assertIsInstance(result.exception, hug.UnknownOption)
+            self.assertEqual(
+                result.exception.option_name, word.removesuffix("private").rstrip("=")
+            )
+            self.assertNotIn("private", repr(result.exception))
+            self.assertIsNone(result.exception.__traceback__)
+        invalid = hug.test.invoke(main, "abc", usage_errors="exception")
+        self.assertEqual((invalid.exit_code, invalid.stderr), (1, ""))
+        self.assertIsInstance(invalid.exception, hug.UsageError)
+        self.assertIsNone(invalid.exception.__traceback__)
+        result = hug.test.invoke(main, "2", usage_errors="exception")
+        self.assertEqual(result.exit_code, 2)
+        self.assertIsInstance(result.exception, SystemExit)
+
     def test_public_parser(self):
         calls = []
 
@@ -239,7 +341,7 @@ class DiagnosticTests(unittest.TestCase):
         def setup(verbose: bool = False):
             calls.append(verbose)
 
-        app = hug.commands(setup)
+        app = hug.commands(callback=setup)
 
         @app.cli
         def delete(user: str):

@@ -41,13 +41,13 @@ def plain(function):
         raise TypeError("Run registered functions and module hooks with full Hug.")
     registry = sys.modules.get("hug._registry")
     if registry is not None:
-        routes = getattr(registry, "_registered_http", None)
+        routes = getattr(registry, "_registered_network", None)
         if routes is None:
             raise TypeError(
-                "Install a matching full Hug build to check route policies."
+                "Install a matching full Hug build to check registered policies."
             )
         if routes.get(id(function)) is function:
-            raise TypeError("Run registered routes with full Hug.")
+            raise TypeError("Run registered routes and tools with full Hug.")
     for module in ("hug._argument", "hug_cli._argument"):
         declarations = sys.modules.get(module)
         if declarations and any(

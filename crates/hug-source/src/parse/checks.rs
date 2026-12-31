@@ -59,6 +59,7 @@ struct Checks<'a> {
     forms: siblings::Fields<'a>,
     readers: BTreeMap<&'a str, Rc<siblings::Reader>>,
     groups: BTreeMap<&'a str, groups::Group<'a>>,
+    checked_limits: BTreeSet<ruff_text_size::TextSize>,
     imported: BTreeMap<&'a str, ruff_text_size::TextSize>,
     remaining_claims: usize,
     remaining_bytes: usize,
@@ -119,7 +120,8 @@ impl<'a> Checks<'a> {
                 for case in catalog.cases {
                     let example = &case.example;
                     if matches!(example.source, "decorator" | "companion")
-                        && matches!(example.expectation, crate::ExampleExpectation::Returns(_))
+                        && (matches!(example.expectation, crate::ExampleExpectation::Returns(_))
+                            || example.correction.is_some())
                     {
                         self.binding_notes(target, range, example);
                     }
@@ -154,6 +156,22 @@ impl<'a> Checks<'a> {
         example: &crate::Example,
     ) {
         for field in &target.fields {
+            if !field.choices.is_empty()
+                && !field
+                    .annotation
+                    .as_deref()
+                    .unwrap_or_default()
+                    .starts_with("Literal[")
+                && matches!(
+                    example.inputs.get(&field.name),
+                    Some(crate::ExampleValue::Text(_))
+                )
+                && !example.typed.contains_key(&field.name)
+            {
+                self.report("HUG-EXAMPLE-004", "note", range, None,
+                    format!("Example for {}.{} passes a str to direct Python calls. Typed adapters bind an enum member.", target.name, field.name),
+                    "Use an explicit enum member in the decorator when identity matters.");
+            }
             if matches!(field.annotation.as_deref(), Some("float" | "float | None"))
                 && matches!(
                     example.inputs.get(&field.name),
@@ -221,35 +239,38 @@ impl<'a> Checks<'a> {
             return;
         }
         let (_, fields) = super::signature_with_aliases(function, &self.hints);
+        let mut issues = Vec::new();
         crate::examples::scan(
             function,
             &fields,
             doc,
             self.source,
             trusted_hug,
-            |line, correction, unresolved| {
-                let start = self.lines[line - 1];
-                let raw = self.source[start..].lines().next().unwrap_or_default();
-                let end = start + raw.len();
-                let range = TextRange::new(
-                    (end - raw.trim_start().len()).try_into().unwrap(),
-                    end.try_into().unwrap(),
-                );
-                let (code, severity) = if unresolved {
-                    ("HUG-EXAMPLE-002", "unresolved")
-                } else {
-                    ("HUG-EXAMPLE-001", "error")
-                };
-                self.report(
-                    code,
-                    severity,
-                    range,
-                    Some(function.name.range()),
-                    "This example cannot be reused from source.",
-                    correction,
-                );
-            },
+            &self.hints,
+            |line, correction, unresolved| issues.push((line, correction, unresolved)),
         );
+        for (line, correction, unresolved) in issues {
+            let start = self.lines[line - 1];
+            let raw = self.source[start..].lines().next().unwrap_or_default();
+            let end = start + raw.len();
+            let range = TextRange::new(
+                (end - raw.trim_start().len()).try_into().unwrap(),
+                end.try_into().unwrap(),
+            );
+            let (code, severity) = if unresolved {
+                ("HUG-EXAMPLE-002", "unresolved")
+            } else {
+                ("HUG-EXAMPLE-001", "error")
+            };
+            self.report(
+                code,
+                severity,
+                range,
+                Some(function.name.range()),
+                "This example cannot be reused from source.",
+                correction,
+            );
+        }
     }
 
     fn route(&mut self, call: &'a ExprCall, range: TextRange, target: Option<&StmtFunctionDef>) {
@@ -304,6 +325,23 @@ impl<'a> Checks<'a> {
             "assets" | "route" => &[],
             _ => return,
         };
+        if let Some(limit) = target
+            .filter(|f| {
+                !methods.is_empty()
+                    && self.groups.contains_key("hug")
+                    && self.checked_limits.insert(f.start())
+            })
+            .and_then(cli_limit)
+        {
+            self.report(
+                    "HUG-CLI-002",
+                    "note",
+                    limit,
+                    Some(range),
+                    "These numeric settings apply only to CLI inputs. HTTP requests bypass them.",
+                    "Use Annotated with hug.Range for shared numeric limits. Validate inside the function to include direct Python calls.",
+                );
+        }
         let keyword = call.arguments.find_keyword("include");
         let positional = call.arguments.find_positional(1 + offset);
         if matches!(kind, "ui" | "page") {
@@ -858,6 +896,46 @@ impl<'a> Checks<'a> {
     }
 }
 
+/// Find the first explicit CLI limit without evaluating decorators or annotations.
+fn cli_limit(function: &StmtFunctionDef) -> Option<TextRange> {
+    fn limited(call: &ExprCall) -> bool {
+        call.arguments.keywords.iter().any(|kw| {
+            matches!(
+                kw.arg.as_deref(),
+                Some("bounds" | "minimum" | "maximum" | "ge" | "gt" | "le" | "lt" | "clamp")
+            ) && !kw.value.is_none_literal_expr()
+                && !matches!(&kw.value, Expr::BooleanLiteral(b) if !b.value)
+        })
+    }
+    for decorator in &function.decorator_list {
+        let Some(call) = decorator.expression.as_call_expr() else {
+            continue;
+        };
+        match member(call) {
+            Some("bounds") => return Some(call.range()),
+            Some("option" | "argument") if limited(call) => return Some(call.range()),
+            _ => {}
+        }
+    }
+    for param in function.parameters.iter_non_variadic_params() {
+        let Some(Expr::Subscript(sub)) = param.parameter.annotation() else {
+            continue;
+        };
+        if super::typing_name(&sub.value) != Some("Annotated") {
+            continue;
+        }
+        let Expr::Tuple(parts) = sub.slice.as_ref() else {
+            continue;
+        };
+        for call in parts.elts.iter().skip(1).filter_map(Expr::as_call_expr) {
+            if matches!(member(call), Some("Argument" | "Option")) && limited(call) {
+                return Some(call.range());
+            }
+        }
+    }
+    None
+}
+
 // Scope is deliberately limited to the documented hug.<name> spelling.
 pub(super) fn member(call: &ExprCall) -> Option<&str> {
     let Expr::Attribute(attr) = call.func.as_ref() else {
@@ -1068,6 +1146,7 @@ fn analyze(
         forms: BTreeMap::new(),
         readers: BTreeMap::new(),
         groups: BTreeMap::from([("hug", groups::Group::default())]),
+        checked_limits: BTreeSet::new(),
         imported: BTreeMap::new(),
         remaining_claims: 4096,
         remaining_bytes: 16 * 1024 * 1024,
@@ -1496,6 +1575,35 @@ fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_limits_are_not_http_validation() {
+        for marker in [
+            "@hug.bounds(age=(18, None))",
+            "@hug.option('age', minimum=18)",
+            "@hug.argument('age', bounds=(18, None))",
+        ] {
+            let text =
+                format!("@hug.get('/age')\n{marker}\n@hug.post('/age')\ndef adult(age: int): pass");
+            let findings = analyze_editor(&text).diagnostics;
+            assert_eq!(findings.len(), 1, "{text}");
+            assert_eq!(findings[0].code, "HUG-CLI-002");
+        }
+        for marker in ["hug.Option(ge=18)", "hug.Argument(lt=18)"] {
+            let text =
+                format!("def adult(age: Annotated[int, {marker}]): pass\nhug.get('/age')(adult)");
+            let findings = analyze_editor(&text).diagnostics;
+            assert_eq!(findings.len(), 1, "{text}");
+            assert_eq!(findings[0].code, "HUG-CLI-002");
+        }
+        for text in [
+            "@hug.bounds(age=(18, None))\ndef adult(age: int): pass",
+            "@hug.get('/age')\n@hug.option('age', help='Age')\ndef adult(age: Annotated[int, hug.Range(ge=18)]): pass",
+            "hug = other\n@hug.get('/age')\n@hug.bounds(age=(18, None))\ndef adult(age: int): pass",
+        ] {
+            assert!(analyze_editor(text).diagnostics.is_empty(), "{text}");
+        }
+    }
 
     #[test]
     fn registration_calls_and_decorators_share_route_identity() {

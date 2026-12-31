@@ -20,6 +20,7 @@ TARGETS = {
     "agents": "AGENTS.md",
     "claude": "CLAUDE.md",
     "skill": ".agents/skills/hug/SKILL.md",
+    "claude-skill": ".claude/skills/hug/SKILL.md",
 }
 START = "<!-- hug:begin "
 END = "<!-- hug:end -->"
@@ -187,7 +188,7 @@ def manage(args):
         or not targets
         or any(not isinstance(t, str) or t not in TARGETS for t in targets)
     ):
-        raise ValueError("Select agents, claude or skill")
+        raise ValueError("Select agents, claude, skill or claude-skill")
     changes = []
     if new_project:
         changes.append((root / "file.py", None, SAMPLE))
@@ -195,7 +196,7 @@ def manage(args):
     for target in dict.fromkeys(targets):
         path = root / TARGETS[target]
         old = read_local(path)
-        status, new = plan(path, old, target == "skill")
+        status, new = plan(path, old, path.name == "SKILL.md")
         if len(new.encode()) > 2**20:
             raise ValueError(f"{path}: guidance would exceed 1 MiB")
         print(f"{path}: {status}")

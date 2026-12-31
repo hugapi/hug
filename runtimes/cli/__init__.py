@@ -5,10 +5,10 @@ import sys
 from hug_core import InputError, require
 
 from ._argument import Argument, Option
-from ._command import Command, Flag
+from ._command import Command
 
 require("@VERSION@")
-__all__ = ["Argument", "Command", "Flag", "Group", "InputError", "Option"]
+__all__ = ["Argument", "Command", "Group", "InputError", "Option"]
 
 
 class _Member(Command):

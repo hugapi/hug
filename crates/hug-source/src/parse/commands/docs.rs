@@ -1,5 +1,5 @@
 //! Additional presentation metadata for command documentation only.
-use super::{member, name, surfaces, text, Group, Names, Registration, Result, Selection};
+use super::{name, surfaces, text, Group, Names, Registration, Result, Selection};
 use ruff_python_ast::{CmpOp, Expr, ExprCall, Stmt};
 use ruff_text_size::Ranged;
 use serde_json::{json, Value};
@@ -19,7 +19,7 @@ pub(super) struct Prose {
 impl Prose {
     pub(super) fn command(&self, doc: &str) -> Self {
         Self {
-            help: clean(doc),
+            help: clean(doc.split('\x0c').next().unwrap()),
             markup: self.markup,
             hidden: self.hidden,
             ..Self::default()
@@ -53,6 +53,23 @@ impl Prose {
             };
             self.hidden |= flag.value;
         }
+        Ok(())
+    }
+
+    pub(super) fn script_markup(&mut self, markup: &'static str) -> Result<()> {
+        if let Some(declared) = self.markup {
+            if declared != markup {
+                let label = if declared == "markdown" {
+                    "Markdown"
+                } else {
+                    "Rich"
+                };
+                return Err(format!(
+                    "Use a matching markup setting or omit markup= for a command declaring {label} help."
+                ));
+            }
+        }
+        self.markup = Some(markup);
         Ok(())
     }
 
@@ -144,6 +161,139 @@ pub(super) fn groups(groups: &mut BTreeMap<String, Prose>) -> Vec<Value> {
     reports
 }
 
+fn valid_public_identifier(item: &str) -> bool {
+    let mut chars = item.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if first == '_' || !first.is_alphabetic() {
+        return false;
+    }
+    chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
+fn public_choice_list(expr: &Expr) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    match expr {
+        Expr::NoneLiteral(_) => return Ok(names),
+        Expr::StringLiteral(s) => {
+            let parts: Vec<String> = s
+                .value
+                .to_str()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            if parts.is_empty() {
+                return Err("Supply explicit public choice parameter names.".into());
+            }
+            names = parts;
+        }
+        Expr::List(seq) => {
+            if seq.elts.is_empty() {
+                return Err("Supply explicit public choice parameter names.".into());
+            }
+            for item in &seq.elts {
+                names.push(text(item)?.to_owned());
+            }
+        }
+        Expr::Tuple(seq) => {
+            if seq.elts.is_empty() {
+                return Err("Supply explicit public choice parameter names.".into());
+            }
+            for item in &seq.elts {
+                names.push(text(item)?.to_owned());
+            }
+        }
+        _ => return Err("Use a literal string or sequence of names for public_choices.".into()),
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for item in &names {
+        if !valid_public_identifier(item) {
+            return Err("Use public Python parameter names for public_choices.".into());
+        }
+        if !seen.insert(item.as_str()) {
+            return Err("Name each public choice parameter once.".into());
+        }
+    }
+    Ok(names)
+}
+
+pub(super) fn check_group_runs(body: &[Stmt], groups: &BTreeMap<&str, Group>) -> Result<()> {
+    if surfaces::hug_import(body, &mut None, false).is_none() {
+        return Ok(());
+    }
+    for stmt in body {
+        let Stmt::If(guard) = stmt else { continue };
+        let Expr::Compare(test) = guard.test.as_ref() else {
+            continue;
+        };
+        if name(&test.operands[0]) != Some("__name__")
+            || test.ops.as_ref() != [CmpOp::Eq]
+            || text(&test.operands[1]) != Ok("__main__")
+        {
+            continue;
+        }
+        for inner in &guard.body {
+            let Stmt::Expr(expr_stmt) = inner else {
+                continue;
+            };
+            let Some(call) = expr_stmt.value.as_call_expr() else {
+                continue;
+            };
+            if surfaces::receiver(call) != Some(("hug", "run")) {
+                continue;
+            }
+            let Some(target) = call.arguments.args.first().and_then(name) else {
+                continue;
+            };
+            if !groups.contains_key(target) {
+                continue;
+            }
+            for kw in &call.arguments.keywords {
+                let key = kw
+                    .arg
+                    .as_deref()
+                    .ok_or("Pass literal settings to hug.run.")?;
+                match key {
+                    "argv" => match &kw.value {
+                        Expr::NoneLiteral(_) => {}
+                        Expr::List(seq) => {
+                            for item in &seq.elts {
+                                text(item)?;
+                            }
+                        }
+                        Expr::Tuple(seq) => {
+                            for item in &seq.elts {
+                                text(item)?;
+                            }
+                        }
+                        _ => return Err("Use a literal sequence of strings for argv.".into()),
+                    },
+                    "markup" | "positional_collections" | "public_choices" => {
+                        let unset = matches!(kw.value, Expr::NoneLiteral(_))
+                            || (key == "positional_collections"
+                                && matches!(
+                                    kw.value,
+                                    Expr::BooleanLiteral(ref b) if !b.value
+                                ));
+                        if !unset {
+                            return Err(format!(
+                                "{key}= on hug.run applies only to a standalone function."
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(
+                            "Pass one command to hug.run with supported literal settings.".into(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 // Only a direct, unambiguous guarded run selects a standalone command.
 // A CLI containing one command is still a group.
 pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
@@ -160,29 +310,89 @@ pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
     });
     let guard = guards.next().ok_or(NO_APP)?;
     if guards.next().is_some() || !guard.elif_else_clauses.is_empty() || guard.body.len() != 1 {
-        return Err("Select one hug.run(command) under __main__.".into());
+        return Err("Select one hug.run call under __main__.".into());
     }
     let Stmt::Expr(stmt) = &guard.body[0] else {
         return Err(NO_APP.into());
     };
-    let call = stmt
-        .value
-        .as_call_expr()
-        .filter(|c| member(c, "run") == Some("hug"))
-        .ok_or(NO_APP)?;
-    if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-        return Err("Use hug.run(command) without dynamic settings.".into());
+    let call = stmt.value.as_call_expr().ok_or(NO_APP)?;
+    if surfaces::receiver(call) != Some(("hug", "run")) {
+        return Err(NO_APP.into());
+    }
+    if call.arguments.args.len() != 1 {
+        return Err("Pass one command to hug.run with optional literal settings.".into());
+    }
+    let mut markup = None;
+    let mut positional_collections = false;
+    let mut public_choices = Vec::new();
+    for kw in &call.arguments.keywords {
+        let key = kw
+            .arg
+            .as_deref()
+            .ok_or("Pass literal settings to hug.run.")?;
+        match key {
+            "markup" => match &kw.value {
+                Expr::NoneLiteral(_) => {}
+                expr => {
+                    markup = Some(match text(expr)? {
+                        "rich" => "rich",
+                        "markdown" => "markdown",
+                        _ => return Err("Use markup='rich', 'markdown' or None.".into()),
+                    });
+                }
+            },
+            "positional_collections" => {
+                let Expr::BooleanLiteral(flag) = &kw.value else {
+                    return Err("Use a literal boolean positional_collections setting.".into());
+                };
+                positional_collections = flag.value;
+            }
+            "public_choices" => {
+                public_choices = public_choice_list(&kw.value)?;
+            }
+            "argv" => match &kw.value {
+                Expr::NoneLiteral(_) => {}
+                Expr::List(seq) => {
+                    for item in &seq.elts {
+                        text(item)?;
+                    }
+                }
+                Expr::Tuple(seq) => {
+                    for item in &seq.elts {
+                        text(item)?;
+                    }
+                }
+                _ => return Err("Use a literal sequence of strings for argv.".into()),
+            },
+            _ => return Err("Pass one command to hug.run with supported literal settings.".into()),
+        }
     }
     let key = name(&call.arguments.args[0]).ok_or(NO_APP)?;
     if !Names::module_bindings(body).unique(key) {
         return Err(format!("Ambiguous command binding {key}."));
     }
+    let script_only = markup.is_some() || positional_collections || !public_choices.is_empty();
+    let registration = if body
+        .iter()
+        .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key))
+    {
+        Registration::Script {
+            markup,
+            positional_collections,
+            public_choices,
+        }
+    } else if script_only {
+        return Err("Use hug.run standalone settings with a local function.".into());
+    } else {
+        // Imported commands still need an explicit CLI declaration.
+        Registration::Include
+    };
     Ok(Group {
         standalone: true,
         commands: vec![Selection {
             start: call.start(),
             key: key.to_owned(),
-            registration: Registration::Include,
+            registration,
             policy: None,
             prefix: String::new(),
         }],

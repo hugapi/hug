@@ -42,7 +42,13 @@ _SCALARS = {
 
 
 def _shape(
-    annotation, include, *, for_openapi=False, choices=False, exclude_unset=False
+    annotation,
+    include,
+    *,
+    for_openapi=False,
+    choices=False,
+    exclude_unset=False,
+    mcp=False,
 ):
     """Describe selected fields once for both diff and response schemas."""
     from ._marshmallow import is_schema, plan
@@ -81,6 +87,8 @@ def _shape(
             return visit(public_fields(hint)["root"], selected, parents, prefix)
         if hint is timedelta:
             return "str", {"type": "string", "format": "duration"}
+        if origin is Literal and args and all(type(a) is bool for a in args):
+            return "bool", {"type": "boolean", "enum": list(args)}
         if origin is Literal and args and all(type(a) is int for a in args):
             return "int", {"type": "integer", "enum": list(args)}
         if origin is set and args:
@@ -167,6 +175,11 @@ def _shape(
                 return "str", {"type": "string", "enum": list(values)}
             return "str", _SCALARS[str]
         if isinstance(hint, type) and hint in _SCALARS:
+            if mcp and hint in (time, datetime):
+                return hint.__name__, {
+                    **_SCALARS[hint],
+                    "format": "time" if hint is time else "date-time",
+                }
             return hint.__name__, _SCALARS[hint]
         if (
             for_openapi

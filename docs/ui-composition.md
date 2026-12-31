@@ -47,7 +47,7 @@ key, a fallback or a prop. Treat every such value as visible to the client.
 
 ## A styled page with real inputs
 
-Try the family chore board in `examples/family_board/README.md` first.
+Try the family chore board (`examples/family_board/README.md`) first.
 The same `hug.form(add_chore)` used on a traditional page can live inside
 a `ui.column`. Use the existing scalar field annotations and a synchronous
 module-level function. The Flutter editor owns the draft. Successful
@@ -155,7 +155,7 @@ Static discovery and Studio never open a model to inspect its values.
 
 ## Export and trusted widgets
 
-The source for hug-meter (`examples/instrument/wheel`) includes typed
+The source for `hug-meter` (`examples/instrument/wheel`) includes typed
 Python declarations, a portable Extension, a metadata file, a Dart package,
 assets and Flutter dependencies. This uses a separate explicit build grant.
 Installing a wheel alone never enables its Dart code. Read-only
@@ -204,7 +204,7 @@ with an already populated cache. Recheck the lock when changing grants.
 This does not guarantee bit-identical artifacts.
 
 Omit the grant for an ordinary component host. To own navigation and
-preferences, copy shell.dart (`examples/instrument/shell.dart`) over
+preferences, copy `examples/instrument/shell.dart` over
 the host's lib/main.dart and run `flutter pub add shared_preferences:2.5.6`
 in the host. Build again with stock Flutter. The host uses HugView and
 factories from package:hug_client/client.dart. The host owns routing,

@@ -61,6 +61,9 @@ fn command_panel(rows: &str, width: usize) -> String {
 
 pub fn command(name: &str) -> &'static str {
     match name {
+        "--install-completion" => "Usage: hug --install-completion [bash|fish|zsh|powershell]
+Install the launcher completion file for this user on POSIX. Defaults to SHELL.
+Never changes a profile. Follow the printed instructions to enable it.",
         "--build-id" => "Usage: hug --build-id (no arguments)
 Identify the installed core and launcher by content. Requires the project interpreter.",
         "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview | --design] [--guide] [--output PATH] [--overload N]
@@ -257,7 +260,7 @@ No reload. Stop with Ctrl+C for remaining samples."
             "Usage: hug test TARGET [--interfaces [--json | --plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
        hug test FUNCTION [ARG ...] --replay FILE.json
 Replay executes trusted Python and substitutes recorded managed results.
-Use --interfaces --examples all (or cli,http) [--plan | --json] to replay public return assertions without a fixture file.
+Use --interfaces --examples all (or cli,http) [--include-failures] [--plan | --json] to replay public returns and optionally hug.InputError assertions.
 Use --interfaces --json for a redacted report across declared adapters.
 Adapters include python, cli, tui, flutter, flutter_web, http, mcp, browser and native.
 Use --interfaces --plan to review checks and reset behavior as JSON without importing the app.

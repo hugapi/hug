@@ -73,9 +73,12 @@ class ShellCompletion(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        first = "run"
+        if shell in ("fish", "zsh"):
+            first += "\tRun a command with positional arguments and named options"
         self.assertEqual(
             proc.stdout.splitlines(),
-            ["run", "users", "fast", "data.csv", "data.csv"],
+            [first, "users", "fast", "data.csv", "data.csv"],
             proc,
         )
         self.assertFalse((self.root / "imported").exists())
@@ -189,7 +192,16 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$n
             ["-f", "-c", 'compdef() { :; }; source "$1"', "test"],
             "zsh",
             r"""
-compadd() { shift; print -rl -- "$@"; }
+compadd() {
+    if [[ $1 == -d ]]; then
+        [[ $2 == labels && $3 == -- && $# == 4 && $labels[1] == "$4 -- "* ]] || exit 1
+        printf '%s\t%s\n' "$4" "${labels[1]#* -- }"
+    else
+        [[ $1 == -- ]] || exit 1
+        shift
+        print -rl -- "$@"
+    fi
+}
 check() {
     words=("$@")
     CURRENT=$#
@@ -203,6 +215,126 @@ check inventory users list --source data
 check inventory users list data
 """,
         )
+
+    def test_command_tree_can_complete_with_only_the_installed_app(self):
+        app = hug.CLI()
+        users = hug.CLI("users")
+
+        @users.cli("list", aliases=("ls",))
+        def show():
+            """View users!\fPrivate notes."""
+            self.fail("completion must not dispatch")
+
+        @users.cli(help_option=False)
+        def ping():
+            self.fail("completion must not dispatch")
+
+        @users.cli(hidden=True)
+        def hidden():
+            self.fail("completion must not dispatch")
+
+        @app.cli
+        def status():
+            """$(echo unsafe)"""
+            self.fail("completion must not dispatch")
+
+        app.include(users)
+        runner = hug.CliRunner(app)
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            result = runner.invoke(["--completion", shell], prog_name="user-tool")
+            self.assertEqual(result.exit_code, 0, result)
+            for public in ("users", "list", "ls", "ping", "status", "View users!"):
+                self.assertIn(public, result.stdout)
+            for excluded in ("Private", "unsafe", "hidden", "hug completion --stdin"):
+                self.assertNotIn(excluded, result.stdout)
+
+        bash = shutil.which("bash")
+        if bash:
+            script = runner.invoke(["--completion", "bash"], prog_name="user-tool")
+            proc = subprocess.run(
+                [
+                    bash,
+                    "--noprofile",
+                    "--norc",
+                    "-c",
+                    script.stdout
+                    + r"""
+check() {
+    COMP_WORDS=(user-tool "$@")
+    COMP_CWORD=$#
+    _hug_user_tool
+    printf '<%s>\n' "${COMPREPLY[*]}"
+}
+check ''
+check users l
+check users ls --h
+check users ping ''
+check users L
+check users '*'
+check users hidden ''
+check users ls extra ''
+""",
+                ],
+                cwd=self.root,
+                env={"PATH": str(self.root)},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+            self.assertEqual(proc.stderr, "")
+            self.assertEqual(
+                proc.stdout.splitlines(),
+                [
+                    "<status users>",
+                    "<list ls>",
+                    "<--help>",
+                    "<>",
+                    "<>",
+                    "<>",
+                    "<>",
+                    "<>",
+                ],
+            )
+
+        @app.cli
+        def find(query: str):
+            self.fail("completion must not dispatch")
+
+        dynamic = runner.invoke(["--completion", "bash"], prog_name="user-tool")
+        self.assertEqual(dynamic.exit_code, 0, dynamic)
+        self.assertIn("hug completion --stdin", dynamic.stdout)
+
+    @unittest.skipUnless(shutil.which("zsh"), "requires Zsh")
+    def test_command_tree_omits_labels_for_undocumented_commands(self):
+        app = hug.CLI()
+
+        @app.cli
+        def create():
+            self.fail("completion must not dispatch")
+
+        script = hug.CliRunner(app).invoke(
+            ["--completion", "zsh"], prog_name="inventory"
+        )
+        self.assertEqual(script.exit_code, 0, script)
+        proc = subprocess.run(
+            [
+                shutil.which("zsh"),
+                "-f",
+                "-c",
+                'compdef() { :; }\ncompadd() { print -rl -- "$@"; }\n'
+                + script.stdout
+                + "\nwords=(inventory '')\nCURRENT=2\nPREFIX=\n_hug_inventory",
+            ],
+            cwd=self.root,
+            env={"PATH": str(self.root)},
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        self.assertEqual(proc.stdout.splitlines(), ["--", "create"])
+        self.assertFalse(proc.stderr)
 
     def test_bare_export_uses_only_the_login_shell_name(self):
         def greet(name: str):
@@ -273,6 +405,8 @@ check inventory users list data
         for shell, path, args in (
             ("bash", ".local/share/bash-completion/completions/inventory", ()),
             ("fish", "settings/fish/completions/inventory.fish", ("fish",)),
+            ("zsh", ".zfunc/_hug-inventory", ("zsh",)),
+            ("powershell", ".config/powershell/completions/inventory.ps1", ("pwsh",)),
         ):
             target = self.root / path
             expected = invoke("--completion", shell)
@@ -281,7 +415,16 @@ check inventory users list data
             result = invoke("--install-completion", *args)
             self.assertEqual((result.exit_code, result.stderr), (0, ""), result)
             self.assertIn(str(target), result.stdout)
-            self.assertEqual(target.read_text(), expected.stdout)
+            if shell == "zsh":
+                self.assertIn('fpath+=("$HOME/.zfunc")', result.stdout)
+                self.assertEqual(
+                    target.read_text(),
+                    f'#compdef inventory\n{expected.stdout}_hug_inventory "$@"\n',
+                )
+            else:
+                self.assertEqual(target.read_text(), expected.stdout)
+            if shell == "powershell":
+                self.assertIn(f'. "$HOME/{path}"', result.stdout)
             self.assertEqual(target.stat().st_mode & 0o077, 0)
             identity = target.stat().st_ino
             self.assertEqual(invoke("--install-completion", *args).exit_code, 0)
@@ -296,6 +439,31 @@ check inventory users list data
             self.assertEqual(list(target.parent.iterdir()), [target])
         self.assertEqual(profile.read_text(), "keep")
         self.assertFalse((self.root / "ran").exists())
+
+    def test_disabled_help_is_omitted_only_for_the_selected_command(self):
+        app = hug.CLI()
+
+        @app.cli(help_option=False)
+        def forward(force: bool = False):
+            self.fail()
+
+        @app.cli
+        def show():
+            self.fail()
+
+        for name, expected in (("forward", False), ("show", True)):
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                prog_name="tool",
+                input=f"{name}\n--\n",
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual("--help" in result.stdout.splitlines(), expected)
+            if not expected:
+                self.assertIn("--force", result.stdout.splitlines())
 
     def test_completion_install_denials_leave_the_filesystem_alone(self):
         def main(name: str):
@@ -322,7 +490,8 @@ check inventory users list data
             (main, ["fish"]),
             (main, ["bash", "--stdin"]),
             (main, ["xshell"]),
-            (main, ["zsh"]),
+            (main, ["zsh", "--stdin"]),
+            (main, ["powershell", "--stdin"]),
             (disabled, ["bash"]),
             (conflicting, ["bash"]),
         ):
@@ -357,6 +526,11 @@ check inventory users list data
             ],
         ):
             """Fetch an image.\fPrivate notes."""
+            self.fail("Completion invoked application code")
+
+        @self.group.cli
+        def notes():
+            """\fPrivate notes."""
             self.fail("Completion invoked application code")
 
         app = hug.CliRunner(self.group).invoke(
@@ -422,6 +596,168 @@ printf '%s\n' "${COMPREPLY[@]}"
 
 
 class CompletionQueryTests(unittest.TestCase):
+    def test_diagnostic_is_opt_in_and_only_receives_public_matches(self):
+        calls = []
+        app = hug.commands(callback=lambda: calls.append("setup"))
+
+        def report(args, incomplete, ctx, *, param):
+            calls.append(
+                (ctx.info_name, ctx.command, ctx.shell, param.name, incomplete, args)
+            )
+            print(f"prefix={incomplete}")
+
+        @app.cli
+        @hug.option(
+            "name",
+            short="-n",
+            suggest=[("Camila", "Reader"), ("Carlos", "Writer")],
+            on_suggest=report,
+        )
+        def invite(name: str = "World", secret: str = "private"):
+            calls.append(name)
+
+        def invoke(*args, frame=""):
+            return hug.test.invoke(app, *args, input=frame, prog_name="team")
+
+        for args in (["invite", "--help"], ["--completion", "zsh"]):
+            result = invoke(*args)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("diagnostic", result.stdout)
+            self.assertNotIn("private", result.stdout)
+        self.assertFalse(calls)
+        query = ("--completion", "zsh", "--stdin")
+        for frame in (
+            "invite\n--name\nunknown\n",
+            "invite\n--unknown\n--name\nCa\n",
+            "invite\n--secret\nCa\n",
+            "invite\n--name\n--name\nCa\n",
+            "invite\n--name\nCa\x1b[0m\n",
+            "invite\nunexpected\n--name\nC\n",
+        ):
+            result = invoke(*query, frame=frame)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(result.stderr, "")
+            self.assertFalse(calls)
+
+        for ending in ("--name\nCa", "--name=Ca", "-n\nCa"):
+            result = invoke(
+                *query, frame=f"invite\n--secret\nprivate\n--name\nprevious\n{ending}\n"
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            prefix = "--name=" if "=" in ending else ""
+            self.assertEqual(
+                result.stdout, f"{prefix}Camila\tReader\n{prefix}Carlos\tWriter\n"
+            )
+            self.assertEqual(result.stderr, "prefix=Ca\n")
+            self.assertEqual(calls, [("team", ("invite",), "zsh", "name", "Ca", [])])
+            calls.clear()
+        self.assertEqual(invoke("invite").exit_code, 0)
+        self.assertEqual(calls, ["setup", "World"])
+
+    def test_positional_diagnostic_failure_is_private(self):
+        seen = []
+
+        def report(param, incomplete):
+            seen.append((param.name, incomplete))
+            raise RuntimeError("private diagnostic detail")
+
+        @hug.argument(suggest=["Emma"], on_suggest=report)
+        def greet(name: str):
+            self.fail("diagnostic ran the command")
+
+        result = hug.test.invoke(greet, "--completion", "bash", "--stdin", input="E\n")
+        self.assertEqual((result.exit_code, result.stdout), (1, ""))
+        self.assertIn("Completion diagnostic failed", result.stderr)
+        self.assertNotIn("private", result.stderr)
+        self.assertEqual(seen, [("name", "E")])
+
+    def test_invalid_diagnostics_fail_before_dispatch(self):
+        def report(ctx, args, incomplete, val2):
+            self.fail("invalid diagnostic ran")
+
+        async def later(ctx):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "Unknown on_suggest parameters: val2"):
+            hug.Option(suggest=["Ada"], on_suggest=report)
+        with self.assertRaises(TypeError):
+            hug.Argument(suggest=["Ada"], on_suggest=later)
+
+        def check(incomplete):
+            self.fail("diagnostic ran")
+
+        with self.assertRaises(ValueError):
+            hug.Option(on_suggest=check)
+        with self.assertRaises(ValueError):
+            hug.Option(suggest=["Ada"], trace_suggestions=True, on_suggest=check)
+        for settings in (
+            {"env": "NAME"},
+            {"names": ("--password",)},
+            {"prompt": True},
+            {"hidden": True},
+            {"show_choices": False},
+        ):
+
+            @hug.option(suggest=["Ada"], on_suggest=check, **settings)
+            def invite(name: str):
+                self.fail("invalid command ran")
+
+            result = hug.test.invoke(
+                invite, "--completion", "bash", "--stdin", input="A\n"
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("on_suggest", result.stderr)
+
+    def test_registered_command_cannot_be_a_diagnostic(self):
+        calls = []
+        app = hug.CLI()
+
+        @app.cli
+        def report(incomplete: str):
+            calls.append(incomplete)
+
+        @app.cli
+        @hug.argument(suggest=["Ada"], on_suggest=report)
+        def invite(name: str):
+            calls.append(name)
+
+        result = hug.test.invoke(
+            app,
+            "--completion",
+            "bash",
+            "--stdin",
+            input="invite\nA\n",
+            prog_name="people",
+        )
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("separate diagnostic", result.stderr)
+        self.assertFalse(calls)
+
+    def test_diagnostic_cannot_reuse_setup_or_default(self):
+        seen = []
+
+        def operation():
+            seen.append("unexpected")
+
+        for app in (hug.commands(callback=operation), hug.CLI(default=operation)):
+
+            @app.cli
+            @hug.argument(suggest=["Ada"], on_suggest=operation)
+            def invite(name: str):
+                seen.append(name)
+
+            result = hug.test.invoke(
+                app,
+                "--completion",
+                "bash",
+                "--stdin",
+                input="invite\nA\n",
+                prog_name="people",
+            )
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("separate diagnostic", result.stderr)
+        self.assertFalse(seen)
+
     def test_stem_uses_only_the_explicit_file_word_without_opening_it(self):
         calls = []
         with tempfile.TemporaryDirectory() as directory:
@@ -457,7 +793,7 @@ class CompletionQueryTests(unittest.TestCase):
 
     def test_stem_aliases_prefix_filtering_and_ambiguous_inputs(self):
         calls = []
-        app = hug.commands(lambda: calls.append("setup"))
+        app = hug.commands(callback=lambda: calls.append("setup"))
 
         @app.cli
         def save(
@@ -508,6 +844,61 @@ class CompletionQueryTests(unittest.TestCase):
             hug.Option(suggest_stem="--output")
         with self.assertRaises(ValueError):
             hug.Option(suggest_stem="output", suggest=["example"])
+
+    def test_file_suggestions_keep_text_arguments(self):
+        seen = []
+
+        @hug.argument(suggest_files=True)
+        def open_item(name: str):
+            seen.append(name)
+
+        @hug.argument(path=True)
+        def path_item(name: str):
+            self.fail("completion dispatched a command")
+
+        for shell in ("bash", "zsh", "fish"):
+            with self.subTest(shell=shell):
+
+                def export(command, shell=shell):
+                    result = hug.test.invoke(
+                        command, "--completion", shell, prog_name="item"
+                    )
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertTrue(result.stdout)
+                    return result.stdout
+
+                self.assertEqual(export(open_item), export(path_item))
+        help_text = hug.test.invoke(open_item, "--help").stdout
+        self.assertIn("name <str>", help_text)
+        self.assertNotIn("PATH", help_text)
+        self.assertFalse(seen)
+        self.assertEqual(hug.test.invoke(open_item, "../missing//name").exit_code, 0)
+        self.assertEqual(seen, ["../missing//name"])
+
+    def test_file_suggestions_require_public_text(self):
+        with self.assertRaises(TypeError):
+            hug.Argument(suggest_files=1)
+        for option in ({"suggest": ["item"]}, {"path": True}, {"exists": True}):
+            with self.assertRaises(ValueError):
+                hug.Argument(suggest_files=True, **option)
+        for kind, settings in (
+            (int, {}),
+            (str, {"hidden": True}),
+            (str, {"env": "TOKEN"}),
+            (Literal["yes", "no"], {}),
+        ):
+            with self.subTest(kind=kind, settings=settings):
+
+                @hug.argument(suggest_files=True, **settings)
+                def command(value: kind):
+                    self.fail("invalid declaration ran a command")
+
+                result = hug.test.invoke(
+                    command, "--completion", "zsh", prog_name="item"
+                )
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("suggest_files", result.stderr)
 
     def test_stem_needs_a_public_named_path_and_public_text_target(self):
         for source, target in (

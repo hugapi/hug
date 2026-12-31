@@ -15,6 +15,15 @@ separates real PTY, tmux and SSH measurements from simulations and open gates.
 
 **File launcher.** Tab after `hug run team.py ` offers statically
 registered commands and their public flags without importing the file.
+When static review confirms that a file has no commands, `hug run team.py -h`
+and `--help` give guidance without importing it. The installed launcher
+tests also check that trying to execute the empty file still fails.
+`hug run FILE.py --group NAME` restricts selection to a public mounted
+group and preserves the parent command's validation and setup.
+A module command annotated `-> None` can print without a trailing `null`.
+A command with only named options can use `show_extra="--name"` to identify
+one misplaced public option and value after `--`. The default keeps
+surplus words private.
 For commands that print their own output, `result="stdout"` suppresses
 the returned value and keeps the command’s writes on stdout.
 
@@ -25,7 +34,29 @@ conflicting choices.
 **Command groups.** [Named commands](docs/named-commands.md) support
 invocation-local parent state, public result transformations and optional
 case-insensitive command lookup. Tests can inspect the final public value
-without parsing stdout.
+without parsing stdout. Construct a CLI from a list of named functions
+and inspect its read-only command snapshot. Explicit registration still
+rejects empty names.
+Individual commands can disable their help switches without removing
+parent help. The runner can capture rejected options as typed errors.
+Declare setup with `@app.callback` before adding commands. Including
+an empty group warns if its setup has no command to run it. A late
+callback cannot change an included group.
+
+**Command inputs.** Positional and named numeric CLI inputs accept the
+same endpoint names as `hug.Range`. Contradictory declarations fail
+before dispatch. Two installed Zsh tutorial replays verified local
+filename suggestions for an ordinary text argument. This requires
+`suggest_files=True`. Help and the value passed to Python stay unchanged.
+For fixed tuples, a missing item in the default now fails on omission,
+so help and a complete replacement remain available. Other invalid
+tuple declarations still fail during planning.
+An invalid positional default inside `Argument` reports the parameter
+name and `argument_default` without retaining the supplied value.
+
+**Terminal output.** `hug.style` builds ANSI strings. `hug.echo` also
+accepts indexed and RGB colors while respecting terminal detection.
+Tests can opt in to capturing public text exits on one chosen stream.
 
 **Atomic output checks.** A synchronous `check` on an atomic command
 output receives the staged stream after authorization. An explicit
@@ -36,8 +67,15 @@ Arguments and environment values fail without a retry.
 offer the stem of an explicitly supplied public file or path. Completion
 uses only the argument spelling and runs no application hooks.
 
+**Completion diagnostics.** An explicit `--completion SHELL --stdin`
+query can invoke `on_suggest` for a matching public suggestion. The
+native parser returns numeric coordinates. The hook receives a prefix
+from the declared words. Tab stays native and cannot run the hook.
+This does not provide arbitrary live Python candidate generation.
+
 **Shell completion.** On POSIX, an explicit `--install-completion`
-writes a user autoload file for Fish or Bash with bash-completion.
+writes a completion file for Fish, Bash with bash-completion, Zsh or
+PowerShell. The last two need the printed profile setup.
 It never updates a profile or replaces an existing file. While waiting
 for a positional value, suggestions offer options once you type a dash.
 
@@ -65,8 +103,9 @@ stay data and only fill omitted inputs. Missing required choices use their
 public spellings. In tests, `CliRunner.invoke` accepts a POSIX-quoted string
 or an exact argument list.
 
-**Grouped CLI declarations.** `hug.commands(prepare)` requires a command
-unless a default action is given. `@hug.bounds` applies inclusive CLI limits
+**Grouped CLI declarations.** `hug.commands(callback=prepare)` requires a
+command unless a default action is given; the optional positional argument is
+the group name, matching `hug.CLI("name")` and `hug.Group("name")`. `@hug.bounds` applies inclusive CLI limits
 to named numeric parameters. `@hug.parse` shares a synchronous converter
 across parameters. Static inspection reads these declarations without
 executing the converter or setup. Direct calls keep Python defaults.
@@ -154,11 +193,12 @@ spellings on a defaulted boolean. Named and standalone commands preserve
 the Python default and reject the generated positive switch. Static
 inspection lists only the selected spellings.
 
-**Positional collections.** Standalone scripts can use `hug.run_args`
-for one unmarked required variable-length collection without restricting
-Python keyword calls. Explicit options and keyword-only inputs stay named.
+**Positional collections and composable launcher.** Standalone scripts compose
+explicit `argv=`, `positional_collections=True`, `public_choices=...` and
+`markup="rich"|"markdown"` through `hug.run`, matching `CliRunner` and
+`hug.test.invoke`. Explicit options and keyword-only inputs stay named.
 
-**Public defaults.** `@hug.show_argument_default(env="AWESOME_NAME")`
+**Public defaults.** `@hug.argument(env="AWESOME_NAME", help="{default}")`
 requests a positional default label under the same redaction rules.
 A final `{default}` in parameter help or an Args
 description opts into displaying the declared Python default. Runtime
@@ -213,8 +253,7 @@ and export never edits a profile.
 supports sparse typed overrides, exact names, implicit values, exclusive
 flags and help sections. It shares parameter metadata with the native
 runner. Help panels work across both. Grouped command deprecation labels
-appear in listings and detail help. See the [isort comparison](research/typer/brevity/isort-integration.md)
-for the consumer revisions and distribution boundary.
+appear in listings and detail help.
 
 **Standalone commands.** [Script entry points](docs/first-class.md#write-a-standalone-script)
 and the function-bound runner share command dispatch. Named groups preserve
@@ -225,8 +264,6 @@ can use public descriptions, epilogs and optional Rich or Markdown rendering.
 Formatted sections use borders when the rows fit without splitting labels.
 Plain help wraps prose and usage at the terminal width or an explicit
 `COLUMNS`, retaining preformatted examples and full option spellings.
-The [terminal comparison](research/typer/brevity/help-styles.csv) checks
-the selected words and styles in a Linux terminal and the same text in a pipe.
 [Typed command inputs](docs/named-commands.md#arguments-prompts-and-output)
 include counting switches, explicit datetime patterns, durations, path checks and
 selected Pydantic scalars. Explicit boolean values share a CLI parser across
@@ -258,9 +295,8 @@ boolean prompts still reject empty answers. Group help includes explicit child s
 native binder accepts defaulted scalar positionals before Python's slash
 and ordered environment fallbacks in the named command parser. Existing
 defaulted positional-only parameters can use Option to retain a named flag.
-[Implementation evidence](research/typer/brevity/progress.md) covers 175
-families and distinguishes measured size from passing behavior. The full
-succinctness goal remains open.
+See [the Typer comparison checkpoint](research/typer/CHECKPOINT.md) for the
+recorded comparison methodology and boundaries.
 
 **Family apps, first local trial.** The [chore board](examples/family_board/README.md)
 uses the existing native form planner, Flutter draft editor and SQLite store.
@@ -1074,6 +1110,23 @@ designer/flutter/rehearse_publication_native.py on a private Linux display
 to exercise the installed editor. Windows atomic replacement remains open.
 
 ## Evidence log
+
+### 31 December 2026 · MCP applications and client
+
+`hug.MCP` groups tools, resources and prompts in one server. `hug.MCPClient`
+connects in memory, to a local command or over HTTP. The [guide](docs/mcp-apps.md)
+covers use, a FastMCP mapping and what is left out. [Its test](tests/test_mcp_docs.py)
+runs every Python example. [Hosting tests](tests/test_mcp_hosting.py) use a real
+loopback server for credentials, caller identity and the application lifespan.
+
+[Twelve paired programs](research/fastmcp/compare.py) print the same output with
+FastMCP 4.2.12 and Hug. Hug uses the same number of lines or fewer in eleven and
+one more for elicitation. Two pairs need FastMCP's legacy protocol mode. This is
+a sample of common tasks, not full compatibility.
+
+Checked on Linux with Python 3.12 only. Hug uses MCP SDK 1, handles calls
+one at a time and keeps no session over HTTP. Remote identity providers,
+other clients over HTTP and load were not tested.
 
 ### 26 December 2026 · Offline artwork and studio
 
@@ -2435,6 +2488,31 @@ shows lost keystrokes after a no-script error link in Linux WebKit.
 Later fixes below need a fresh paired build.
 
 ### 327 · First-class examples
+
+The [type fidelity matrix](examples/fidelity/README.md) at `6582f551`
+covers HOPEs 305, 317, 320 and 327. Keep direct Python arguments unchanged
+unless the example explicitly uses a member or standard typed literal.
+The static reader records type evidence separately from the wire value.
+[Installed tests](tests/test_example_fidelity.py) check exact Decimal text,
+scale, enum identity, optional inputs, wrong results and handler corrections.
+The default interface suite still selects returns. Only
+`--include-failures` adds qualified InputError cases. It excludes opaque
+decorators and matches public evidence on each adapter. MCP preserves its
+text and adds structured field corrections.
+
+Linux x86-64, CPython 3.12.16, core wheel `cf13dc3057ca`, Flutter wheel
+`7b55523f599d`, MCP 1.30.0. The matrix had 78 selected checks, including
+70 on ten cases across all seven adapters. Explicit fixture reports also
+listed 15 unselected checks. A separate counter saw no import on plan or
+missing prerequisites, then one import and call per requested adapter and
+case. No retries. A real HTTP listener verified the decimal response and
+400 correction. The [rendered checks](flutter/check_fidelity.py) and
+[terminal PTY](tests/test_tui_pty.py) preserved the 20-digit whole part
+and cents. Chromium also loaded two examples without submitting and showed
+the divisor correction. Session checks alone do not cover widget behavior.
+The browser probe sent decimal strings. Large JavaScript numbers, time
+zone conversion, arbitrary constructors and automatic record examples
+remain outside this evidence.
 
 The source [collector](crates/hug-source/src/examples.rs) and
 [catalog](crates/hug-source/src/catalog.rs) parse literal cases and validate

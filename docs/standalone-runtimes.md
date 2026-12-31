@@ -11,8 +11,8 @@ index before choosing public names. No reservation or publication is implied.
 | Install | Import | Supported in this build | Use full Hug for |
 | --- | --- | --- | --- |
 | hug-core | hug_core | Shared InputError, Busy, scalar contracts, corrections and version check | Static descriptions or native worker |
-| hug-cli | hug_cli | Command, Argument, Option, Flag, one-level Group, completion candidates and explicit results | Nested groups, native completion scripts, prompts, providers, callbacks with policy, files and worker execution |
-| hug-tui | hug_tui | Component v1 pages, session, windows, View, row/column/grid, buttons, clock, custom painters and typed scalar forms | Project launch, authentication, data pages, tables and the library explorer |
+| hug-cli | hug_cli | Command, Argument, Option, one-level Group, completion candidates and explicit results | Nested groups, native completion scripts, prompts, providers, callbacks with policy, files and worker execution |
+| hug-tui | hug_tui | Component pages, session, windows, View, row/column/grid, buttons, checkboxes, clock, custom painters and typed scalar forms | Project launch, authentication, data pages, tables and the library explorer |
 | hug-http | hug_http | One explicit JSON operation per WSGI mount, schema and required caller authorization | Native listener, routing, OpenAPI, browser forms, streaming and middleware |
 | hug-mcp | hug_mcp | One named local tool, MCP 2025-06-18 initialization, ping, list and call on stdio | SDK extensibility, discovery, progress, remote transport and multiple tools |
 | hug | hug | Self-contained platform wheel with the native executable and extension | Add the existing extras for Studio, Flutter, SDK and other integrations |
@@ -70,8 +70,9 @@ exceptions propagate to the caller. Keep private values out of diagnostics.
 Standalone parsing supports bool, int, str, Path, homogeneous string and
 integer literals, lists of strings or paths and explicit TypedDict keyword
 schemas. Advanced options rejected by Command require full Hug's Group.
-The Typer audit's later slash-flag and traceback changes are outside this
-base. The adapted isort consumer exercises the smaller parser. A Cruft
+Slash flags such as `/v` work when declared. The `hug.option`,
+`hug.argument`, `hug.run` and `hug.commands` conveniences belong to full Hug.
+Errors that name them mean the declaration needs the full runtime. The adapted isort consumer exercises the smaller parser. A Cruft
 wrapper can call create/check explicitly. A full registered Cruft command
 tree requires the full runtime.
 
@@ -104,8 +105,9 @@ and Python curses. A redirected launcher raises RuntimeError before changing
 terminal modes. Catch that at the application boundary to offer a text
 command. For headless use, construct `View(ui.session(page))`, call
 `frame(width, height)` and `key(name)`, then close it in a finally block.
-Use `form(function)` in its own loop. Embedded forms and checkboxes
-require a component v2 client such as Flutter. Only the host owns the TTY. No graphical client or server starts. Linux
+Use `form(function)` in its own loop. A `hug.form`
+embedded in a page needs full Hug, whose terminal host renders the same
+component tree. Only the host owns the TTY. No graphical client or server starts. Linux
 PTYs were exercised. Windows curses, macOS and remote terminals remain
 unqualified. Optional `hug-tui[rich]` and `hug-tui[textual]` enable
 `hug_tui.terminal_interop.rich_frame` and `textual_view`. A custom
@@ -141,8 +143,8 @@ int and bool parameters and an explicit scalar return annotation.
 Use plain functions from a module without framework hooks. Unsupported
 metadata, sensitive parameter names, unknown fields and bool-as-int are
 rejected. Make authority and public output explicit. A full registration
-must run in its original host. Matching builds track HTTP registrations across modules and reject
-their use as scalar bindings. A visible control never authorizes a call. Protect domain operations independently of presentation.
+must run in its original host. Matching builds track HTTP routes, `hug.mcp` and `hug.MCP` tools
+across modules and reject their use as scalar bindings. A visible control never authorizes a call. Protect domain operations independently of presentation.
 
 The optional `fast` extra for HTTP and MCP installs orjson 3.10 through
 3.x. Pass `fast=True` to enable Rust output encoding. A missing encoder

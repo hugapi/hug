@@ -191,12 +191,16 @@ def terminal():
             ui.display(str(len(items))), ui.button("Add", items.append, 1, key="add")
         )
 
-    try:
-        ui.checkbox("Task", False, lambda: None, key="task")
-    except NotImplementedError as exc:
-        assert "hug[ui]" in str(exc)
-    else:
-        raise AssertionError("Unsupported control accepted")
+    def tasks(state):
+        return ui.checkbox("Task", state.get("checked", False), state.update, key="task")
+
+    session = ui.session(tasks, state=dict)
+    view = View(session)
+    for mark, checked in (("[ ]", True), ("[x]", False)):
+        assert any(mark in span.text for span in view.frame(40, 8))
+        view.key("Enter")
+        assert session.state == {"checked": checked}
+    view.close()
     session = ui.session(page)
     view = View(session)
     assert view.frame(60, 20)
@@ -283,7 +287,10 @@ def mixed():
 
     from types import FunctionType
 
-    for register in (hug.post, hug.Group().post):
+    def tool(path, **options):
+        return hug.MCP("tools").tool(name="external", timeout=1)
+
+    for register in (hug.post, hug.Group().post, tool):
         external = FunctionType(twice.__code__, {"__name__": "other_application"})
         external.__annotations__ = {"value": int, "return": int}
         prior = Binding(external)

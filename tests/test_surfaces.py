@@ -87,6 +87,40 @@ def web_sum(): pass
             web=["web_sum"],
         )
 
+    def test_group_setup_is_not_an_inferred_operation(self):
+        setup = "def setup(): raise AssertionError('setup ran')\n"
+        for declaration in (
+            "app = hug.CLI()\n@app.callback\n" + setup,
+            setup + "app = hug.CLI()\nprepare = setup\napp.callback(prepare)\n",
+            setup + "app = hug.commands(callback=setup, name='team')\n",
+            setup + "from hug import commands as group\napp = group(callback=setup)\n",
+        ):
+            with self.subTest(declaration=declaration):
+                self.table(
+                    "import hug\n"
+                    + declaration
+                    + "@app.cli\ndef show(): pass\nhug.mount(app)\ndef ordinary(): pass\n",
+                    ["ordinary"],
+                    run=["show"],
+                )
+                plan = review(self.path, "run")
+                self.assertFalse(plan.incomplete)
+                self.assertEqual(plan.excluded["setup"], "provider or callback")
+
+    def test_ignored_callback_is_not_inferred_after_inclusion(self):
+        with self.assertWarnsRegex(UserWarning, "callback"):
+            self.table(
+                """import hug
+app = hug.CLI()
+child = hug.CLI()
+app.include(child)
+@child.callback
+def setup(): raise AssertionError("setup ran")
+def ordinary(): pass
+""",
+                ["ordinary"],
+            )
+
     def test_component_and_response_callbacks_are_not_tools(self):
         self.table(
             """import hug
