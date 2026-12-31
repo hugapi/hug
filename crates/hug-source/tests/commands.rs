@@ -733,3 +733,174 @@ def run(a: int): pass
         .unwrap_err()
         .contains("typed default"));
 }
+
+#[test]
+fn exact_switches_preserve_only_declared_spellings_without_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        dir.path().join(file),
+        r#"
+import hug
+from hug import option
+raise AssertionError
+app = hug.CLI()
+@app.cli
+@hug.option("--force")
+def run(confirm:bool=False): raise AssertionError
+@app.cli
+@option("--accept/--reject")
+def answer(accept:bool | None=None): raise AssertionError
+@app.cli
+@hug.option("confirm", "--force/--no-force", "-f/-F")
+def copy(source:str, confirm:bool=False): raise AssertionError
+@app.cli
+@option("/--demo", "/-d")
+def deploy(in_prod:bool=True): raise AssertionError
+@app.cli
+@option(name="-q/-Q")
+def output(quiet:bool=False): raise AssertionError
+@app.cli
+@option("--title", "-t")
+def write(title:str): raise AssertionError
+"#,
+    )
+    .unwrap();
+    let report = commands(dir.path(), file).unwrap();
+    let fields = |i: usize| &report["commands"][i]["parameters"];
+    assert_eq!(fields(0)[0]["flag"], "--force");
+    assert!(fields(0)[0].get("negative").is_none());
+    assert_eq!(fields(1)[0]["flag"], "--accept");
+    assert_eq!(fields(1)[0]["negative"], "--reject");
+    assert_eq!(fields(2)[1]["flag"], "--force");
+    assert_eq!(fields(2)[1]["aliases"][0], "-f");
+    assert_eq!(fields(2)[1]["negative"], "--no-force");
+    assert_eq!(fields(2)[1]["negative_short"], "-F");
+    assert!(fields(3)[0].get("flag").is_none());
+    assert_eq!(fields(3)[0]["positive"], false);
+    assert_eq!(fields(3)[0]["negative"], "--demo");
+    assert_eq!(fields(3)[0]["negative_short"], "-d");
+    assert_eq!(fields(4)[0]["flag"], "-q");
+    assert_eq!(fields(4)[0]["negative_short"], "-Q");
+    assert!(fields(4)[0]["negative"].is_null());
+    assert_eq!(fields(5)[0]["flag"], "--title");
+    assert_eq!(fields(5)[0]["aliases"][0], "-t");
+}
+
+#[test]
+fn exact_switches_reject_ambiguous_targets_and_conflicting_spellings() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |settings: &str, params: &str| {
+        fs::write(dir.path().join(file), format!("import hug\napp=hug.CLI()\n@app.cli\n@hug.option({settings})\ndef answer({params}): raise AssertionError\n")).unwrap();
+        commands(dir.path(), file)
+    };
+    for settings in [
+        "'--yes','--answer'",
+        "'--yes/--no-answer'",
+        "'/--no-answer'",
+    ] {
+        assert!(inspect(settings, "answer:bool=False").is_ok(), "{settings}");
+    }
+    assert!(inspect("'answer','--no-source'", "source:str,answer:bool=True").is_ok());
+    for settings in [
+        "'answer','--source'",
+        "'answer','--yes/--source'",
+        "'answer','/--source'",
+    ] {
+        assert!(
+            inspect(settings, "source:str,answer:bool=True").is_err(),
+            "{settings}"
+        );
+    }
+    assert!(inspect(
+        "'answer','--yes/--no-answer'",
+        "no_answer:str,answer:bool=True"
+    )
+    .is_err());
+    for settings in [
+        "'--yes/--answer'",
+        "'/--answer'",
+        "'--no-answer/--yes'",
+        "'--no-answer'",
+        "'--yes/--no','-y'",
+        "'--yes','-y/-n'",
+        "'--yes/--no','/-n'",
+        "'--yes/'",
+        "'--yes//--no'",
+        "'/--no/-n'",
+        "'--yes/--yes'",
+        "'--yes/--no','-y/--no'",
+        "'--yes/-y','-y/--no'",
+        "'--yes/--no','--on/--off'",
+        "'/--no-input'",
+        "'--yes/-h'",
+        "'--help/--no'",
+        "'--version'",
+        "'--yes/--traceback'",
+        "'--completion'",
+        "'--yes/--no_way'",
+        "'-1/-n'",
+        "'--yes',names=()",
+        "'--yes',positive=True",
+        "'--yes/--no',negative=False",
+        "'--yes/--no',short='-y'",
+        "'answer','--yes/--no',aliases=()",
+        "'answer','--yes/--no',positive=False",
+        "'answer','--yes/--no',names=('--on',)",
+    ] {
+        assert!(
+            inspect(settings, "answer:bool=False").is_err(),
+            "{settings}"
+        );
+    }
+    for params in [
+        "",
+        "answer:bool=False,other:bool=True",
+        "answer:bool",
+        "answer:str='no'",
+    ] {
+        assert!(inspect("'--yes/--no'", params).is_err(), "{params}");
+    }
+    assert!(inspect("'answer','--yes/--no'", "answer:bool=False,no:bool=False").is_err());
+}
+
+#[test]
+fn show_argument_default_preserves_literal_metadata_and_private_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |decorators: &str, params: &str| {
+        fs::write(dir.path().join(file), format!("import hug\nfrom hug import show_argument_default\napp=hug.CLI()\nraise AssertionError\n@app.cli\n{decorators}\ndef send({params}): raise AssertionError\n")).unwrap();
+        commands(dir.path(), file)
+    };
+    let args = "target:str, secret:str='private'";
+    let explicit = inspect("@hug.argument('target', help='{default}')\n@hug.argument('secret', help='Destination {default}', env='MY_NAME')",args).unwrap();
+    let compact = inspect("@hug.show_argument_default('target')\n@show_argument_default('secret', help='Destination', env='MY_NAME')",args).unwrap();
+    assert_eq!(compact, explicit);
+    assert!(!compact.to_string().contains("private"));
+    let inferred = inspect("@hug.show_argument_default()", "name:str='owner'").unwrap();
+    assert_eq!(
+        inferred["commands"][0]["parameters"][0]["help"],
+        "{default}"
+    );
+    for settings in [
+        "help='{default}'",
+        "help='Name {default}'",
+        "help=compute()",
+        "help=None",
+        "help=True",
+        "short='-n'",
+        "'name','extra'",
+    ] {
+        assert!(
+            inspect(
+                &format!("@hug.show_argument_default({settings})"),
+                "name:str"
+            )
+            .is_err(),
+            "{settings}"
+        );
+    }
+    assert!(inspect("@show_argument_default()", args).is_err());
+    assert!(inspect("@hug.show_argument_default()\n@hug.argument()", "name:str").is_err());
+}

@@ -361,7 +361,17 @@ if __name__ == "__main__":
     hug.run(show)
 ```
 
-Try `python show.py a.txt b.txt Report`. Use a homogeneous fixed tuple,
+Try `python show.py a.txt b.txt Report`. To keep Python keyword calls
+like `show(files=paths, caption="Report")`, omit the slash and use
+`hug.run_args(show)` in the main guard. This script entry point treats
+one unmarked required list or variable-length tuple as positional.
+Use a keyword-only parameter or an explicit option for repeated flags.
+Two positional collections of variable length are ambiguous and fail
+before the function runs. The choice applies only to this invocation.
+Use `hug.CliRunner(show, positional_collections=True)` in tests of this
+entry point. A runner with no setting uses normal `hug.run` rules.
+
+Use a homogeneous fixed tuple,
 such as `names: tuple[str, str, str]`, to require an exact count. A list
 of string enum members accepts repeated named options. Invalid choices
 and wrong counts stop dispatch before group setup. Collection defaults
@@ -611,6 +621,29 @@ tuple such as `names=("-n",)` allows only a short spelling. Use `negative=`
 to add a negative switch to a boolean with explicit names. Runner defaults
 and direct calls still use the Python parameter name.
 
+With one parameter, give the exact spellings directly to `@hug.option`.
+For multiple parameters, put the Python name first, as in
+`@hug.option("force", "--force/--no-force", "-f/-F")`.
+
+```python
+import hug
+
+
+@hug.option("--accept/--reject")
+def main(accept: bool = False):
+    print("Accepted" if accept else "Rejected")
+
+
+if __name__ == "__main__":
+    hug.run(main)
+```
+
+The left switch sets `True` and the right sets `False`. Use
+`@hug.option("--force")` to offer only a positive switch or
+`@hug.option("/--demo", "/-d")` for two ways to set a default of `True`
+to `False`. Use one form throughout a declaration. Supplying both sides
+at invocation is an error. Direct Python calls still use ordinary booleans.
+
 In the usage line, `{name}` identifies a required argument, `[name]` an
 optional one and `...` a repeated one. A custom metavar replaces the
 generated placeholder. Help marks required inputs with `[required]` and
@@ -619,6 +652,25 @@ lists environment sources in lookup order. It never reads their values.
 For a public Python default, end the parameter help with the standalone
 word `{default}`. Hug adds a literal default label to that parameter.
 Use `hug.Argument(help="Who to greet {default}")` or a final Args section.
+For a positional argument, the decorator `@hug.show_argument_default`
+requests the same label without a docstring.
+
+```python
+import hug
+
+
+@hug.show_argument_default(env="AWESOME_NAME")
+def greet(name: str = "World"):
+    print("Hello", name)
+
+
+if __name__ == "__main__":
+    hug.run(greet)
+```
+
+Help shows `World` even when the environment supplies a different name.
+Use `@hug.argument(env="AWESOME_NAME")` to keep the default private.
+The usual redaction rules still apply. Here is the Args form.
 
 ```python
 import hug

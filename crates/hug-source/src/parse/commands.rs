@@ -309,7 +309,7 @@ impl Reader<'_> {
                 .annotation()
                 .ok_or("Annotate each command parameter.")?;
             let decorator = inputs.remove(key);
-            let mut field = if let Some((Input::Marker(positional), call)) = decorator {
+            let mut field = if let Some((Input::Marker(kind), call)) = decorator {
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
                 if name(annotation).is_some_and(|label| {
@@ -318,7 +318,22 @@ impl Reader<'_> {
                 {
                     return Err(format!("{key}: use one command marker on a direct type."));
                 }
-                marked_field(annotation, body, call, positional, true)?
+                let mut field = marked_field(annotation, body, call, kind != "option", true)?;
+                if kind == "show_argument_default" {
+                    let help = match field.get("help") {
+                        None => "",
+                        Some(value) => value.as_str().ok_or("Use literal help text.")?,
+                    };
+                    if help == "{default}" || help.ends_with(" {default}") {
+                        return Err("Declare the default display only once.".into());
+                    }
+                    field["help"] = if help.is_empty() {
+                        json!("{default}")
+                    } else {
+                        json!(format!("{help} {{default}}"))
+                    };
+                }
+                field
             } else if let Some((Input::Parser, _)) = decorator {
                 if defaults.contains_key(key) {
                     return Err(format!("{key}: declare the typed default in Python."));
@@ -463,12 +478,18 @@ impl Reader<'_> {
                 if field["nullable"] == true {
                     field["null"] = json!(format!("--null-{flag}"));
                 }
+                if field.get("negative").is_some_and(|v| !v.is_null())
+                    && (field["type"] != "bool" || field.get("default").is_none())
+                {
+                    return Err(format!(
+                        "{key}: negative requires an optional boolean flag."
+                    ));
+                }
                 if field["type"] == "bool" && field.get("default").is_some() {
                     split_negative(&mut field)?;
                     if !only_negative
                         && field["negative"].is_null()
-                        && (field["names"].as_array().is_none_or(Vec::is_empty)
-                            || field["negative_short"].is_string())
+                        && field["names"].as_array().is_none_or(Vec::is_empty)
                     {
                         field["negative"] = json!(format!("--no-{flag}"));
                     } else if field["negative"] == false {
@@ -508,6 +529,36 @@ impl Reader<'_> {
             json!({"name":format!("{}{command}",selection.prefix),"result":result,"result_source":source,"parameters":fields}),
         )
     }
+}
+
+/// The binder keeps canonical names even for positional inputs and renamed
+/// switches. Reserve only hidden spellings here. Visible ones are checked
+/// separately, so an exact alias may retain its original polarity.
+fn hidden_bindings(fields: &[Value]) -> BTreeSet<String> {
+    let mut hidden = BTreeSet::new();
+    for field in fields {
+        let name = field["name"].as_str().unwrap().replace('_', "-");
+        let flag = format!("--{name}");
+        if field["flag"] != flag
+            && !field["names"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|n| n == &flag))
+        {
+            hidden.insert(flag);
+        }
+        if field["nullable"] == true && field["null"].is_null() {
+            hidden.insert(format!("--null-{name}"));
+        }
+        if field["type"] == "bool"
+            && (field.get("default").is_some() || field["prompt"].is_string())
+        {
+            let inverse = format!("--no-{name}");
+            if field["negative"] != inverse {
+                hidden.insert(inverse);
+            }
+        }
+    }
+    hidden
 }
 
 fn negative_only(field: &Value) -> Result<bool> {
@@ -646,7 +697,7 @@ fn read_bounds(scalar: &str, expr: &Expr) -> Result<Bounds> {
 
 #[derive(Clone, Copy)]
 enum Input<'a> {
-    Marker(bool),
+    Marker(&'a str),
     Bounds(&'a Expr),
     Parser,
 }
@@ -671,13 +722,18 @@ fn input_decorators<'a>(
             continue;
         };
         let kind = match surfaces::receiver(call) {
-            Some(("hug", key @ ("option" | "argument" | "bounds" | "parse"))) => {
+            Some((
+                "hug",
+                key @ ("option" | "argument" | "show_argument_default" | "bounds" | "parse"),
+            )) => {
                 surfaces::hug_import(body, &mut None, false)
                     .ok_or("Expected an unambiguous import hug.")?;
                 key
             }
             _ => match name(&call.func) {
-                Some(key @ ("option" | "argument" | "bounds" | "parse")) => {
+                Some(
+                    key @ ("option" | "argument" | "show_argument_default" | "bounds" | "parse"),
+                ) => {
                     if !imported(body, "hug", key) {
                         return Err(format!("Expected an unambiguous import of hug.{key}."));
                     }
@@ -686,7 +742,7 @@ fn input_decorators<'a>(
                 _ => continue,
             },
         };
-        let positional = kind == "argument";
+        let positional = matches!(kind, "argument" | "show_argument_default");
         let args = &call.arguments;
         if positional && args.args.len() > 1 {
             return Err("Use keyword arguments for positional input settings.".into());
@@ -719,17 +775,21 @@ fn input_decorators<'a>(
         if !args.args.is_empty() && args.find_keyword("name").is_some() {
             return Err("Supply the parameter name only once.".into());
         }
-        let key = match args.find_argument_value("name", 0) {
-            None | Some(Expr::NoneLiteral(_)) => {
-                let mut params = function.parameters.iter_non_variadic_params();
-                match (params.next(), params.next()) {
-                    (Some(param), None) => param.name().as_str(),
-                    _ => return Err("Specify the CLI parameter name.".into()),
-                }
-            }
-            Some(expr) => text(expr)?,
+        let target = match args.find_argument_value("name", 0) {
+            None | Some(Expr::NoneLiteral(_)) => None,
+            Some(expr) => Some(text(expr)?),
         };
-        add(key, Input::Marker(positional), call)?;
+        let key = if let Some(key) = target.filter(|key| positional || !key.starts_with(['-', '/']))
+        {
+            key
+        } else {
+            let mut params = function.parameters.iter_non_variadic_params();
+            match (params.next(), params.next()) {
+                (Some(param), None) => param.name().as_str(),
+                _ => return Err("Specify the CLI parameter name.".into()),
+            }
+        };
+        add(key, Input::Marker(kind), call)?;
     }
     Ok(inputs)
 }
@@ -771,6 +831,85 @@ fn optional_base(base: &Expr) -> (&Expr, bool) {
     }
 }
 
+fn valid_flag(flag: &str) -> bool {
+    if matches!(
+        flag,
+        "--no-input" | "-h" | "--help" | "--completion" | "--version" | "--traceback"
+    ) {
+        return false;
+    }
+    if let Some(long) = flag.strip_prefix("--") {
+        long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    } else {
+        flag.starts_with('-') && flag.len() == 2 && flag.as_bytes()[1].is_ascii_alphabetic()
+    }
+}
+
+// Lower exact spellings to the same fields as Option(names=..., negative=...).
+fn option_flags(call: &ExprCall, field: &mut Value) -> Result<()> {
+    let args = &call.arguments;
+    let first = args
+        .find_argument_value("name", 0)
+        .and_then(|expr| text(expr).ok())
+        .filter(|name| name.starts_with(['-', '/']));
+    let flags = first
+        .into_iter()
+        .map(Ok)
+        .chain(args.args.iter().skip(1).map(text))
+        .collect::<Result<Vec<_>>>()?;
+    if flags.is_empty() {
+        return Ok(());
+    }
+    let paired = flags.iter().any(|flag| flag.contains('/'));
+    if field.get("names").is_some()
+        || ((first.is_some() || paired)
+            && ["positive", "negative", "short", "aliases"]
+                .iter()
+                .any(|key| field.get(*key).is_some()))
+    {
+        return Err("Declare flag spellings only once.".into());
+    }
+    let mut negatives = Vec::new();
+    if paired {
+        let mut positives = Vec::new();
+        for flag in &flags {
+            let (yes, no) = flag
+                .split_once('/')
+                .ok_or("Pair every flag with its negative.")?;
+            if !yes.is_empty() {
+                positives.push(yes);
+            }
+            negatives.push(no);
+        }
+        if positives.is_empty() {
+            field["positive"] = json!(false);
+        } else if positives.len() == flags.len() {
+            field["names"] = json!(positives);
+        } else {
+            return Err("Use only negative or only paired flags.".into());
+        }
+    } else if field["positive"] == false {
+        if field.get("negative").is_some() {
+            return Err("Declare negative flags only once.".into());
+        }
+        negatives = flags;
+    } else {
+        field["names"] = json!(flags);
+    }
+    if !negatives.is_empty() {
+        if negatives.iter().any(|flag| !valid_flag(flag)) {
+            return Err("Use valid negative flag spellings.".into());
+        }
+        field["negative"] = if negatives.len() == 1 {
+            json!(negatives[0])
+        } else {
+            json!(negatives)
+        };
+    }
+    Ok(())
+}
+
 fn marked_field(
     base: &Expr,
     body: &[Stmt],
@@ -794,13 +933,9 @@ fn marked_field(
     };
     field["positional"] = json!(positional);
     let args = &call.arguments.args;
-    if decorated {
-        if args.len() > 1 {
-            field["names"] = json!(args.iter().skip(1).map(text).collect::<Result<Vec<_>>>()?);
-        }
-    } else if args.len() > 1 {
+    if !decorated && args.len() > 1 {
         return Err("Use keyword arguments for additional command metadata.".into());
-    } else if let Some(first) = args.first() {
+    } else if let Some(first) = args.first().filter(|_| !decorated) {
         field[if positional { "help" } else { "short" }] = json!(text(first)?);
     }
     for keyword in &call.arguments.keywords {
@@ -951,33 +1086,18 @@ fn marked_field(
             value(&keyword.value)?
         };
     }
+    if decorated && !positional {
+        option_flags(call, &mut field)?;
+    }
     if let Some(words) = field.get("names") {
         let names = words.as_array().ok_or("Supply a sequence of flag names.")?;
         let mut seen = BTreeSet::new();
         for word in names {
             let flag = word.as_str().ok_or("Use literal flag names.")?;
-            let valid = if let Some(long) = flag.strip_prefix("--") {
-                long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                    && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            } else {
-                flag.starts_with('-') && flag.len() == 2 && flag.as_bytes()[1].is_ascii_alphabetic()
-            };
-            if !valid || !seen.insert(flag) || flag == "--no-input" {
+            if !valid_flag(flag) || !seen.insert(flag) {
                 return Err(format!("Invalid or duplicate option {flag}."));
             }
         }
-    }
-    if decorated && args.len() > 1 && field["positive"] == false {
-        if field.get("negative").is_some() {
-            return Err("Declare negative flags only once.".into());
-        }
-        // As in @hug.option, positional spellings are all negative in this mode.
-        let mut names = field.as_object_mut().unwrap().remove("names").unwrap();
-        field["negative"] = if args.len() == 2 {
-            names[0].take()
-        } else {
-            names
-        };
     }
     if field["suggest_once"] == true
         && (!matches!(base, Expr::Subscript(s) if name(&s.value)==Some("list") && name(&s.slice)==Some("str"))
@@ -1232,7 +1352,9 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
         let command = reader.command(&file, &function, selection)?;
         let mut flags =
             BTreeSet::from(["--help", "-h", "--version", "--completion", "--traceback"]);
-        for field in command["parameters"].as_array().unwrap() {
+        let fields = command["parameters"].as_array().unwrap();
+        let hidden = hidden_bindings(fields);
+        for field in fields {
             if let Some(setting) = field["standalone_only"].as_str() {
                 contract.errors.push((
                     TextRange::at(start, TextSize::from(1)),
@@ -1254,7 +1376,7 @@ fn read_commands(root: &Path, file: &Path) -> Result<Contract> {
                         .filter_map(Value::as_str),
                 )
             {
-                if !flags.insert(flag) {
+                if hidden.contains(flag) || !flags.insert(flag) {
                     return Err(format!("Conflicting command option {flag}."));
                 }
             }

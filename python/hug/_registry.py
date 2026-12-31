@@ -178,6 +178,7 @@ class Registration:
         default=None, repr=False
     )
     command_requires: frozenset[str] = field(default_factory=frozenset, repr=False)
+    command_positional_collections: bool = False
 
     @property
     def version_prefix(self):

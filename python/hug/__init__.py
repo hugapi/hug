@@ -124,6 +124,8 @@ __all__ = [
     "route",
     "row",
     "run",
+    "run_args",
+    "show_argument_default",
     "sink",
     "site",
     "startup",
@@ -156,6 +158,7 @@ _LAZY = {
     "Flag": ("_command", "Flag"),
     "Option": ("_argument", "Option"),
     "argument": ("_argument", "argument"),
+    "show_argument_default": ("_argument", "show_argument_default"),
     "bounds": ("_argument", "bounds"),
     "option": ("_argument", "option"),
     "parse": ("_argument", "parse"),
@@ -287,6 +290,7 @@ if TYPE_CHECKING:
     from ._argument import bounds as bounds
     from ._argument import option as option
     from ._argument import parse as parse
+    from ._argument import show_argument_default as show_argument_default
     from ._client import TestClient as TestClient
     from ._command import Command as Command
     from ._command import Flag as Flag
@@ -300,6 +304,7 @@ if TYPE_CHECKING:
     )
     from ._commands import CliRunner as CliRunner
     from ._commands import run as run
+    from ._commands import run_args as run_args
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -445,7 +450,7 @@ else:
             from ._providers import provider
 
             return provider
-        if name in ("CliRunner", "run"):
+        if name in ("CliRunner", "run", "run_args"):
             from . import _commands
 
             return getattr(_commands, name)

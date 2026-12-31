@@ -580,3 +580,118 @@ class NegativeOnlySwitches(unittest.TestCase):
         self.assertEqual(runner.invoke(["-d"]).stdout, "False\n")
         self.assertEqual(runner.invoke(["--no-prod"]).exit_code, 2)
         self.assertNotIn("--no-prod", runner.invoke(["--help"]).stdout)
+
+
+class CompactSwitches(unittest.TestCase):
+    def test_exact_spellings_and_direct_defaults(self):
+        seen = []
+        for flags, default, positives, negatives in (
+            (("--force",), False, ("--force",), ()),
+            (("--accept/--reject",), True, ("--accept",), ("--reject",)),
+            (
+                ("--force/--no-force", "-f/-F"),
+                True,
+                ("--force", "-f"),
+                ("--no-force", "-F"),
+            ),
+            (("/--demo", "/-d"), True, (), ("--demo", "-d")),
+            (("-f/-F",), True, ("-f",), ("-F",)),
+        ):
+            with self.subTest(flags=flags):
+                seen.clear()
+
+                @hug.option(*flags)
+                def run(force: bool = default):
+                    seen.append(force)
+
+                run()
+                run(force=not default)
+                self.assertEqual(seen, [default, not default])
+                seen.clear()
+                runner = hug.CliRunner(run)
+                for args in (["--help"], ["--completion", "bash"]):
+                    result = runner.invoke(args)
+                    self.assertEqual(result.exit_code, 0, result)
+                    for flag in positives + negatives:
+                        self.assertIn(flag, result.stdout)
+                    for flag in {"--force", "--no-force"} - set(positives + negatives):
+                        self.assertNotIn(flag, result.stdout)
+                for flag in {"--force", "--no-force"} - set(positives + negatives):
+                    self.assertEqual(runner.invoke([flag]).exit_code, 2)
+                self.assertEqual(seen, [])
+                self.assertEqual(runner.invoke([]).exit_code, 0)
+                for flag in positives + negatives:
+                    self.assertEqual(runner.invoke([flag]).exit_code, 0)
+                self.assertEqual(
+                    seen, [default] + [True] * len(positives) + [False] * len(negatives)
+                )
+
+    def test_named_pairs_bind_distinct_parameters_and_clusters(self):
+        @hug.option("force", "--force/--no-force", "-f/-F")
+        @hug.option("in_prod", "/--demo", "/-d")
+        def deploy(force: bool = False, in_prod: bool = True):
+            print(force, in_prod)
+
+        runner = hug.CliRunner(deploy)
+        for args, expected in (
+            ([], "False True"),
+            (["--force", "--demo"], "True False"),
+            (["-df"], "True False"),
+            (["-Fd"], "False False"),
+            (["--no-force"], "False True"),
+        ):
+            self.assertEqual(runner.invoke(args).stdout, expected + "\n")
+        for args in (["-fF"], ["--in-prod"], ["--no-in-prod"], ["--demo=private"]):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_invalid_spellings(self):
+        for flags in (
+            ("--force/",),
+            ("--force//--disable",),
+            ("--force/--disable/",),
+            ("/",),
+            ("--force/--disable", "-f"),
+            ("/--demo", "-f/-F"),
+            ("--force/--force",),
+            ("--force", "--force"),
+            ("--force/-f", "-f/--off"),
+            ("--force/--off", "-f/--other"),
+            ("--force/-h",),
+            ("--help",),
+            ("--version/--off",),
+            ("/--completion",),
+            ("--traceback",),
+            ("--no-input",),
+        ):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                hug.option(*flags)
+        for flags in (("--force",), ("--force/--off",), ("force", "/--demo")):
+            for kw in (
+                {"names": ()},
+                {"short": "-f"},
+                {"aliases": ()},
+                {"positive": True},
+                {"negative": False},
+            ):
+                with self.subTest(flags=flags, kw=kw), self.assertRaises(TypeError):
+                    hug.option(*flags, **kw)
+
+    def test_target_and_type_checks_precede_dispatch(self):
+        @hug.option("--accept/--reject")
+        def ambiguous(force: bool = True, quiet: bool = False):
+            self.fail()
+
+        @hug.option("--accept/--reject")
+        def number(count: int = 1):
+            self.fail()
+
+        @hug.option("--accept/--reject")
+        def required(force: bool):
+            self.fail()
+
+        for command in (ambiguous, number, required):
+            with self.subTest(command=command):
+                self.assertEqual(hug.test.invoke(command, "--accept").exit_code, 2)

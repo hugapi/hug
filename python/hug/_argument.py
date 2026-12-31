@@ -313,15 +313,55 @@ def _input_decorator(markers):
 def option(
     name: str | None = None, *flags: str, **settings
 ) -> Callable[[_Function], _Function]:
-    """Declare exact flags for a named input. With positive=False they set it to false."""
-    if flags:
+    """Declare exact flags. Omit the parameter name for a single input.
+
+    Use "--force" for a single spelling, "--accept/--reject" for a
+    boolean pair or "/--demo" to expose only the negative switch.
+    For named inputs, option("in_prod", "--demo", positive=False) also
+    declares a negative-only switch.
+    """
+    inferred = isinstance(name, str) and name.startswith(("-", "/"))
+    if inferred:
+        flags = (name, *flags)
+        name = None
+    if not all(isinstance(flag, str) for flag in flags):
+        raise TypeError("Supply each flag as a string.")
+    paired = any("/" in flag for flag in flags)
+    if inferred or paired:
+        if settings.keys() & {"names", "short", "aliases", "positive", "negative"}:
+            raise TypeError("Use only the positional flags to declare these spellings.")
+        if paired:
+            if any(flag.count("/") != 1 or flag.endswith("/") for flag in flags):
+                raise ValueError(
+                    "Use one positive/negative pair per flag, or /negative."
+                )
+            positive, negative = zip(*(flag.split("/") for flag in flags), strict=True)
+            if any(positive) and not all(positive):
+                raise ValueError("Use either pairs or only negative flags throughout.")
+            flags = positive if all(positive) else ()
+            settings["positive"] = bool(flags)
+            settings["negative"] = negative[0] if len(negative) == 1 else negative
+        else:
+            negative = ()
+        names = set(flags + negative)
+        if len(names) != len(flags) + len(negative):
+            raise ValueError("Use distinct option names.")
+        if names & {
+            "-h",
+            "--help",
+            "--version",
+            "--completion",
+            "--traceback",
+            "--no-input",
+        }:
+            raise ValueError("Choose flags that are not reserved by the CLI.")
+        settings["names"] = flags
+    elif flags:
         if "names" in settings:
             raise TypeError("Use positional flags or names, not both.")
         if settings.get("positive") is False:
             if "negative" in settings:
                 raise TypeError("Declare negative flags only once.")
-            if not all(isinstance(flag, str) for flag in flags):
-                raise TypeError("Supply each flag as a string.")
             settings["negative"] = flags[0] if len(flags) == 1 else flags
         else:
             settings["names"] = flags
@@ -331,6 +371,17 @@ def option(
 def argument(name: str | None = None, **settings) -> Callable[[_Function], _Function]:
     """Describe a positional CLI input without changing the Python signature."""
     return _input_decorator({name: Argument(**settings)})
+
+
+def show_argument_default(
+    name: str | None = None, *, help: str = "", **settings
+) -> Callable[[_Function], _Function]:
+    """Request a public positional default in help, subject to normal redaction."""
+    if not isinstance(help, str):
+        raise TypeError("Supply argument help as a string.")
+    if help == "{default}" or help.endswith(" {default}"):
+        raise ValueError("Omit the trailing {default} with show_argument_default.")
+    return argument(name, help=help + " {default}" if help else "{default}", **settings)
 
 
 def bounds(**limits: _Limits) -> Callable[[_Function], _Function]:

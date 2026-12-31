@@ -957,11 +957,17 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         before_slash = (
             positional is not None and positional.kind == positional.POSITIONAL_ONLY
         )
-        # A fixed tuple binds one group of positional words. Make this
-        # explicit even when another parameter accepts repeated options.
+        # Fixed tuples use positional words by default. Only run_args extends
+        # that rule to variable-length collections without an explicit marker.
         fixed = isinstance(conversions.get(key), _Collection) and conversions[key].count
+        repeated = kind in ("strings", "integers", "floats", "booleans")
+        positional_collection = fixed or (
+            repeated and entry and entry.command_positional_collections
+        )
         if isinstance(hint, Argument) or (
-            (before_slash or (required and fixed)) and not keyword and hint is None
+            (before_slash or (required and positional_collection))
+            and not keyword
+            and hint is None
         ):
             if (
                 keyword
@@ -1016,7 +1022,6 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
         if not named:
-            repeated = kind in ("strings", "integers", "floats", "booleans")
             if variadic and (not required or repeated):
                 raise _Usage(
                     f"{key}: only required scalars may follow a variadic argument."
@@ -1650,7 +1655,7 @@ def _negative_flags(option, name):
     if (
         not option.positive
         or option.negative is False
-        or (option.names and option.negative is None)
+        or option.names
         or any(flag.startswith("--") for flag in flags)
     ):
         return flags
@@ -2453,13 +2458,24 @@ def _program_name():
     return Path(executable).name
 
 
-def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
+def _dispatch(
+    group,
+    args,
+    overrides,
+    simulated,
+    sig,
+    inferred,
+    default_map,
+    positional_collections,
+):
     from ._registry import CLI, Group, bindings
     from ._worker import _print_command
 
     standalone = inspect.isfunction(group)
     if standalone:
         group, inferred = _standalone(group)
+        if positional_collections:
+            inferred = replace(inferred, command_positional_collections=True)
     paths = {}
     for entry in (inferred,) if inferred else bindings(group):
         if entry.kind == "cli":
@@ -2740,6 +2756,7 @@ def _run(
     default_map=None,
     echo_prompts=False,
     color=False,
+    positional_collections=False,
 ):
     args = list(args)
     diagnostic = False
@@ -2755,7 +2772,14 @@ def _run(
     colors = console._color_streams.set((sys.stdout, sys.stderr) if color else ())
     try:
         return _dispatch(
-            group, args, overrides, simulated, sig, inferred, default_map or {}
+            group,
+            args,
+            overrides,
+            simulated,
+            sig,
+            inferred,
+            default_map or {},
+            positional_collections,
         ), None
     except console.CommandError as exc:
         print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
@@ -2798,14 +2822,29 @@ def run(command, /) -> Never:
     raise SystemExit(main(command))
 
 
-def main(group, argv=None) -> int:
+def run_args(command, /) -> Never:
+    """Run a function with a required collection as positional words.
+
+    Use a keyword-only parameter or an explicit option for repeated flags.
+    The Python signature and normal hug.run binding are unchanged.
+    """
+    if not inspect.isfunction(command):
+        raise TypeError("Pass a Python function to hug.run_args.")
+    raise SystemExit(main(command, positional_collections=True))
+
+
+def main(group, argv=None, *, positional_collections=False) -> int:
     """Return a console entry point's exit status."""
     args = sys.argv[1:] if argv is None else argv
     if sys.stderr is None:
         # print(file=None) would mix diagnostics into a data pipeline.
         with open(os.devnull, "w", encoding="utf-8") as sink, redirect_stderr(sink):
-            return _run(group, args, {}, False)[0]
-    return _run(group, args, {}, False)[0]
+            return _run(
+                group, args, {}, False, positional_collections=positional_collections
+            )[0]
+    return _run(group, args, {}, False, positional_collections=positional_collections)[
+        0
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2859,7 +2898,14 @@ def _capture(fd, capture_fds):
 class CliRunner:
     """Run trusted commands serially. Streams, environment and cwd are process-wide."""
 
-    def __init__(self, group, *, overrides=None, capture_fds=False):
+    def __init__(
+        self, group, *, overrides=None, capture_fds=False, positional_collections=False
+    ):
+        if type(positional_collections) is not bool:
+            raise TypeError("Use a boolean positional_collections setting.")
+        if positional_collections and not inspect.isfunction(group):
+            raise TypeError("Pass a Python function to test hug.run_args.")
+        self.positional_collections = positional_collections
         self.capture_fds = capture_fds
         self.group = group
         self.overrides = dict(overrides or {})
@@ -2921,6 +2967,7 @@ class CliRunner:
                 default_map=default_map,
                 echo_prompts=echo_prompts,
                 color=color,
+                positional_collections=self.positional_collections,
             )
             stdout.seek(0)
             stderr.seek(0)

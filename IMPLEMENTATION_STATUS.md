@@ -64,12 +64,23 @@ visible Hug answers while leaving masked input out.
 **Command order.** Live help retains registration order within a panel,
 including aliases and nested commands. Help does not run setup.
 
+**Exact switches.** A one-parameter function can declare
+`@hug.option("--force")`, `@hug.option("--accept/--reject")` or
+`@hug.option("/--demo", "/-d")`. Paired short flags such as `-f/-F`
+expose only the declared spellings in live and static inspection.
+
 **Negative-only switches.** Use `positive=False` with explicit negative
 spellings on a defaulted boolean. Named and standalone commands preserve
 the Python default and reject the generated positive switch. Static
 inspection lists only the selected spellings.
 
-**Public defaults.** A final `{default}` in parameter help or an Args
+**Positional collections.** Standalone scripts can use `hug.run_args`
+for one unmarked required variable-length collection without restricting
+Python keyword calls. Explicit options and keyword-only inputs stay named.
+
+**Public defaults.** `@hug.show_argument_default(env="AWESOME_NAME")`
+requests a positional default label under the same redaction rules.
+A final `{default}` in parameter help or an Args
 description opts into displaying the declared Python default. Runtime
 overrides, masked input and sensitive names stay out of that label.
 Fixed positional tuples show a repeated slot and the exact count.
