@@ -23,7 +23,7 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Never, Union, get_args, get_origin
 
 from . import _native, console
-from ._argument import Argument, Option
+from ._argument import Argument, Option, _env_names
 from ._async import AsyncBridge
 from ._command_files import _Files, _Mode
 from ._lifespan import registered, resources
@@ -633,7 +633,7 @@ def _collection(param, hint):
     return _Collection(item, container, default, count, members, limit=limit)
 
 
-def _plan(function, bridge, entry=None, sig=None):
+def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
     from ._worker import _handler
 
     if sig is None:
@@ -641,6 +641,8 @@ def _plan(function, bridge, entry=None, sig=None):
     validate_metadata(sig)
     if entry:
         _check_status(entry, sig.return_annotation, entry.result_origin)
+    if entry:
+        env_prefix = entry.command_env_prefix
     hints = dict(entry.command_options) if entry else {}
     paths = set()
     conversions = {}
@@ -888,7 +890,7 @@ def _plan(function, bridge, entry=None, sig=None):
                     f"{key}: use Argument on a scalar positional parameter. Put defaults before /."
                 )
             marker = hint or Argument()
-            sources = (marker.env,) if isinstance(marker.env, str) else marker.env or ()
+            sources = _env_names(marker.env)
             if kind in ("strings", "integers", "floats", "booleans") and sources:
                 raise _Usage(f"{key}: environment fallback needs a scalar argument.")
             if marker.passthrough:
@@ -922,6 +924,13 @@ def _plan(function, bridge, entry=None, sig=None):
                 resolve=marker.resolve,
             )
         named = _named(kind, keyword, nullable, required, hint)
+        if (
+            env_prefix
+            and named
+            and key not in files
+            and (hint is None or (hint.env is None and not hint.prompt))
+        ):
+            hint = replace(hint or Option(), env=f"{env_prefix}_{key.upper()}")
         if named and key in conversions:
             conversions[key] = replace(conversions[key], flag=_flag(key, hint))
         if not named:
@@ -1428,7 +1437,7 @@ def _labels(
         if option.show_env and isinstance(option, _Positional) and option.sources:
             label += " [env var: " + ", ".join(option.sources) + "]"
         if option.show_env and option.env:
-            label += f" [env var: {option.env}]"
+            label += " [env var: " + ", ".join(_env_names(option.env)) + "]"
         help_text = _render_help(help_text, markup)
         rows = flags if named else positionals
         if option.panel:
@@ -1767,7 +1776,10 @@ def _arguments(
             or (kind == "bool" and not required and "--no-" + name in supplied)
         ):
             continue
-        value = os.environ.get(option.env) if option.env else None
+        value = next(
+            (os.environ[name] for name in _env_names(option.env) if name in os.environ),
+            None,
+        )
         if (
             value is None
             and key not in defaults
@@ -2217,6 +2229,7 @@ def _default_command(group):
     return replace(
         entry,
         grouped=True,
+        command_env_prefix=group.env_prefix,
         group_checks=group.group_checks,
         callbacks=tuple(f for f in group.callbacks if f is not fn),
         command_result=group.cli_result,
@@ -2395,7 +2408,9 @@ def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
         root_panels = {}
         try:
             if any(_root_options(callback)):
-                root_plan, settings, aliases, _, _ = _plan(callback, bridge)
+                root_plan, settings, aliases, _, _ = _plan(
+                    callback, bridge, env_prefix=getattr(group, "env_prefix", None)
+                )
                 root_args, args = _split_root(args, root_plan, aliases, settings)
                 if not args or args[0] in ("--help", "-h"):
                     flags.extend(
@@ -2576,6 +2591,7 @@ def _dispatch(group, args, overrides, simulated, sig, inferred, default_map):
             if passthrough:
                 kwargs.setdefault(passthrough, [])
             _validate(kwargs, options, plan[3], conversions)
+            console._env_prefix.set(entry.command_env_prefix)
             if not standalone and not default_action:
                 console._command_name.set(entry.name)
             with resources(registered(group, http=False), bridge):
@@ -2644,6 +2660,7 @@ def _run(
             diagnostic = True
         else:
             simulated = None
+    prefix_token = console._env_prefix.set(None)
     name_token = console._command_name.set(None)
     token = console._input_enabled.set(simulated is not None)
     echo_token = console._echo_prompts.set(echo_prompts)
@@ -2681,6 +2698,7 @@ def _run(
         console._echo_prompts.reset(echo_token)
         console._input_enabled.reset(token)
         console._command_name.reset(name_token)
+        console._env_prefix.reset(prefix_token)
 
 
 def run(command, /) -> Never:

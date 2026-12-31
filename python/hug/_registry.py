@@ -81,6 +81,13 @@ class _Operation(_StreamOptions, total=False):
 _Markup = Literal["rich", "markdown"]
 
 
+def _validate_env_prefix(prefix):
+    if prefix is not None and (
+        not isinstance(prefix, str) or not prefix.isascii() or not prefix.isidentifier()
+    ):
+        raise ValueError("Use an environment prefix such as APP.")
+
+
 def _validate_help(description, epilog, markup):
     if any(
         value is not None and not isinstance(value, str)
@@ -164,6 +171,7 @@ class Registration:
     command_help: str | None = None
     command_epilog: str | None = None
     command_markup: _Markup | None = None
+    command_env_prefix: str | None = None
     command_hidden: bool = False
     command_sections: tuple[_CommandSection, ...] = ()
     command_response: tuple | Literal["ambiguous"] | None = field(
@@ -436,6 +444,8 @@ def _declared_command(function, registration=None, *, rename=False):
         if override
         else original.command_result,
         aliases=registration.aliases or original.aliases,
+        command_env_prefix=registration.command_env_prefix
+        or original.command_env_prefix,
         command_hidden=registration.command_hidden or original.command_hidden,
         callbacks=registration.callbacks + original.callbacks,
     )
@@ -521,6 +531,7 @@ def _register(
     command_batch=None,
     command_version=None,
     command_panel=None,
+    command_env_prefix=None,
     command_hidden=False,
     command_help=None,
     command_epilog=None,
@@ -531,6 +542,7 @@ def _register(
 ):
     if kind == "cli":
         _validate_help(command_help, command_epilog, command_markup)
+        _validate_env_prefix(command_env_prefix)
         if type(command_hidden) is not bool:
             raise TypeError("Use a boolean hidden setting.")
         if type(deprecated) is not bool:
@@ -823,6 +835,7 @@ def _register(
             command_version=command_version,
             command_panel=command_panel,
             command_help=command_help,
+            command_env_prefix=command_env_prefix,
             command_hidden=command_hidden,
             command_epilog=command_epilog,
             command_markup=command_markup,
@@ -866,6 +879,7 @@ def _register(
                 or formatter is not None
                 or command_version
                 or command_panel
+                or command_env_prefix
                 or command_hidden
                 or command_help is not None
                 or command_epilog
@@ -923,6 +937,7 @@ def cli(
     epilog: str | None = None,
     markup: _Markup | None = None,
     deprecated: bool = False,
+    env_prefix: str | None = None,
     hidden: bool = False,
     version: str | None = None,
     result: Literal["status", "silent", "data"] | None = None,
@@ -939,6 +954,7 @@ def cli(
         command_version=version,
         command_panel=panel,
         command_help=help,
+        command_env_prefix=env_prefix,
         command_hidden=hidden,
         command_epilog=epilog,
         command_markup=markup,
@@ -1536,9 +1552,17 @@ class Group:
                 def nested(label):
                     return f"{command} {label}" if command else label
 
+                prefix_env = entry.command_env_prefix
+                if prefix_env is None and isinstance(self, CLI) and self.env_prefix:
+                    suffix = (
+                        nested(entry.name).replace(" ", "_").replace("-", "_").upper()
+                    )
+                    prefix_env = f"{self.env_prefix}_{suffix}"
+                    _validate_env_prefix(prefix_env)
                 entry = replace(
                     entry,
                     grouped=True,
+                    command_env_prefix=prefix_env,
                     # Loaders may be declared above this registration. Recheck
                     # group requirements on the final expanded command plan.
                     command_requires=entry.command_requires.union(unbound),
@@ -1590,6 +1614,7 @@ class Group:
                     or registered.command_requires
                     or registered.command_version
                     or registered.command_panel
+                    or registered.command_env_prefix
                     or registered.command_hidden
                     or registered.command_help is not None
                     or registered.command_epilog
@@ -1659,6 +1684,7 @@ class Group:
         epilog: str | None = None,
         markup: _Markup | None = None,
         deprecated: bool = False,
+        env_prefix: str | None = None,
         hidden: bool = False,
         result=None,
         output=None,
@@ -1686,6 +1712,7 @@ class Group:
                         requires,
                     )
                 )
+                or env_prefix is not None
                 or hidden is not False
                 or deprecated is not False
                 or aliases
@@ -1719,6 +1746,7 @@ class Group:
             command_options=options,
             command_panel=panel,
             command_help=help,
+            command_env_prefix=env_prefix,
             command_hidden=hidden,
             command_epilog=epilog,
             command_markup=markup,
@@ -1824,6 +1852,7 @@ class CLI(Group):
         default=None,
         cli_help="",
         short_help: str | None = None,
+        env_prefix: str | None = None,
         hidden: bool = False,
         options_metavar: str = "[OPTIONS]",
         require_command: bool = False,
@@ -1852,6 +1881,8 @@ class CLI(Group):
             or not options_metavar.isprintable()
         ):
             raise ValueError("Use a printable options_metavar.")
+        _validate_env_prefix(env_prefix)
+        self.env_prefix = env_prefix
         self.hidden = hidden
         self.short_help = short_help
         self.options_metavar = options_metavar

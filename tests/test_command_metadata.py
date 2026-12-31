@@ -8,6 +8,112 @@ import hug
 
 
 class CommandMetadata(unittest.TestCase):
+    def test_command_environment_prefix_and_precedence(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli(env_prefix="APP")
+        def show(
+            label: str,
+            name: Annotated[str, hug.Option(env=("PRIMARY", "SECONDARY"))] = "Ada",
+            retry_count: int = 1,
+            mode: Annotated[str, hug.Option(env=())] = "local",
+        ):
+            events.append((label, name, retry_count, mode, hug.console.env_prefix()))
+
+        env = {
+            "APP_LABEL": "ignored",
+            "APP_NAME": "ignored",
+            "PRIMARY": None,
+            "SECONDARY": "Jo",
+            "APP_RETRY_COUNT": "3",
+            "APP_MODE": "remote",
+        }
+        runner = hug.CliRunner(app)
+        help_text = runner.invoke(["show", "--help"], env=env).stdout
+        self.assertIn("PRIMARY, SECONDARY", help_text)
+        self.assertIn("APP_RETRY_COUNT", help_text)
+        for name in ("APP_NAME", "APP_LABEL", "APP_MODE", "Jo"):
+            self.assertNotIn(name, help_text)
+        self.assertEqual(runner.invoke(["show"], env=env).exit_code, 2)
+        self.assertEqual(
+            runner.invoke(
+                ["show", "X"], env={**env, "APP_RETRY_COUNT": "bad"}
+            ).exit_code,
+            2,
+        )
+        self.assertEqual(events, [])
+        for args, primary, expected in (
+            ([], None, ("Jo", 3)),
+            ([], "", ("", 3)),
+            (["--name", "Sam", "--retry-count", "4"], "Pam", ("Sam", 4)),
+        ):
+            result = runner.invoke(
+                ["show", "X", *args], env={**env, "PRIMARY": primary}
+            )
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(events[-2:], ["setup", ("X", *expected, "local", "APP")])
+            self.assertIsNone(hug.console.env_prefix())
+        show("X")
+        self.assertEqual(events[-1], ("X", "Ada", 1, "local", None))
+
+    def test_mounted_prefix_uses_canonical_path_and_restores_context(self):
+        events = []
+
+        def start(verbose: bool = False):
+            events.append(verbose)
+
+        app = hug.CLI(callback=start, env_prefix="APP")
+        child = hug.CLI()
+
+        @child.cli("clone-repo", aliases=("copy",))
+        def clone(branch: str = "main"):
+            events.append((branch, hug.console.env_prefix()))
+            raise RuntimeError("stop")
+
+        app.include(child, name="repo")
+        result = hug.test.invoke(
+            app,
+            "repo",
+            "copy",
+            env={
+                "APP_VERBOSE": "true",
+                "APP_REPO_CLONE_REPO_BRANCH": "next",
+                "APP_REPO_COPY_BRANCH": "wrong",
+            },
+        )
+        self.assertEqual(result.exit_code, 1, result)
+        self.assertEqual(events, [True, ("next", "APP_REPO_CLONE_REPO")])
+        self.assertIsNone(hug.console.env_prefix())
+
+    def test_prefix_never_supplies_prompt_or_file(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        app = hug.CLI(env_prefix="APP")
+
+        @app.cli
+        def save(
+            force: Annotated[bool, hug.Option(prompt="Save?")], *, dest: hug.TextOutput
+        ):
+            self.fail("environment selected a file or confirmed an action")
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / "output"
+            env = {"APP_SAVE_FORCE": "true", "APP_SAVE_DEST": str(path)}
+            for args in (["--dest", str(path)], ["--force"]):
+                result = hug.test.invoke(app, "--no-input", "save", *args, env=env)
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertFalse(path.exists())
+        for prefix in ("", "my-prefix", "A=B", "1BAD", True):
+            with self.assertRaises(ValueError):
+                hug.CLI(env_prefix=prefix)
+            with self.assertRaises(ValueError):
+                hug.cli(env_prefix=prefix)
+        for names in (("GOOD", "invalid-name"), ["BAD"], ("X", 1)):
+            with self.assertRaises(ValueError):
+                hug.Option(env=names)
+
     def test_discovery_and_binding(self):
         calls = []
 

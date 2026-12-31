@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
+_env_prefix: ContextVar[str | None] = ContextVar("hug_env_prefix", default=None)
 _input_enabled = ContextVar("hug_console_input", default=True)
 _echo_prompts = ContextVar("hug_echo_prompts", default=False)
 _color_streams = ContextVar("hug_color_streams", default=())
@@ -24,6 +25,11 @@ _COLORS = {
 def command_name() -> str | None:
     """Return the selected command's canonical path, or None outside named dispatch."""
     return _command_name.get()
+
+
+def env_prefix() -> str | None:
+    """Return the active CLI command's environment prefix, if configured."""
+    return _env_prefix.get()
 
 
 def _diagnostic(message):

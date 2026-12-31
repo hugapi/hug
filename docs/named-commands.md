@@ -370,6 +370,20 @@ of paths use the platform path separator instead.
 Use `--` before positional text that looks like a flag. Attach such option
 values with `=`. Help takes `-h` or `--help` alone after any command path.
 
+For several related options, `@hug.cli(env_prefix="APP")` reads
+`APP_RETRY_COUNT` for `retry_count`. On a group, `hug.CLI(env_prefix="APP")`
+adds the canonical command path. The `repo clone` command reads
+`APP_REPO_CLONE_RETRY_COUNT`, even through an alias. A command's own
+prefix takes precedence. Root options use the root prefix. Use
+`hug.console.env_prefix()` inside a handler to inspect the active prefix.
+
+Automatic lookup covers named options, including hidden ones. Positional
+arguments, prompted options and file streams need explicit environment
+names. Use `hug.Option(env=())` to disable lookup for an option, or
+`hug.Option(env=("PRIMARY", "FALLBACK"))` to replace the generated name
+and use the first variable present. An empty string counts as present.
+Direct Python calls do not read the environment.
+
 An explicit argument wins over an environment variable, then an interactive
 prompt, then a command's `defaults={...}`, then the Python default.
 An empty environment value counts as supplied. Boolean values accept

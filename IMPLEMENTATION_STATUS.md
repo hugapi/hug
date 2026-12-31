@@ -1,5 +1,9 @@
 # Implementation status
 
+**CLI environment settings.** A command or group can opt in to an
+environment prefix. A named option can override it with an ordered
+tuple of names. Prompts and file streams require explicit names.
+
 **CLI discovery.** A hidden command or mounted CLI stays callable by name
 and keeps its checks. Help, suggestions and completion omit it. A subgroup
 can supply a short summary and a local options placeholder.

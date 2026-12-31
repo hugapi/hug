@@ -22,6 +22,18 @@ _grouped_cli = WeakValueDictionary()
 _Limits = tuple[int | float | None, int | float | None]
 
 
+def _env_names(env):
+    if env is None:
+        return ()
+    names = (env,) if isinstance(env, str) else env
+    if not isinstance(names, tuple) or any(
+        not isinstance(name, str) or not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", name)
+        for name in names
+    ):
+        raise ValueError("Use an environment variable name or tuple of names.")
+    return names
+
+
 def _input_metadata(marker):
     if type(marker.atomic) is not bool:
         raise TypeError("Use a boolean atomic setting.")
@@ -103,7 +115,7 @@ class Option:
 
     short: str | None = None
     help: str = ""
-    env: str | None = None
+    env: str | tuple[str, ...] | None = None
     prompt: str | None = None
     hide_input: bool = False
     confirmation: bool = False
@@ -224,10 +236,7 @@ class Option:
             not re.fullmatch("-[a-zA-Z]", self.short) or self.short == "-h"
         ):
             raise ValueError("Use a short option such as -s. Help reserves -h.")
-        if self.env is not None and not re.fullmatch(
-            "[a-zA-Z_][a-zA-Z_0-9]*", self.env
-        ):
-            raise ValueError("Use an environment variable name such as APP_REGION.")
+        _env_names(self.env)
         if (self.hide_input or self.confirmation) and not self.prompt:
             raise ValueError("Set prompt to enable masking or confirmation.")
 
@@ -265,16 +274,5 @@ class Argument:
             raise TypeError("Use a boolean passthrough setting.")
         if self.passthrough and self.env is not None:
             raise ValueError("Passthrough arguments come only from the command line.")
-        if self.env is None:
-            return
-        names = (self.env,) if isinstance(self.env, str) else self.env
-        if (
-            not isinstance(names, tuple)
-            or not names
-            or any(
-                not isinstance(name, str)
-                or not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", name)
-                for name in names
-            )
-        ):
+        if self.env is not None and not _env_names(self.env):
             raise ValueError("Use an environment variable name or tuple of names.")
