@@ -60,6 +60,7 @@ def invoke(
     overrides=None,
     capture_fds=False,
     positional_collections=False,
+    rich_help=False,
 ):
     """Run a trusted function or group once, passing each CLI word separately.
 
@@ -78,6 +79,7 @@ def invoke(
         overrides=overrides,
         capture_fds=capture_fds,
         positional_collections=positional_collections,
+        rich_help=rich_help,
     ).invoke(
         args,
         input=input,

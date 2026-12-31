@@ -134,6 +134,7 @@ __all__ = [
     "run",
     "run_args",
     "run_public_choices",
+    "run_rich",
     "show_argument_default",
     "show_in_errors",
     "sink",
@@ -328,6 +329,7 @@ if TYPE_CHECKING:
     from ._commands import run as run
     from ._commands import run_args as run_args
     from ._commands import run_public_choices as run_public_choices
+    from ._commands import run_rich as run_rich
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -487,6 +489,7 @@ else:
             "run",
             "run_args",
             "run_public_choices",
+            "run_rich",
         ):
             from . import _commands
 

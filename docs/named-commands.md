@@ -1000,10 +1000,32 @@ counts Python characters, so wide glyphs may occupy more terminal cells.
 
 Help is plain by default. Install `rich` separately and set
 `hug.CLI(markup="rich")` for Rich tags or `markup="markdown"` for Markdown.
-For one script, use `@hug.cli(markup="rich")` on the function passed to
-`hug.run`. Only authored descriptions, parameter help and epilogs use
-markup. Keep markup in trusted source text. Values and parameter labels
-stay literal. Formatted help frames sections when the heading and rows
+For a single function, `hug.run_rich` opts into Rich help for that invocation.
+It leaves command output and normal Python calls alone.
+
+```python
+import hug
+
+
+def show(name: str):
+    r"""Print a [bold]name[/bold] from list\[str]."""
+    print(name)
+
+
+if __name__ == "__main__":
+    hug.run_rich(show)
+```
+
+Use a raw docstring and escape a literal opening bracket as in `list\[str]`.
+Without the backslash Rich can treat `[str]` as a style and remove it.
+Test this mode with `hug.test.invoke(show, "--help", rich_help=True)`.
+To keep a markup setting on the function across invocations, use
+`@hug.cli(markup="rich")` and `hug.run(show)`. For Markdown use
+`@hug.cli(markup="markdown")` and `hug.run(show)`.
+
+Only authored descriptions, parameter help and epilogs use markup. Keep
+markup in trusted source text. Values and parameter labels stay literal.
+Formatted help frames sections when the heading and rows
 fit the available width. Wider sections and ASCII streams keep plain
 headings so names and flags remain intact. Redirected help keeps the
 layout without terminal colors. Normal dispatch

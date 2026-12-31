@@ -1833,9 +1833,7 @@ def _render_help(text, markup, *, plain=False):
         from rich.console import Console
         from rich.errors import MarkupError
     except ImportError:
-        raise _Usage(
-            "Install rich to render formatted help, or omit markup=."
-        ) from None
+        raise _Usage("Install rich to render formatted help.") from None
 
     # Check the dependency before any part of formatted help is emitted,
     # even for a command with no description.
@@ -3650,6 +3648,7 @@ def _dispatch(
     caller_stdin,
     positional_collections,
     public_choices,
+    rich_help,
     debug_show,
     capture,
     usage,
@@ -3660,6 +3659,10 @@ def _dispatch(
     standalone = inspect.isfunction(group)
     if standalone:
         group, inferred = _standalone(group)
+        if rich_help:
+            if inferred.command_markup == "markdown":
+                raise _Usage("Use hug.run for a command declaring Markdown help.")
+            inferred = replace(inferred, command_markup="rich")
         if positional_collections or public_choices is not None:
             inferred = replace(
                 inferred,
@@ -3805,6 +3808,7 @@ def _dispatch(
                 if flag in ("--help", "-h"):
                     raise _unknown(flag, f"Unknown option {flag}")
         elif args in (["--help"], ["-h"]):
+            usage.help_available = False
             return _command_help(entry, bridge, sig, prog, standalone)
         plan, options, command_aliases, conversions, files = _command_plan(
             entry, bridge, sig
@@ -3851,6 +3855,7 @@ def _dispatch(
         if show_version and args == ["--version"]:
             return _output(entry.name, entry.command_version)
         if show_help:
+            usage.help_available = False
             _help(
                 plan,
                 options,
@@ -4071,6 +4076,7 @@ def _run(
     color=False,
     positional_collections=False,
     public_choices=None,
+    rich_help=False,
     debug_show=None,
     capture=None,
     usage_errors="print",
@@ -4101,6 +4107,7 @@ def _run(
             caller_stdin,
             positional_collections,
             public_choices,
+            rich_help,
             debug_show,
             capture,
             usage,
@@ -4233,12 +4240,30 @@ def run_public_choices(command, fields=None, /) -> Never:
     raise SystemExit(main(command, public_choices=names))
 
 
-def main(group, argv=None, *, positional_collections=False, public_choices=None) -> int:
+def run_rich(command, /) -> Never:
+    """Run a function with Rich markup in its authored help for this invocation.
+
+    Install rich to display help. Normal command output is unchanged.
+    """
+    if not inspect.isfunction(command):
+        raise TypeError("Pass a Python function to hug.run_rich.")
+    raise SystemExit(main(command, rich_help=True))
+
+
+def main(
+    group,
+    argv=None,
+    *,
+    positional_collections=False,
+    public_choices=None,
+    rich_help=False,
+) -> int:
     """Return a console entry point's exit status."""
     args = sys.argv[1:] if argv is None else argv
     settings = {
         "positional_collections": positional_collections,
         "public_choices": public_choices,
+        "rich_help": rich_help,
     }
     if sys.stderr is None:
         # print(file=None) would mix diagnostics into a data pipeline.
@@ -4307,7 +4332,13 @@ class CliRunner:
         overrides=None,
         capture_fds=False,
         positional_collections=False,
+        rich_help=False,
     ):
+        if type(rich_help) is not bool:
+            raise TypeError("Use a boolean rich_help setting.")
+        if rich_help and not inspect.isfunction(group):
+            raise TypeError("Pass a Python function to test hug.run_rich.")
+        self.rich_help = rich_help
         if type(positional_collections) is not bool:
             raise TypeError("Use a boolean positional_collections setting.")
         if positional_collections and not inspect.isfunction(group):
@@ -4396,6 +4427,7 @@ class CliRunner:
                 echo_prompts=echo_prompts,
                 color=color,
                 positional_collections=self.positional_collections,
+                rich_help=self.rich_help,
                 capture=captured,
                 usage_errors=usage_errors,
             )

@@ -527,6 +527,78 @@ if __name__ == "__main__":
             self.assertIn("Install rich", result.stderr)
             self.assertFalse(result.stdout)
 
+    def test_run_rich_only_requires_rich_for_help(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        calls = []
+
+        def show(name: str):
+            """[bold]Show[/bold] a name."""
+            calls.append(name)
+            print(name)
+
+        with patch.dict(sys.modules, {"rich.console": None}):
+            for args, status in ((["--help"], 2), (["[red]Ada[/red]"], 0)):
+                out, err = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(sys, "argv", ["sample.py", *args]),
+                    redirect_stdout(out),
+                    redirect_stderr(err),
+                    self.assertRaises(SystemExit) as stopped,
+                ):
+                    hug.run_rich(show)
+                self.assertEqual(stopped.exception.code, status)
+                if status:
+                    self.assertFalse(out.getvalue())
+                    self.assertEqual(
+                        err.getvalue(), "Install rich to render formatted help.\n"
+                    )
+                    self.assertEqual(calls, [])
+                else:
+                    self.assertEqual(out.getvalue(), "[red]Ada[/red]\n")
+                    self.assertFalse(err.getvalue())
+        self.assertEqual(calls, ["[red]Ada[/red]"])
+        self.assertIn("[bold]Show[/bold]", hug.test.invoke(show, "--help").stdout)
+
+    def test_rich_script_help_respects_existing_declarations(self):
+        @hug.cli(markup="markdown")
+        def markdown_report():
+            self.fail("conflicting help ran the command")
+
+        result = hug.test.invoke(markdown_report, rich_help=True)
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Markdown", result.stderr)
+        self.assertFalse(result.stdout)
+        with self.assertRaises(TypeError):
+            hug.run_rich(hug.CLI())
+        with self.assertRaises(TypeError):
+            hug.CliRunner(hug.CLI(), rich_help=True)
+        with self.assertRaises(TypeError):
+            hug.test.invoke(markdown_report, rich_help="yes")
+
+    def test_rich_script_help_is_local_to_the_invocation(self):
+        try:
+            import rich.console  # noqa: F401
+        except ImportError:
+            self.skipTest("Install rich to test styled help")
+        calls = []
+
+        def report(name: str):
+            r"""Show a [bold]report[/bold] for list\[str]."""
+            calls.append(name)
+
+        runner = hug.CliRunner(report, rich_help=True)
+        help_result = runner.invoke(["--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("Show a report for list[str].", help_result.stdout)
+        self.assertIn("[bold]report[/bold]", hug.test.invoke(report, "--help").stdout)
+        self.assertEqual(runner.invoke([]).exit_code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["one"]).exit_code, 0)
+        report("two")
+        self.assertEqual(calls, ["one", "two"])
+
     def test_optional_rich_rendering(self):
         try:
             import rich.console  # noqa: F401
