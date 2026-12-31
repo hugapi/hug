@@ -2174,6 +2174,31 @@ Later fixes below need a fresh paired build.
 
 ### 327 · First-class examples
 
+The [type fidelity matrix](examples/fidelity/README.md) at `6582f551`
+covers HOPEs 305, 317, 320 and 327. Keep direct Python arguments unchanged
+unless the example explicitly uses a member or standard typed literal.
+The static reader records type evidence separately from the wire value.
+[Installed tests](tests/test_example_fidelity.py) check exact Decimal text,
+scale, enum identity, optional inputs, wrong results and handler corrections.
+The default interface suite still selects returns. Only
+`--include-failures` adds qualified InputError cases. It excludes opaque
+decorators and matches public evidence on each adapter. MCP preserves its
+text and adds structured field corrections.
+
+Linux x86-64, CPython 3.12.16, core wheel `cf13dc3057ca`, Flutter wheel
+`7b55523f599d`, MCP 1.30.0. The matrix had 78 selected checks, including
+70 on ten cases across all seven adapters. Explicit fixture reports also
+listed 15 unselected checks. A separate counter saw no import on plan or
+missing prerequisites, then one import and call per requested adapter and
+case. No retries. A real HTTP listener verified the decimal response and
+400 correction. The [rendered checks](flutter/check_fidelity.py) and
+[terminal PTY](tests/test_tui_pty.py) preserved the 20-digit whole part
+and cents. Chromium also loaded two examples without submitting and showed
+the divisor correction. Session checks alone do not cover widget behavior.
+The browser probe sent decimal strings. Large JavaScript numbers, time
+zone conversion, arbitrary constructors and automatic record examples
+remain outside this evidence.
+
 The source [collector](crates/hug-source/src/examples.rs) and
 [catalog](crates/hug-source/src/catalog.rs) parse literal cases and validate
 version 1 companion inputs. [Source tests](crates/hug-source/tests/examples.rs)
