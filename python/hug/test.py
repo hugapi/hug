@@ -44,6 +44,39 @@ head = partial(call, "HEAD")
 options = partial(call, "OPTIONS")
 
 
+def invoke(
+    command,
+    /,
+    *args: str,
+    input=None,
+    env=None,
+    cwd=None,
+    prog_name=None,
+    default_map=None,
+    echo_prompts=False,
+    overrides=None,
+    capture_fds=False,
+):
+    """Run a trusted function or group once, passing each CLI word separately.
+
+    Return the same result as CliRunner.invoke. Run serially because the
+    runner temporarily changes process streams, environment and directory.
+    """
+    from ._commands import CliRunner
+
+    if not all(isinstance(arg, str) for arg in args):
+        raise TypeError("Pass each CLI argument as a string. Use *argv for a list.")
+    return CliRunner(command, overrides=overrides, capture_fds=capture_fds).invoke(
+        args,
+        input=input,
+        env=env,
+        cwd=cwd,
+        prog_name=prog_name,
+        default_map=default_map,
+        echo_prompts=echo_prompts,
+    )
+
+
 def cli(method, *args, api=None, module=None, collect_output=True, **arguments):
     """Exercise one registered command through CliRunner, without rebinding its policy."""
     import json

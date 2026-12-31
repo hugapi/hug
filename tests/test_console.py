@@ -254,6 +254,58 @@ class OutputTests(unittest.TestCase):
         self.assertIsInstance(result.exception, SystemExit)
 
 
+class OneShotTests(unittest.TestCase):
+    def test_arguments_and_failure_do_not_leak_into_the_next_invocation(self):
+        from hug.test import invoke
+
+        seen = []
+
+        def greet(name: str):
+            seen.append(name)
+            print(f"Hello {name}")
+
+        help_result = invoke(greet, "--help", prog_name="welcome")
+        self.assertIn("welcome", help_result.stdout)
+        missing = invoke(greet)
+        self.assertEqual(missing.exit_code, 2)
+        self.assertTrue(missing.stderr)
+        self.assertEqual(missing.stdout, "")
+        with self.assertRaisesRegex(TypeError, "argv"):
+            invoke(greet, ["Ada"])
+        self.assertEqual(seen, [])
+        result = invoke(greet, "Ada Lovelace")
+        self.assertEqual(result.exit_code, 0, result.stderr)
+        self.assertEqual(result.stdout_bytes, b"Hello Ada Lovelace\n")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(seen, ["Ada Lovelace"])
+
+    def test_group_prompt_and_process_state(self):
+        from tempfile import TemporaryDirectory
+
+        app = hug.Group(cli_stdout="inherit")
+        seen = []
+
+        @app.cli
+        def update():
+            if hug.console.confirm("Proceed?", abort=True):
+                seen.append((Path.cwd(), os.environ["HUG_TEST_TEAM"]))
+
+        original = Path.cwd(), os.getenv("HUG_TEST_TEAM"), sys.stdin
+        with TemporaryDirectory() as folder:
+            settings = {"cwd": folder, "env": {"HUG_TEST_TEAM": "ops"}}
+            refused = hug.test.invoke(app, "update", input="n\n", **settings)
+            self.assertEqual(refused.exit_code, 1)
+            self.assertIn("Aborted", refused.stderr)
+            self.assertEqual(seen, [])
+            result = hug.test.invoke(
+                app, "update", input="y\n", echo_prompts=True, **settings
+            )
+            self.assertEqual(result.exit_code, 0, result.stderr)
+            self.assertIn("[y/N]: y", result.stderr)
+            self.assertEqual(seen, [(Path(folder).resolve(), "ops")])
+        self.assertEqual((Path.cwd(), os.getenv("HUG_TEST_TEAM"), sys.stdin), original)
+
+
 class ConfirmationTests(unittest.TestCase):
     def test_abort_prevents_effects_and_preserves_default(self):
         calls = []

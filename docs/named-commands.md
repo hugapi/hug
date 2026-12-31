@@ -802,6 +802,27 @@ The switch works with `--no-input` in either order.
 
 ## Test the console entry point
 
+For one call, pass a Python function or group and one string per command
+line argument. Spaces inside an argument are preserved. Use `*argv` for
+an existing list. No shell is involved.
+
+```python
+from hug.test import invoke
+
+
+def greet(name: str):
+    print(f"Hello {name}")
+
+
+result = invoke(greet, "Ada Lovelace")
+assert result.exit_code == 0, result.stderr
+assert result.stdout == "Hello Ada Lovelace\n"
+```
+
+`invoke` returns the full runner result even on failure. Use
+`hug.test.cli` when you want the decoded value of a registered command.
+Bind a runner to reuse the same command or an isolated filesystem.
+
 ```python
 runner = hug.CliRunner(app)
 with runner.isolated_filesystem() as folder:
