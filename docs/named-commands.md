@@ -211,11 +211,11 @@ omits hidden inputs and leaves private string defaults out. Use
 The destination must end in `.md` and its directory must already exist.
 Existing files are never replaced.
 
-This command covers literal named groups and a single `@hug.cli(...)`
-function called with `hug.run(function)` under a main guard. It also reads
-`hug.run_rich(function)` for a local function with plain parameters or
-literal CLI declarations. Use simple command names, named subgroups and
-one line per parameter in `Args:`.
+This command reads literal named groups and a single local function called
+with `hug.run(function)` or `hug.run_rich(function)` under a main guard.
+A plain function needs no registration decorator. Use simple command
+names, literal CLI declarations, named subgroups and one line per
+parameter in `Args:`.
 It does not document options supplied by callbacks or dynamic registrations.
 Rich prose supports bold, red, green and bold red. Other markup stays literal.
 Review the generated guide before sharing it.

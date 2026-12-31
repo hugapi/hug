@@ -254,8 +254,9 @@ impl Reader<'_> {
         {
             return Err(format!("Expected one @hug.cli on {}.", function.name));
         }
-        let rich_script = matches!(selection.registration, Registration::RichScript);
-        if rich_script
+        let rich_script = matches!(selection.registration, Registration::Script { rich: true });
+        if matches!(selection.registration, Registration::Script { .. })
+            && (rich_script || original.is_none())
             && function.decorator_list.iter().any(|decorator| {
                 !original
                     .into_iter()
@@ -265,7 +266,7 @@ impl Reader<'_> {
                     .any(|start| start == decorator.expression.start())
             })
         {
-            return Err("Use a plain function or literal CLI decorators with hug.run_rich.".into());
+            return Err("Use a plain function or literal CLI decorators for a script.".into());
         }
         let registration = match &selection.registration {
             Registration::Explicit(call) => Some(call.as_ref()),
@@ -570,18 +571,10 @@ impl Reader<'_> {
                 .posonlyargs
                 .iter()
                 .any(|p| p.name().as_str() == key);
-            if field["positional"] == true {
-                if keyword {
-                    return Err(format!(
-                        "{key}: a keyword-only parameter cannot be a CLI argument."
-                    ));
-                }
-                // @hug.argument selects a positional binding without restricting Python calls.
-                if decorator.is_none() && field.get("default").is_some() && !before_slash {
-                    return Err(format!(
-                        "{key}: put defaulted positional arguments before /."
-                    ));
-                }
+            if field["positional"] == true && keyword {
+                return Err(format!(
+                    "{key}: a keyword-only parameter cannot be a CLI argument."
+                ));
             }
             if field.get("positional").is_none() {
                 field["positional"] =
@@ -1123,6 +1116,14 @@ fn input_decorators<'a>(function: &'a StmtFunctionDef, body: &[Stmt]) -> Result<
         let key = if let Some(key) = target.filter(|key| positional || !key.starts_with(['-', '/']))
         {
             key
+        } else if let Some(flag) = target.filter(|flag| slash_flag(flag)) {
+            let inferred = flag[1..].replace('-', "_");
+            function
+                .parameters
+                .iter_non_variadic_params()
+                .map(|param| param.name().as_str())
+                .find(|name| *name == inferred)
+                .ok_or_else(|| format!("Unknown CLI parameter {inferred}."))?
         } else {
             single()?
         };
@@ -1187,6 +1188,15 @@ fn optional_base(base: &Expr) -> (&Expr, bool) {
     }
 }
 
+fn long_flag_name(name: &str) -> bool {
+    name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
+fn slash_flag(flag: &str) -> bool {
+    flag.strip_prefix('/').is_some_and(long_flag_name)
+}
+
 fn valid_flag(flag: &str) -> bool {
     if matches!(
         flag,
@@ -1201,8 +1211,7 @@ fn valid_flag(flag: &str) -> bool {
         return false;
     }
     if let Some(long) = flag.strip_prefix("--") {
-        long.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-            && long.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        long_flag_name(long)
     } else {
         flag.starts_with('-') && flag.len() == 2 && flag.as_bytes()[1].is_ascii_alphabetic()
     }
@@ -1223,7 +1232,9 @@ fn option_flags(call: &ExprCall, field: &mut Value) -> Result<()> {
     if flags.is_empty() {
         return Ok(());
     }
-    let paired = flags.iter().any(|flag| flag.contains('/'));
+    let paired = flags
+        .iter()
+        .any(|flag| flag.contains('/') && !slash_flag(flag));
     if field.get("names").is_some()
         || ((first.is_some() || paired)
             && ["positive", "negative", "short", "aliases"]
@@ -1583,7 +1594,7 @@ fn marked_field(
         let mut seen = BTreeSet::new();
         for word in names {
             let flag = word.as_str().ok_or("Use literal flag names.")?;
-            if !valid_flag(flag) || !seen.insert(flag) {
+            if !(valid_flag(flag) || slash_flag(flag)) || !seen.insert(flag) {
                 return Err(format!("Invalid or duplicate option {flag}."));
             }
         }
@@ -1829,7 +1840,7 @@ fn policy(expr: &Expr) -> Result<&str> {
 
 enum Registration {
     Include,
-    RichScript,
+    Script { rich: bool },
     Plain,
     Explicit(Box<ExprCall>),
 }

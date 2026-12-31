@@ -542,6 +542,12 @@ def quiet(show:bool=True): raise AssertionError
         assert!(cmd["parameters"][0].get("flag").is_none());
     }
 
+    // A CLI positional does not make the Python parameter positional-only.
+    assert_eq!(
+        inspect("@app.cli\n@hug.argument('a')\ndef echo(a:str='private'): pass"),
+        inspect("@app.cli\ndef echo(a:Annotated[str,hug.Argument()]='private'): pass"),
+    );
+
     let inferred = inspect(
         r#"
 @hug.option(None, "-n")
@@ -595,7 +601,7 @@ fn input_decorators_reject_ambiguous_targets_and_duplicate_declarations() {
         ("@hug.option('a')", "a:Alias"),
         ("@hug.argument('a','help')", "a:str"),
         ("@hug.argument('a',short='-a')", "a:str"),
-        ("", "a:Annotated[str,hug.Argument()]='private'"),
+        ("", "*,a:Annotated[str,hug.Argument()]='private'"),
         ("@hug.argument('a')", "*,a:str='private'"),
         ("@hug.argument('a')", "*,a:str"),
     ] {

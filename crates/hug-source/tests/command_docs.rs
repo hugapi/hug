@@ -453,3 +453,46 @@ application = hug.CLI.publish(greet, bye)
         assert!(command_docs(root, file).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn guarded_plain_functions_use_explicit_input_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = Path::new("greet.py");
+    let source = r#"
+import hug
+from typing import Annotated
+raise AssertionError("do not import")
+@hug.option("/last-name")
+def greet(name: Annotated[str, hug.Argument()] = "private", last_name: str = "private"):
+    """Greet a visitor."""
+    raise AssertionError("do not call")
+if __name__ == "__main__":
+    hug.run(greet)
+"#;
+    for program in [
+        source.to_owned(),
+        source.replace("@hug.option(\"/last-name\")", "").replace(
+            "last_name: str",
+            r#"last_name: Annotated[str, hug.Option(names=("/last-name",))]"#,
+        ),
+    ] {
+        fs::write(root.join(file), program).unwrap();
+        let report = command_docs(root, file).unwrap();
+        let command = &report["commands"][0];
+        assert_eq!(command["help"], "Greet a visitor.");
+        assert_eq!(command["parameters"][0]["positional"], true);
+        assert_eq!(command["parameters"][1]["flag"], "/last-name");
+        assert!(!report.to_string().contains("private"));
+    }
+    for invalid in [
+        source.replace("/last-name", "/wrong"),
+        source.replace("/last-name", "/last/name"),
+        source.replace("def greet(", "def greet(*, "),
+        source.replace("def greet(", "@wrapper\ndef greet("),
+        source.replace("hug.run(greet)", "hug.run(factory())"),
+    ] {
+        fs::write(root.join(file), &invalid).unwrap();
+        assert!(command_docs(root, file).is_err(), "{invalid}");
+    }
+}

@@ -174,9 +174,9 @@ pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
         return Err(NO_APP.into());
     };
     let call = stmt.value.as_call_expr().ok_or(NO_APP)?;
-    let registration = match surfaces::receiver(call) {
-        Some(("hug", "run")) => Registration::Include,
-        Some(("hug", "run_rich")) => Registration::RichScript,
+    let rich = match surfaces::receiver(call) {
+        Some(("hug", "run")) => false,
+        Some(("hug", "run_rich")) => true,
         _ => return Err(NO_APP.into()),
     };
     if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
@@ -186,13 +186,17 @@ pub(super) fn guarded_command(body: &[Stmt]) -> Result<Group> {
     if !Names::module_bindings(body).unique(key) {
         return Err(format!("Ambiguous command binding {key}."));
     }
-    if matches!(registration, Registration::RichScript)
-        && !body
-            .iter()
-            .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key))
+    let registration = if body
+        .iter()
+        .any(|s| matches!(s, Stmt::FunctionDef(f) if f.name.as_str() == key))
     {
+        Registration::Script { rich }
+    } else if rich {
         return Err("Use hug.run_rich with a local function.".into());
-    }
+    } else {
+        // Imported commands still need an explicit CLI declaration.
+        Registration::Include
+    };
     Ok(Group {
         standalone: true,
         commands: vec![Selection {
