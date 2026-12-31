@@ -1,5 +1,7 @@
 # Implementation status
 
+**Level Zero · local draft.** [One unchanged script](docs/level-zero.md) exercises an explicitly targeted file through run, serve, web, ui, tui, MCP and static docs. See [installed tests](tests/test_level_zero.py). The proposal is under review and the beta is unchanged.
+
 **CLI integration.** The [function walkthrough](docs/first-class.md#start-with-a-function)
 and [Cruft comparison](research/cli-consumer.md) apply HOPE 306 and the
 Explicit API and Command Groups draft at inventory revision `30f647bc`.

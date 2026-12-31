@@ -836,7 +836,14 @@ class Session:
 
 
 def select(
-    target, *, reviewed=None, surface=None, explicit=False, page=False, project=None
+    target,
+    *,
+    reviewed=None,
+    surface=None,
+    explicit=False,
+    page=False,
+    project=None,
+    script=False,
 ):
     """Use project discovery before importing even a named function."""
     if (
@@ -852,6 +859,23 @@ def select(
 
     from hug.rendering import catalog, hide_default, module_name, verify
 
+    if (
+        surface
+        and target.endswith(".py")
+        and reviewed is None
+        and not project
+        and not page
+        and Path(target).is_file()
+    ):
+        from hug.rendering import file_plan
+
+        plan = file_plan(Path(target), surface, explicit, forced=script)
+        if plan.script:
+            return plan.path, [plan.script.name], None, {"surface_plan": plan}
+    elif script:
+        raise Unsupported(
+            "Use --script with a single file and no page or sign-in options."
+        )
     if reviewed is not None:
         try:
             module = module_name(target)
@@ -2335,8 +2359,12 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 )
                 continue
             _, name, doc, fields = plan
-            settings = json.loads(
-                rendering.presentation(path, name, [f[0] for f in fields])
+            settings = (
+                {"button": "Run"}
+                if selection and selection.script
+                else json.loads(
+                    rendering.presentation(path, name, [f[0] for f in fields])
+                )
             )
             if entry:
                 name = entry.name
@@ -2915,6 +2943,7 @@ def main(*, terminal=None, project=None):
         allow_abbrev=False,
     )
     parser.add_argument("--web", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--script", action="store_true")
     parser.add_argument(
         "--explicit", action="store_true", help="require registered tools"
     )
@@ -3119,6 +3148,7 @@ def main(*, terminal=None, project=None):
                 project=project,
                 surface="tui" if terminal else "web" if args.web else "ui",
                 explicit=args.explicit,
+                script=args.script,
                 page=args.page is not None or args.sign_in,
             )
         )
@@ -3179,6 +3209,9 @@ def main(*, terminal=None, project=None):
                     module = (
                         project.load(str(path.absolute().relative_to(project.root)))
                         if project
+                        else plan.script.module()
+                        if (plan := (presentation or {}).get("surface_plan"))
+                        and plan.script
                         else rendering.load(path)
                     )
                 except Exception as exc:  # noqa: BLE001 - no application text

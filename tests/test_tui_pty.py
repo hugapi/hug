@@ -198,6 +198,13 @@ def summary():
             self.expect("Comments for article 42")
             self.send("q")
 
+    def test_script_run(self):
+        with self.launch("hello.py", files={"hello.py": 'print("Hello, world!")\n'}):
+            self.expect("Run")
+            self.send("\t\r")
+            self.expect("Hello, world!")
+            self.send("q")
+
     def test_managed_checkout(self):
         folder = Path(__file__).resolve().parents[1] / "examples/managed_effects"
         files = {name: (folder / name).read_text() for name in ("app.py", "gateway.py")}

@@ -11,6 +11,10 @@ and rollback on identified artifacts. Treat Linux CPython 3.12 as the
 reference trial. Other platforms require their own evidence. Earlier
 priorities below describe individual workstreams.
 
+## Draft · Level Zero
+
+Verify [explicitly named scripts](docs/level-zero.md) across local hosts before considering a change to discovery policy. Keep directory and package discovery limited to existing declarations.
+
 ## Draft · human-first authoring
 
 Try [local guidance and static review](docs/authoring.md) under the
