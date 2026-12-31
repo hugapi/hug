@@ -168,6 +168,7 @@ def _fields(
     *,
     patch=False,
     cli=False,
+    object_defaults=None,
     codec_context=None,
     field_path=None,
     http=False,
@@ -197,6 +198,12 @@ def _fields(
         annotation = param.annotation
         if annotation is empty and param.default is not empty:
             annotation = type(param.default)
+            if cli and annotation is list:
+                raise ValueError(
+                    f"{name}: cannot infer an option type from a mutable list default. "
+                    f"For repeated words use {name}: list[str] | None = None. "
+                    "Choose the item type explicitly."
+                )
         if (
             records is not None
             and isinstance(annotation, type)
@@ -418,7 +425,12 @@ def _fields(
                     if not _safe_message(message):
                         message = getattr(hint, "__hug_error_text__", None)
                     if not _safe_message(message):
-                        message = "Invalid value."
+                        if cli and hint is UUID:
+                            message = f"Invalid value for '{key}': input should be a valid UUID."
+                        elif cli and hint is Decimal:
+                            message = f"Invalid value for '{key}': expected a finite decimal number."
+                        else:
+                            message = "Invalid value."
                     raise InputError(key, message) from None
 
             parse.__hug_schema__ = schema_for(annotation)
@@ -479,9 +491,18 @@ def _fields(
         ):
             if param.default is not empty:
                 if cli:
+                    item = get_args(annotation)[0].__name__
+                    # Only the command planner restores tuple defaults. Shared
+                    # projections also validate CLI fields here.
+                    immutable = (
+                        f" Use {name}: tuple[{item}, ...] = () for an empty sequence "
+                        "or supply a tuple of defaults."
+                        if object_defaults is not None and type(param.default) is list
+                        else ""
+                    )
                     raise ValueError(
-                        f"{name}: omit the default for list[str] or use "
-                        f"{name}: list[str] | None = None for an optional flag."
+                        f"{name}: omit the default for list[{item}] or use "
+                        f"{name}: list[{item}] | None = None for an optional flag.{immutable}"
                     )
                 raise ValueError(f"{name}: omit the default for list[str]")
             kind = {int: "integers", float: "floats", bool: "booleans", str: "strings"}[
@@ -526,9 +547,25 @@ def _fields(
                 f"{name}: bytes need an explicit hug.File(max_bytes=...) in a standalone hug ui or hug web form"
             )
         if annotation not in (str, int, float, bool):
-            raise ValueError(
-                f"{name}: choose a supported Python type such as {name}: str"
-            )
+            # Only a CLI plan can restore an existing application object and
+            # reject a supplied word before setup. Never send it to Rust.
+            if (
+                object_defaults is not None
+                and name not in overrides
+                and type(annotation) is type
+                and annotation.__module__ != "builtins"
+                and type(param.default) is annotation
+                and (param.annotation is empty or param.annotation is annotation)
+                and not callable(param.default)
+            ):
+                object_defaults[name] = param.default
+                annotation = str
+                param = param.replace(default=empty)
+                nullable = True
+            else:
+                raise ValueError(
+                    f"{name}: choose a supported Python type such as {name}: str"
+                )
         if param.default is not empty:
             value = param.default
             if annotation is float and type(value) is int:
@@ -833,6 +870,22 @@ def _application(
                     forced=action.startswith("script-"),
                     read_only="read-" in action,
                 )
+                # File-level help is discovery. An empty, fully reviewed file
+                # has no command to load and no executable to validate.
+                if (
+                    action == "command"
+                    and name in ("-h", "--help")
+                    and not args
+                    and not file_plan.entries
+                    and not file_plan.composed
+                    and not file_plan.incomplete
+                ):
+                    print("No public commands found.")
+                    print("Define a public function or register one with @hug.cli().")
+                    print(
+                        "Use 'hug inspect FILE.py' to check which functions are visible."
+                    )
+                    return 0
                 file_plan.require_entries()
                 if file_plan.script and surface == "run":
                     return file_plan.script.cli(name, args)
@@ -899,10 +952,45 @@ def _application(
                     switches.append(name)
                     name, *args = args
 
+                if name == "--group":
+                    # Select a public branch of the mounted command tree. Never
+                    # dispatch a module attribute outside its parent policies.
+                    group = args[0] if args else ""
+                    if (
+                        not group
+                        or group.startswith(("-", "_"))
+                        or not any(
+                            entry
+                            and entry.grouped
+                            and entry.command_sections
+                            and not entry.command_hidden
+                            and not any(
+                                section.hidden for section in entry.command_sections
+                            )
+                            and entry.name.partition(" ")[0] == group
+                            for _, entry in selected
+                        )
+                    ):
+                        raise ValueError(
+                            "No matching group. Choose a public command group."
+                        )
+                    name, *args = args
+
                 if not name or name in ("--help", "-h"):
+                    from ._commands import _command_summary
+                    from .console import _diagnostic
+
                     print("Commands:")
                     for fn, entry in selected:
-                        print("  " + (entry.name if entry else fn.__name__))
+                        if entry and (
+                            entry.command_hidden
+                            or any(section.hidden for section in entry.command_sections)
+                        ):
+                            continue
+                        label = entry.name if entry else fn.__name__
+                        if name and entry and (summary := _command_summary(entry)):
+                            label += "  " + _diagnostic(summary)
+                        print("  " + label)
                     return 0
                 # Both installed console scripts and hug run must acquire the
                 # same resources and run the same callbacks after validation.
@@ -935,7 +1023,7 @@ def _application(
                         f"No matching registration for {name}. List commands with {command}.{hint}"
                     )
             if action == "command":
-                from ._commands import _run, has_command_metadata
+                from ._commands import _prints_only, _run, has_command_metadata
                 from ._surfaces import check_policy
 
                 check_policy(target, *selected[0])
@@ -945,8 +1033,15 @@ def _application(
                 sig = signatures[id(function)] = resolved_signature(
                     function, selected[0][1]
                 )
-                if has_command_metadata(sig) or getattr(
-                    selected[0][1], "command_result", None
+                registration = selected[0][1]
+                if has_command_metadata(sig, function) or (
+                    registration
+                    and (
+                        registration.command_result
+                        or registration.command_show_extra
+                        or _prints_only(sig, registration)
+                        or not registration.command_help_option
+                    )
                 ):
                     from ._registry import Registration
 
@@ -1123,8 +1218,11 @@ def _application(
         if action == "command" and binding and args != ["--help"]:
             code, text = _native.run_command(plan, args, binding.cli_output == "json")
             return _print_command(await_result, code, text)
+        native_action = {"command": "run", "run": "run-file"}.get(action, action)
+        if action == "command" and binding is None:
+            native_action = "run-module"
         return _native.execute(
-            "run" if action == "command" else action,
+            native_action,
             plan,
             [drafts] if action == "serve" and drafts else args,
             bool(binding and binding.cli_output == "json"),
@@ -1175,8 +1273,11 @@ def _application(
 
 def _print_command(bridge, code, text, silent=False):
     if not code and getattr(bridge, "command_status", 200) >= 400:
-        code = 1
+        from .console import _diagnostic
+
+        code, text = 1, _diagnostic(text)
     if code:
+        # The native renderer already escaped each field before joining.
         print(text, file=sys.stderr)
     else:
         try:
@@ -1413,6 +1514,14 @@ def _report_store_issue(error):
         print(advice, file=sys.stderr)
 
 
+def _command_doc(function):
+    # cleandoc strips leading form feeds, so remove private text first.
+    doc = getattr(function, "__doc__", None)
+    if isinstance(doc, str) and "\f" in doc:
+        return inspect.cleandoc(doc.partition("\f")[0])
+    return inspect.getdoc(function) or ""
+
+
 def _handler(
     function,
     signature,
@@ -1423,6 +1532,8 @@ def _handler(
     destinations=(),
     local_form=False,
     telemetry=None,
+    command_files=None,
+    object_defaults=None,
 ):
     from ._local import guard, raw
     from ._providers import bind
@@ -1604,6 +1715,7 @@ def _handler(
         binding,
         await_result,
         execute=composed,
+        object_defaults=object_defaults,
         binary_body=bool(body_route and body_fields),
         codec_context=request_context,
         scoped=bool(asynchronous),
@@ -1611,6 +1723,10 @@ def _handler(
         local_form=local_form,
         destinations=destinations,
     )
+    if command_files:
+        from ._command_files import bind_files
+
+        handler = bind_files(handler, command_files)
     if composed is not function:
         if not isinstance(fields, InputFields):
             fields = InputFields(fields, {})
@@ -1750,6 +1866,7 @@ def _adapter(
     await_result,
     *,
     execute=None,
+    object_defaults=None,
     binary_body=False,
     scoped=False,
     telemetry=None,
@@ -1825,6 +1942,7 @@ def _adapter(
         records,
         patch=bool(binding and binding.kind == "patch"),
         cli=action == "command",
+        object_defaults=object_defaults,
         http=action == "mcp"
         or bool(binding and binding.http and binding.kind not in ("page", "ui")),
         codec_context=codec_context,
@@ -2236,10 +2354,14 @@ def _adapter(
                 ) from None
             return text
 
-        return formatted, binding.name, inspect.getdoc(function) or "", fields
+        return formatted, binding.name, _command_doc(function), fields
 
     name = binding.name if binding and binding.kind == "cli" else function.__name__
-    doc = inspect.getdoc(function) or ""
+    doc = (
+        _command_doc(function)
+        if action == "command"
+        else inspect.getdoc(function) or ""
+    )
     if action in ("ui", "serve", "mcp"):
         # Keep the example transcript out of forms and OpenAPI descriptions.
         doc = doc.partition(">>>")[0].rstrip()

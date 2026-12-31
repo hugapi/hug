@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod adaptive;
+mod command_docs;
 mod completion;
 mod data;
 mod design;
@@ -26,17 +27,23 @@ use std::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const HELP: &str = "Hug · turn a Python function into a tool
+static HELP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let commands = help::commands(COMMANDS, io::stdout().is_terminal());
+    format!("{INTRO}\n\n{commands}\n\n{EXAMPLE}")
+});
+
+const INTRO: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name | directory>
 
 Review a directory with hug inspect . --discovery [--json].
-Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.
+Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recursive.";
 
-  --build-id Identify the installed core and launcher by content
+const COMMANDS: &str = "  --build-id Identify the installed core and launcher by content
   extensions List, inspect, check or scaffold extension wheels
   build      Package a local Python application for sharing
   install    Inspect or unpack a local .hug application without executing it
+  --install-completion [SHELL] Save completion for this user on POSIX
   completion Print shell suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
   example    Review and save a public return example for a standalone function
@@ -60,15 +67,15 @@ Use --preview, --explicit, --exclude GLOB (repeatable), --depth N or --no-recurs
   check . --readability    Ask offline maintenance questions without imports
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
   inspect    Read a signature or explain a file layout (--layout) without imports
-  docs       Read --manual, print Markdown for a function or preview a project
+  docs       Read --manual, print function or command Markdown or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
   mcp        Offer selected trusted functions to a local MCP client over stdio
   tui        Open an interactive terminal form or page app
   ui         Open a native desktop form or page app
-  web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
+  web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)";
 
-For a script containing only print(\"Hello, world!\"), try hug run hello.py.
+const EXAMPLE: &str = "For a script containing only print(\"Hello, world!\"), try hug run hello.py.
 Use --preview to inspect a file or --script FILE.py for plain helpers.
 
 Try this in file.py:
@@ -402,7 +409,15 @@ fn dispatch() -> Result<u8, String> {
     }
     if matches!(
         action.as_str(),
-        "adapt" | "build" | "install" | "mcp" | "review" | "example" | "extensions" | "--build-id"
+        "adapt"
+            | "build"
+            | "install"
+            | "mcp"
+            | "review"
+            | "example"
+            | "extensions"
+            | "--build-id"
+            | "--install-completion"
     ) && args
         .peek()
         .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
@@ -670,7 +685,7 @@ fn dispatch() -> Result<u8, String> {
     }
     match action.as_str() {
         "" | "--help" | "-h" | "help" => {
-            println!("{HELP}");
+            println!("{}", *HELP);
             return Ok(0);
         }
         "--protocol" => {
@@ -692,6 +707,9 @@ fn dispatch() -> Result<u8, String> {
         }
         #[cfg(feature = "experimental-lsp")]
         "lsp" => return lsp::run(args),
+        "--install-completion" => {
+            return launch(catalog(&catalog_python()?, "hug._completion_install"), args);
+        }
         "completion" => return completion::run(args),
         "design" => return designer::run(args),
         "library" => return library::run(args),
@@ -875,6 +893,9 @@ fn dispatch() -> Result<u8, String> {
     }
     if action == "docs" && Path::new(&target).is_dir() {
         return preview::run(Some(Path::new(&target)), args);
+    }
+    if action == "docs" && args.next_if(|arg| arg == "--commands").is_some() {
+        return docs::commands(Path::new(&target), args);
     }
     if ui {
         while let Some(flag) = args.next() {

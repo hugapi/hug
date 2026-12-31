@@ -7,81 +7,18 @@ at the terminal for the offline guide.
 
 from typing import TYPE_CHECKING
 
-from . import authentication, directives, types
-from . import authentication as auth
-from ._components import (
-    Email,
-    File,
-    NonEmpty,
-    Page,
-    TextArea,
-    column,
-    form,
-    heading,
-    image,
-    link,
-    refresh,
-    row,
-    table,
-    text,
-)
-from ._composition import bind, inject
-from ._effects import (
-    EffectError,
-    effect,
-    effect_policy,
-    effect_worker,
-    effects,
-    handle,
-    preview,
-)
-from ._errors import Busy, InputError
-from ._examples import example
-from ._invariants import (
-    Duration,
-    Length,
-    Range,
-    not_before,
-    require,
-    required_if,
-    requires_positive,
-)
-from ._lifespan import lifespan, startup
-from ._local import call, context_factory, delete_context, local
-from ._postconditions import ensure
-from ._references import Reference
-from ._registry import (
-    UNSET,
-    Group,
-    assets,
-    cli,
-    delete,
-    get,
-    head,
-    mcp,
-    mount,
-    options,
-    page,
-    patch,
-    post,
-    put,
-    pwa,
-    route,
-    site,
-    stream,
-    web,
-)
-from ._response import BackgroundTasks, FileResponse, Response, redirect
-from ._ui import ui
-from ._unique import Unique
-
 __all__ = [
+    "CLI",
     "MCP",
     "UNSET",
+    "Abort",
     "Argument",
     "BackgroundTasks",
+    "BinaryInput",
+    "BinaryOutput",
     "Busy",
     "CliRunner",
+    "Command",
     "CommandError",
     "Duration",
     "EffectError",
@@ -93,36 +30,53 @@ __all__ = [
     "InputError",
     "Length",
     "MCPClient",
+    "MissingParameter",
     "NonEmpty",
     "Option",
     "Page",
+    "ParameterConflict",
     "Post",
+    "PydanticDatetime",
     "Range",
     "Reference",
     "Response",
     "ServerSentEvent",
     "TestClient",
+    "TextAppend",
     "TextArea",
+    "TextExclusive",
+    "TextInput",
+    "TextOutput",
     "Unique",
+    "UnknownOption",
     "UploadFile",
+    "UsageError",
     "add_middleware",
+    "argument",
     "assets",
     "auth",
     "authentication",
     "bind",
+    "bounds",
     "call",
     "cli",
     "collection",
     "column",
+    "commands",
     "component",
+    "config_dir",
+    "confirm",
     "console",
     "context_factory",
+    "count",
+    "debug",
     "default_input_format",
     "default_output_format",
     "delete",
     "delete_context",
     "directive",
     "directives",
+    "echo",
     "effect",
     "effect_policy",
     "effect_worker",
@@ -139,6 +93,7 @@ __all__ = [
     "html",
     "image",
     "inject",
+    "launch",
     "lifespan",
     "link",
     "local",
@@ -150,14 +105,19 @@ __all__ = [
     "not_found",
     "openapi",
     "openapi_for_python_client",
+    "option",
     "options",
     "page",
+    "parse",
     "patch",
     "post",
     "preview",
     "preview_image",
     "preview_table",
     "progress",
+    "progressbar",
+    "prompt",
+    "prompts",
     "provider",
     "put",
     "pwa",
@@ -171,11 +131,13 @@ __all__ = [
     "response_middleware",
     "route",
     "row",
+    "run",
     "sink",
     "site",
     "startup",
     "static",
     "stream",
+    "style",
     "table",
     "text",
     "tui",
@@ -189,6 +151,113 @@ __all__ = [
 _LAZY = {
     "MCP": ("_mcp_app", "MCP"),
     "MCPClient": ("_mcp_app", "MCPClient"),
+    "launch": ("_viewer", "launch"),
+    **{
+        name: ("_command_files", name)
+        for name in (
+            "TextOutput",
+            "TextInput",
+            "TextAppend",
+            "TextExclusive",
+            "BinaryOutput",
+            "BinaryInput",
+        )
+    },
+    "Command": ("_command", "Command"),
+    "Option": ("_argument", "Option"),
+    "argument": ("_argument", "argument"),
+    "bounds": ("_argument", "bounds"),
+    "count": ("_argument", "count"),
+    "option": ("_argument", "option"),
+    "prompts": ("_argument", "prompts"),
+    "parse": ("_argument", "parse"),
+    "Argument": ("_argument", "Argument"),
+    "PydanticDatetime": ("_argument", "PydanticDatetime"),
+    **{
+        name: ("_components", name)
+        for name in (
+            "Email",
+            "File",
+            "NonEmpty",
+            "Page",
+            "TextArea",
+            "column",
+            "form",
+            "heading",
+            "image",
+            "link",
+            "refresh",
+            "row",
+            "table",
+            "text",
+        )
+    },
+    **{name: ("_composition", name) for name in ("bind", "inject")},
+    **{
+        name: ("_effects", name)
+        for name in (
+            "EffectError",
+            "effect",
+            "effect_policy",
+            "effect_worker",
+            "effects",
+            "handle",
+            "preview",
+        )
+    },
+    **{name: ("_errors", name) for name in ("Busy", "InputError")},
+    **{name: ("_examples", name) for name in ("example",)},
+    **{
+        name: ("_invariants", name)
+        for name in (
+            "Duration",
+            "Length",
+            "Range",
+            "not_before",
+            "require",
+            "required_if",
+            "requires_positive",
+        )
+    },
+    **{name: ("_lifespan", name) for name in ("lifespan", "startup")},
+    **{
+        name: ("_local", name)
+        for name in ("call", "context_factory", "delete_context", "local")
+    },
+    **{name: ("_postconditions", name) for name in ("ensure",)},
+    **{name: ("_references", name) for name in ("Reference",)},
+    **{
+        name: ("_registry", name)
+        for name in (
+            "UNSET",
+            "CLI",
+            "Group",
+            "assets",
+            "cli",
+            "commands",
+            "delete",
+            "get",
+            "head",
+            "mcp",
+            "mount",
+            "options",
+            "page",
+            "patch",
+            "post",
+            "put",
+            "pwa",
+            "route",
+            "site",
+            "stream",
+            "web",
+        )
+    },
+    "ui": ("_ui", "ui"),
+    **{
+        name: ("_response", name)
+        for name in ("BackgroundTasks", "FileResponse", "Response", "redirect")
+    },
+    **{name: ("_unique", name) for name in ("Unique",)},
     "add_middleware": ("_compat", "add_middleware"),
     "default_input_format": ("_compat", "default_input_format"),
     "default_output_format": ("_compat", "default_output_format"),
@@ -216,15 +285,38 @@ _LAZY = {
 }
 
 if TYPE_CHECKING:
+    from . import authentication, directives, types
+    from . import authentication as auth
     from . import console as console
     from . import docs as docs
     from . import library as library
     from . import schedule as schedule
     from . import store as store
+    from ._argument import Argument as Argument
+    from ._argument import Option as Option
+    from ._argument import PydanticDatetime as PydanticDatetime
+    from ._argument import argument as argument
+    from ._argument import bounds as bounds
+    from ._argument import count as count
+    from ._argument import option as option
+    from ._argument import parse as parse
+    from ._argument import prompts as prompts
     from ._client import TestClient as TestClient
-    from ._commands import Argument as Argument
+    from ._command import Command as Command
+    from ._command_files import (
+        BinaryInput,
+        BinaryOutput,
+        TextAppend,
+        TextExclusive,
+        TextInput,
+        TextOutput,
+    )
     from ._commands import CliRunner as CliRunner
-    from ._commands import Option as Option
+    from ._commands import ParameterConflict as ParameterConflict
+    from ._commands import UnknownOption as UnknownOption
+    from ._commands import UsageError as UsageError
+    from ._commands import debug as debug
+    from ._commands import run as run
     from ._compat import (
         add_middleware,
         default_input_format,
@@ -239,20 +331,96 @@ if TYPE_CHECKING:
         sink,
         static,
     )
+    from ._components import (
+        Email,
+        File,
+        NonEmpty,
+        Page,
+        TextArea,
+        column,
+        form,
+        heading,
+        image,
+        link,
+        refresh,
+        row,
+        table,
+        text,
+    )
+    from ._composition import bind, inject
     from ._content import Post, collection, markdown
+    from ._effects import (
+        EffectError,
+        effect,
+        effect_policy,
+        effect_worker,
+        effects,
+        handle,
+        preview,
+    )
+    from ._errors import Busy, InputError
+    from ._examples import example
     from ._image_proof import preview_image
+    from ._invariants import (
+        Duration,
+        Length,
+        Range,
+        not_before,
+        require,
+        required_if,
+        requires_positive,
+    )
+    from ._lifespan import lifespan, startup
+    from ._local import call, context_factory, delete_context, local
     from ._mcp_app import MCP as MCP
     from ._mcp_app import MCPClient as MCPClient
     from ._openapi import openapi as openapi
     from ._openapi import openapi_for_python_client as openapi_for_python_client
     from ._openapi import version_diff as version_diff
     from ._pages import HTML as html
+    from ._postconditions import ensure
     from ._providers import provider as provider
+    from ._references import Reference
+    from ._registry import (
+        CLI,
+        UNSET,
+        Group,
+        assets,
+        cli,
+        commands,
+        delete,
+        get,
+        head,
+        mcp,
+        mount,
+        options,
+        page,
+        patch,
+        post,
+        put,
+        pwa,
+        route,
+        site,
+        stream,
+        web,
+    )
     from ._registry import tui as tui
+    from ._response import BackgroundTasks, FileResponse, Response, redirect
     from ._streams import ServerSentEvent
     from ._table_proof import preview_table
+    from ._ui import ui as ui
+    from ._unique import Unique
+    from ._viewer import launch as launch
+    from .console import Abort as Abort
     from .console import CommandError as CommandError
     from .console import Exit as Exit
+    from .console import MissingParameter as MissingParameter
+    from .console import config_dir as config_dir
+    from .console import confirm as confirm
+    from .console import echo as echo
+    from .console import progressbar as progressbar
+    from .console import prompt as prompt
+    from .console import style as style
     from .directives import directive
     from .extensions import progress as progress
     from .input_format import UploadFile
@@ -263,7 +431,25 @@ else:
     def __getattr__(name: str):
         if name.startswith("_"):
             raise AttributeError(name)
-        if name in ("CommandError", "Exit", "console"):
+        if name in ("auth", "authentication", "types", "directives"):
+            from importlib import import_module
+
+            return import_module(
+                ".authentication" if name == "auth" else "." + name, __name__
+            )
+        if name in (
+            "Abort",
+            "CommandError",
+            "Exit",
+            "MissingParameter",
+            "console",
+            "config_dir",
+            "confirm",
+            "echo",
+            "progressbar",
+            "prompt",
+            "style",
+        ):
             from importlib import import_module
 
             module = import_module(".console", __name__)
@@ -273,14 +459,19 @@ else:
 
             module, attribute = _LAZY[name]
             loaded = import_module("." + module, __name__)
-            value = getattr(loaded, attribute)
-            globals()[name] = value
-            return value
+            return getattr(loaded, attribute)
         if name == "provider":
             from ._providers import provider
 
             return provider
-        if name in ("Argument", "CliRunner", "Option"):
+        if name in (
+            "CliRunner",
+            "ParameterConflict",
+            "UnknownOption",
+            "UsageError",
+            "debug",
+            "run",
+        ):
             from . import _commands
 
             return getattr(_commands, name)

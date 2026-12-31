@@ -1,9 +1,11 @@
 """Launch completion must work before a Python environment is available."""
 
+import json
 import os
 import shutil
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import test_static_cli
 
@@ -28,6 +30,193 @@ class LaunchCompletion(unittest.TestCase):
 
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
+
+    def test_mounted_public_suggestions_and_descriptions_need_no_python(self):
+        file = self.root / "people.py"
+        file.write_text(
+            """from typing import Annotated
+import hug
+raise AssertionError("must never run")
+
+@hug.cli()
+def greet(
+    name: Annotated[tuple[str, ...], hug.Option(
+        suggest=[("Ana", "Team lead"), ("Ben", "Engineer")],
+        suggest_once=True,
+        help="A teammate. {default}",
+    )] = ("private-default",),
+    password: Annotated[str, hug.Option(suggest=["private-word"])] = "",
+    extra: Annotated[str, hug.Option(hidden=True, suggest=["private-hidden"])] = "",
+):
+    pass
+"""
+        )
+
+        def query(*words, describe=True):
+            result = subprocess.run(
+                [
+                    self.binary,
+                    "completion",
+                    "--stdin",
+                    *(["--descriptions"] if describe else []),
+                ],
+                input="\n".join(["null", "run", "./people.py", "greet", *words, ""]),
+                cwd=self.root,
+                env={"HUG_PYTHON": str(self.root / "missing")},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            self.assertFalse(result.stderr)
+            self.assertNotIn("private", result.stdout)
+            return result.stdout.splitlines()
+
+        self.assertEqual(query("--name", ""), ["Ana\tTeam lead", "Ben\tEngineer"])
+        self.assertEqual(query("--name", "Ana", "--name", ""), ["Ben\tEngineer"])
+        self.assertEqual(query("--name=B"), ["--name=Ben\tEngineer"])
+        self.assertEqual(query("--name", "A", describe=False), ["Ana"])
+        self.assertEqual(query("--na"), ["--name\tA teammate."])
+        for flag in ("--password", "--extra", "--unknown"):
+            self.assertEqual(query(flag, ""), [])
+        self.assertEqual(query("--", "--name", ""), [])
+
+    def test_mounted_trace_only_shows_the_active_public_vocabulary(self):
+        source = self.root / "people.py"
+        source.write_text(
+            """import hug
+raise AssertionError("never import")
+@hug.cli()
+@hug.option("name", short="-n", aliases=("--person",), suggest=["Ana", "Ben"], suggest_once=True, trace_suggestions=True)
+@hug.option("city", suggest=["Rome"])
+def greet(name: tuple[str, ...] = ("private-default",), city: str = ""):
+    raise AssertionError("never dispatch")
+"""
+        )
+
+        def query(*words):
+            result = subprocess.run(
+                [self.binary, "completion", "--stdin", "--descriptions"],
+                input="\n".join(["null", "run", "./people.py", "greet", *words, ""]),
+                cwd=self.root,
+                env={"HUG_PYTHON": str(self.root / "missing")},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            self.assertNotIn("private", result.stdout + result.stderr)
+            return result
+
+        for prior in (
+            ("-n", "Ana"),
+            ("-nAna",),
+            ("--person=Ana",),
+            ("--name", "=", "Ana"),
+        ):
+            result = query("--city", "Rome", *prior, "--name", "B")
+            self.assertEqual(result.stdout, "Ben\n")
+            self.assertEqual(
+                json.loads(result.stderr),
+                {"words": ["--name", "Ana", "--name"], "redacted": []},
+            )
+        result = query("--name=private-value", "--name=private-prefix")
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            json.loads(result.stderr),
+            {"words": ["--name", None, "--name"], "redacted": [1]},
+        )
+        for args in (
+            ("--name", "Ana", "--city", ""),
+            ("--unknown", "Ana", "--name", ""),
+            ("--", "--name", ""),
+            ("--name", "--city", "--name", ""),
+            ("--on", "private-target", "--name", ""),
+            (*(["--name", "Ana"] * 33), "--name", ""),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(query(*args).stderr, "")
+
+        for annotation, setting in (
+            ("str", 'env="NAMES"'),
+            ("str", 'prompt="Name"'),
+            ("str", "hidden=True"),
+            ("str", "show_choices=False"),
+            ("str", "hide_input=True"),
+            ("str", 'aliases=("--api-key",)'),
+            ("str", 'aliases=("--bad flag",)'),
+            ("str", "path=True"),
+            ("str", "case_sensitive=False"),
+            ("bool", 'negative="--api-key"'),
+            ("int", ""),
+        ):
+            source.write_text(
+                f"""import hug
+@hug.cli()
+@hug.option("name", suggest=["private-word"], trace_suggestions=True, {setting})
+def greet(name: {annotation}):
+    pass
+"""
+            )
+            with self.subTest(annotation=annotation, setting=setting):
+                self.assertEqual(query("--name", "").stderr, "")
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_bash_mounted_trace_uses_stdin_and_filters_the_prefix_locally(self):
+        (self.root / "people.py").write_text(
+            """import hug
+raise AssertionError("never import")
+@hug.cli()
+@hug.option(suggest=["Ana", "Ben", "Bea"], suggest_once=True, trace_suggestions=True)
+def greet(name: tuple[str, ...] = ()):
+    pass
+"""
+        )
+        script = self.cli("completion", "bash").stdout
+        for words, expected in (
+            (("--name", "Ben", "--name", "B"), "Bea"),
+            (("--name", "=", "Ben", "--name", "=", "B"), "Bea"),
+            (("--name=Ben", "--name=B"), "--name=Bea"),
+        ):
+            result = subprocess.run(
+                [
+                    shutil.which("bash"),
+                    "--noprofile",
+                    "--norc",
+                    "-c",
+                    script
+                    + """
+COMP_WORDS=(hug run people.py greet "$@")
+COMP_CWORD=$(($# + 3))
+_hug_complete
+printf '%s' "${COMPREPLY[*]}"
+""",
+                    "bash",
+                    *words,
+                ],
+                cwd=self.root,
+                env={"PATH": str(self.binary.parent), "HUG_PYTHON": "missing"},
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            self.assertEqual(result.stdout, expected, result)
+            self.assertEqual(
+                json.loads(result.stderr),
+                {"words": ["--name", "Ben", "--name"], "redacted": []},
+            )
+
+    def test_command_names_are_independent_of_help_formatting(self):
+        with patch.dict(os.environ, HUG_HELP_PANELS="0"):
+            plain = self.complete("")
+        with patch.dict(os.environ, HUG_HELP_PANELS="1", COLUMNS="60"):
+            self.assertEqual(self.complete(""), plain)
+        self.assertIn("web", plain)
+        self.assertIn("execution", plain)
+        self.assertNotIn("def", plain)
+        self.assertNotIn("hug", plain)
+        self.assertFalse((self.root / "imported").exists())
 
     def test_extension_review_options(self):
         self.assertIn("docs", self.complete("extensions", ""))

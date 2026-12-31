@@ -392,7 +392,7 @@ class FileCommands(unittest.TestCase):
         for text in ("--version", "-v, --verbose / --no-verbose", "Show progress"):
             self.assertIn(text, root.stdout, root)
         help_text = self.runner.invoke(["--verbose", "files", "cv", "--help"])
-        self.assertIn("source PATH (required)  Input file", help_text.stdout, help_text)
+        self.assertIn("source PATH [required]  Input file", help_text.stdout, help_text)
         self.assertNotIn("--source", help_text.stdout)
         self.assertIn("--dest PATH", help_text.stdout)
         script = self.runner.invoke(["--completion", "bash"], prog_name="tool")
@@ -455,14 +455,32 @@ class FileCommands(unittest.TestCase):
         result = self.runner.invoke(["repeat", "1"])
         self.assertEqual(result.stdout, '[1,"file"]\n', result)
 
+    def test_explicit_argument_keeps_python_keyword_calls(self):
+        calls = []
+
+        @self.app.cli("default")
+        def default(value: Annotated[str, hug.Argument()] = "text"):
+            calls.append(value)
+
+        result = self.runner.invoke(["default", "--help"])
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertNotIn("--value", result.stdout)
+        result = self.runner.invoke(["default", "--value", "blocked"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertFalse(calls)
+        for args in ([], ["cli"]):
+            self.assertEqual(self.runner.invoke(["default", *args]).exit_code, 0)
+        default(value="python")
+        self.assertEqual(calls, ["text", "cli", "python"])
+
     def test_ambiguous_metadata_and_reserved_options_are_usage_errors(self):
         @self.app.cli("bad")
         def bad(value: Annotated[str, hug.Argument(), hug.Option()]):
             self.fail("Conflicting declarations")
 
         @self.app.cli("default")
-        def default(value: Annotated[str, hug.Argument()] = "text"):
-            self.fail("Defaulted positional")
+        def default(*, value: Annotated[str, hug.Argument()] = "text"):
+            self.fail("Keyword-only positional")
 
         for name in ("bad", "default"):
             result = self.runner.invoke([name, "--help"])
@@ -476,6 +494,140 @@ class FileCommands(unittest.TestCase):
         result = hug.CliRunner(app).invoke(["--help"])
         self.assertEqual(result.exit_code, 2)
         self.assertIn("Reserved root option --version", result.stderr)
+
+    def test_optional_root_argument_precedes_commands_without_stealing_names(self):
+        @hug.argument("path_or_module")
+        def setup(path_or_module: str | None = None, verbose: bool = False):
+            self.events.append((path_or_module, verbose))
+
+        app = hug.commands(callback=setup, case_sensitive=False)
+
+        @app.cli("run", aliases=("go",))
+        def run(name: str):
+            self.events.append(name)
+
+        for argv, expected in (
+            (["run", "Ada"], (None, False)),
+            (["GO", "Ada"], (None, False)),
+            (["--verbose", "file.py", "run", "Ada"], ("file.py", True)),
+            (["--", "run", "go", "Ada"], ("run", False)),
+            (["--", "--help", "go", "Ada"], ("--help", False)),
+        ):
+            result = hug.test.invoke(app, *argv)
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(self.events, [expected, "Ada"])
+            self.events.clear()
+        setup(path_or_module="direct")
+        self.assertEqual(self.events, [("direct", False)])
+
+    def test_root_argument_preserves_hidden_alias_checks(self):
+        @hug.argument()
+        def setup(source: str | None = None):
+            self.events.append(source)
+
+        app = hug.commands(callback=setup)
+
+        @app.cli
+        def run():
+            self.events.append("run")
+
+        def deny(request):
+            self.events.append("deny")
+            return False
+
+        @app.cli(hidden=True, aliases=("concealed",), requires=deny)
+        def internal(name: str):
+            self.events.append(name)
+
+        for argv in (["--help"], ["--completion", "bash"]):
+            result = hug.test.invoke(app, *argv, prog_name="tool")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertNotIn("concealed", result.stdout)
+            self.assertNotIn("internal", result.stdout)
+        result = hug.test.invoke(app, "concealed", "run")
+        self.assertNotEqual(result.exit_code, 0, result)
+        self.assertEqual(self.events, [None, "deny"])
+        result = hug.test.invoke(app, "--", "concealed", "run")
+        self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(self.events, [None, "deny", "concealed", "run"])
+
+    def test_root_argument_is_data_and_help_never_runs_setup(self):
+        @hug.argument()
+        def setup(path_or_module: str | None = None):
+            self.events.append(path_or_module)
+
+        app = hug.commands(callback=setup)
+
+        @app.cli
+        def run(name: str):
+            self.events.append(name)
+
+        runner = hug.CliRunner(app)
+        usage = "Usage: tool [path_or_module] run [OPTIONS] {name}"
+        missing = runner.invoke(["private.py", "run"], prog_name="tool")
+        self.assertEqual((missing.exit_code, missing.stdout), (2, ""), missing)
+        self.assertEqual(missing.stderr.splitlines()[0], usage)
+        self.assertIn(
+            "Try 'tool [path_or_module] run --help' for help.", missing.stderr
+        )
+        self.assertIn("Missing argument 'name'", missing.stderr)
+        self.assertNotIn("private.py", missing.stderr)
+        for argv, expected in (
+            (["--help"], "Usage: tool [OPTIONS] [path_or_module] COMMAND"),
+            (["private.py", "run", "--help"], usage),
+            (["--completion", "bash"], "run"),
+        ):
+            result = runner.invoke(argv, prog_name="tool")
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertIn(expected, result.stdout)
+            self.assertNotIn("private.py", result.stdout + result.stderr)
+            self.assertNotIn("--path-or-module", result.stdout)
+        for args in (
+            ["--", "run"],
+            ["private.py", "unknown"],
+            ["--path-or-module", "private.py", "run", "Ada"],
+            ["private.py", "run", "--bad"],
+        ):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private.py", result.stdout + result.stderr)
+        self.assertFalse(self.events)
+
+    def test_unsupported_root_arguments_stop_before_dispatch(self):
+        @hug.argument("left")
+        @hug.argument("right")
+        def two(left: str | None = None, right: str | None = None):
+            self.events.append((left, right))
+
+        @hug.argument()
+        def required(value: str):
+            self.events.append(value)
+
+        @hug.argument()
+        def untyped(value=None):
+            self.events.append(value)
+
+        @hug.argument(env="MODULE")
+        def env(value: str | None = None):
+            self.events.append(value)
+
+        @hug.argument()
+        def optional(value: str | None = None):
+            self.events.append(value)
+
+        for setup in (two, required, untyped, env, optional):
+            default = (
+                (lambda: self.events.append("default")) if setup is optional else None
+            )
+            app = hug.commands(callback=setup, default=default)
+
+            @app.cli
+            def run():
+                self.events.append("ran")
+
+            result = hug.test.invoke(app, "run")
+            self.assertEqual(result.exit_code, 2, (setup, result))
+        self.assertFalse(self.events)
 
     def test_root_options_leave_closure_and_private_defaults_alone(self):
         def configure(_internal="hidden", verbose: bool = False, /, service="internal"):
@@ -494,6 +646,46 @@ class FileCommands(unittest.TestCase):
         self.assertEqual(runner.invoke(["--service=other", "read"]).exit_code, 2)
         self.assertEqual(runner.invoke(["--verbose", "read"]).stdout, "ok\n")
         self.assertEqual(self.events, [("hidden", True, "internal")])
+
+    def test_module_launcher_preserves_decorated_validation(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        with self.runner.isolated_filesystem() as directory:
+            (directory / "team.py").write_text("""
+from pathlib import Path
+import hug
+
+def allowed(value):
+    return value == "Ada"
+
+@hug.cli()
+@hug.option("user_name", "--name", "-n", check=allowed)
+def greet(user_name: str):
+    Path("called").write_text(user_name)
+    return user_name
+""")
+
+            def invoke(*args):
+                return subprocess.run(
+                    [HUG, "run", "team.py", "greet", *args],
+                    env=dict(os.environ, HUG_PYTHON=sys.executable),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+
+            result = invoke("--help")
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn("--name", result.stdout)
+            for args in (["--user-name", "Ada"], ["-n", "denied"], ["Ada"]):
+                self.assertEqual(invoke(*args).returncode, 2)
+            self.assertFalse(Path("called").exists())
+            accepted = invoke("-nAda")
+            self.assertEqual(accepted.returncode, 0, accepted)
+            self.assertEqual(Path("called").read_text(), "Ada")
 
     def test_mounted_path_matches_the_named_entry_point(self):
         import subprocess
@@ -687,7 +879,7 @@ raise SystemExit(app.main())
                 transcript = b""
                 try:
                     if not args:
-                        for label in (b"Answer: ", b"Repeat to confirm: "):
+                        for label in (b"Answer: ", b"Repeat for confirmation: "):
                             while label not in transcript:
                                 self.assertTrue(
                                     select.select([master], [], [], 5)[0], transcript
