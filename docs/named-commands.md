@@ -1857,8 +1857,9 @@ test invocation and replaces the generic message.
 For tests that need to inspect a rejected option, use
 `usage_errors="exception"`. The runner captures a parsing error as a
 failed invocation with status 1 instead of printing it with status 2.
-The option name excludes attached values. Explicit handler exits retain
-their own status.
+At a command group, an unknown flag also produces `hug.UnknownOption`.
+A misspelled subcommand can still suggest a visible command. The option
+name excludes attached values. Explicit handler exits retain their own status.
 
 ```python
 import hug

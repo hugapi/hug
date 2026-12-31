@@ -2981,7 +2981,7 @@ def _split_root(args, plan, aliases, options, paths, folded):
             break
         flag, equals, _ = _expand(args[index], aliases, switches)[-1].partition("=")
         if flag not in flags:
-            raise _Usage(f"Unknown root option {flag}.")
+            raise _unknown(flag, f"Unknown root option {flag}.")
         index += 1
         if not flags[flag] and not equals:
             if (
@@ -3130,6 +3130,11 @@ def _select(paths, args, prog, flags, group, root_panels, root_argument):
                 write("\n" + epilog)
             return 2 if missing else 0
         if args[depth] not in children:
+            word = args[depth]
+            if word.startswith("--") and word != "--":
+                raise _unknown(word.partition("=")[0], "No such option.")
+            if re.match(r"^-[a-zA-Z]", word):
+                raise _unknown(word[:2], "No such option.")
             message = "No such command."
             if (not group or group.suggest_commands) and 2 <= len(args[depth]) <= 64:
                 from difflib import get_close_matches
