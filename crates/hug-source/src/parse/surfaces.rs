@@ -109,7 +109,13 @@ pub(super) fn registrations<'a>(
 ) -> Surfaces<'a> {
     let mut result = Surfaces::new();
     let import = hug_import(body, bindings, launch_only).unwrap_or(usize::MAX);
-    if import == usize::MAX && groups.is_empty() {
+    let ui = body.iter().position(|stmt| {
+        matches!(stmt,
+            Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == Some("hug")
+                && i.names.iter().any(|a| a.name.as_str()=="ui" && a.asname.is_none())
+        )
+    });
+    if import == usize::MAX && groups.is_empty() && ui.is_none() {
         return result;
     };
     let names = bindings.get_or_insert_with(|| Names::collect(body));
@@ -125,6 +131,16 @@ pub(super) fn registrations<'a>(
         match stmt {
             Stmt::FunctionDef(f) => {
                 let entry = result.entry(f.name.as_str()).or_default();
+                if ui.is_some_and(|i| i < index)
+                    && names.unique("ui")
+                    && (launch_only || !names.dynamic)
+                    && f.decorator_list.iter().any(|d| {
+                        matches!(&d.expression,
+                        Expr::Call(c) if receiver(c) == Some(("ui","page")))
+                    })
+                {
+                    entry.push("page");
+                }
                 if !groups.is_empty() {
                     for decorator in &f.decorator_list {
                         if let Some(surface) = kind(&decorator.expression, &groups) {

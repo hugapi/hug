@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'controls.dart';
+import 'components.dart';
 import 'example_author.dart';
 import 'explorer.dart';
 import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
@@ -558,6 +559,9 @@ class _PageState extends State<ApplicationPage> {
         return const Center(child: CircularProgressIndicator());
       }
       final root = snapshot.data!['root'] as Data;
+      if (root['kind'] == 'components') {
+        return HugView(root: root, request: widget.request);
+      }
       if (snapshot.data?['navigation'] case final Data navigation) {
         final guarded = _access != null;
         if (guarded != (navigation['protected'] == true)) {

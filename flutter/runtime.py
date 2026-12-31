@@ -128,6 +128,7 @@ class Session:
         preview_tables=False,
         widget_host=None,
     ):
+        self.windows = None
         self.widget_host = widget_host
         self.preview_tables = preview_tables
         self.preview_images = preview_images
@@ -585,6 +586,8 @@ class Session:
     def respond(self, message):
         with self.lock:
             try:
+                if self.windows is not None:
+                    return self.windows.respond(message)
                 if self.navigation is not None:
                     return self.navigation.respond(message)
                 if self.protected is not None:
@@ -2291,6 +2294,12 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             session.protected = (route, binding, aw)
             session.destinations = entries
             return
+        view = getattr(binding.function, "__hug_view__", None)
+        if view is not None and session.widget_host == "flutter":
+            from hug._ui_session import Windows
+
+            session.windows = Windows(view)
+            return
         if params:
             raise Unsupported(
                 "Use a parameterless page or a protected page with --sign-in."
@@ -3288,7 +3297,11 @@ def main(*, terminal=None, project=None):
                 session = activate(selection)
             if terminal is not None:
                 return terminal(session)
-            return web(session, args.no_open) if args.web else desktop(session)
+            try:
+                return web(session, args.no_open) if args.web else desktop(session)
+            finally:
+                if isinstance(session, Session) and session.windows is not None:
+                    session.windows.close()
 
     return rendering.async_worker(execute)
 
