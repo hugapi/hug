@@ -122,6 +122,7 @@ class _Scalar:
     choices: tuple[str, ...] = ()
     parse_default: bool = False
     limit: "_Bounded | None" = None
+    path: bool = False
 
     def restore(self, values, key):
         if key not in values:
@@ -380,6 +381,28 @@ def _scalar(param, hint):
 
             if base in (IPv4Address, IPv4Network, IPv6Address, IPv6Network):
                 return _Scalar(annotation, param.default, base.__name__, base)
+    # Pydantic defines these aliases as Annotated standard-library types.
+    # Preserve the complete annotation for validation, including the UUID version.
+    if len(metadata) == 1 and type(metadata[0]).__module__ == "pydantic.types":
+        marker = metadata[0]
+        label = None
+        if base is Path and type(marker).__name__ == "PathType":
+            label = {"file": "FilePath", "dir": "DirectoryPath", "new": "NewPath"}.get(
+                marker.path_type
+            )
+        elif type(marker).__name__ == "UuidVersion":
+            from uuid import UUID
+
+            if base is UUID:
+                label = f"UUID{marker.uuid_version}"
+        if label:
+            return _Scalar(
+                annotation,
+                param.default,
+                label,
+                parse_default=param.default is not None,
+                path=base is Path,
+            )
     # Opt in only for explicit scalar types. Leave portable numeric bounds
     # and mixed Hug metadata on the existing native validation path.
     if base.__module__ in ("pydantic.networks", "pydantic.types"):
@@ -765,6 +788,8 @@ def _plan(function, bridge, entry=None, sig=None):
                 raise _Usage(
                     f"{param.name}: do not mix path or JSON conversion with scalar validators."
                 )
+            if scalar.path and hint and hint.suggest:
+                raise _Usage(f"{param.name}: paths already supply suggestions.")
             conversions[param.name] = scalar
             if param.default is param.empty:
                 param = param.replace(annotation=str)
@@ -795,7 +820,11 @@ def _plan(function, bridge, entry=None, sig=None):
             else:
                 param = param.replace(annotation=wire | None, default=None)
         if base is Path or base == (Path | None):
-            paths.add(param.name)
+            # A constrained path already has a converter and must not also
+            # acquire the plain path validator.
+            conversion = conversions.get(param.name)
+            if not isinstance(conversion, _Scalar) or not conversion.path:
+                paths.add(param.name)
         params.append(param)
     option_defaults = {
         key: hint.default
@@ -1823,7 +1852,11 @@ def _completion(paths, prog, shell, *, query=False):
                                 choices["once"] = (
                                     option.names or ("--" + key.replace("_", "-"),)
                                 )[0]
-                    elif option.path or key in files:
+                    elif (
+                        option.path
+                        or key in files
+                        or (isinstance(conversion, _Scalar) and conversion.path)
+                    ):
                         choices = ["/"]
                 if not _named(kind, keyword, nullable, required, option):
                     positional.append(choices)
@@ -2559,6 +2592,7 @@ def _run(
     inferred=None,
     default_map=None,
     echo_prompts=False,
+    color=False,
 ):
     args = list(args)
     diagnostic = False
@@ -2570,6 +2604,7 @@ def _run(
     name_token = console._command_name.set(None)
     token = console._input_enabled.set(simulated is not None)
     echo_token = console._echo_prompts.set(echo_prompts)
+    colors = console._color_streams.set((sys.stdout, sys.stderr) if color else ())
     try:
         return _dispatch(
             group, args, overrides, simulated, sig, inferred, default_map or {}
@@ -2599,6 +2634,7 @@ def _run(
         print("Command failed. Check the outcome before trying again.", file=sys.stderr)
         return 1, exc
     finally:
+        console._color_streams.reset(colors)
         console._echo_prompts.reset(echo_token)
         console._input_enabled.reset(token)
         console._command_name.reset(name_token)
@@ -2694,9 +2730,12 @@ class CliRunner:
         prog_name=None,
         default_map=None,
         echo_prompts=False,
+        color=False,
     ):
         from unittest.mock import patch
 
+        if type(color) is not bool:
+            raise TypeError("Use a boolean color setting.")
         if type(echo_prompts) is not bool:
             raise TypeError("Use a boolean echo_prompts setting.")
         if default_map is not None and not isinstance(default_map, Mapping):
@@ -2732,6 +2771,7 @@ class CliRunner:
                 input is not None,
                 default_map=default_map,
                 echo_prompts=echo_prompts,
+                color=color,
             )
             stdout.seek(0)
             stderr.seek(0)

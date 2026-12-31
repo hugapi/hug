@@ -230,6 +230,42 @@ class ConfigDirectoryTests(unittest.TestCase):
 
 
 class OutputTests(unittest.TestCase):
+    def test_color_capture_is_scoped_to_the_selected_streams(self):
+        import io
+
+        file = io.StringIO()
+
+        def show():
+            self.assertFalse(sys.stdout.isatty())
+            hug.echo("status ", nl=False)
+            hug.echo("good", fg="green", bold=True)
+            hug.echo("bad", fg="white", bg="red", err=True)
+            hug.echo("plain", fg="blue", file=file)
+
+        env = {"TERM": "xterm", "NO_COLOR": None}
+        for capture in (False, True):
+            styled = hug.test.invoke(show, env=env, color=True, capture_fds=capture)
+            self.assertEqual(styled.exit_code, 0, styled)
+            self.assertEqual(styled.stdout, "status \033[1;32mgood\033[0m\n")
+            self.assertEqual(styled.stderr, "\033[37;41mbad\033[0m\n")
+        self.assertEqual(file.getvalue(), "plain\nplain\n")
+        for options in (
+            {},
+            {"color": True, "env": {"NO_COLOR": "1"}},
+            {"color": True, "env": {"TERM": "dumb"}},
+        ):
+            plain = hug.test.invoke(show, **options)
+            self.assertEqual(plain.stdout, "status good\n")
+            self.assertEqual(plain.stderr, "bad\n")
+        with self.assertRaises(TypeError):
+            hug.test.invoke(show, color=1)
+        with self.assertRaises(ValueError):
+            hug.echo("text", bg="invalid", file=file)
+        with self.assertRaises(ValueError):
+            hug.echo(b"bytes", bold=True, file=file)
+        with self.assertRaises(TypeError):
+            hug.echo("text", bold=1, file=file)
+
     def test_flush_in_order(self):
         import io
 

@@ -657,6 +657,13 @@ normalizes a supplied value before group setup. Keep validators free of
 effects. They run before command authorization. Help skips validation.
 The CLI suppresses exception details to keep supplied values private.
 
+Pydantic's versioned UUID types (such as `UUID4`) and `FilePath`,
+`DirectoryPath` and `NewPath` keep their constraints in a script or group.
+For example, `def backup(source: DirectoryPath, target: NewPath)` receives
+two `Path` objects. Validation runs before setup and does not create the
+target. A successful check cannot reserve a name or guarantee future
+access. Handle creation errors in the command.
+
 Use `hug.Option(path="file", exists=True, readable=True, resolve=True)`
 to check an existing input file and receive the resolved path. Add
 `writable=True` for a write check. These checks use the process's current
@@ -776,7 +783,9 @@ Return the result you want to pipe. A default `hug.Group` directs
 `hug.echo` flushes output, supports `file=stream` and accepts `nl=False`
 to omit the newline. Bytes go to a binary stream or the binary buffer
 under a text stream. Write text for terminal color, for example
-`hug.echo("Done", fg="green")`.
+`hug.echo("Done", fg="green", bold=True)`. Use `bg="red"` for a red
+background. To style just one word, write the prefix with `nl=False`.
+Redirected output stays plain. `NO_COLOR` and `TERM=dumb` disable color.
 
 | Named command result | Standard output |
 | --- | --- |
@@ -830,6 +839,10 @@ with runner.isolated_filesystem() as folder:
     assert result.exit_code == 0, result.stderr
     assert result.stdout == '["Ada"]\n'
 ```
+
+Use `color=True` on either form of `invoke` to capture ANSI styles from
+`hug.echo` on stdout and stderr. Color opt-outs still apply. This leaves
+other files and terminal detection alone.
 
 Use `input="answer\n"` to simulate a prompt or supply stdin. Bytes also
 work as input. The runner keeps answers private by default. Pass

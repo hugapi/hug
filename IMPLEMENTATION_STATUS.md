@@ -1,5 +1,11 @@
 # Implementation status
 
+**Constrained command inputs and output.** Pydantic 2 versioned UUID
+and file, directory and new-path aliases validate before command setup.
+Help describes them without running validators. `hug.echo` supports bold
+and background colors. `color=True` captures Hug styles in runner tests
+without making the streams interactive.
+
 **Completion checks.** `--completion SHELL --stdin` queries the installed
 native engine with the same public snapshot used by the shell. Repeated
 text options can set `suggest_once=True` to omit previous selections

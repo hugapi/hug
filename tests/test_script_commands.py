@@ -863,6 +863,93 @@ if __name__ == "__main__":
             events, ["setup", (IPv4Network("192.0.2.0/24"), "café".encode())]
         )
 
+    def test_constrained_uuid_checks_supplied_and_default_values_before_setup(self):
+        from uuid import UUID
+
+        try:
+            from pydantic import UUID4, TypeAdapter
+        except ImportError:
+            self.skipTest("requires Pydantic 2")
+
+        calls = []
+        valid = UUID("d48edaa6-871a-4082-a196-4daab372d4a1")
+        wrong = UUID("f47ac10b-58cc-11cf-a447-001122334455")
+        app = hug.CLI(callback=lambda: calls.append("setup"))
+
+        @app.cli
+        def show(user_id: UUID4):
+            calls.append(user_id)
+
+        runner = hug.CliRunner(app)
+        with patch.object(TypeAdapter, "validate_python", side_effect=AssertionError):
+            self.assertIn("UUID4", runner.invoke(["show", "--help"]).stdout)
+        for word in (str(wrong), "private-input"):
+            denied = runner.invoke(["show", word])
+            self.assertEqual(denied.exit_code, 2)
+            self.assertIn("Invalid value for 'user_id'", denied.stderr)
+            self.assertNotIn(word, denied.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(runner.invoke(["show", str(valid)]).exit_code, 0)
+        self.assertEqual(calls, ["setup", valid])
+
+        def lookup(user_id: UUID4 = wrong):
+            calls.append(user_id)
+
+        invalid = hug.test.invoke(lookup)
+        self.assertEqual(invalid.exit_code, 2)
+        self.assertIn("--user-id", invalid.stderr)
+        self.assertEqual(calls, ["setup", valid])
+        self.assertEqual(
+            hug.test.invoke(lookup, default_map={"user_id": valid}).exit_code, 0
+        )
+        self.assertEqual(calls, ["setup", valid, valid])
+
+    def test_constrained_paths_keep_types_and_never_create_the_target(self):
+        try:
+            from pydantic import DirectoryPath, FilePath, NewPath, TypeAdapter
+        except ImportError:
+            self.skipTest("requires Pydantic 2")
+
+        seen = []
+        app = hug.CLI(callback=lambda: seen.append("setup"))
+
+        @app.cli
+        def backup(config: FilePath, source: DirectoryPath, output: NewPath):
+            seen.append((config, source, output))
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "private-config"
+            config.write_text("unchanged")
+            target = root / "new"
+            runner = hug.CliRunner(app)
+            with patch.object(
+                TypeAdapter, "validate_python", side_effect=AssertionError
+            ):
+                help_text = runner.invoke(["backup", "--help"]).stdout
+                for label in ("FilePath", "DirectoryPath", "NewPath"):
+                    self.assertIn(label, help_text)
+                script = runner.invoke(["--completion", "bash"], prog_name="archive")
+                self.assertEqual(script.exit_code, 0, script)
+                self.assertIn('["/"]', script.stdout)
+            for paths, key in (
+                ((root, root, target), "config"),
+                ((config, config, target), "source"),
+                ((config, root, config), "output"),
+                ((config, root, target / "child"), "output"),
+            ):
+                result = runner.invoke(["backup", *map(str, paths)])
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertIn(f"Invalid value for '{key}'", result.stderr)
+                self.assertNotIn(directory, result.stderr)
+                self.assertEqual(result.stdout, "")
+            self.assertEqual(seen, [])
+            result = runner.invoke(["backup", str(config), str(root), str(target)])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(seen, ["setup", (config, root, target)])
+            self.assertEqual(list(root.iterdir()), [config])
+            self.assertEqual(config.read_text(), "unchanged")
+
     def test_optional_validator(self):
         try:
             from pydantic import AfterValidator

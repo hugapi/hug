@@ -8,6 +8,7 @@ from pathlib import Path
 _command_name: ContextVar[str | None] = ContextVar("hug_command_name", default=None)
 _input_enabled = ContextVar("hug_console_input", default=True)
 _echo_prompts = ContextVar("hug_echo_prompts", default=False)
+_color_streams = ContextVar("hug_color_streams", default=())
 _COLORS = {
     "black": 30,
     "red": 31,
@@ -46,13 +47,16 @@ class CommandError(Exception):
     """An intentional, public diagnostic for a failed command."""
 
 
-def echo(message="", *, file=None, err=False, fg=None, nl=True):
+def echo(message="", *, file=None, err=False, fg=None, bg=None, bold=False, nl=True):
     """Write and flush one message. Bytes use the stream's binary buffer."""
     stream = file if file is not None else sys.stderr if err else sys.stdout
     if stream is None:
         return
+    if type(bold) is not bool:
+        raise TypeError("Use a boolean bold setting.")
+    styled = fg is not None or bg is not None or bold
     if isinstance(message, bytes):
-        if fg is not None:
+        if styled:
             raise ValueError("Use text for colored output.")
         stream.flush()
         binary = getattr(stream, "buffer", stream)
@@ -63,15 +67,22 @@ def echo(message="", *, file=None, err=False, fg=None, nl=True):
     if not nl and isinstance(message, str) and not message:
         stream.flush()
         return
-    if fg is not None:
-        if fg not in _COLORS:
-            raise ValueError("Unknown terminal color.")
+    if styled:
+        codes = ["1"] if bold else []
+        for color, offset in ((fg, 0), (bg, 10)):
+            if color is not None:
+                if not isinstance(color, str) or color not in _COLORS:
+                    raise ValueError("Unknown terminal color.")
+                codes.append(str(_COLORS[color] + offset))
         if (
-            stream.isatty()
+            (
+                stream.isatty()
+                or any(stream is captured for captured in _color_streams.get())
+            )
             and "NO_COLOR" not in os.environ
             and os.getenv("TERM") != "dumb"
         ):
-            message = f"\033[{_COLORS[fg]}m{message}\033[0m"
+            message = f"\033[{';'.join(codes)}m{message}\033[0m"
     print(message, file=stream, end="\n" if nl else "", flush=True)
 
 

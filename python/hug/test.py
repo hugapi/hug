@@ -54,6 +54,7 @@ def invoke(
     prog_name=None,
     default_map=None,
     echo_prompts=False,
+    color=False,
     overrides=None,
     capture_fds=False,
 ):
@@ -74,6 +75,7 @@ def invoke(
         prog_name=prog_name,
         default_map=default_map,
         echo_prompts=echo_prompts,
+        color=color,
     )
 
 
