@@ -839,6 +839,11 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
             raise _Usage(
                 f"{param.name}: use case_sensitive=False only on command choices."
             )
+        if hint and hint.lazy is not None:
+            if files.get(param.name) != "a":
+                raise _Usage(f"{param.name}: use lazy only on TextAppend.")
+            if not hint.lazy:
+                files.eager.add(param.name)
         if hint and hint.atomic:
             mode = files.get(param.name)
             if mode == "a":
@@ -1028,6 +1033,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 passthrough=marker.passthrough,
                 help=marker.help,
                 atomic=marker.atomic,
+                lazy=marker.lazy,
                 show_in_errors=marker.show_in_errors,
                 metavar=marker.metavar,
                 panel=marker.panel,
@@ -1111,6 +1117,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 if key in files.atomic
                 else f"Use - for {direction}."
             )
+            if key in files.eager:
+                guidance = f"Open for append before the command runs. {guidance}"
             hint = replace(hint, help=f"{hint.help} {guidance}".strip())
         if hint:
             if hint.clamp is not None:

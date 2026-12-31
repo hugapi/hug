@@ -64,6 +64,8 @@ def _validate_hook(hook):
 
 
 def _input_metadata(marker):
+    if marker.lazy is not None and type(marker.lazy) is not bool:
+        raise TypeError("Use a boolean lazy setting.")
     if type(marker.show_in_errors) is not bool:
         raise TypeError("Use a boolean show_in_errors setting.")
     if type(marker.atomic) is not bool:
@@ -167,6 +169,7 @@ class Option:
     suggest_once: bool = False
     ignore_empty_env: bool = False
     show_in_errors: bool = False
+    lazy: bool | None = None
 
     @property
     def negative_names(self):
@@ -288,6 +291,7 @@ class Argument:
     show_choices: bool = True
     empty_is_false: bool = False
     show_in_errors: bool = False
+    lazy: bool | None = None
 
     def __post_init__(self):
         _input_metadata(self)

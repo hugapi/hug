@@ -89,7 +89,7 @@ def _open_error(key, path, error, *, public, reading=False):
 
 
 class _Output:
-    """Open on first write. Neither observation nor cleanup creates a file."""
+    """Open on first write unless the caller explicitly requests an earlier open."""
 
     def __init__(self, path, mode, key, public):
         self._public = public
@@ -109,6 +109,10 @@ class _Output:
             raise ValueError("Write to closed command output.")
         if not isinstance(data, bytes if "b" in self._mode else str):
             raise TypeError("Wrong data type for command output.")
+        self._open()
+        return self._stream.write(data)
+
+    def _open(self):
         if self._stream is None:
             if self._path == "-":
                 self._stream = _standard(sys.stdout, self._mode)
@@ -123,7 +127,6 @@ class _Output:
                     raise CommandError(
                         _open_error(self._key, self._path, error, public=self._public)
                     ) from None
-        return self._stream.write(data)
 
     def writelines(self, lines):
         for line in lines:
@@ -148,6 +151,7 @@ class _Files(dict):
     def __init__(self):
         super().__init__()
         self.atomic = set()
+        self.eager = set()
         self.public_paths = set()
         self.pending = []
         self.cleanup = ExitStack()
@@ -245,6 +249,14 @@ def _streams(files, values):
                             reading=True,
                         )
                     ) from None
+        # A new append destination is an effect. Wait for input files and
+        # borrowed streams to be checked before creating it.
+        for key, output in values.items():
+            if key in files.eager and isinstance(output, _Output):
+                try:
+                    output._open()
+                except CommandError as error:
+                    raise _Usage(str(error)) from None
         yield
 
 

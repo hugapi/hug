@@ -995,7 +995,12 @@ CLI inputs open after command checks and providers succeed, before the
 handler runs. A text or binary output opens on its first write and truncates
 an existing destination. Use `hug.TextAppend` to append UTF-8 text or
 `hug.TextExclusive` to create a new text file without overwriting one.
-An unused output stays untouched. A failure after a write may leave a partial
+By default an unused output stays untouched. On `hug.TextAppend` only,
+use `@hug.option(lazy=False)` or `@hug.argument(lazy=False)` if opening
+must succeed before calling the handler. This happens after authorization,
+providers and input opening. An open failure exits 2 without calling the
+handler. Eager append can create an empty file even when the handler never
+writes or a later destination fails. A failure after a write may leave a partial
 file. Use distinct paths for reading and writing. If access depends on the
 path, accept a `Path` and authorize it before opening it yourself.
 

@@ -321,3 +321,85 @@ class AtomicOutputs(unittest.TestCase):
             result = hug.CliRunner(invalid).invoke(["--out=output"], cwd=self.root)
             self.assertEqual(result.exit_code, 2, result)
         self.assert_preserved()
+
+
+class EagerAppend(unittest.TestCase):
+    def test_open_after_access_checks_before_handler(self):
+        calls = []
+        app = hug.CLI()
+
+        def allow(request):
+            calls.append("authorized")
+            return True
+
+        def deny(request):
+            raise PermissionError
+
+        @app.cli(requires=allow)
+        @hug.option(lazy=False)
+        def record(target: hug.TextAppend):
+            calls.append(target)
+
+        @app.cli(provide={"_actor": deny})
+        @hug.argument("target", lazy=False)
+        def denied(target: hug.TextAppend, *, _actor):
+            self.fail("provider denied")
+
+        runner = hug.CliRunner(app)
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "new")
+            for args, code in [
+                (["record", "--help"], 0),
+                (["record", "--target", str(path), "--invalid"], 2),
+                (["denied", str(path)], 1),
+            ]:
+                result = runner.invoke(args)
+                self.assertEqual(result.exit_code, code, result)
+                self.assertFalse(path.exists())
+                self.assertFalse(calls)
+            result = runner.invoke(["record", "--target", str(path / "private")])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertNotIn("private", result.stderr)
+            self.assertEqual(calls, ["authorized"])
+            result = runner.invoke(["record", "--target", str(path)])
+            self.assertEqual(result.exit_code, 0, result)
+            self.assertEqual(path.read_bytes(), b"")
+            self.assertTrue(calls[-1].closed)
+
+    def test_append_never_truncates_and_borrows_stdout(self):
+        @hug.argument(lazy=False)
+        def record(target: hug.TextAppend):
+            target.write("new")
+
+        runner = hug.CliRunner(record)
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "out")
+            path.write_bytes(b"old")
+            self.assertEqual(runner.invoke([str(path)]).exit_code, 0)
+            self.assertEqual(path.read_bytes(), b"oldnew")
+        self.assertEqual(runner.invoke(["-"]).stdout, "new")
+        stream = io.StringIO()
+        record(stream)
+        self.assertEqual(stream.getvalue(), "new")
+
+    def test_no_creation_on_bad_input_and_no_early_truncation(self):
+        @hug.option("target", lazy=False)
+        def copy(target: hug.TextAppend, source: hug.TextInput):
+            self.fail("source cannot be opened")
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "out")
+            result = hug.CliRunner(copy).invoke(["--target", str(path), str(path)])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertFalse(path.exists())
+
+        with self.assertRaises(TypeError):
+            hug.Argument(lazy=0)
+
+        @hug.option(lazy=False)
+        def save(target: hug.TextOutput):
+            self.fail("eager truncate must be rejected")
+
+        result = hug.CliRunner(save).invoke(["--help"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertIn("TextAppend", result.stderr)
