@@ -991,6 +991,41 @@ private data. Leave this off in shared logs. Permission denials still have a
 short message, and providers and formatters can mask underlying exceptions.
 The switch works with `--no-input` in either order.
 
+### Debug a local script
+
+Use `hug.debug` in place of `hug.run` only for a trusted local script.
+The selected entry point makes unexpected errors visible on stderr.
+Source lines, file names and exception messages can contain secrets.
+Keep `hug.run` for shared logs and production.
+
+```python
+import hug
+
+
+def main(name: str = "morty"):
+    print(name + 3)
+
+
+if __name__ == "__main__":
+    hug.debug(main, show=("name",))
+```
+
+This deliberately failing example prints the line, the type error and
+`name = 'morty'`. Without `show`, Hug leaves local values out. Select only
+public parameters whose values are safe to print at the point of failure.
+Hug rejects hidden, masked, sensitive and environment-backed inputs before
+dispatch. It only displays simple built-in scalar values in the first
+handler frame. This does not sanitize the source line or exception message.
+
+Use `full=True` to include the script call and dispatch frames. With Rich
+installed, Hug styles the selected lines. Without it the same information
+is plain text. These views skip chained errors and avoid formatting
+application objects. Use `rich=False` or set `HUG_STANDARD_TRACEBACK=1`
+to let Python handle unexpected exceptions instead. Python's own hooks
+and formatting apply in that mode. The leading `--traceback` switch still
+requests the ordinary Hug diagnostic. Usage errors, permission denials,
+interrupts and explicit exits keep their usual behavior.
+
 ## Test the console entry point
 
 For one call, pass a Python function or group and one string per command

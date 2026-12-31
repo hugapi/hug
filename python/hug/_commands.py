@@ -2458,6 +2458,26 @@ def _program_name():
     return Path(executable).name
 
 
+def _check_debug_fields(names, fields, options):
+    public = {field[0] for field in fields}
+    for name in names:
+        if name not in public or _hide_default(name):
+            raise _Usage("Only public command inputs may be shown in a traceback.")
+        marker = options.get(name)
+        if marker is None:
+            continue
+        flags = (*marker.names, *marker.aliases, *marker.negative_names)
+        if (
+            marker.hidden
+            or marker.hide_input
+            or not marker.show_choices
+            or marker.env
+            or getattr(marker, "sources", ())
+            or any(_hide_default(flag.replace("-", "_")) for flag in flags)
+        ):
+            raise _Usage("Only public command inputs may be shown in a traceback.")
+
+
 def _dispatch(
     group,
     args,
@@ -2467,6 +2487,7 @@ def _dispatch(
     inferred,
     default_map,
     positional_collections,
+    debug_show,
 ):
     from ._registry import CLI, Group, bindings
     from ._worker import _print_command
@@ -2564,6 +2585,8 @@ def _dispatch(
         plan, options, command_aliases, conversions, files = _command_plan(
             entry, bridge, sig
         )
+        if debug_show:
+            _check_debug_fields(debug_show, plan[3], options)
         if entry.command_version is not None:
             if (
                 standalone
@@ -2757,6 +2780,7 @@ def _run(
     echo_prompts=False,
     color=False,
     positional_collections=False,
+    debug_show=None,
 ):
     args = list(args)
     diagnostic = False
@@ -2780,6 +2804,7 @@ def _run(
             inferred,
             default_map or {},
             positional_collections,
+            debug_show,
         ), None
     except console.CommandError as exc:
         print(f"Error: {console._diagnostic(exc)}", file=sys.stderr)
@@ -2798,7 +2823,9 @@ def _run(
     except SystemExit as exc:
         code = 0 if exc.code is None else exc.code if type(exc.code) is int else 1
         return code, exc if code else None
-    except Exception as exc:  # noqa: BLE001 - keep application errors private by default
+    except Exception as exc:
+        if debug_show is not None and not diagnostic:
+            raise
         if diagnostic:
             import traceback
 
@@ -2820,6 +2847,42 @@ def run(command, /) -> Never:
     if not inspect.isfunction(command) and not isinstance(command, Group):
         raise TypeError("Pass a Python function or a Group to hug.run.")
     raise SystemExit(main(command))
+
+
+def debug(
+    command, /, *, show: tuple[str, ...] = (), full: bool = False, rich: bool = True
+) -> Never:
+    """Run a trusted local script with diagnostic tracebacks on unexpected errors.
+
+    Source lines and exception messages can contain private data. Use run()
+    instead in production. Only name public handler inputs in show.
+    """
+    if not inspect.isfunction(command):
+        raise TypeError("Pass a Python function to hug.debug.")
+    if type(full) is not bool or type(rich) is not bool:
+        raise TypeError("Use boolean full and rich settings.")
+    if type(show) is not tuple or not all(
+        type(key) is str and key.isidentifier() and not key.startswith("_")
+        for key in show
+    ):
+        raise TypeError("Use a tuple of public parameter names for show.")
+    if not rich and (show or full):
+        raise ValueError("Use show and full only with Rich tracebacks.")
+    if sys.stderr is None:
+        run(command)
+    try:
+        status, _ = _run(command, sys.argv[1:], {}, False, debug_show=show)
+    except Exception as exc:
+        if not rich or os.environ.get("HUG_STANDARD_TRACEBACK", "").lower() in (
+            "1",
+            "true",
+        ):
+            raise
+        from ._debug import render
+
+        render(command, exc, show=show, full=full)
+        status = 1
+    raise SystemExit(status)
 
 
 def run_args(command, /) -> Never:

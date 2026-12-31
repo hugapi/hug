@@ -64,6 +64,11 @@ visible Hug answers while leaving masked input out.
 **Command order.** Live help retains registration order within a panel,
 including aliases and nested commands. Help does not run setup.
 
+**Local diagnostics.** `hug.debug(main)` explicitly requests script
+tracebacks. It can show selected public scalar inputs, include dispatch
+frames or defer to Python. The default `hug.run` behavior stays private.
+Commands still execute once, and denials keep their short diagnostic.
+
 **Exact switches.** A one-parameter function can declare
 `@hug.option("--force")`, `@hug.option("--accept/--reject")` or
 `@hug.option("/--demo", "/-d")`. Paired short flags such as `-f/-F`
