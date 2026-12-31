@@ -236,6 +236,28 @@ assert app.resolve_command(["GREET", "Ada"]) == ("greet", greet, ["Ada"])
 assert hug.test.invoke(app, "GREET", "Ada").return_value == "Hello, Ada!"
 ```
 
+To start with existing functions, pass a list or tuple. The group keeps
+the functions callable directly and checks the entire batch before adding it.
+
+```python
+import hug
+
+
+def greet(name: str):
+    print("Hello", name)
+
+
+app = hug.CLI(commands=[greet])
+assert app.commands == {"greet": greet}
+```
+
+The constructor skips anonymous lambdas and functions with an empty name.
+Use `@app.cli("name")` for an explicit command name. The read-only
+`app.commands` snapshot maps canonical paths relative to the group to
+functions. It includes hidden commands, so keep it for application code.
+Use `resolve_command` for aliases and dispatch through the CLI to enforce
+its requirements.
+
 Each invocation gets a root and one context per selected name. Setups
 run from root to leaf. Use `context().parent` to move one level up or
 `context().find_object(Settings)` to find the nearest matching object.
@@ -572,7 +594,12 @@ Use a homogeneous fixed tuple,
 such as `names: tuple[str, str, str]`, to require an exact count. A list
 of string enum members accepts repeated named options. Invalid choices
 and wrong counts stop dispatch before group setup. Collection defaults
-stay out of help.
+stay out of help unless you request them with `help="{default}"`.
+
+If a Python default such as `pair: tuple[int, str] = (1, None)` has a
+missing item, `--help` still works and `--pair 2 pencil` supplies a full
+replacement. Omitting the pair reports the missing item before group
+setup. Direct Python calls keep the original default.
 
 A nonempty tuple default such as `def show(pair=(1, "book"))` declares a
 fixed group without a separate annotation. Try `--pair 2 pencil`. Each
@@ -1723,6 +1750,11 @@ short plain descriptions and the first line of public command help when
 it fits the same format. Use up to 240 ASCII letters, digits, spaces or
 `.,!?_:/-` in a description. Words may include colons and slashes between
 segments. Case-insensitive choices retain their declared spelling.
+
+Use `@hug.argument("name", suggest_files=True)` on a public `str` argument
+when a filename is one useful input. The shell suggests local files. Help
+still describes text and Hug passes the original string to the function.
+Use `path=True` instead when the argument represents a path.
 
 Use `suggest_stem` to offer a name from a public file option already
 on the command line. With `--output reports/April.csv --name Ap`, Tab

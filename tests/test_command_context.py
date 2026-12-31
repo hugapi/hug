@@ -8,6 +8,68 @@ from hug.console import command_name, context
 
 
 class CommandContexts(unittest.TestCase):
+    def test_initial_commands_and_local_names(self):
+        seen = []
+
+        def greet(name: str):
+            seen.append(name)
+
+        self.assertEqual(hug.CLI(commands=None).commands, {})
+        sub = hug.CLI("users", commands=[greet, lambda: seen.append("anonymous")])
+        snapshot = sub.commands
+        self.assertEqual(snapshot, {"greet": greet})
+        with self.assertRaises(TypeError):
+            snapshot["other"] = greet
+
+        @sub.cli(aliases=("ls",))
+        def show():
+            seen.append("show")
+
+        self.assertNotIn("show", snapshot)
+        self.assertEqual(sub.commands, {"greet": greet, "show": show})
+        app = hug.commands(lambda: seen.append("setup"))
+        app.include(sub)
+        self.assertEqual(app.commands, {"users greet": greet, "users show": show})
+        self.assertEqual(app.resolve_command(["users", "ls"]), ("users show", show, []))
+        self.assertEqual(hug.test.invoke(app, "users", "greet", "--help").exit_code, 0)
+        self.assertEqual(seen, [])
+        self.assertEqual(hug.test.invoke(app, "users", "greet", "Ada").exit_code, 0)
+        self.assertEqual(seen, ["setup", "Ada"])
+
+    def test_initial_commands_reject_invalid_batches_before_registration(self):
+        def greet():
+            pass
+
+        for commands, error in (
+            ([greet, greet], ValueError),
+            ([greet, 1], TypeError),
+            ("greet", TypeError),
+            ({"greet": greet}, TypeError),
+        ):
+            with self.subTest(commands=commands), self.assertRaises(error):
+                hug.CLI(commands=commands)
+        greet.__name__ = ""
+        self.assertEqual(hug.CLI(commands=[greet]).commands, {})
+        with self.assertRaisesRegex(ValueError, "nonempty command name"):
+            hug.CLI().cli(greet)
+
+    def test_initial_commands_keep_source_and_requirements(self):
+        seen = []
+
+        def greet():
+            seen.append("hello")
+
+        def deny(request):
+            seen.append("denied")
+            return False
+
+        app = hug.commands(commands=(greet,), requires=deny)
+        self.assertEqual(app.commands, {"greet": greet})
+        self.assertIs(app.__hug_bindings__[0].declaring_namespace, globals())
+        result = hug.test.invoke(app, "greet")
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertEqual(seen, ["denied"])
+
     def test_root_and_intermediate_group_exist_without_callbacks(self):
         app = hug.commands()
         sub = hug.CLI("sub")

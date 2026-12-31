@@ -808,11 +808,14 @@ def _register(
             raise ValueError("Provide a nonempty command name or path without spaces.")
 
         # Imported functions belong to the app that binds them. Do not retain frames.
-        caller = sys._getframe(1 if command_batch is None else 2)
-        line = caller.f_lineno
+        if command_batch is None:
+            caller = sys._getframe(1)
+            namespace, line = caller.f_globals, caller.f_lineno
+        else:
+            batch, namespace, line = command_batch
         formatter = output
         if kind in _HTTP and formatter is None and media_type is None:
-            formatter = caller.f_globals.get("__hug_output__")
+            formatter = namespace.get("__hug_output__")
         declared = media_type
         if (
             kind in _HTTP
@@ -831,11 +834,11 @@ def _register(
             formatter,
             line,
             template,
-            caller.f_globals.get("__file__"),
+            namespace.get("__file__"),
             MappingProxyType(providers),
             command_options=command_options,
             command_result=command_result,
-            declaring_namespace=caller.f_globals,
+            declaring_namespace=namespace,
             static=static,
             generate=generate,
             timeout_ms=timeout_ms,
@@ -886,7 +889,6 @@ def _register(
         )
         if kind == "cli" and (group is not None or command_batch is not None):
             entry = _declared_command(function, entry, rename=name is not None)
-        namespace = caller.f_globals
         entries = (
             [entry]
             if paths is None
@@ -903,7 +905,7 @@ def _register(
                 for item in entries
             ]
         if command_batch is not None:
-            command_batch.extend(entries)
+            batch.extend(entries)
             return original
         if group is None:
             if entry.command_result == "status":
@@ -1747,6 +1749,28 @@ class Group:
     ) -> Callable[[_F], _F]:
         return _operation(self, method, path, include, options)
 
+    def _register_functions(self, functions, caller, *, named_only=False):
+        batch = []
+        namespace = caller.f_globals
+        collect = _register(
+            "cli", None, command_batch=(batch, namespace, caller.f_lineno)
+        )
+        for function in functions:
+            if inspect.ismethod(function) or not inspect.isfunction(
+                inspect.unwrap(function)
+            ):
+                raise TypeError(
+                    "Pass Python functions to app.cli. Adapt bound methods with a function."
+                )
+            if named_only and function.__name__ in ("", "<lambda>"):
+                continue
+            collect(function)
+        if batch:
+            self._add(batch)
+            namespace.setdefault("__hug_group_entries__", []).extend(
+                self.__hug_bindings__[-len(batch) :]
+            )
+
     def cli(
         self,
         name=None,
@@ -1800,21 +1824,7 @@ class Group:
                 raise TypeError(
                     "Use app.cli(...)(function) for command-specific options."
                 )
-            batch = []
-            collect = _register("cli", None, command_batch=batch)
-            for function in (name, *functions):
-                if inspect.ismethod(function) or not inspect.isfunction(
-                    inspect.unwrap(function)
-                ):
-                    raise TypeError(
-                        "Pass Python functions to app.cli. Adapt bound methods with a function."
-                    )
-                collect(function)
-            self._add(batch)
-            namespace = sys._getframe(1).f_globals
-            namespace.setdefault("__hug_group_entries__", []).extend(
-                self.__hug_bindings__[-len(batch) :]
-            )
+            self._register_functions((name, *functions), sys._getframe(1))
             return name if not functions else None
         return _register(
             "cli",
@@ -1931,6 +1941,7 @@ class CLI(Group):
         self,
         name=None,
         *,
+        commands: list[Callable] | tuple[Callable, ...] | None = None,
         callback=None,
         default=None,
         cli_help="",
@@ -1987,6 +1998,26 @@ class CLI(Group):
             cli_stdout="inherit",
         )
 
+        if commands is not None:
+            self._initial_commands(commands, sys._getframe(1))
+
+    def _initial_commands(self, functions, caller):
+        if not isinstance(functions, (list, tuple)):
+            raise TypeError("Use a list or tuple of Python functions for commands.")
+        self._register_functions(functions, caller, named_only=True)
+
+    @property
+    def commands(self) -> Mapping[str, Callable]:
+        """Snapshot of canonical names relative to this group, including nested paths."""
+        prefix = self.name + " " if self.name else ""
+        return MappingProxyType(
+            {
+                entry.name.removeprefix(prefix): entry.function
+                for entry in self.__hug_bindings__
+                if entry.kind == "cli"
+            }
+        )
+
     def resolve_command(self, words):
         """Inspect a registered command path without parsing options or dispatching."""
         from ._commands import _command_paths, _command_words
@@ -2027,13 +2058,17 @@ def commands(callback=None, *, name=None, default=None, **settings) -> CLI:
     """
     if "require_command" in settings:
         raise TypeError("Use CLI() to set require_command explicitly.")
-    return CLI(
+    functions = settings.pop("commands", None)
+    app = CLI(
         name,
         callback=callback,
         default=default,
         require_command=default is None,
         **settings,
     )
+    if functions is not None:
+        app._initial_commands(functions, sys._getframe(1))
+    return app
 
 
 def _selected(group, http, cli):

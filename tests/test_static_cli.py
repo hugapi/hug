@@ -126,6 +126,28 @@ app.include(admin)
         self.assertEqual(list(self.root.glob("*.md")), [])
         self.assertFalse((self.root / "script.py").exists())
 
+    def test_initial_commands_keep_text_and_suggestions_without_import(self):
+        self.file.write_text(
+            """from pathlib import Path
+import hug
+Path("imported").touch()
+
+@hug.argument("username", suggest_files=True)
+def delete(username: str):
+    raise AssertionError
+
+app = hug.CLI(commands=[delete, lambda: None])
+""",
+            encoding="utf-8",
+        )
+        result = self.cli("inspect", "file.py", "--commands", "--json")
+        (command,) = json.loads(result.stdout)["commands"]
+        self.assertEqual(command["name"], "delete")
+        (username,) = command["parameters"]
+        self.assertEqual(username["type"], "str")
+        self.assertTrue(username["suggest_files"])
+        self.assertFalse(username.get("path"))
+
     def test_script_group_bare_decorators_are_static(self):
         self.file.write_text(
             SHIPPING

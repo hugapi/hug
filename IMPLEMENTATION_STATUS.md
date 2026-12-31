@@ -12,7 +12,16 @@ conflicting choices.
 **Command groups.** [Named commands](docs/named-commands.md) support
 invocation-local parent state, public result transformations and optional
 case-insensitive command lookup. Tests can inspect the final public value
-without parsing stdout.
+without parsing stdout. Construct a CLI from a list of named functions
+and inspect its read-only command snapshot. Explicit registration still
+rejects empty names.
+
+**Command inputs.** Two installed Zsh tutorial replays verified local
+filename suggestions for an ordinary text argument. This requires
+`suggest_files=True`. Help and the value passed to Python stay unchanged.
+For fixed tuples, a missing item in the default now fails on omission,
+so help and a complete replacement remain available. Other invalid
+tuple declarations still fail during planning.
 
 **Atomic output checks.** A synchronous `check` on an atomic command
 output receives the staged stream after authorization. An explicit

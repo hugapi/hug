@@ -494,6 +494,58 @@ class RunnerDefaults(unittest.TestCase):
 
 
 class CommandCollections(unittest.TestCase):
+    def test_missing_fixed_tuple_item_only_fails_when_selected(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        @hug.option(help="{default}")
+        def show(pair: tuple[int, str] = (1, None)):
+            events.append(pair)
+
+        runner = hug.CliRunner(app)
+        help_result = runner.invoke(["show", "--help"])
+        self.assertEqual(help_result.exit_code, 0, help_result)
+        self.assertIn("[default: 1, None]", help_result.stdout)
+        self.assertFalse(help_result.stderr)
+        result = runner.invoke(["show"])
+        self.assertEqual(result.exit_code, 2, result)
+        self.assertFalse(result.stdout)
+        self.assertIn("Invalid value for '--pair'", result.stderr)
+        self.assertIn("None is not a valid string at position 2", result.stderr)
+        self.assertEqual(events, [])
+        result = runner.invoke(["show", "--pair", "3", "yes"])
+        self.assertEqual(result.exit_code, 0, result)
+        result = runner.invoke(["show"], default_map={"show": {"pair": (2, "ok")}})
+        self.assertEqual(result.exit_code, 0, result)
+        show()
+        self.assertEqual(events, ["setup", (3, "yes"), "setup", (2, "ok"), (1, None)])
+
+    def test_missing_fixed_tuple_item_keeps_other_defaults_private(self):
+        def show(pair: tuple[str, str] = ("private", None)):
+            self.fail("invalid tuple reached the handler")
+
+        runner = hug.CliRunner(show)
+        for args, status in ((["--help"], 0), ([], 2)):
+            result = runner.invoke(args)
+            self.assertEqual(result.exit_code, status, result)
+            self.assertNotIn("private", result.stdout + result.stderr)
+
+        def wrong_width(pair: tuple[str, int] = (None,)):
+            self.fail("invalid width")
+
+        def wrong_type(pair: tuple[str, int] = (None, "private")):
+            self.fail("invalid type")
+
+        def rows(pairs: tuple[tuple[str, int], ...] = ((None, 1),)):
+            self.fail("invalid row")
+
+        for command in (wrong_width, wrong_type, rows):
+            result = hug.CliRunner(command).invoke(["--help"])
+            self.assertEqual(result.exit_code, 2, result)
+            self.assertIn("expected a matching tuple default", result.stderr)
+            self.assertNotIn("private", result.stdout + result.stderr)
+
     def test_mixed_option(self):
         users = []
 

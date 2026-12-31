@@ -323,9 +323,16 @@ class Argument:
     show_in_errors: bool = False
     lazy: bool | None = None
     bounds: _Limits | None = None
+    suggest_files: bool = False
 
     def __post_init__(self):
         _input_metadata(self)
+        if type(self.suggest_files) is not bool:
+            raise TypeError("Use a boolean suggest_files setting.")
+        if self.suggest_files and (self.path or self.exists or self.suggest):
+            raise ValueError(
+                "Choose suggest_files, path checks or explicit suggestions."
+            )
         if type(self.empty_is_false) is not bool:
             raise TypeError("Use a boolean empty_is_false setting.")
         if self.empty_is_false and self.parser is not None:

@@ -600,6 +600,11 @@ impl Reader<'_> {
                     "{key}: use a plain positional list[str] without defaults for passthrough."
                 ));
             }
+            if field["suggest_files"] == true && !public_input(&field) {
+                return Err(format!(
+                    "{key}: suggest_files needs a public free-text argument."
+                ));
+            }
             if field["show_in_errors"] == true
                 && (!public_input(&field)
                     || !field["env"].is_null()
@@ -1341,6 +1346,7 @@ fn marked_field(
             continue;
         }
         if matches!(key, "show_choices" | "show_in_errors")
+            || (key == "suggest_files" && positional)
             || (matches!(key, "positive" | "suggest_once" | "trace_suggestions") && !positional)
         {
             let Expr::BooleanLiteral(setting) = &keyword.value else {
@@ -1429,6 +1435,23 @@ fn marked_field(
         } else {
             value(&keyword.value)?
         };
+    }
+    // File suggestions are completion metadata only. Do not change the
+    // argument's type, default, help label, or validation into a path.
+    if field["suggest_files"] == true
+        && (name(base) != Some("str")
+            || !Names::module_bindings(body).unbound("str")
+            || field["suggest"].as_array().is_some_and(|v| !v.is_empty())
+            || [
+                "path", "exists", "resolve", "readable", "writable", "hidden",
+            ]
+            .iter()
+            .any(|key| field.get(*key).is_some_and(|v| v != false)))
+    {
+        return Err(
+            "Use suggest_files on a public str argument without path checks or other suggestions."
+                .into(),
+        );
     }
     if field["path"] == "readable_file" {
         field["path"] = json!("file");
@@ -1681,7 +1704,31 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
     let mut mounted = None;
     let mut direct = Group::default();
     let mut count = 0;
+    let add = |group: &mut Group, start, key: &str, registration| {
+        group.add(Selection {
+            start,
+            key: key.to_owned(),
+            registration,
+            policy: None,
+            prefix: String::new(),
+        });
+    };
+    let mut available = BTreeSet::new();
     for stmt in body {
+        // Constructor arguments are evaluated at the assignment, so a later
+        // declaration cannot supply a command, even if its name is unique.
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                available.insert(f.name.as_str());
+            }
+            Stmt::ImportFrom(import) => available.extend(
+                import
+                    .names
+                    .iter()
+                    .map(|a| a.asname.as_ref().unwrap_or(&a.name).as_str()),
+            ),
+            _ => {}
+        }
         if view == View::Launcher
             && ruff_python_ast::helpers::any_over_stmt(
                 stmt,
@@ -1749,18 +1796,33 @@ fn selections(body: &[Stmt], view: View) -> Result<Group> {
                 prose.read(call, "cli_help")?;
                 group.docs.insert(group.prefix.trim_end().to_owned(), prose);
             }
+            if let Some(keyword) = call.arguments.find_keyword("commands") {
+                if member(call, "Group") == Some("hug") {
+                    return Err("Use CLI() or commands() for initial commands.".into());
+                }
+                let items: &[Expr] = match &keyword.value {
+                    Expr::NoneLiteral(_) => &[],
+                    Expr::List(l) => &l.elts,
+                    Expr::Tuple(t) => &t.elts,
+                    _ => return Err("Supply a literal list or tuple of command functions.".into()),
+                };
+                for item in items {
+                    if matches!(item, Expr::Lambda(_)) {
+                        continue;
+                    }
+                    let key = name(item)
+                        .filter(|key| available.contains(key))
+                        .ok_or("Use a previously defined or imported command function.")?;
+                    count += 1;
+                    if count > 512 {
+                        return Err("Inspect up to 512 commands.".into());
+                    }
+                    add(&mut group, call.start(), key, Registration::Plain);
+                }
+            }
             groups.insert(owner, group);
             continue;
         }
-        let add = |group: &mut Group, start, key: &str, registration| {
-            group.add(Selection {
-                start,
-                key: key.to_owned(),
-                registration,
-                policy: None,
-                prefix: String::new(),
-            });
-        };
         if let Stmt::FunctionDef(f) = stmt {
             for d in &f.decorator_list {
                 let Some(call) = d.expression.as_call_expr() else {

@@ -55,6 +55,7 @@ def _clamp(value, limits):
 
 @dataclass(frozen=True, slots=True)
 class _Positional(Option):
+    suggest_files: bool = False
     sources: tuple[str, ...] = ()
     passthrough: bool = False
 
@@ -687,6 +688,15 @@ class _Collection:
     def restore(self, values, key):
         if key not in values:
             if self.default is not inspect.Parameter.empty and self.default is not None:
+                if self.count:
+                    for index, value in enumerate(self.default):
+                        if value is None:
+                            column = self.columns[index] if self.columns else self.item
+                            kind = "string" if column is str else "tuple item"
+                            raise _Usage(
+                                f"Invalid value for '{self.flag or key}': "
+                                f"None is not a valid {kind} at position {index + 1}."
+                            )
                 values[key] = self.container(self.default)
             return
         items = values[key]
@@ -751,7 +761,11 @@ def _column_label(column):
     )
 
 
-def _matches(column, value):
+def _matches(column, value, *, fixed):
+    # A fixed tuple may contain a missing Python default. Reject it only
+    # when selected, so help and a complete replacement remain available.
+    if fixed and value is None:
+        return True
     if isinstance(column, _Bounded):
         try:
             return type(value) is column.base and column.rule.accepts(value)
@@ -817,7 +831,8 @@ def _collection(param, hint):
                     not isinstance(row, tuple)
                     or len(row) != len(columns)
                     or any(
-                        not _matches(t, v) for v, t in zip(row, columns, strict=True)
+                        not _matches(t, v, fixed=not rows)
+                        for v, t in zip(row, columns, strict=True)
                     )
                     for row in (default if rows else [default])
                 )
@@ -844,7 +859,10 @@ def _collection(param, hint):
         and (
             type(default) is not container
             or (count and len(default) != count)
-            or any(not _matches(limit or members or item, value) for value in default)
+            or any(
+                not _matches(limit or members or item, value, fixed=count is not None)
+                for value in default
+            )
         )
     ):
         raise _Usage(f"{param.name}: expected a matching collection default.")
@@ -1314,6 +1332,7 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 sources=sources,
                 check=marker.check,
                 suggest=marker.suggest,
+                suggest_files=marker.suggest_files,
                 path=marker.path,
                 exists=marker.exists,
                 readable=marker.readable,
@@ -1487,6 +1506,19 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 )
             ):
                 raise _Usage(f"{key}: use a check on a plain scalar or list option.")
+            if (
+                isinstance(hint, _Positional)
+                and hint.suggest_files
+                and (
+                    kind != "str"
+                    or choices
+                    or key in conversions
+                    or key in files
+                    or hint.path
+                    or not _public_hint(key, hint)
+                )
+            ):
+                raise _Usage(f"{key}: suggest_files needs a public free-text argument.")
             if hint.suggest_stem and (
                 entry is None
                 or not named
@@ -2644,7 +2676,9 @@ def _completion(paths, prog, shell, *, query=False, installing=False):
                             if option.trace_suggestions:
                                 choices["trace"] = public
                                 trace = True
-                    elif _path_option(key, option, conversions, files):
+                    elif (
+                        isinstance(option, _Positional) and option.suggest_files
+                    ) or _path_option(key, option, conversions, files):
                         choices = ["/"]
                 if not _named(kind, keyword, nullable, required, option):
                     positional.append(choices)

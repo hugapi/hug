@@ -921,7 +921,11 @@ fn app_words(
                     continue;
                 }
                 if choice == "/" {
-                    paths(root, value, &attach, &mut out);
+                    // Do not offer positional filenames as the value of an
+                    // unknown option or a switch that takes no value.
+                    if pending.is_some() || attach.is_empty() {
+                        paths(root, value, &attach, &mut out);
+                    }
                 } else if choice.split(['/', ':']).all(inert)
                     && (choice.starts_with(value)
                         || folded
@@ -1009,6 +1013,46 @@ mod tests {
             "a$(b).txt",
         ] {
             assert_eq!(suggested_stem(&sources, &[("-o", path)]), None);
+        }
+    }
+
+    #[test]
+    fn positional_file_suggestions_stay_in_the_declared_slot_and_project() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["demo.txt", ".hidden", "-option", "two words"] {
+            std::fs::write(root.path().join(name), "").unwrap();
+        }
+        let folder = root.path().join("src");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("read.py"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&folder, root.path().join("link")).unwrap();
+        let complete = |words: &[&str], prefix: &str| {
+            let commands = serde_json::from_str(
+                r#"{"read":{"flags":{"--label":[],"--quiet":null},"positional":[["/"],[]]}}"#,
+            )
+            .unwrap();
+            let context: Vec<_> = words.iter().map(|word| word.to_string()).collect();
+            app_words(
+                root.path(),
+                commands,
+                &context,
+                prefix,
+                &mut BTreeMap::new(),
+            )
+        };
+        let files = BTreeSet::from(["demo.txt".into(), "src/".into()]);
+        assert_eq!(complete(&["read"], ""), files);
+        assert_eq!(complete(&["read", "--quiet", "--"], ""), files);
+        assert_eq!(complete(&["read", "--label", "value"], ""), files);
+        assert_eq!(
+            complete(&["read"], "src/"),
+            BTreeSet::from(["src/read.py".into()])
+        );
+        assert!(complete(&["read", "demo.txt"], "").is_empty());
+        assert!(complete(&["read", "--label"], "").is_empty());
+        for prefix in ["--unknown=", "--quiet=", "../", "/", ".private/", "link/"] {
+            assert!(complete(&["read"], prefix).is_empty(), "{prefix}");
         }
     }
 

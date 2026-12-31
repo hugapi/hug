@@ -1149,6 +1149,73 @@ fn inspect_literal_counter_decorators_without_running_code() {
 }
 
 #[test]
+fn file_suggestions_leave_public_arguments_as_text_without_importing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let inspect = |declaration: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                "import hug\nfrom typing import Annotated, Literal\nfrom pathlib import Path\nraise AssertionError\napp = hug.CLI()\n@app.cli\n{declaration}: raise AssertionError\n"
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    for declaration in [
+        "@hug.argument(suggest_files=True)\ndef read(source: str='private-default')",
+        "def read(source: Annotated[str, hug.Argument(suggest_files=True)])",
+    ] {
+        let report = inspect(declaration).unwrap();
+        let field = &report["commands"][0]["parameters"][0];
+        assert_eq!(field["type"], "str");
+        assert_eq!(field["positional"], true);
+        assert_eq!(field["suggest_files"], true);
+        assert!(field.get("path").is_none());
+        assert!(!report.to_string().contains("private-default"));
+    }
+    for setting in [
+        "compute()",
+        "'yes'",
+        "True, suggest=['word']",
+        "True, path='file'",
+        "True, exists=True",
+        "True, readable=True",
+        "True, writable=True",
+        "True, resolve=True",
+        "True, hidden=True",
+        "True, show_choices=False",
+        "True, env='ACCESS_TOKEN'",
+        "True, parser=convert",
+    ] {
+        assert!(
+            inspect(&format!(
+                "@hug.argument(suggest_files={setting})\ndef read(source: str)"
+            ))
+            .is_err(),
+            "{setting}"
+        );
+    }
+    for parameter in [
+        "secret: str",
+        "source: int",
+        "source: Path",
+        "source: Literal['a', 'b']",
+        "source: list[str]",
+        "*, source: str",
+    ] {
+        assert!(
+            inspect(&format!(
+                "@hug.argument(suggest_files=True)\ndef read({parameter})"
+            ))
+            .is_err(),
+            "{parameter}"
+        );
+    }
+    assert!(inspect("def read(source: Annotated[str, hug.Option(suggest_files=True)])").is_err());
+}
+
+#[test]
 fn stem_suggestions_resolve_only_public_named_file_references() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("app.py");
@@ -1384,5 +1451,87 @@ app = hug.CLI()
         "@hug.option(path='readable_file', show_in_errors=True)\ndef read(password: Path): pass",
     ] {
         assert!(inspect(declaration).is_err(),"{declaration}");
+    }
+}
+
+#[test]
+fn initial_commands_use_plain_registration_and_require_a_mount_for_launchers() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let file = Path::new("app.py");
+    fs::write(
+        root.join("ops.py"),
+        "raise AssertionError\ndef greet(name: str): pass\n",
+    )
+    .unwrap();
+    for constructor in [
+        "hug.CLI(commands=[hello, lambda: None, send])",
+        "hug.commands(setup, commands=(hello, lambda: None, send))",
+    ] {
+        let source = format!(
+            r#"import hug
+from ops import greet as hello
+raise AssertionError("never import")
+def setup(): raise AssertionError
+@hug.option("private", hidden=True)
+def send(private: str = "secret", size: int = 1): pass
+app = {constructor}
+"#
+        );
+        fs::write(root.join(file), &source).unwrap();
+        for report in [
+            commands(root, file).unwrap(),
+            hug_source::command_docs(root, file).unwrap(),
+        ] {
+            let rows = report["commands"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["name"], "greet");
+            assert_eq!(rows[1]["name"], "send");
+            assert!(!report.to_string().contains("secret"));
+        }
+        assert!(check(&root.join(file)).unwrap().is_empty());
+        assert!(hug_source::mounted_command_flags(root, file).is_err());
+        fs::write(root.join(file), format!("{source}hug.mount(app)\n")).unwrap();
+        let flags = hug_source::mounted_command_flags(root, file).unwrap();
+        assert_eq!(flags.len(), 2);
+        assert!(flags["greet"].is_empty());
+        assert_eq!(flags["send"], ["--size".to_owned()].into());
+    }
+}
+
+#[test]
+fn initial_commands_never_expose_a_partial_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let file = Path::new("app.py");
+    let source = |batch: &str| {
+        format!("import hug\ndef greet(): pass\napp=hug.CLI(commands={batch})\n@app.cli\ndef other(): pass\ndef later(): pass\nhug.mount(app)\n")
+    };
+    for batch in ["None", "[]", "()", "[lambda: None]"] {
+        fs::write(root.join(file), source(batch)).unwrap();
+        let report = commands(root, file).unwrap();
+        assert_eq!(report["commands"].as_array().unwrap().len(), 1);
+        assert_eq!(report["commands"][0]["name"], "other");
+    }
+    for batch in [
+        "[greet, 1]",
+        "[greet, None]",
+        "[greet, greet]",
+        "[greet, missing]",
+        "[greet, later]",
+        "(greet, *extra)",
+        "[greet, build()]",
+        "build()",
+        "items",
+        "{greet}",
+        "'greet'",
+    ] {
+        fs::write(root.join(file), source(batch)).unwrap();
+        assert!(commands(root, file).is_err(), "{batch}");
+        assert!(hug_source::command_docs(root, file).is_err(), "{batch}");
+        assert!(
+            hug_source::mounted_command_flags(root, file).is_err(),
+            "{batch}"
+        );
     }
 }

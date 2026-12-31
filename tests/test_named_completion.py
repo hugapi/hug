@@ -509,6 +509,61 @@ class CompletionQueryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hug.Option(suggest_stem="output", suggest=["example"])
 
+    def test_file_suggestions_keep_text_arguments(self):
+        seen = []
+
+        @hug.argument(suggest_files=True)
+        def open_item(name: str):
+            seen.append(name)
+
+        @hug.argument(path=True)
+        def path_item(name: str):
+            self.fail("completion dispatched a command")
+
+        for shell in ("bash", "zsh", "fish"):
+            with self.subTest(shell=shell):
+
+                def export(command, shell=shell):
+                    result = hug.test.invoke(
+                        command, "--completion", shell, prog_name="item"
+                    )
+                    self.assertEqual(result.exit_code, 0, result)
+                    self.assertTrue(result.stdout)
+                    return result.stdout
+
+                self.assertEqual(export(open_item), export(path_item))
+        help_text = hug.test.invoke(open_item, "--help").stdout
+        self.assertIn("name <str>", help_text)
+        self.assertNotIn("PATH", help_text)
+        self.assertFalse(seen)
+        self.assertEqual(hug.test.invoke(open_item, "../missing//name").exit_code, 0)
+        self.assertEqual(seen, ["../missing//name"])
+
+    def test_file_suggestions_require_public_text(self):
+        with self.assertRaises(TypeError):
+            hug.Argument(suggest_files=1)
+        for option in ({"suggest": ["item"]}, {"path": True}, {"exists": True}):
+            with self.assertRaises(ValueError):
+                hug.Argument(suggest_files=True, **option)
+        for kind, settings in (
+            (int, {}),
+            (str, {"hidden": True}),
+            (str, {"env": "TOKEN"}),
+            (Literal["yes", "no"], {}),
+        ):
+            with self.subTest(kind=kind, settings=settings):
+
+                @hug.argument(suggest_files=True, **settings)
+                def command(value: kind):
+                    self.fail("invalid declaration ran a command")
+
+                result = hug.test.invoke(
+                    command, "--completion", "zsh", prog_name="item"
+                )
+                self.assertEqual(result.exit_code, 2, result)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("suggest_files", result.stderr)
+
     def test_stem_needs_a_public_named_path_and_public_text_target(self):
         for source, target in (
             (str, hug.Option(suggest_stem="output")),
