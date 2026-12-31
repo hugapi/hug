@@ -263,6 +263,11 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         if (checkout / "python/hug/flutter_project.py").is_file():
             for name in (
                 "lib/components.dart",
+                "lib/controls.dart",
+                "lib/appearance.dart",
+                "lib/image_proof.dart",
+                "lib/record_views.dart",
+                "lib/record_clock.dart",
                 "lib/browser.dart",
                 "lib/pipe.dart",
                 "web/index.html",

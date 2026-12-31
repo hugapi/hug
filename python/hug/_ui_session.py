@@ -1,4 +1,4 @@
-"""Component v1 inside the ordinary open/request/reply transport."""
+"""Component views inside the ordinary open/request/reply transport."""
 
 import inspect
 import secrets
@@ -6,7 +6,55 @@ import threading
 import time
 from contextlib import suppress
 
+from ._components import Form
+from ._errors import InputError, public_correction
 from ._ui import Node, Style, _check
+
+
+def _sync(value):
+    if inspect.isawaitable(value):
+        if inspect.iscoroutine(value):
+            value.close()
+        raise TypeError("Use synchronous component actions")
+    return value
+
+
+def _form(form):
+    # The core wheel includes the same page adapter as the prebuilt clients.
+    from . import _app_session, rendering
+
+    if form.navigate_on_success or inspect.iscoroutinefunction(form.function):
+        raise ValueError("Use a synchronous form without navigation in ui.page")
+    plan = rendering.describe(lambda: form, _sync, rendering.handler, desktop=True)()
+    description = _app_session.Session().component(plan)
+    fields = description["fields"]
+    if any(
+        f.get("reference") or f["kind"] in ("strings", "records", "file")
+        for f in fields
+    ):
+        raise ValueError("Use scalar fields in component forms")
+    return Node(
+        "form", key=description["id"], props=description, callback=form.function
+    ), plan[2][0]
+
+
+def _inputs(fields, values):
+    # The native page plan handles missing fields, constraints and conversion.
+    controls = {f["name"]: f for f in fields}
+    if type(values) is not dict or not values.keys() <= controls.keys():
+        raise ValueError
+    inputs = {}
+    for name, value in values.items():
+        field = controls[name]
+        if value is None and field["nullable"]:
+            inputs["_hug_null." + name] = "true"
+        elif field["kind"] == "bool" and type(value) is bool:
+            inputs[name] = "true" if value else "false"
+        elif field["kind"] != "bool" and type(value) is str:
+            inputs[name] = value
+        else:
+            raise ValueError
+    return inputs
 
 
 def _unchanged(old, node):
@@ -15,6 +63,7 @@ def _unchanged(old, node):
         old is None
         or old.label != node.label
         or old.kind != node.kind
+        or (node.kind in ("form", "checkbox") and old.props != node.props)
         or old.event != node.event
     ):
         return False
@@ -44,6 +93,7 @@ class Session:
         self.lock = threading.RLock()
         self.closed = False
         self.actions = {}
+        self.forms = {}
         self.revision = 0
         self.token = secrets.token_hex(24)
         try:
@@ -58,13 +108,24 @@ class Session:
         actions = {}
         generations = {}
 
+        forms = {}
+        version = 1
+
         def project(node):
+            nonlocal version
+            if type(node) is Form:
+                node, prepared = _form(node)
+                forms[node.key] = prepared
+            elif type(node) is Node and node.kind == "form":
+                raise ValueError("Use hug.form to declare a form")
             if (
                 type(node) is not Node
                 or type(node.style) is not Style
                 or type(node.label) is not str
             ):
                 raise ValueError("Expected a ui component with public text")
+            if node.kind in ("form", "checkbox"):
+                version = 2
             key = node.key
             if key is not None:
                 if type(key) is not str or not key or key in keys:
@@ -99,11 +160,12 @@ class Session:
         tree = project(self.view(self.state))
         self.root = {
             "kind": "components",
-            "version": 1,
+            "version": version,
             "session": self.token,
             "revision": self.revision,
             "tree": tree,
         }
+        self.forms = forms
         self.actions = actions
         self.generations = generations
 
@@ -131,22 +193,56 @@ class Session:
             ):
                 return {"denied": True}
             node = self.actions[message["id"]]
+            form = self.forms.get(node.key)
             try:
-                payload = _check(node.event, message["payload"])
+                values = message["payload"]
+                payload = (
+                    _inputs(node.props["fields"], values)
+                    if form is not None
+                    else _check(node.event, values)
+                )
             except ValueError:
                 return {"denied": True}
             self.revision += 1
+            response = {}
             try:
-                result = node.callback(*node.args, **payload)
-                if inspect.isawaitable(result):
-                    if inspect.iscoroutine(result):
-                        result.close()
-                    raise TypeError("Use synchronous component actions")
-                self._render()
+                if form is not None:
+                    reply = form.submit(payload)
+                    if reply["status"] == "invalid":
+                        response["form"] = {
+                            "error": "Check your submission.",
+                            "errors": reply["errors"],
+                        }
+                    elif reply["status"] == "ok":
+                        # Only the new view projects application data.
+                        response["form"] = {"result": "Saved"}
+                    else:
+                        raise ValueError
+                else:
+                    try:
+                        _sync(node.callback(*node.args, **payload))
+                    except InputError as error:
+                        correction = public_correction(error)
+                        if (
+                            not correction
+                            or not correction[0].isidentifier()
+                            or correction[0].startswith("_")
+                        ):
+                            raise
+                        response["correction"] = correction[1]
             except Exception:  # noqa: BLE001 - suppress private application failures
                 self.close()
                 return {"error": "Outcome unknown. Check before reopening."}
-            return {"root": self.root}
+            try:
+                self._render()
+            except Exception:  # noqa: BLE001 - never repeat a completed write
+                self.close()
+                return {
+                    "error": "View unavailable.",
+                    "completed": "correction" not in response
+                    and "errors" not in response.get("form", {}),
+                }
+            return {"root": self.root, **response}
 
     def close(self):
         with self.lock:
@@ -154,6 +250,7 @@ class Session:
                 return
             self.closed = True
             self.actions.clear()
+            self.forms.clear()
             with suppress(
                 Exception
             ):  # Cleanup failures must not retain other sessions.

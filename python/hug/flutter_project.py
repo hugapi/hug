@@ -72,6 +72,11 @@ def sources():
     base = Path(__file__).parent / "_flutter_sources"
     for name in (
         "components.dart",
+        "controls.dart",
+        "appearance.dart",
+        "image_proof.dart",
+        "record_views.dart",
+        "record_clock.dart",
         "pipe.dart",
         "browser.dart",
         "index.html",

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 from . import _registry
 
 if TYPE_CHECKING:
+    from ._components import Form
     from .surface.extensions import Extension
 
 
@@ -63,7 +64,7 @@ DEFAULT = Style()
 @dataclass(frozen=True)
 class Node:
     kind: str
-    children: tuple[Node, ...] = ()
+    children: tuple[Node | Form, ...] = ()
     style: Style = DEFAULT
     key: str | None = None
     label: str = ""
@@ -123,16 +124,23 @@ class UI:
         return _registry._register("page", path, component=(state, fallback))
 
     @staticmethod
-    def row(*children: Node, style: Style = DEFAULT, key: str | None = None) -> Node:
+    def row(
+        *children: Node | Form, style: Style = DEFAULT, key: str | None = None
+    ) -> Node:
         return Node("row", children, style, key)
 
     @staticmethod
-    def column(*children: Node, style: Style = DEFAULT, key: str | None = None) -> Node:
+    def column(
+        *children: Node | Form, style: Style = DEFAULT, key: str | None = None
+    ) -> Node:
         return Node("column", children, style, key)
 
     @staticmethod
     def grid(
-        *children: Node, columns: int, style: Style = DEFAULT, key: str | None = None
+        *children: Node | Form,
+        columns: int,
+        style: Style = DEFAULT,
+        key: str | None = None,
     ) -> Node:
         if type(columns) is not int or not 1 <= columns <= 64:
             raise ValueError("Choose 1–64 columns")
@@ -181,10 +189,39 @@ class UI:
         )
 
     @staticmethod
+    def checkbox(
+        label: str,
+        checked: bool,
+        action: Callable,
+        /,
+        *args,
+        key: str,
+        style: Style = DEFAULT,
+        disabled: bool = False,
+    ) -> Node:
+        """Send the requested checked state by keyword after the bound arguments."""
+        if (
+            type(checked) is not bool
+            or type(disabled) is not bool
+            or not callable(action)
+        ):
+            raise ValueError("Bind a boolean state and callable to a checkbox")
+        return Node(
+            "checkbox",
+            style=style,
+            key=key,
+            label=label,
+            props={"checked": checked},
+            callback=None if disabled else action,
+            args=args,
+            event={"checked": "bool"},
+        )
+
+    @staticmethod
     def custom(
         extension: Extension,
         props: dict,
-        *children: Node,
+        *children: Node | Form,
         key: str,
         on_change: Callable | None = None,
         style: Style = DEFAULT,
