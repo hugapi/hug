@@ -2,6 +2,9 @@
 
 **File launcher.** Tab after `hug run team.py ` offers statically
 registered commands and their public flags without importing the file.
+When static review confirms that a file has no commands, `hug run team.py -h`
+and `--help` give guidance without importing it. The installed launcher
+tests also check that trying to execute the empty file still fails.
 For commands that print their own output, `result="stdout"` suppresses
 the returned value and keeps the command’s writes on stdout.
 

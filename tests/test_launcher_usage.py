@@ -43,6 +43,39 @@ def pair(first: str, second: int, *, full_name: str):
         self.assertEqual((self.root / "called").exists(), status == 0)
         return result
 
+    def test_empty_file_help_does_not_import_or_enable_execution(self):
+        source = self.root / "empty.py"
+        for text, complete in (
+            ("", True),
+            ("from missing_module import thing\ndef _private(): pass\n", True),
+            (
+                'from pathlib import Path\nPath("called").touch()\ndef _private(): pass\n',
+                False,
+            ),
+        ):
+            source.write_text(text, encoding="utf-8")
+            for args in (["-h"], ["--help"], [], ["missing"], ["--help", "other"]):
+                with self.subTest(text=text, args=args):
+                    result = subprocess.run(
+                        [HUG, "run", source.name, *args],
+                        cwd=self.root,
+                        env=dict(os.environ, HUG_PYTHON=sys.executable),
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    self.assertFalse((self.root / "called").exists())
+                    self.assertNotIn("_private", result.stdout + result.stderr)
+                    if complete and args in (["-h"], ["--help"]):
+                        self.assertEqual(result.returncode, 0, result)
+                        self.assertEqual(result.stderr, "")
+                        self.assertIn("No public commands found", result.stdout)
+                        self.assertIn("hug inspect", result.stdout)
+                    else:
+                        self.assertEqual(result.returncode, 2, result)
+                        self.assertEqual(result.stdout, "")
+
     def test_missing_argument(self):
         result = self.launch("main")
         self.assertEqual(result.stdout, "")

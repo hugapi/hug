@@ -849,6 +849,22 @@ def _application(
                 file_plan = review(
                     Path(filename), surface, action.startswith("explicit-")
                 )
+                # File-level help is discovery. An empty, fully reviewed file
+                # has no command to load and no executable to validate.
+                if (
+                    action == "command"
+                    and name in ("-h", "--help")
+                    and not args
+                    and not file_plan.entries
+                    and not file_plan.composed
+                    and not file_plan.incomplete
+                ):
+                    print("No public commands found.")
+                    print("Define a public function or register one with @hug.cli().")
+                    print(
+                        "Use 'hug inspect FILE.py' to check which functions are visible."
+                    )
+                    return 0
                 file_plan.require_entries()
                 action = "command" if surface == "run" else "dev"
             if project is not None and action == "dev":
