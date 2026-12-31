@@ -1014,3 +1014,44 @@ root.include(two)
         assert!(inspect("", invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn inspect_required_and_bounded_counters_without_execution() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("app.py");
+    let read = |parameters: &str| {
+        fs::write(
+            dir.path().join(file),
+            format!(
+                "import hug\nfrom typing import Annotated\nfrom hug import Range\nraise AssertionError\napp=hug.CLI()\n@app.cli\ndef report({parameters}): raise AssertionError\n"
+            ),
+        )
+        .unwrap();
+        commands(dir.path(), file)
+    };
+    let report = read(
+        "verbose: Annotated[int, hug.Option('-v', count=True), hug.Range(gt=0)], quiet: Annotated[int, Range(ge=0, lt=4), hug.Option(count=True)] = 0",
+    )
+    .unwrap();
+    let params = &report["commands"][0]["parameters"];
+    assert_eq!(params[0]["count"], true);
+    assert_eq!(params[0]["positional"], false);
+    assert!(params[0].get("default").is_none());
+    assert_eq!(params[0]["bounds"]["limits"]["gt"], 0);
+    assert_eq!(params[1]["default"], 0);
+    assert_eq!(params[1]["bounds"]["limits"]["lt"], 4);
+    assert_eq!(params[1]["bounds"]["limits"]["ge"], 0);
+    for bad in [
+        "float, hug.Option(count=True)",
+        "int | None, hug.Option(count=True)",
+        "int, hug.Option(count=True), Range(gt=0,lt=1)",
+        "int, hug.Option(count=True), Range(lt=compute())",
+        "int, hug.Option(count=True), Range(4)",
+        "int, hug.Option(count=True), other.Range(gt=0)",
+        "int, hug.Option(count=True), hug.Option(count=True)",
+        "int, hug.Option(count=True), Range(gt=0), Range(lt=4)",
+    ] {
+        assert!(read(&format!("v: Annotated[{bad}]")).is_err(), "{bad}");
+    }
+    assert!(read("v: Annotated[int, hug.Option(count=True), Range(gt=0)] = 0").is_err());
+}

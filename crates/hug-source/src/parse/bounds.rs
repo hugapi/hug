@@ -100,6 +100,14 @@ pub(super) fn declared(expr: &Expr, aliases: &Aliases<'_>) -> Option<Result<Boun
     {
         return None;
     }
+    literal_bounds(scalar, call, field)
+}
+
+pub(super) fn literal_bounds(
+    scalar: &str,
+    call: &ruff_python_ast::ExprCall,
+    field: bool,
+) -> Option<Result<Bounds, &'static str>> {
     let mut limits = BTreeMap::new();
     for kw in &call.arguments.keywords {
         let mut key = kw.arg.as_ref()?.as_str();

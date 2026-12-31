@@ -535,6 +535,10 @@ if __name__ == "__main__":
 
 `python report.py -vv --verbose` prints 3. An explicit count replaces the
 environment or default level. An attached value like `-v=3` is invalid.
+Omit the Python default to require the switch. For example,
+`verbose: Annotated[int, hug.Option("-v", count=True), hug.Range(ge=1, le=3)]`
+accepts `-v`, `-vv` or `-vvv`. The range also applies to an environment
+value. The CLI checks the total before running setup.
 
 For numeric input, choose whether out-of-range values should fail or use
 the nearest limit. Use `hug.Range` to reject them across interfaces.

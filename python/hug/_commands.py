@@ -1096,8 +1096,8 @@ def _plan(function, bridge, entry=None, sig=None, *, env_prefix=None):
                 raise _Usage(
                     f"{key}: only public free-text options accept suggestions."
                 )
-            if hint.count and (kind != "int" or required or nullable):
-                raise _Usage(f"{key}: count needs an integer with a default.")
+            if hint.count and (kind not in ("int", "range_int") or nullable):
+                raise _Usage(f"{key}: count needs a non-nullable integer.")
             if hint.negative is not None and (kind != "bool" or required):
                 raise _Usage(f"{key}: negative requires an optional boolean flag.")
             options[key] = hint
@@ -1417,6 +1417,8 @@ def _labels(
                 )
         elif option.count:
             label += " (repeat to increase)"
+            if kind == "range_int":
+                label += " " + _range_help(kind, choices)
         elif option.format:
             label += " JSON OBJECT"
         elif option.path and kind == "str" and not choices:

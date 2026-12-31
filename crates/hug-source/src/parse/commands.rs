@@ -178,13 +178,13 @@ impl Reader<'_> {
         Err("Limit command re-exports to 16 local modules.".into())
     }
 
-    fn field(&mut self, path: &Path, annotation: &Expr) -> Result<Value> {
+    fn field(&mut self, path: &Path, annotation: &Expr) -> Result<(Value, Option<Bounds>)> {
         if let Some(field) = stream_field(annotation, &self.files[path]) {
-            return Ok(field);
+            return Ok((field, None));
         }
         if let Some(key) = name(annotation) {
             if matches!(key, "str" | "bool" | "float" | "int" | "Path") {
-                return Ok(json!({"type":key,"nullable":false}));
+                return Ok((json!({"type":key,"nullable":false}), None));
             }
             let (file, original) = self.resolve(path, key)?;
             let mut definitions = self.files[&file].iter().filter_map(|s| match s {
@@ -309,6 +309,7 @@ impl Reader<'_> {
                 .annotation()
                 .ok_or("Annotate each command parameter.")?;
             let decorator = inputs.remove(key);
+            let mut rule = None;
             let mut field = if let Some((Input::Marker(kind), call)) = decorator {
                 let body = &self.files[path];
                 // Do not silently replace an Annotated alias with decorator metadata.
@@ -345,7 +346,9 @@ impl Reader<'_> {
                     .ok_or("Annotate a parser with its direct result type.")?;
                 json!({"type":ty,"nullable":nullable,"parser":true})
             } else {
-                self.field(path, annotation)?
+                let (field, bounds) = self.field(path, annotation)?;
+                rule = bounds;
+                field
             };
             field["name"] = json!(key);
             if let Some(v) = defaults.remove(key) {
@@ -370,10 +373,12 @@ impl Reader<'_> {
                             && Names::module_bindings(&self.files[path]).unbound(ty)
                     })
                     .ok_or("Use bounds on a plain int or float.")?;
-                let rule = read_bounds(scalar, expr)?;
+                rule = Some(read_bounds(scalar, expr)?);
+            }
+            if let Some(rule) = rule {
                 if let Some(default) = field.get("default") {
                     if !rule.accepts(default)
-                        || (scalar == "float"
+                        || (rule.scalar == "float"
                             && default
                                 .as_i64()
                                 .is_some_and(|n| n as f64 as i128 != i128::from(n)))
@@ -413,10 +418,9 @@ impl Reader<'_> {
                     || (count == true
                         && (field["type"] != "int"
                             || field["nullable"] == true
-                            || field.get("default").is_none()
                             || field["positional"] == true))
                 {
-                    return Err("Use count=True on a defaulted integer option.".into());
+                    return Err("Use count=True on a non-nullable integer option.".into());
                 }
             }
             if field.get("default").is_some()
@@ -794,15 +798,23 @@ fn input_decorators<'a>(
     Ok(inputs)
 }
 
-fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
+fn option(annotation: &Expr, body: &[Stmt]) -> Result<(Value, Option<Bounds>)> {
     let Expr::Subscript(sub) = annotation else {
         return Err("Expected an Annotated command field.".into());
     };
     let Expr::Tuple(items) = sub.slice.as_ref() else {
         return Err("Expected Annotated[type, Option(...)].".into());
     };
-    let [base, Expr::Call(call)] = items.elts.as_slice() else {
-        return Err("Expected one Option or Argument.".into());
+    let is_range = |call: &ExprCall| {
+        (member(call, "Range") == Some("hug")
+            && surfaces::hug_import(body, &mut None, false).is_some())
+            || (name(&call.func) == Some("Range") && imported(body, "hug", "Range"))
+    };
+    let (base, call, range) = match items.elts.as_slice() {
+        [base, Expr::Call(call)] => (base, call, None),
+        [base, Expr::Call(a), Expr::Call(b)] if is_range(a) => (base, b, Some(a)),
+        [base, Expr::Call(a), Expr::Call(b)] if is_range(b) => (base, a, Some(b)),
+        _ => return Err("Expected one Option or Argument.".into()),
     };
     if name(&sub.value) != Some("Annotated") || !imported(body, "typing", "Annotated") {
         return Err("Expected Annotated metadata.".into());
@@ -815,7 +827,22 @@ fn option(annotation: &Expr, body: &[Stmt]) -> Result<Value> {
         _ if member(call, "Argument") == Some("hug") && qualified() => true,
         _ => return Err("Unknown command metadata.".into()),
     };
-    marked_field(base, body, call, positional, false)
+    let field = marked_field(base, body, call, positional, false)?;
+    let rule = if let Some(range) = range {
+        let scalar = name(base)
+            .filter(|ty| matches!(*ty, "int" | "float") && Names::module_bindings(body).unbound(ty))
+            .ok_or("Use Range on a plain int or float.")?;
+        if !range.arguments.args.is_empty() || field.get("clamp").is_some() {
+            return Err("Use named Range limits without clamp.".into());
+        }
+        Some(
+            super::bounds::literal_bounds(scalar, range, false)
+                .ok_or("Use literal numeric Range limits.")??,
+        )
+    } else {
+        None
+    };
+    Ok((field, rule))
 }
 
 fn optional_base(base: &Expr) -> (&Expr, bool) {

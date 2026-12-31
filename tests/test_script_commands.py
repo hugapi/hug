@@ -787,6 +787,44 @@ if __name__ == "__main__":
             events, [("ok", 7, False, ""), ("hi", 3, True, "Ada"), ("-v", 1, False, "")]
         )
 
+    def test_required_and_bounded_counts(self):
+        events = []
+        app = hug.CLI(callback=lambda: events.append("setup"))
+
+        @app.cli
+        def report(
+            verbose: Annotated[int, hug.Option("-v", count=True), hug.Range(gt=0)],
+            quiet: Annotated[
+                int, hug.Range(ge=0, lt=4), hug.Option("-q", count=True, env="QUIET")
+            ] = 0,
+        ):
+            events.append((verbose, quiet))
+
+        runner = hug.CliRunner(app)
+        result = runner.invoke(["report", "--help"])
+        self.assertIn("0<x", result.stdout)
+        self.assertIn("[required]", result.stdout)
+        self.assertIn("0<=x<4", result.stdout)
+        self.assertIn("repeat to increase", result.stdout)
+        for args, level, message in (
+            ([], None, "Missing option"),
+            (["-q"], None, "--verbose"),
+            (["-vqqqq"], None, "less than 4"),
+            (["--verbose=1"], None, "takes no value"),
+            (["-v"], "-1", "greater than or equal to 0"),
+            (["--verbose"], "4", "less than 4"),
+        ):
+            result = runner.invoke(["report", *args], env={"QUIET": level})
+            self.assertEqual((result.exit_code, result.stdout), (2, ""), result)
+            self.assertIn(message, result.stderr)
+        self.assertEqual(events, [])
+        for args, level in ((["-v"], None), (["-vvqqq"], "4"), (["--verbose"], "2")):
+            result = runner.invoke(["report", *args], env={"QUIET": level})
+            self.assertEqual(result.exit_code, 0, result)
+        self.assertEqual(events, ["setup", (1, 0), "setup", (2, 3), "setup", (1, 2)])
+        report(3)
+        self.assertEqual(events[-1], (3, 0))
+
     def test_root_count(self):
         events = []
 
