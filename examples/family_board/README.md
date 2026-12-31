@@ -7,7 +7,7 @@ fictional chores first. Anyone at the computer can read and change them.
 
 Use the matching Linux core and Flutter wheels from this revision. The
 author and recipient need no Flutter SDK. Start with an empty writable
-folder and copy [app.py](app.py) into it. From that folder, with a fresh
+folder and copy `app.py` into it. From that folder, with a fresh
 Python 3.12 virtual environment active, run the following. Set WHEELS to
 the directory containing both wheels.
 
@@ -57,7 +57,7 @@ Keep the original folder intact.
    checkbox label. The form gets the new input from the function.
    Only use names you intend everyone at the computer to see.
 4. Test an invalid draft, a stale change and a restart. To change an
-   existing database, first review [storage](../../python/hug/store.py)
+   existing database, first review storage (`python/hug/store.py`)
    and rehearse the schema change on a verified copy.
 
 The next tests are a grocery list with quantities and a timer with named

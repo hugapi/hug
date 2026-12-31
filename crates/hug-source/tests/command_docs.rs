@@ -472,6 +472,8 @@ if __name__ == "__main__":
     // Runtime-rejected positional_collections shapes and shadowed list are refused statically.
     for invalid_pc in [
         "import hug\ndef f(a: list[str], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\nfrom typing import Annotated\ndef f(a: Annotated[list[str], hug.Argument()], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
+        "import hug\n@hug.argument('a')\n@hug.argument('b')\ndef f(a: list[str], b: list[str]): pass\nif __name__ == '__main__':\n    hug.run(f)\n",
         "import hug\ndef f(items: list[tuple[str, int]]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
         "import hug\ndef f(items: list[dict]): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",
         "import hug\ndef f(items: list[str] = []): pass\nif __name__ == '__main__':\n    hug.run(f, positional_collections=True)\n",

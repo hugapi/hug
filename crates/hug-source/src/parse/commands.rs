@@ -463,13 +463,6 @@ impl Reader<'_> {
                 && positional_collection_kind(annotation?, &self.files[path]).is_some()
             {
                 let kind = positional_collection_kind(annotation?, &self.files[path]).unwrap();
-                if variadic_positional {
-                    return Err(
-                        "Only required scalars or fixed tuples may follow a variadic argument."
-                            .into(),
-                    );
-                }
-                variadic_positional = true;
                 json!({"type":kind, "nullable":false})
             } else {
                 let (field, bounds) = self.field(path, annotation?)?;
@@ -479,7 +472,7 @@ impl Reader<'_> {
             if public_choice {
                 if !has_choice(annotation?, &self.files[path]) {
                     return Err(format!(
-                        "{key}: show_in_errors needs an Enum or Literal choice."
+                        "{key}: public_choices needs an Enum or Literal choice."
                     ));
                 }
                 if field["show_in_errors"] == true {
@@ -594,6 +587,15 @@ impl Reader<'_> {
             if field.get("positional").is_none() {
                 field["positional"] =
                     json!(before_slash || (field.get("default").is_none() && !keyword));
+            }
+            if field["positional"] == true && annotation.is_ok_and(is_variadic_collection) {
+                if variadic_positional {
+                    return Err(
+                        "Only required scalars or fixed tuples may follow a variadic argument."
+                            .into(),
+                    );
+                }
+                variadic_positional = true;
             }
             if field["positional"] != true {
                 let flag = key.replace('_', "-");
@@ -1291,6 +1293,19 @@ fn variable_tuple(base: &Expr) -> bool {
     };
     name(&s.value) == Some("tuple")
         && matches!(s.slice.as_ref(), Expr::Tuple(items) if matches!(items.elts.last(), Some(Expr::EllipsisLiteral(_))))
+}
+
+fn is_variadic_collection(annotation: &Expr) -> bool {
+    let base = match annotation {
+        Expr::Subscript(s) if name(&s.value) == Some("Annotated") => match s.slice.as_ref() {
+            Expr::Tuple(items) => items.elts.first().unwrap_or(annotation),
+            other => other,
+        },
+        _ => annotation,
+    };
+    let (base, _) = optional_base(base);
+    matches!(base, Expr::Subscript(s) if matches!(name(&s.value), Some("list" | "set" | "frozenset")))
+        || variable_tuple(base)
 }
 
 fn positional_collection_kind<'a>(base: &'a Expr, body: &[Stmt]) -> Option<&'a str> {

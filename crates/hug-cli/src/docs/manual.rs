@@ -144,6 +144,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/type-intelligence.md",
     "docs/type-stubs.md",
     "docs/typed-dict-inputs.md",
+    "docs/ui-composition.md",
     "docs/unique-apps.md",
     "docs/unique.md",
     "docs/use.md",

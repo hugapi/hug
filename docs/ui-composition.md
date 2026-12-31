@@ -87,12 +87,12 @@ Run from the indicated directory with the matched wheels installed.
 
 | Directory | Command | Try |
 | --- | --- | --- |
-| [Calculator](../examples/composed_calculator) | `hug ui app.py` | Type 0.1 + 0.2 and Enter. Escape clears, Delete clears the entry, F9 changes sign. |
+| Calculator (`examples/composed_calculator`) | `hug ui app.py` | Type 0.1 + 0.2 and Enter. Escape clears, Delete clears the entry, F9 changes sign. |
 | Calculator | `hug web app.py --page /modern` | Enter 200 + 10 % = and compare with the first window. |
 | Calculator | `hug run arithmetic.py divide 1.2 0.3` | A zero divisor produces a public correction for b. |
 | Calculator | `hug serve arithmetic.py --explicit` | GET /add?a=0.1&b=0.2 returns a decimal string. |
-| [Clock](../examples/household_dial) | `hug ui app.py --page /` | Start and restart a ritual. Each client uses its own local wall clock and elapsed timer. |
-| [Instrument](../examples/instrument) | See below | Drag the master level, press M to mute, then run the lamp application. |
+| Clock (`examples/household_dial`) | `hug ui app.py --page /` | Start and restart a ritual. Each client uses its own local wall clock and elapsed timer. |
+| Instrument (`examples/instrument`) | See below | Drag the master level, press M to mute, then run the lamp application. |
 
 The calculator uses 16 significant digits for keypad operations. The
 arithmetic functions use the caller's decimal context. The clock is a
@@ -155,7 +155,7 @@ Static discovery and Studio never open a model to inspect its values.
 
 ## Export and trusted widgets
 
-The source for [hug-meter](../examples/instrument/wheel) includes typed
+The source for `hug-meter` (`examples/instrument/wheel`) includes typed
 Python declarations, a portable Extension, a metadata file, a Dart package,
 assets and Flutter dependencies. This uses a separate explicit build grant.
 Installing a wheel alone never enables its Dart code. Read-only
@@ -204,7 +204,7 @@ with an already populated cache. Recheck the lock when changing grants.
 This does not guarantee bit-identical artifacts.
 
 Omit the grant for an ordinary component host. To own navigation and
-preferences, copy [shell.dart](../examples/instrument/shell.dart) over
+preferences, copy `examples/instrument/shell.dart` over
 the host's lib/main.dart and run `flutter pub add shared_preferences:2.5.6`
 in the host. Build again with stock Flutter. The host uses HugView and
 factories from package:hug_client/client.dart. The host owns routing,
@@ -215,7 +215,7 @@ web transport expects the generated launch shell and same-origin server.
 The Linux binary needs the Python pipe. A standalone APK needs an
 appropriate backend transport and lifecycle design before it can run.
 
-The [SDK wrapper experiment](../research/flutter_bindings) is opt-in.
+The SDK wrapper experiment (`research/flutter_bindings`) is opt-in.
 Use handwritten Dart for builders, controllers, plugins and full screens.
 
 ## Local verification and remaining gates

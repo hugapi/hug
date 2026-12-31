@@ -240,8 +240,7 @@ and export never edits a profile.
 supports sparse typed overrides, exact names, implicit values, exclusive
 flags and help sections. It shares parameter metadata with the native
 runner. Help panels work across both. Grouped command deprecation labels
-appear in listings and detail help. See the [isort comparison](research/typer/brevity/isort-integration.md)
-for the consumer revisions and distribution boundary.
+appear in listings and detail help.
 
 **Standalone commands.** [Script entry points](docs/first-class.md#write-a-standalone-script)
 and the function-bound runner share command dispatch. Named groups preserve
@@ -252,8 +251,6 @@ can use public descriptions, epilogs and optional Rich or Markdown rendering.
 Formatted sections use borders when the rows fit without splitting labels.
 Plain help wraps prose and usage at the terminal width or an explicit
 `COLUMNS`, retaining preformatted examples and full option spellings.
-The [terminal comparison](research/typer/brevity/help-styles.csv) checks
-the selected words and styles in a Linux terminal and the same text in a pipe.
 [Typed command inputs](docs/named-commands.md#arguments-prompts-and-output)
 include counting switches, explicit datetime patterns, durations, path checks and
 selected Pydantic scalars. Explicit boolean values share a CLI parser across
@@ -285,9 +282,8 @@ boolean prompts still reject empty answers. Group help includes explicit child s
 native binder accepts defaulted scalar positionals before Python's slash
 and ordered environment fallbacks in the named command parser. Existing
 defaulted positional-only parameters can use Option to retain a named flag.
-[Implementation evidence](research/typer/brevity/progress.md) covers 175
-families and distinguishes measured size from passing behavior. The full
-succinctness goal remains open.
+See [the Typer comparison checkpoint](research/typer/CHECKPOINT.md) for the
+recorded comparison methodology and boundaries.
 
 **Family apps, first local trial.** The [chore board](examples/family_board/README.md)
 uses the existing native form planner, Flutter draft editor and SQLite store.

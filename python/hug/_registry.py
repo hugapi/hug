@@ -1599,7 +1599,7 @@ class Group:
         )
         for entry in entries:
             if entry.kind == "cli":
-                from ._signatures import shape
+                from ._signatures import forward_signature, shape
 
                 for key, option in entry.command_options.items():
                     if isinstance(option, Option):
@@ -1607,7 +1607,7 @@ class Group:
                 # Built-ins may not expose a Python signature. Resolved
                 # annotations are checked again when the group builds its plan.
                 if inspect.isfunction(entry.function):
-                    for param in shape(entry.function).parameters.values():
+                    for param in forward_signature(entry.function).parameters.values():
                         if get_origin(param.annotation) is Annotated:
                             for marker in get_args(param.annotation)[1:]:
                                 if isinstance(marker, Option):

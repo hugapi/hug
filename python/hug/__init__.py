@@ -428,11 +428,9 @@ else:
         if name in ("auth", "authentication", "types", "directives"):
             from importlib import import_module
 
-            module = import_module(
+            return import_module(
                 ".authentication" if name == "auth" else "." + name, __name__
             )
-            globals()[name] = module
-            return module
         if name in (
             "Abort",
             "CommandError",
@@ -455,9 +453,7 @@ else:
 
             module, attribute = _LAZY[name]
             loaded = import_module("." + module, __name__)
-            value = getattr(loaded, attribute)
-            globals()[name] = value
-            return value
+            return getattr(loaded, attribute)
         if name == "provider":
             from ._providers import provider
 
