@@ -8,7 +8,7 @@ from ._argument import Argument, Option
 from ._command import Command, Flag
 
 require("@VERSION@")
-__all__ = ["Argument", "Option", "Command", "Flag", "Group", "InputError"]
+__all__ = ["Argument", "Command", "Flag", "Group", "InputError", "Option"]
 
 
 class Group:

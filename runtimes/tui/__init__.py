@@ -11,6 +11,7 @@ from ._ui import ui
 require("@VERSION@")
 __all__ = [
     "Canvas",
+    "InputError",
     "Options",
     "View",
     "Widget",
@@ -18,7 +19,6 @@ __all__ = [
     "form",
     "run",
     "ui",
-    "InputError",
 ]
 
 
@@ -93,7 +93,7 @@ def form(function):
                     if correction and correction[0] in binding.types
                     else "Invalid input."
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 - never expose private handler details
                 screen.message = "Outcome unknown. Check before submitting again."
 
         def key(self, screen, key):

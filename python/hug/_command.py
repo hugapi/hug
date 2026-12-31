@@ -58,6 +58,27 @@ class _Field:
         return ", ".join(f"{name} {value}" for name in self.flag.names)
 
 
+def _local_marker(marker):
+    """Revalidate declarations from a coinstalled sibling without importing it."""
+    if marker is None or isinstance(marker, (Option, Argument)):
+        return marker
+    sibling = "hug_cli" if __package__ == "hug" else "hug"
+    module = sys.modules.get(f"{sibling}._argument")
+    if module is None or type(marker) not in (module.Option, module.Argument):
+        return marker
+    local = Option if type(marker) is module.Option else Argument
+    fields = dataclass_fields(marker)
+    if [f.name for f in fields] != [f.name for f in dataclass_fields(local)]:
+        raise TypeError("Install matching Hug and hug-cli declarations.")
+    return local(
+        **{
+            f.name: getattr(marker, f.name)
+            for f in fields
+            if getattr(marker, f.name) is not module.UNSET
+        }
+    )
+
+
 def _plain(handler):
     declarations = sys.modules.get("hug._argument")
     indexes = [_declared_cli, _grouped_cli]
@@ -194,7 +215,7 @@ class Command:
                 section = starts.pop(name)
                 if not isinstance(section, str) or not section:
                     raise TypeError(f"{name}: expected a nonempty section title.")
-            marker = declarations.pop(name, None)
+            marker = _local_marker(declarations.pop(name, None))
             title, help_text = descriptions.pop(name, (None, None))
             if get_origin(annotation) is Annotated:
                 if marker is not None:
@@ -205,6 +226,7 @@ class Command:
                         raise TypeError(f"{name}: declare help only once.")
                     help_text = markers.pop()
                 if markers:
+                    markers[0] = _local_marker(markers[0])
                     if len(markers) != 1 or not isinstance(
                         markers[0], (Option, Argument)
                     ):
