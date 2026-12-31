@@ -59,18 +59,21 @@ def board(_):
             "Around the house", style=ui.Style(size=28, bold=True, color="#183c34")
         ),
         ui.display(
-            f"{left} left among the latest {len(rows)}"
-            if rows
-            else "What needs doing?",
+            f"{len(rows) - left} of {len(rows)} done" if rows else "What needs doing?",
             style=ui.Style(size=16, color="#425d56"),
         ),
         hug.form(
             add_chore,
-            button="Add chore",
+            button="Add to list",
             clear_on_success=["task"],
             focus_on_success="task",
         ),
         *(item(row) for row in rows),
-        ui.button("Refresh", lambda: None, key="refresh"),
+        ui.button(
+            "Refresh list",
+            lambda: None,
+            key="refresh",
+            style=ui.Style(background="#d9e8e1", color="#183c34", radius=14, height=44),
+        ),
         style=ui.Style(width=500, padding=18, gap=10, radius=24, background="#f0f4ef"),
     )
